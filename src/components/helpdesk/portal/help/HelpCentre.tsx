@@ -28,7 +28,7 @@ import { articleCount, categoryHref, newRequestHref, spaceHref, type HelpSuggest
 import { requestTypeIcon } from "@/components/helpdesk/help/request-type-icon";
 import { ArticleDate, ArticleLink } from "./HelpBits";
 import type { LibrarySize, StatusLine } from "@/lib/helpdesk/help-front-shared";
-import { Hero, NoticeBanners, StartHere, TalkToUs, TopicGrid, type NoticeView, type TalkToUsProps, type TopicView } from "./FrontDoor";
+import { Hero, NoticeBanners, StartHere, TalkToUs, TopicGrid, cardGridClass, type NoticeView, type TalkToUsProps, type TopicView } from "./FrontDoor";
 
 export interface HomeCategory {
   key: string;
@@ -110,22 +110,24 @@ function RequestTiles({ tiles, more }: { tiles: HomeTile[]; more: boolean }) {
       >
         What do you need?
       </SectionTitle>
-      <ul className="grid grid-cols-1 gap-3 min-[30rem]:grid-cols-2 lg:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-2 min-[30rem]:grid-cols-2 min-[30rem]:gap-3 lg:grid-cols-4">
         {tiles.map((t) => {
           const Icon = requestTypeIcon(t.icon);
           return (
             <li key={t.id} className="min-w-0">
               <Link
                 href={newRequestHref(t.id)}
-                className="flex h-full items-start gap-3 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs transition hover:border-compass-300 hover:bg-slate-50"
+                className="flex h-full items-center gap-3 rounded-xl border border-slate-200 bg-surface p-3 shadow-xs transition hover:border-compass-300 hover:bg-slate-50 min-[30rem]:items-start min-[30rem]:p-4"
               >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-compass-50 text-compass-700">
-                  <Icon className="h-5 w-5" aria-hidden />
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-compass-50 text-compass-700 min-[30rem]:h-10 min-[30rem]:w-10">
+                  <Icon className="h-4 w-4 min-[30rem]:h-5 min-[30rem]:w-5" aria-hidden />
                 </span>
-                <span className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span className="block break-words font-semibold text-slate-900">{t.title}</span>
-                  {t.description && <span className="mt-0.5 line-clamp-2 block text-sm text-slate-500">{t.description}</span>}
+                  {/* 1.23.0: on a phone a tile is a row (icon, title, chevron), as the sheet's phone mock. */}
+                  {t.description && <span className="mt-0.5 line-clamp-2 hidden text-sm text-slate-500 min-[30rem]:block">{t.description}</span>}
                 </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 min-[30rem]:hidden" aria-hidden />
               </Link>
             </li>
           );
@@ -185,7 +187,7 @@ function SpaceCards({ spaces }: { spaces: HomeSpace[] }) {
   return (
     <section aria-labelledby="hc-spaces" data-help-section="spaces">
       <SectionTitle id="hc-spaces">Browse by space</SectionTitle>
-      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className={cardGridClass(spaces.length)}>
         {spaces.map((x) => (
           <li key={x.id} className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-surface p-4 shadow-xs break-inside-avoid" data-help-space={x.id}>
             <h3 className="break-words text-base font-semibold text-slate-900">

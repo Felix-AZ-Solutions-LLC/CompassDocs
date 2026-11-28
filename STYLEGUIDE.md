@@ -5248,7 +5248,8 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
     updated or space cards. Topics show only with two or more.
   - **16 or more**: Start here is three cards (a topic chip `accent` `sm`,
     the title, two lines of summary), then Topics, then Popular and Recently
-    updated, then the spaces.
+    updated, then the spaces (only with two or more:
+    one space alone is already its topics).
   - **Never one card in a three-column grid**: `cardGridClass(n, max)` gives
     one column for one card, two for two, then the maximum. Use it for
     every card grid on these pages (Start here, Topics, Talk to us, Related).
@@ -5262,7 +5263,9 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   space's emoji) on a `bg-compass-50 text-compass-700` tile, the name
   `font-semibold`, the one-line description `line-clamp-2`, the count in
   `text-xs`. With no descriptions they are compact rows (a 32px tile and
-  the name). A `nav` named by its heading.
+  the name). A `nav` named by its heading. On a phone two across, the line
+  waiting for `sm`; the request tiles there are rows (a 32px tile, the
+  title, a `ChevronRight`), their description waiting for 30rem.
 - **Talk to us** (`TalkToUs`): a card per way in, in this order, each left
   out when it has nothing: **Ask the assistant** (only while it answers),
   **Raise a request** ("Or email …", the reply time; **Email us** when

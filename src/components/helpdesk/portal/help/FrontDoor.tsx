@@ -36,6 +36,13 @@ const COLS: Record<number, string> = {
   3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
   4: "grid-cols-1 min-[30rem]:grid-cols-2 lg:grid-cols-4",
 };
+/** Topics: two across from the smallest phone (they are short), then as COLS. */
+const TOPIC_COLS: Record<number, string> = {
+  1: "grid-cols-1",
+  2: "grid-cols-2",
+  3: "grid-cols-2 sm:grid-cols-3",
+  4: "grid-cols-2 lg:grid-cols-4",
+};
 export function cardGridClass(n: number, max = 3): string {
   return `grid gap-3.5 ${COLS[gridColumns(n, max)]}`;
 }
@@ -241,21 +248,22 @@ export function TopicGrid({ topics }: { topics: TopicView[] }) {
   return (
     <nav aria-labelledby="hc-topics" data-help-section="topics">
       <SectionHeading id="hc-topics">Topics</SectionHeading>
-      <ul className={described ? cardGridClass(topics.length, 4) : `grid gap-2.5 ${COLS[gridColumns(topics.length, 4)]}`}>
+      {/* Two across on a phone (the line waits for sm), up to four from lg; never one card in a wide grid. */}
+      <ul className={`grid gap-2.5 sm:gap-3.5 ${TOPIC_COLS[gridColumns(topics.length, 4)]}`}>
         {topics.map((t) => {
           const Icon = topicIcon(t.icon);
           return (
             <li key={t.key} className="min-w-0">
               <Link
                 href={categoryHref(t.key)}
-                className={`flex h-full rounded-xl border border-slate-200 bg-surface shadow-xs transition hover:border-compass-300 hover:bg-slate-50 ${described ? "flex-col gap-2 p-4" : "items-center gap-2.5 p-3"}`}
+                className={`flex h-full rounded-xl border border-slate-200 bg-surface shadow-xs transition hover:border-compass-300 hover:bg-slate-50 ${described ? "flex-col gap-2 p-3 sm:p-4" : "items-center gap-2.5 p-3"}`}
               >
-                <span className={`grid shrink-0 place-items-center bg-compass-50 text-compass-700 ${described ? "h-10 w-10 rounded-lg" : "h-8 w-8 rounded-lg"}`}>
-                  <Icon className={described ? "h-5 w-5" : "h-4 w-4"} aria-hidden />
+                <span className={`grid shrink-0 place-items-center rounded-lg bg-compass-50 text-compass-700 ${described ? "h-8 w-8 sm:h-10 sm:w-10" : "h-8 w-8"}`}>
+                  <Icon className={described ? "h-4 w-4 sm:h-5 sm:w-5" : "h-4 w-4"} aria-hidden />
                 </span>
                 <span className="min-w-0">
                   <span className="block break-words text-sm font-semibold text-slate-900">{t.name}</span>
-                  {described && t.description && <span className="mt-0.5 line-clamp-2 block text-sm text-slate-500">{t.description}</span>}
+                  {described && t.description && <span className="mt-0.5 line-clamp-2 hidden text-sm text-slate-500 sm:block">{t.description}</span>}
                   <span className="mt-0.5 block text-xs text-slate-500">{articleCount(t.count)}</span>
                 </span>
               </Link>

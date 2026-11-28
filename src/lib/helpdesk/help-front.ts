@@ -517,8 +517,9 @@ export async function frontDoorHome(given?: HelpCentreContext): Promise<FrontDoo
   const shown = new Set(start.map((a) => a.id));
   const lists = dedupeLists(hc.show_popular ? home.popular : [], hc.show_recent ? home.recent : [], shown);
   for (const a of [...lists.popular, ...lists.recent]) shown.add(a.id);
-  // A space card's top three never repeat a list above it.
-  const spaces = home.spaces.map((s) => ({ ...s, top: s.top.filter((a) => !shown.has(a.id)) }));
+  // A space card's top three never repeat a list above it; and one space alone gets no card (its topics
+  // already list it, and one card in a three-column grid is the barren look the rules remove).
+  const spaces = home.spaces.length < 2 ? [] : home.spaces.map((s) => ({ ...s, top: s.top.filter((a) => !shown.has(a.id)) }));
   return {
     ...home,
     popular: lists.popular,

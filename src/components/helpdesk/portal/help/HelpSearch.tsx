@@ -190,17 +190,20 @@ export function HelpSearch({
           className={`${hero ? "h-14 border-transparent shadow-sm" : "h-12 shadow-xs"} rounded-xl pl-11 text-base sm:text-[0.95rem] ${ask ? "pr-14 sm:pr-24" : "pr-4"}`}
         />
         {ask && (
-          <button
-            type="submit"
-            name="ask"
-            value="1"
-            aria-label="Ask"
-            data-tt="Ask the assistant: an answer from our public articles"
-            className={`${buttonClass("primary", "sm")} absolute right-2 top-1/2 -translate-y-1/2`}
-          >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden />
-            <span className="hidden sm:inline">Ask</span>
-          </button>
+          // The button recipe is position: relative, so a wrapper places it at the box's end.
+          <span className="absolute inset-y-0 right-2 flex items-center">
+            <button
+              type="submit"
+              name="ask"
+              value="1"
+              aria-label="Ask"
+              data-tt="Ask the assistant: an answer from our public articles"
+              className={buttonClass("primary", "sm")}
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden sm:inline">Ask</span>
+            </button>
+          </span>
         )}
         {journey && <input type="hidden" name="j" value={journey} />}
       </div>
