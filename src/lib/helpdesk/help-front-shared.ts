@@ -249,6 +249,9 @@ export function parseAnswer(raw: string, given: readonly AnswerSource[]): Parsed
     // Any markup or HTML comment.
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<\/?[a-z][^>\n]*>/gi, "")
+    // Whatever the passes above leave ("<scr<script>ipt>", an unclosed "<!--"):
+    // no angle bracket survives, so nothing can re-form into markup.
+    .replace(/[<>]/g, "")
     // Bare addresses (a link may only ever be one of our sources).
     .replace(/\b(?:https?|ftp|file|javascript|data|mailto):[^\s)\]]*/gi, "")
     .replace(/\bwww\.[^\s)\]]+/gi, "")

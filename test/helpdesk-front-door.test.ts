@@ -341,7 +341,7 @@ describe("the assistant reads and cites public articles only", () => {
       content: [
         {
           type: "text",
-          text: `Change the A record first.[1] The finance page says otherwise.[7] See [the salaries page](/doc/${doc.private}) or https://evil.example/steal and www.evil.example. Also <a href="/doc/${doc.draft}">this</a>.[Doc 2]`,
+          text: `Change the A record first.[1] The finance page says otherwise.[7] See [the salaries page](/doc/${doc.private}) or https://evil.example/steal and www.evil.example. Also <a href="/doc/${doc.draft}">this</a>.[Doc 2] <scr<script>ipt>alert(1)</script> <!<!--- -->-->`,
         },
       ],
     }));
@@ -357,6 +357,7 @@ describe("the assistant reads and cites public articles only", () => {
       assert.ok(!text.includes("/doc/"), "no document address");
       assert.ok(!/evil\.example|https?:/.test(text), "no other site");
       assert.ok(!/<a\b/.test(text), "no markup");
+      assert.ok(!/[<>]/.test(text), "nested and broken markup leaves no angle bracket behind");
       assert.match(text, /\[1\].*\[2\]/, "renumbered in order");
       for (const s of r.sources) assert.match(s.href, /^\/support\/articles\/\d+-/);
     } finally {
