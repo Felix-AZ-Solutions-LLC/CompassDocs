@@ -103,6 +103,8 @@ describe("style drift guard", () => {
       "app/(portal)/support/spaces/[id]/page.tsx",
       "app/(portal)/support/search/page.tsx",
       "components/helpdesk/portal/help/HelpCentre.tsx",
+      // 1.23.0: the Help Center front door's hero (§Helpdesk: Help Center front door).
+      "components/helpdesk/portal/help/FrontDoor.tsx",
       // Sign-in surfaces (1.16.0, §Sign-in surfaces): AuthHeading is the one
       // h1 of AuthShell, for /login, its preview and the forced password
       // change, so none of those pages writes an <h1> of its own.

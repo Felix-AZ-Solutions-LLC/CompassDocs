@@ -258,7 +258,7 @@ describe("the threshold email", () => {
     assert.ok(admins.some((a) => a.userId === U.admin), "every active admin");
     assert.ok(!admins.some((a) => a.userId === U.support), "never CompassDocs support");
 
-    const row = (users: number) => ({ day: "2030-06-10", counted_at: "2030-06-10T06:00:00Z", plan: "starter", agents: 3, active_users: users, storage_bytes: 0, storage: { bytes: 0, areas: { files: 0, documents: 0, helpdesk: 0 }, notCounted: { exports: 0 } }, ai_usd: 0, ai: { desk: 0, ask: 0, write: 0, mcp: 0 }, reported_at: null, reported_counted_at: null, report_attempts: 0, report_error: "" });
+    const row = (users: number) => ({ day: "2030-06-10", counted_at: "2030-06-10T06:00:00Z", plan: "starter", agents: 3, active_users: users, storage_bytes: 0, storage: { bytes: 0, areas: { files: 0, documents: 0, helpdesk: 0 }, notCounted: { exports: 0 } }, ai_usd: 0, ai: { desk: 0, ask: 0, write: 0, mcp: 0, portal: 0 }, reported_at: null, reported_counted_at: null, report_attempts: 0, report_error: "" });
     const d10 = new Date("2030-06-10T07:00:00Z");
     const first = await usage.sendThresholdEmail(STATE, row(204), d10);
     assert.deepEqual(first.map((n) => `${n.meter}:${n.threshold}`), ["users:80"]);

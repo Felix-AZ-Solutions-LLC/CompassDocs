@@ -18,11 +18,19 @@
 // portal admits only some addresses (access "domains"), the catalog is
 // shown only to a signed-in contact the rule admits (currentPortalContact
 // re-checks it); a signed-out visitor sees the header's Sign in instead.
+//
+// 1.23.0 (the front door, design sheet Direction C): the hero (the eyebrow,
+// the heading, an optional image, the search with Ask while the assistant
+// answers, the status line), notices, Start here, Topics, the lists, the
+// tiles and Talk to us, by the sheet's empty-state rules
+// (lib/helpdesk/help-front frontDoorHome).
 
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { cleanNextPath, currentPortalContact, getPortalSettings, offeredTypes, portalBrand, portalOpen } from "@/lib/helpdesk/portal";
-import { HC_LIMITS, getHelpCentreSettings, helpCentreHome, helpCentreOpen, helpGreeting, requestTypesVisible } from "@/lib/helpdesk/help-centre";
+import { HC_LIMITS, getHelpCentreSettings, helpCentreOpen, helpGreeting, requestTypesVisible } from "@/lib/helpdesk/help-centre";
+import { contactCard, frontDoorHome, getFrontDoor, getPortalAi, liveNotices, portalAiState, statusLine } from "@/lib/helpdesk/help-front";
+import { heroImageUrl } from "@/lib/helpdesk/help-front-shared";
 import { PortalSignIn } from "@/components/helpdesk/portal/PortalSignIn";
 import { HelpCentreHome } from "@/components/helpdesk/portal/help/HelpCentre";
 
@@ -55,7 +63,16 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
   const hc = await getHelpCentreSettings();
   if (wantsHome(sp) && (await helpCentreOpen({ hc, portal: settings }))) {
     const ctx = { hc, portal: settings };
-    const [home, types, brand, contact] = await Promise.all([helpCentreHome(ctx), offeredTypes(settings), portalBrand(settings), currentPortalContact(settings)]);
+    const [home, types, brand, contact, front, ai, notices] = await Promise.all([
+      frontDoorHome(ctx),
+      offeredTypes(settings),
+      portalBrand(settings),
+      currentPortalContact(settings),
+      getFrontDoor(),
+      getPortalAi(),
+      liveNotices(),
+    ]);
+    const [status, talk, aiState] = await Promise.all([statusLine(front), contactCard(front), portalAiState({ ...ctx, ai })]);
     const canRaise = types.length > 0;
     const tiles = hc.show_tiles && requestTypesVisible(settings, contact) ? types : [];
     return (
@@ -70,6 +87,15 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
         categories={home.categories}
         total={home.total}
         canRaise={canRaise}
+        eyebrow={hc.eyebrow}
+        heroImage={heroImageUrl(hc.hero_image)}
+        assistant={aiState.on && !aiState.paused}
+        status={status}
+        notices={notices}
+        size={home.size}
+        start={home.start}
+        topics={home.topics}
+        contact={talk}
       />
     );
   }

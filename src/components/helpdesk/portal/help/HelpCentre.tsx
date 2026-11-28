@@ -11,16 +11,24 @@
 // form), Popular articles and Recently updated (side by side when both
 // show), and a card per space with its top articles (or, with Spaces off,
 // the categories as before); then "Still need help?".
+//
+// 1.23.0 (the front door, design sheet Direction C): the band becomes the
+// hero (FrontDoor Hero: the accent, an optional image under a fixed scrim,
+// the eyebrow and heading, the search with Ask, the status line), and the
+// sections follow the sheet's empty-state rules (lib/helpdesk/help-front
+// frontDoorHome): notices, Start here (cards, or with 1–15 articles one
+// list of all of them), Topics with icons and lines, Popular and Recently
+// updated without overlap, the spaces, the request tiles and Talk to us.
+// No articles at all: a max-w-3xl column whose "No articles yet" is one line.
 
 import Link from "next/link";
 import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Clock, TrendingUp } from "lucide-react";
 import { Button } from "@/components/Button";
-import { EmptyState } from "@/components/form";
 import { articleCount, categoryHref, newRequestHref, spaceHref, type HelpSuggestion } from "@/lib/helpdesk/help-centre-shared";
 import { requestTypeIcon } from "@/components/helpdesk/help/request-type-icon";
-import { HelpSearch } from "./HelpSearch";
 import { ArticleDate, ArticleLink } from "./HelpBits";
-import { PortalLogo } from "../PortalLogo";
+import type { LibrarySize, StatusLine } from "@/lib/helpdesk/help-front-shared";
+import { Hero, NoticeBanners, StartHere, TalkToUs, TopicGrid, type NoticeView, type TalkToUsProps, type TopicView } from "./FrontDoor";
 
 export interface HomeCategory {
   key: string;
@@ -54,37 +62,22 @@ export interface HelpHomeProps {
   spaces: HomeSpace[];
   /** The categories as cards: all of them with Spaces off, else those of the spaces without a card. */
   categories: HomeCategory[];
-  /** Public articles in all (0: the "No articles yet" card). */
+  /** Public articles in all (0: the "No articles yet" line). */
   total: number;
   canRaise: boolean;
-}
-
-/**
- * The header band: full width (the portal's main pads its sides; this
- * cancels them), the accent wash from `.hc-band` in globals.css
- * (rgb(var(--compass-*)), so a custom accent and every dark style follow).
- */
-function HeaderBand({ brand, greeting }: { brand: HelpHomeProps["brand"]; greeting: string }) {
-  return (
-    <section
-      aria-labelledby="hc-greeting"
-      data-help-section="band"
-      className="hc-band -mx-4 border-b border-slate-200 px-4 pb-9 pt-8 text-center sm:-mx-6 sm:px-6 sm:pb-12 sm:pt-11 print:border-b-0 print:px-0 print:pb-4 print:pt-0"
-    >
-      <div className="mx-auto flex w-full max-w-xl flex-col items-center">
-        <div className="flex max-w-full items-center gap-3">
-          <PortalLogo name={brand.name} logoUrl={brand.logoUrl} size="lg" />
-          <span className="min-w-0 truncate text-base font-semibold text-slate-800" data-testid="hc-band-name">
-            {brand.name}
-          </span>
-        </div>
-        <h1 id="hc-greeting" className="mt-4 break-words text-2xl font-bold text-slate-900 sm:text-[1.75rem]">
-          {greeting}
-        </h1>
-        <HelpSearch className="mt-5 print:hidden" />
-      </div>
-    </section>
-  );
+  /** 1.23.0, the front door: the hero's eyebrow and image (null: the accent alone). */
+  eyebrow: string;
+  heroImage: string | null;
+  /** The assistant answers now (on and not paused): Ask on the search, its card in Talk to us. */
+  assistant: boolean;
+  status: StatusLine | null;
+  notices: NoticeView[];
+  /** The library's size (help-front-shared librarySize): the layout the empty-state rules pick. */
+  size: LibrarySize;
+  /** Start here: cards (full), or every article (small). */
+  start: HelpSuggestion[];
+  topics: TopicView[];
+  contact: TalkToUsProps["contact"];
 }
 
 /** A section heading with its icon, and an optional link on the right. */
@@ -256,21 +249,28 @@ export function HelpCentreHome(p: HelpHomeProps) {
     p.popular.length > 0 && <ArticleCard key="popular" id="hc-popular" section="popular" title="Popular articles" icon={<TrendingUp className="h-4 w-4 text-compass-600" aria-hidden />} rows={p.popular} />,
     p.recent.length > 0 && <ArticleCard key="recent" id="hc-recent" section="recent" title="Recently updated" icon={<Clock className="h-4 w-4 text-compass-600" aria-hidden />} rows={p.recent} />,
   ].filter(Boolean);
+  const empty = p.size === "empty";
   return (
     <>
-      <HeaderBand brand={p.brand} greeting={p.greeting} />
-      <div className="mx-auto mt-7 flex w-full max-w-5xl flex-col gap-8 sm:mt-8">
-        {p.canRaise && p.tiles.length > 0 && <RequestTiles tiles={p.tiles} more={p.moreTiles} />}
-        {p.total === 0 ? (
-          <EmptyState icon={<BookOpen />} title="No articles yet" body="Articles appear here once they're published. Search above, or raise a request." />
+      <Hero eyebrow={p.eyebrow} heading={p.greeting} imageUrl={p.heroImage} ask={p.assistant} status={p.status} />
+      <div className={`mx-auto mt-6 flex w-full flex-col gap-8 sm:mt-7 ${empty ? "max-w-3xl" : "max-w-5xl"}`} data-library={p.size}>
+        <NoticeBanners notices={p.notices} />
+        {empty ? (
+          <p className="flex items-center gap-2 text-sm text-slate-500" data-help-section="empty">
+            <BookOpen className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+            No articles yet. Search above, or get in touch below.
+          </p>
         ) : (
           <>
+            <StartHere articles={p.start} mode={p.size === "small" ? "list" : "cards"} />
+            <TopicGrid topics={p.topics} />
             {lists.length > 0 && <div className="grid grid-cols-1 gap-6 md:grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))]">{lists}</div>}
             {p.spaces.length > 0 && <SpaceCards spaces={p.spaces} />}
-            {p.categories.length > 0 && <CategoryCards categories={p.categories} title={p.spaces.length > 0 ? "More topics" : undefined} />}
+            {p.topics.length === 0 && p.categories.length > 1 && <CategoryCards categories={p.categories} title={p.spaces.length > 0 ? "More topics" : "Topics"} />}
           </>
         )}
-        <StillNeedHelp canRaise={p.canRaise} />
+        {p.canRaise && p.tiles.length > 0 && <RequestTiles tiles={p.tiles} more={p.moreTiles} />}
+        <TalkToUs assistant={p.assistant} canRaise={p.canRaise} contact={p.contact} />
       </div>
     </>
   );

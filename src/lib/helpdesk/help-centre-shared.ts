@@ -3,6 +3,10 @@
 // (lib/helpdesk/help-centre) read one set of definitions. Safe in client
 // components.
 //
+// 1.23.0 (the front door, Direction C): the hero's eyebrow and optional
+// image, the admin's "Start here" articles and each topic's icon and line
+// join the settings (all empty by default; help-front-shared has the rest).
+//
 // What is public is NOT decided here: lib/helpdesk/help-centre
 // publicHelpArticles is the one function that answers it. This module only
 // shapes the settings the admin chooses and the words and limits the pages
@@ -50,6 +54,8 @@ export const HC_ANSWERED_AFTER_MS = 30 * 60_000;
 /** The stats window. */
 export const HC_STATS_DAYS = 30;
 
+import { FRONT_LIMITS, cleanTopicMeta, oneLine, type TopicMeta } from "./help-front-shared";
+
 export interface HelpCentreSettings {
   /** "Show a help centre". */
   enabled: boolean;
@@ -72,6 +78,14 @@ export interface HelpCentreSettings {
   show_recent: boolean;
   show_spaces: boolean;
   show_tiles: boolean;
+  /** 1.23.0: a short line over the hero's heading ("Acme support"); "" for none. */
+  eyebrow: string;
+  /** 1.23.0: the stored upload name of the hero image (lib/uploads), "" for the accent alone. Set by its own route. */
+  hero_image: string;
+  /** 1.23.0: the admin's "Start here" articles (document ids, in order). Only public ones ever show. */
+  featured: number[];
+  /** 1.23.0: each topic's (category's) lucide icon and one-line description. */
+  topics: TopicMeta[];
 }
 
 /** 1.20.37: the home's sections, in the order the home shows them. */
@@ -91,6 +105,10 @@ export const DEFAULT_HELP_CENTRE_SETTINGS: HelpCentreSettings = {
   show_recent: true,
   show_spaces: true,
   show_tiles: true,
+  eyebrow: "",
+  hero_image: "",
+  featured: [],
+  topics: [],
 };
 
 /** One line of text: control characters and runs of spaces collapse, clamped. */
@@ -159,14 +177,24 @@ export function cleanHelpCentreSettings(raw: unknown): HelpCentreSettings {
     show_recent: v.show_recent !== false,
     show_spaces: v.show_spaces !== false,
     show_tiles: v.show_tiles !== false,
+    eyebrow: oneLine(v.eyebrow, FRONT_LIMITS.eyebrow),
+    hero_image: typeof v.hero_image === "string" && /^[a-f0-9]{32}\.(png|jpg|gif|webp)$/.test(v.hero_image) ? v.hero_image : "",
+    featured: idList(v.featured, FRONT_LIMITS.featured),
+    topics: cleanTopicMeta(v.topics),
   };
+}
+
+/** 1.23.0: a topic's icon name and line ("" for none), from the settings. */
+export function topicMeta(s: Pick<HelpCentreSettings, "topics">, key: string): { icon: string; description: string } {
+  const t = s.topics.find((x) => x.key === key);
+  return { icon: t?.icon ?? "", description: t?.description ?? "" };
 }
 
 /** The space ids and folder ids the help centre settings name (chosen spaces, and the category keys in order and hidden). */
 export function helpCentreRefIds(settings: HelpCentreSettings): { spaces: number[]; categories: number[] } {
   const spaces = new Set(settings.spaces);
   const categories = new Set<number>();
-  for (const k of [...settings.order, ...settings.hidden]) (k[0] === "s" ? spaces : categories).add(Number(k.slice(1)));
+  for (const k of [...settings.order, ...settings.hidden, ...settings.topics.map((t) => t.key)]) (k[0] === "s" ? spaces : categories).add(Number(k.slice(1)));
   return { spaces: [...spaces], categories: [...categories] };
 }
 
@@ -188,10 +216,12 @@ export function pruneHelpCentreRefs(
   const dropped = settings.spaces.filter((id) => !spaces.has(id));
   const order = settings.order.filter(keepKey);
   const hidden = settings.hidden.filter(keepKey);
-  const dropped_keys = [...new Set([...settings.order, ...settings.hidden].filter((k) => !keepKey(k)))];
+  // 1.23.0: a topic's icon and line go with its folder or space.
+  const topics = settings.topics.filter((t) => keepKey(t.key));
+  const dropped_keys = [...new Set([...settings.order, ...settings.hidden, ...settings.topics.map((t) => t.key)].filter((k) => !keepKey(k)))];
   const changed = dropped.length > 0 || dropped_keys.length > 0;
   if (!changed) return { settings, dropped, dropped_keys, changed };
-  return { settings: { ...settings, spaces: settings.spaces.filter((id) => spaces.has(id)), order, hidden }, dropped, dropped_keys, changed };
+  return { settings: { ...settings, spaces: settings.spaces.filter((id) => spaces.has(id)), order, hidden, topics }, dropped, dropped_keys, changed };
 }
 
 /** A search as typed: search operators a customer did not mean dropped, quotes gone, spaces collapsed, clamped. */

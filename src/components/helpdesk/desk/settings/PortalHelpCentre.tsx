@@ -17,19 +17,30 @@
 // whatever is chosen here. The categories list is that same rule run on
 // the selection on screen (a preview POST), so it is what customers would
 // see once saved.
+//
+// 1.23.0 (the front door, design sheet Direction C): a *Set up your Help
+// Center* checklist leads while anything is left (each item links to its
+// card and disappears once done); a *Hero* card (the eyebrow, the heading,
+// the image: uploads at once, like the portal's logo); *Home page* gains
+// the "Start here" articles (chips in order, an Add select of the public
+// articles); each category row gains its topic's icon and one-line
+// description; *Last 30 days* adds "Found helpful".
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, BookOpen, Eye, EyeOff, GripVertical, Lock, Plus, X } from "lucide-react";
-import { buttonClass, iconButtonClass } from "@/components/Button";
+import { ArrowDown, ArrowUp, BookOpen, CircleCheck, Eye, EyeOff, GripVertical, ImagePlus, ListChecks, Lock, Plus, Trash2, X } from "lucide-react";
+import Link from "next/link";
+import { Button, buttonClass, iconButtonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { chipClass } from "@/components/Chip";
-import { Field, SectionEmpty, TextInput, Toggle } from "@/components/form";
+import { Field, SectionEmpty, Select, TextInput, Toggle } from "@/components/form";
 import { MenuItem, Popover } from "@/components/Popover";
 import { SaveRow } from "@/components/SaveRow";
 import { LoadingRow } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { HC_DEFAULT_GREETING, HC_LIMITS, articleCount, type HelpCentreSettings, type HelpCentreStats } from "@/lib/helpdesk/help-centre-shared";
+import { FRONT_LIMITS, TOPIC_ICON_NAMES, heroImageUrl, type SetupItem, type TopicMeta } from "@/lib/helpdesk/help-front-shared";
+import { topicIcon } from "@/components/helpdesk/portal/help/topic-icon";
 import { getJson, sendJson } from "../api";
 
 interface SpaceOption {
@@ -51,6 +62,10 @@ interface Loaded {
   categories: AdminCategory[];
   stats: HelpCentreStats;
   portal_on: boolean;
+  /** 1.23.0: the public articles the selection shows (the Start here picker). */
+  articles: { id: number; title: string; category: string }[];
+  setup: SetupItem[];
+  feedback: { yes: number; no: number };
 }
 
 const API = "/api/helpdesk/admin/portal/help-centre";
@@ -61,7 +76,9 @@ export function PortalHelpCentre() {
   const [cats, setCats] = useState<AdminCategory[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(s));
+  const [heroBusy, setHeroBusy] = useState(false);
+  const heroFile = useRef<HTMLInputElement>(null);
+  const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(s && { ...s, hero_image: "" }));
   useLeaveGuard(dirty, hasUnsavedChanges);
   const selection = s ? JSON.stringify([s.from_spaces, s.spaces, s.tagged]) : "";
   const loadedSelection = useRef("");
@@ -142,7 +159,7 @@ export function PortalHelpCentre() {
     try {
       const d = await sendJson<Loaded>(API, "PUT", { ...s, order: cats ? cats.map((c) => c.key) : s.order }, "Couldn't save the Help Center settings.");
       take(d);
-      markClean(JSON.stringify(d.settings));
+      markClean(JSON.stringify({ ...d.settings, hero_image: "" }));
       toast("ok", d.settings.enabled ? "Help Center saved. It's showing in the portal." : "Help Center saved. It's hidden from the portal.");
     } catch (e) {
       toast("error", (e as Error).message);
@@ -151,12 +168,79 @@ export function PortalHelpCentre() {
     }
   }
 
+  async function uploadHero(file: File | undefined) {
+    if (!file) return;
+    setHeroBusy(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/helpdesk/admin/portal/hero", { method: "POST", body: form });
+      const body = (await res.json().catch(() => ({}))) as { settings?: HelpCentreSettings; error?: string };
+      if (!res.ok || !body.settings) throw new Error(body.error || "Couldn't upload the image.");
+      setS((cur) => (cur ? { ...cur, hero_image: body.settings!.hero_image } : cur));
+      toast("ok", "Hero image updated.");
+    } catch (e) {
+      toast("error", (e as Error).message);
+    } finally {
+      setHeroBusy(false);
+      if (heroFile.current) heroFile.current.value = "";
+    }
+  }
+
+  async function removeHero() {
+    setHeroBusy(true);
+    try {
+      const d = await sendJson<{ settings: HelpCentreSettings }>("/api/helpdesk/admin/portal/hero", "DELETE", undefined, "Couldn't remove the image.");
+      setS((cur) => (cur ? { ...cur, hero_image: d.settings.hero_image } : cur));
+      toast("ok", "Hero image removed.");
+    } catch (e) {
+      toast("error", (e as Error).message);
+    } finally {
+      setHeroBusy(false);
+    }
+  }
+
+  function setTopic(key: string, patch: Partial<Omit<TopicMeta, "key">>) {
+    if (!s) return;
+    const cur = s.topics.find((t) => t.key === key) ?? { key, icon: "", description: "" };
+    const next = { ...cur, ...patch };
+    const rest = s.topics.filter((t) => t.key !== key);
+    set({ topics: next.icon || next.description ? [...rest, next] : rest });
+  }
+
   const visible = cats.filter((c) => !c.hidden);
+  const articleName = (id: number) => data.articles.find((a) => a.id === id);
+  const addableArticles = data.articles.filter((a) => !s.featured.includes(a.id));
+  const heroSrc = heroImageUrl(s.hero_image);
+  const votes = data.feedback.yes + data.feedback.no;
   const shownArticles = visible.reduce((n, c) => n + c.count, 0);
 
   return (
     <>
       <div className="flex flex-col gap-4">
+        {data.setup.length > 0 && (
+          <Card id="help-center-setup" className="scroll-mt-6" icon={<ListChecks />} title="Set up your Help Center" description="So the Help Center never looks empty. Each item disappears once it's done.">
+            <ul className="space-y-2" aria-label="Still to do">
+              {data.setup.map((item) => (
+                <li key={item.key} className="flex flex-wrap items-start gap-x-3 gap-y-0.5 text-sm" data-setup={item.key}>
+                  <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    {item.href.startsWith("#") ? (
+                      <a href={item.href} className="font-medium text-compass-700 hover:underline">
+                        {item.label}
+                      </a>
+                    ) : (
+                      <Link href={item.href} className="font-medium text-compass-700 hover:underline">
+                        {item.label}
+                      </Link>
+                    )}
+                    <span className="block text-slate-500">{item.help}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
         <Card>
           <Toggle
             label="Show a Help Center"
@@ -180,9 +264,75 @@ export function PortalHelpCentre() {
           />
         </Card>
 
-        <Card id="help-center-home" className="scroll-mt-6" title="Home page" description="What the Help Center's home shows under its header band. A section with nothing in it stays hidden.">
-          <Field label="Greeting" help={`The line above the search box. Leave it empty for “${HC_DEFAULT_GREETING}”`} size="lg">
-            <TextInput value={s.greeting} maxLength={HC_LIMITS.greeting} placeholder={HC_DEFAULT_GREETING} onChange={(e) => set({ greeting: e.target.value })} />
+        <Card id="help-center-hero" className="scroll-mt-6" title="Hero" description="The top of the Help Center's home: the workspace accent, with an image behind it if you add one.">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Eyebrow" help="A short line over the heading, like “Acme support”. Optional.">
+              <TextInput value={s.eyebrow} maxLength={FRONT_LIMITS.eyebrow} placeholder="Acme support" onChange={(e) => set({ eyebrow: e.target.value })} />
+            </Field>
+            <Field label="Heading" help={`The line above the search box. Leave it empty for “${HC_DEFAULT_GREETING}”`}>
+              <TextInput value={s.greeting} maxLength={HC_LIMITS.greeting} placeholder={HC_DEFAULT_GREETING} onChange={(e) => set({ greeting: e.target.value })} />
+            </Field>
+          </div>
+          <p className="mb-1 mt-4 text-sm font-medium text-slate-800">Image</p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {heroSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={heroSrc} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover ring-1 ring-slate-200" />
+            ) : (
+              <span aria-hidden className="hc-hero h-12 w-20 shrink-0 rounded-lg" />
+            )}
+            <input ref={heroFile} type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="sr-only" tabIndex={-1} onChange={(e) => uploadHero(e.target.files?.[0])} aria-hidden />
+            <Button variant="secondary" size="sm" icon={<ImagePlus />} busy={heroBusy} onClick={() => heroFile.current?.click()}>
+              {s.hero_image ? "Change image" : "Upload image"}
+            </Button>
+            {s.hero_image && (
+              <Button variant="ghost" size="sm" icon={<Trash2 />} disabled={heroBusy} onClick={removeHero}>
+                Remove image
+              </Button>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">PNG, JPEG, GIF or WebP, up to 4 MB, at least 1600 pixels wide. It sits under a dark scrim so the text stays readable, in light and dark mode.</p>
+        </Card>
+
+        <Card id="help-center-home" className="scroll-mt-6" title="Home page" description="What the Help Center's home shows under the hero. A section with nothing in it stays hidden.">
+          <Field label="Start here" help={`Up to ${FRONT_LIMITS.featured} articles, in this order. Until you choose some, the most opened and then the newest articles fill it.`}>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Start here articles">
+              {s.featured.map((id, i) => {
+                const a = articleName(id);
+                const name = a?.title ?? "An article that isn't public";
+                return (
+                  <span key={id} className={chipClass(a ? "neutral" : "warn", "md", "max-w-full pr-1 text-sm")}>
+                    <span className="text-xs text-slate-500">{i + 1}.</span>
+                    <span className="truncate">{name}</span>
+                    <button
+                      type="button"
+                      className="ml-0.5 rounded-full p-0.5 hover:bg-slate-200"
+                      aria-label={`Remove ${name} from Start here`}
+                      data-tt="Remove"
+                      onClick={() => set({ featured: s.featured.filter((x) => x !== id) })}
+                    >
+                      <X className="h-3 w-3" aria-hidden />
+                    </button>
+                  </span>
+                );
+              })}
+              {s.featured.length < FRONT_LIMITS.featured && addableArticles.length > 0 && (
+                <Select
+                  aria-label="Add an article to Start here"
+                  className="max-w-xs py-1 text-sm"
+                  value=""
+                  onChange={(e) => e.target.value && set({ featured: [...s.featured, Number(e.target.value)] })}
+                >
+                  <option value="">Add an article…</option>
+                  {addableArticles.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.title} · {a.category}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              {data.articles.length === 0 && <SectionEmpty>No public articles yet.</SectionEmpty>}
+            </div>
           </Field>
           <div className="mt-4 space-y-4">
             <Toggle
@@ -210,7 +360,7 @@ export function PortalHelpCentre() {
           </div>
         </Card>
 
-        <Card title="What's public">
+        <Card id="help-center-public" className="scroll-mt-6" title="What's public">
           <div className="space-y-2.5">
             <OptionCard
               checked={s.from_spaces}
@@ -258,25 +408,32 @@ export function PortalHelpCentre() {
         </Card>
 
         <Card
+          id="help-center-categories"
+          className="scroll-mt-6"
           title="Categories"
           description={
             cats.length
-              ? `From the spaces' folders. Drag to reorder. ${articleCount(shownArticles)} in ${visible.length === 1 ? "1 category" : `${visible.length} categories`}.`
+              ? `From the spaces' folders: the Help Center's topics. Drag to reorder, and give each an icon and a line. ${articleCount(shownArticles)} in ${visible.length === 1 ? "1 category" : `${visible.length} categories`}.`
               : "From the spaces' folders."
           }
         >
           {cats.length === 0 ? (
             <SectionEmpty>Nothing is public yet. Choose a space with published documents, or tag documents public.</SectionEmpty>
           ) : (
-            <CategoryRows cats={cats} onMove={moveCat} onToggle={toggleHidden} />
+            <CategoryRows cats={cats} topics={s.topics} onMove={moveCat} onToggle={toggleHidden} onTopic={setTopic} />
           )}
         </Card>
 
         <Card title="Last 30 days">
-          <dl className="grid gap-4 sm:grid-cols-3">
+          <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Searches" value={data.stats.searches.toLocaleString("en")} />
             <Stat label="Answered without a request" value={data.stats.answered_pct === null ? null : `${data.stats.answered_pct}%`} hint="Of the visits that searched or opened an article, the share that opened one and raised no request within 30 minutes." />
             <Stat label="Top search" value={data.stats.top_search} />
+            <Stat
+              label="Found helpful"
+              value={votes === 0 ? null : `${Math.round((data.feedback.yes / votes) * 100)}%`}
+              hint={`Of the answers to “Was this helpful?” on articles: ${data.feedback.yes} yes, ${data.feedback.no} no.`}
+            />
           </dl>
           <p className="mt-3 text-xs text-slate-500">Counted without personal data: no names, addresses or sign-ins, and typed emails and numbers are blanked.</p>
         </Card>
@@ -337,7 +494,19 @@ function AddSpace({ spaces, onAdd }: { spaces: SpaceOption[]; onAdd: (id: number
  * or from the keyboard, it opens Move up / Move down, and Alt+Arrow moves
  * straight away), the name and count, and the eye that switches it off.
  */
-function CategoryRows({ cats, onMove, onToggle }: { cats: AdminCategory[]; onMove: (key: string, by: number) => void; onToggle: (c: AdminCategory) => void }) {
+function CategoryRows({
+  cats,
+  topics,
+  onMove,
+  onToggle,
+  onTopic,
+}: {
+  cats: AdminCategory[];
+  topics: TopicMeta[];
+  onMove: (key: string, by: number) => void;
+  onToggle: (c: AdminCategory) => void;
+  onTopic: (key: string, patch: Partial<Omit<TopicMeta, "key">>) => void;
+}) {
   const [drag, setDrag] = useState<string | null>(null);
   const grips = useRef(new Map<string, HTMLButtonElement>());
   const [announce, setAnnounce] = useState("");
@@ -369,7 +538,7 @@ function CategoryRows({ cats, onMove, onToggle }: { cats: AdminCategory[]; onMov
               if (from >= 0 && from !== i) onMove(drag, i - from);
             }}
             onDragEnd={() => setDrag(null)}
-            className={`flex items-center gap-2 border-b border-slate-100 py-1.5 last:border-b-0 ${drag === c.key ? "opacity-60" : ""}`}
+            className={`flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-100 py-2 last:border-b-0 ${drag === c.key ? "opacity-60" : ""}`}
           >
             <GripMenu
               label={c.name}
@@ -393,6 +562,7 @@ function CategoryRows({ cats, onMove, onToggle }: { cats: AdminCategory[]; onMov
             >
               {c.hidden ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
             </button>
+            <TopicControls name={c.name} meta={topics.find((t) => t.key === c.key)} onChange={(patch) => onTopic(c.key, patch)} />
           </li>
         ))}
       </ol>
@@ -400,6 +570,34 @@ function CategoryRows({ cats, onMove, onToggle }: { cats: AdminCategory[]; onMov
         {announce}
       </p>
     </>
+  );
+}
+
+/** A topic's icon (a select of lucide names, its icon beside it) and one-line description, under its row. */
+function TopicControls({ name, meta, onChange }: { name: string; meta?: TopicMeta; onChange: (patch: Partial<Omit<TopicMeta, "key">>) => void }) {
+  const Icon = topicIcon(meta?.icon);
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2 pl-9">
+      <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-compass-50 text-compass-700">
+        <Icon className="h-4 w-4" />
+      </span>
+      <Select aria-label={`Icon for ${name}`} className="w-40 py-1 text-sm" value={meta?.icon ?? ""} onChange={(e) => onChange({ icon: e.target.value })}>
+        <option value="">Book (default)</option>
+        {TOPIC_ICON_NAMES.filter((n) => n !== "book-open").map((n) => (
+          <option key={n} value={n}>
+            {n.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase())}
+          </option>
+        ))}
+      </Select>
+      <TextInput
+        aria-label={`One-line description of ${name}`}
+        className="min-w-0 flex-1 py-1 text-sm"
+        maxLength={FRONT_LIMITS.topicLine}
+        placeholder="One line: what's in this topic"
+        value={meta?.description ?? ""}
+        onChange={(e) => onChange({ description: e.target.value })}
+      />
+    </div>
   );
 }
 

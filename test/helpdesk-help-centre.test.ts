@@ -574,6 +574,11 @@ describe("pure helpers", () => {
       show_recent: true,
       show_spaces: true,
       show_tiles: true,
+      // 1.23.0: the front door's own, empty by default.
+      eyebrow: "",
+      hero_image: "",
+      featured: [],
+      topics: [],
     });
   });
 

@@ -920,7 +920,7 @@ starts one in the background.
     "activeUsers": 204,
     "storageBytes": 12025908428,
     "storage": { "files": 6334000000, "documents": 3651000000, "helpdesk": 2040908428 },
-    "aiUsd": { "total": 13.1, "desk": 7.85, "ask": 2.4, "write": 2.25, "mcp": 0.6 },
+    "aiUsd": { "total": 13.1, "desk": 7.85, "ask": 2.4, "write": 2.25, "mcp": 0.6, "portal": 0 },
     "licenseMismatch": null
   }
   ```
@@ -938,7 +938,7 @@ starts one in the background.
   | `activeUsers` | integer | Distinct active people this month up to the end of `day` (month to date: the month's last day is its total). |
   | `storageBytes` | integer | What counts, in bytes. Bill the month's highest day. |
   | `storage` | object of integers | `files`, `documents` (text, versions, the Trash), `helpdesk` (ticket files and email): they add up to `storageBytes`. |
-  | `aiUsd` | object of numbers | AI at cost in US dollars this month up to the end of `day` (month to date), six decimals: `total` and by feature, `desk` (Claude in the desk), `ask` (Ask), `write` (Write and Proofread), `mcp` (AI served to MCP clients). Beyond the plan's `aiAllowanceUsd`, bill × 1.3. |
+  | `aiUsd` | object of numbers | AI at cost in US dollars this month up to the end of `day` (month to date), six decimals: `total` and by feature, `desk` (Claude in the desk), `ask` (Ask), `write` (Write and Proofread), `mcp` (AI served to MCP clients), `portal` (1.23.0: the customer portal's Help Center assistant, its answers and New request's triage). `portal` is additive: a console that doesn't know it yet ignores it, and `total` already includes it. Beyond the plan's `aiAllowanceUsd`, bill × 1.3. |
   | `licenseMismatch` | object or `null` | `{ "licenseWorkspace": "ws_7f3a9c" }` when the license in force names another workspace (design F): the console should raise it to staff. |
 
 - **Idempotency.** One report per workspace and day: the console keeps one

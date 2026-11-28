@@ -669,7 +669,8 @@ describe("routes and the home page", () => {
     const p = await home();
     assert.deepEqual(p.popular, [], "the stored switch drives the page");
     assert.deepEqual(p.spaces, []);
-    assert.ok(p.categories.length > 0, "Spaces off: the categories");
+    // 1.23.0 (the front door): the categories are the Topics, with their icons and lines.
+    assert.ok(p.topics.length > 0 || p.categories.length > 0, "Spaces off: the categories, as Topics");
     assert.equal(p.greeting, "Welcome to Acme support");
     await setSetting(hc.HD_HELP_CENTRE_SETTINGS_KEY, JSON.stringify(settings()));
   });

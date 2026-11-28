@@ -15,11 +15,18 @@
 // works without script too. A rate-limited answer shows the server's "Too
 // many searches" sentence over the last suggestions, never "No articles
 // match".
+//
+// 1.23.0 (the front door): in the hero (`hero`) the box is taller and
+// borderless on the accent, and while the assistant answers (`ask`) an Ask
+// button sits at its end: it submits the same form (the results page shows
+// the answer card above the results). Icon-only on a phone, with its
+// aria-label and data-tt.
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, Search } from "lucide-react";
+import { BookOpen, Search, Sparkles } from "lucide-react";
 import { SectionEmpty, TextInput } from "@/components/form";
+import { buttonClass } from "@/components/Button";
 import { requestTypeIcon } from "@/components/helpdesk/help/request-type-icon";
 import { journeyId, journeyStep } from "./journey";
 import type { HelpSuggestion, HelpTypeSuggestion } from "@/lib/helpdesk/help-centre-shared";
@@ -39,7 +46,23 @@ function announce(n: number): string {
   return n === 1 ? "1 suggestion. Use the arrow keys to choose it." : `${n} suggestions. Use the arrow keys to choose one.`;
 }
 
-export function HelpSearch({ initial = "", autoFocus = false, wide = false, className = "" }: { initial?: string; autoFocus?: boolean; wide?: boolean; className?: string }) {
+export function HelpSearch({
+  initial = "",
+  autoFocus = false,
+  wide = false,
+  hero = false,
+  ask = false,
+  className = "",
+}: {
+  initial?: string;
+  autoFocus?: boolean;
+  wide?: boolean;
+  /** 1.23.0: the front door's hero (taller, on the accent). */
+  hero?: boolean;
+  /** 1.23.0: the assistant answers: an Ask button at the end of the box. */
+  ask?: boolean;
+  className?: string;
+}) {
   const router = useRouter();
   const [q, setQ] = useState(initial);
   const [open, setOpen] = useState(false);
@@ -154,7 +177,7 @@ export function HelpSearch({ initial = "", autoFocus = false, wide = false, clas
           // eslint-disable-next-line jsx-a11y/no-autofocus
           autoFocus={autoFocus}
           maxLength={120}
-          placeholder="Search the Help Center"
+          placeholder={ask ? "Ask a question or search the Help Center" : "Search the Help Center"}
           aria-label="Search the Help Center"
           role="combobox"
           aria-autocomplete="list"
@@ -164,8 +187,21 @@ export function HelpSearch({ initial = "", autoFocus = false, wide = false, clas
           aria-activedescendant={hasList && active >= 0 ? optionId(active) : undefined}
           autoComplete="off"
           enterKeyHint="search"
-          className="h-12 rounded-xl pl-11 pr-4 text-base shadow-xs sm:text-[0.95rem]"
+          className={`${hero ? "h-14 border-transparent shadow-sm" : "h-12 shadow-xs"} rounded-xl pl-11 text-base sm:text-[0.95rem] ${ask ? "pr-14 sm:pr-24" : "pr-4"}`}
         />
+        {ask && (
+          <button
+            type="submit"
+            name="ask"
+            value="1"
+            aria-label="Ask"
+            data-tt="Ask the assistant: an answer from our public articles"
+            className={`${buttonClass("primary", "sm")} absolute right-2 top-1/2 -translate-y-1/2`}
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden />
+            <span className="hidden sm:inline">Ask</span>
+          </button>
+        )}
         {journey && <input type="hidden" name="j" value={journey} />}
       </div>
       <p className="sr-only" role="status" aria-live="polite">

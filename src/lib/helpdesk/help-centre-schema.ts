@@ -71,4 +71,74 @@ CREATE TABLE IF NOT EXISTS hd_hc_article_views (
   PRIMARY KEY (document_id, day)
 );
 CREATE INDEX IF NOT EXISTS idx_hd_hc_article_views_day ON hd_hc_article_views (day);
+${HD_FRONT_DOOR_SCHEMA_SQL()}`;
+
+// 1.23.0, the Help Center's front door (design sheet, Direction C). All
+// additive: new tables only, nothing an existing install's rows depend on.
+//
+//   hd_hc_article_feedback  "Was this helpful?" from visitors: two numbers
+//                   per article per day and nothing else (no contact,
+//                   account, address or journey), like the views. One
+//                   network address counts an article once in 30 minutes
+//                   (in memory, never stored). Pruned to 90 days with the
+//                   other stats.
+//   hd_portal_notices  announcements and maintenance notices on the Help
+//                   Center (Desk settings → Customer portal → Notices):
+//                   shown from starts_at (null: at once) until ends_at or
+//                   ended_at. topics are category keys whose pages show it
+//                   too. Separate from core's internal announcements (the
+//                   dashboard and email).
+//   hd_portal_notice_tickets  a notice linked to requests ("Part of …" on
+//                   Your requests); goes with the notice or the ticket.
+//   hd_portal_ai_usage  the Help Center assistant's own ledger, for its
+//                   monthly cap: one row per answer or triage, its cost
+//                   (reserved before the request, settled after) and, for an
+//                   answer, the visitor's Yes or No. No question, no answer
+//                   text, no contact, no address: vote_hash is the SHA-256
+//                   of a random token only the answering browser holds. The
+//                   plan's ledger (ai_usage, feature "portal") is written by
+//                   chatComplete as before, on the platform's key only.
+//                   Kept 13 months, like the plan's.
+function HD_FRONT_DOOR_SCHEMA_SQL(): string {
+  return `
+CREATE TABLE IF NOT EXISTS hd_hc_article_feedback (
+  document_id integer NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  day date NOT NULL DEFAULT current_date,
+  yes integer NOT NULL DEFAULT 0,
+  no integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (document_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_hd_hc_article_feedback_day ON hd_hc_article_feedback (day);
+CREATE TABLE IF NOT EXISTS hd_portal_notices (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kind text NOT NULL DEFAULT 'info',
+  title text NOT NULL,
+  body text NOT NULL DEFAULT '',
+  link text NOT NULL DEFAULT '',
+  starts_at timestamptz,
+  ends_at timestamptz,
+  ended_at timestamptz,
+  topics text[] NOT NULL DEFAULT '{}',
+  created_by integer REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_hd_portal_notices_live ON hd_portal_notices (ends_at) WHERE ended_at IS NULL;
+CREATE TABLE IF NOT EXISTS hd_portal_notice_tickets (
+  notice_id integer NOT NULL REFERENCES hd_portal_notices(id) ON DELETE CASCADE,
+  ticket_id integer NOT NULL REFERENCES hd_tickets(id) ON DELETE CASCADE,
+  PRIMARY KEY (notice_id, ticket_id)
+);
+CREATE INDEX IF NOT EXISTS idx_hd_portal_notice_tickets_ticket ON hd_portal_notice_tickets (ticket_id);
+CREATE TABLE IF NOT EXISTS hd_portal_ai_usage (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now(),
+  kind text NOT NULL DEFAULT 'answer',
+  cost_usd numeric(14,6) NOT NULL DEFAULT 0,
+  reserved boolean NOT NULL DEFAULT true,
+  helpful boolean,
+  vote_hash text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_hd_portal_ai_usage_at ON hd_portal_ai_usage (at);
 `;
+}

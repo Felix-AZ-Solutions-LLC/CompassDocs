@@ -4,43 +4,67 @@
 // (and, signed out, comes back after signing in: 1.20.37).
 // With the help centre on (1.19.4, C3) the form suggests articles from the
 // subject.
+//
+// 1.23.0 (the front door, design sheet Direction C): while the assistant
+// answers and its triage is on (Desk settings → Customer portal → AI
+// answers), the page starts from a description ("Tell us what's going on",
+// PortalTriage): the assistant suggests the type and a subject and an
+// article that might fix it, then the form opens filled in; the person can
+// always change the type. Off, paused or capped: the type picker, as
+// before. ?about=<article> (No on "Was this helpful?") starts the
+// description with the article's title and address, only for a public
+// article; ?from=answer starts from "Raise a request with this answer".
 
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { currentPortalContact, getPortalSettings, offeredTypes, portalOpen } from "@/lib/helpdesk/portal";
+import { currentPortalContact, getPortalSettings, offeredTypes, portalLinkOrigin, portalOpen } from "@/lib/helpdesk/portal";
 import { PortalNewRequest } from "@/components/helpdesk/portal/PortalNewRequest";
-import { helpCentreOpen } from "@/lib/helpdesk/help-centre";
+import { PortalTriage } from "@/components/helpdesk/portal/PortalTriage";
+import { getHelpCentreSettings, helpCentreOpen, publicHelpArticles } from "@/lib/helpdesk/help-centre";
+import { aboutArticleBody, getPortalAi, portalAiState } from "@/lib/helpdesk/help-front";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "New request" };
+
+const ID_RE = /^[1-9]\d{0,9}$/;
 
 export default async function PortalNew({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const settings = await getPortalSettings();
   if (!(await portalOpen(settings))) notFound();
   const sp = await searchParams;
-  const initial = typeof sp.type === "string" && /^[1-9]\d{0,9}$/.test(sp.type) ? Number(sp.type) : null;
+  const initial = typeof sp.type === "string" && ID_RE.test(sp.type) ? Number(sp.type) : null;
+  const about = typeof sp.about === "string" && ID_RE.test(sp.about) ? Number(sp.about) : null;
+  const fromAnswer = sp.from === "answer";
   const contact = await currentPortalContact(settings);
-  // 1.20.37: a Help Center tile's chosen type survives signing in.
-  if (!contact) redirect(`/support?next=${encodeURIComponent(initial ? `/support/new?type=${initial}` : "/support/new")}`);
-  const [types, helpCentre] = await Promise.all([offeredTypes(settings), helpCentreOpen({ portal: settings })]);
+  // 1.20.37: a Help Center tile's chosen type survives signing in (1.23.0: and the article a request is about).
+  if (!contact) redirect(`/support?next=${encodeURIComponent(initial ? `/support/new?type=${initial}` : about ? `/support/new?about=${about}` : "/support/new")}`);
+  const [types, hc, ai] = await Promise.all([offeredTypes(settings), getHelpCentreSettings(), getPortalAi()]);
+  const helpCentre = await helpCentreOpen({ hc, portal: settings });
+  let initialBody = "";
+  if (about && helpCentre) {
+    const [a] = await publicHelpArticles({ ids: [about], limit: 1 }, { hc, portal: settings });
+    if (a) initialBody = aboutArticleBody(a.title, `${(await portalLinkOrigin().catch(() => null)) ?? ""}${a.href}`);
+  }
+  const state = helpCentre && ai.enabled && ai.triage ? await portalAiState({ hc, portal: settings, ai }) : null;
+  const triage = !!state && state.on && !state.paused && initial === null && !initialBody && !fromAnswer && types.length > 1;
+  const formTypes = types.map((t) => ({ id: t.id, title: t.title, description: t.description, eta_label: t.eta_label, form: t.form }));
   return (
-    <div className="mx-auto mt-6 w-full max-w-3xl sm:mt-8">
+    <div className={`mx-auto mt-6 w-full sm:mt-8 ${triage ? "max-w-4xl" : "max-w-3xl"}`}>
       <Link href="/support/requests" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-compass-700">
         <ChevronLeft className="h-4 w-4" aria-hidden /> Your requests
       </Link>
-      <h1 className="mt-2 text-2xl font-bold text-slate-900">New request</h1>
-      <p className="mt-1 text-sm text-slate-500">Tell us what you need. We&apos;ll email you when there&apos;s a reply.</p>
+      <h1 className="mt-2 text-2xl font-bold text-slate-900">{triage ? "Tell us what's going on" : "New request"}</h1>
+      <p className="mt-1 text-sm text-slate-500">
+        {triage ? "Write it in your own words. We'll suggest the right form and fill in what we can." : "Tell us what you need. We'll email you when there's a reply."}
+      </p>
       <div className="mt-5">
         {types.length === 0 ? (
           <p className="rounded-xl border border-slate-200 bg-surface px-4 py-6 text-sm text-slate-500">There&apos;s nothing you can raise here at the moment.</p>
+        ) : triage ? (
+          <PortalTriage types={formTypes} askName={!contact.name} helpCentre={helpCentre} />
         ) : (
-          <PortalNewRequest
-            types={types.map((t) => ({ id: t.id, title: t.title, description: t.description, eta_label: t.eta_label, form: t.form }))}
-            askName={!contact.name}
-            initialType={initial}
-            helpCentre={helpCentre}
-          />
+          <PortalNewRequest types={formTypes} askName={!contact.name} initialType={initial} helpCentre={helpCentre} initialBody={initialBody} fromAnswer={fromAnswer} />
         )}
       </div>
     </div>

@@ -1,15 +1,17 @@
 // /support/requests: Your requests (Helpdesk 1.19.1, mock #13). The
 // signed-in contact's own requests, newest activity first, each a link with
 // its status chip. Not signed in: the sign-in page, coming back here.
+//
+// 1.23.0 (the front door): cards with a short timeline, a filter (Open,
+// Solved, All) and a search (PortalRequestList), and "Part of …" for a
+// request a Help Center notice is linked to.
 
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/Button";
-import { chipClass } from "@/components/Chip";
 import { currentPortalContact, getPortalSettings, listContactRequests, offeredTypes, portalOpen } from "@/lib/helpdesk/portal";
-import { PortalTime } from "@/components/helpdesk/portal/PortalTime";
-import { PortalScheduledChip } from "@/components/helpdesk/help/ScheduledChip";
+import { PortalRequestList } from "@/components/helpdesk/portal/PortalRequestList";
+import { noticesForRequests, requestStage } from "@/lib/helpdesk/help-front";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your requests" };
@@ -21,6 +23,7 @@ export default async function PortalRequests() {
   if (!contact) redirect("/support?next=/support/requests");
   const [rows, types] = await Promise.all([listContactRequests(contact.id), offeredTypes(settings)]);
   const canRaise = types.length > 0;
+  const notices = await noticesForRequests(rows.map((r) => r.number));
   return (
     <div className="mx-auto mt-6 w-full max-w-3xl sm:mt-8">
       <div className="flex flex-wrap items-center gap-3">
@@ -44,29 +47,20 @@ export default async function PortalRequests() {
           )}
         </div>
       ) : (
-        <ul className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-xs" aria-label="Your requests">
-          {rows.map((r) => (
-            <li key={r.number} className="border-b border-slate-100 last:border-b-0">
-              <Link href={`/support/requests/${r.number}`} className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-slate-50 sm:px-5">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-slate-900">{r.subject}</span>
-                  <span className="mt-0.5 block truncate text-xs text-slate-500">
-                    #{r.number}
-                    {r.request_type_title && ` · ${r.request_type_title}`}
-                    <span className="hidden sm:inline">
-                      {" "}· updated <PortalTime value={r.updated_at} />
-                    </span>
-                  </span>
-                </span>
-                {r.scheduled && r.status === "on_hold" ? (
-          <PortalScheduledChip scheduled={r.scheduled} className="min-w-0 shrink-0 max-sm:max-w-[45%]" />
-        ) : (
-          <span className={chipClass(r.tone, "md", "shrink-0")}>{r.status_label}</span>
-        )}
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <PortalRequestList
+          rows={rows.map((r) => ({
+            number: r.number,
+            subject: r.subject,
+            status: r.status,
+            status_label: r.status_label,
+            tone: r.tone,
+            request_type_title: r.request_type_title,
+            updated_at: r.updated_at,
+            scheduled: r.scheduled ?? null,
+            stage: requestStage(r.status, r.status_label === "In progress"),
+            notice: notices.get(r.number) ?? null,
+          }))}
+        />
       )}
     </div>
   );

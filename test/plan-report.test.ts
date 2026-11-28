@@ -108,13 +108,15 @@ describe("the body: counts only", () => {
     storage_bytes: 12025908428,
     storage: { bytes: 12025908428, areas: { files: 6300000000, documents: 3400000000, helpdesk: 2325908428 }, notCounted: { exports: 800000000 } },
     ai_usd: 13.1,
-    ai: { desk: 7.85, ask: 2.4, write: 1.95, mcp: 0.6 },
+    // A day counted before 1.23.0 carries no "portal": the report says 0 for it.
+    ai: { desk: 7.85, ask: 2.4, write: 1.95, mcp: 0.6 } as { desk: number; ask: number; write: number; mcp: number; portal: number },
   };
 
   test("exactly the documented fields, numbers where the contract says numbers", () => {
     const b = report.buildReport(row, { workspace: "ws_report_test", licenseId: "lic_report", mismatch: null });
     assert.deepEqual(Object.keys(b).sort(), ["activeUsers", "agents", "aiUsd", "appVersion", "countedAt", "day", "licenseId", "licenseMismatch", "plan", "schema", "storage", "storageBytes", "workspace"]);
-    assert.deepEqual(b.aiUsd, { total: 13.1, desk: 7.85, ask: 2.4, write: 1.95, mcp: 0.6 });
+    // 1.23.0: portal is additive (0 for a day counted before it existed); the console ignores what it doesn't know.
+    assert.deepEqual(b.aiUsd, { total: 13.1, desk: 7.85, ask: 2.4, write: 1.95, mcp: 0.6, portal: 0 });
     assert.deepEqual(b.storage, { files: 6300000000, documents: 3400000000, helpdesk: 2325908428 });
     assert.equal(b.schema, 1);
     assert.equal(b.day, "2032-05-20");
@@ -139,7 +141,7 @@ describe("the body: counts only", () => {
 describe("sendUsageReport: the request and every answer", () => {
   const url = new URL("https://console.example/api/cloud/usage");
   const body = report.buildReport(
-    { day: "2032-05-20", counted_at: "2032-05-20T23:59:00Z", plan: "starter", agents: 3, active_users: 204, storage_bytes: 1, storage: { bytes: 1, areas: { files: 1, documents: 0, helpdesk: 0 }, notCounted: { exports: 0 } }, ai_usd: 0, ai: { desk: 0, ask: 0, write: 0, mcp: 0 } },
+    { day: "2032-05-20", counted_at: "2032-05-20T23:59:00Z", plan: "starter", agents: 3, active_users: 204, storage_bytes: 1, storage: { bytes: 1, areas: { files: 1, documents: 0, helpdesk: 0 }, notCounted: { exports: 0 } }, ai_usd: 0, ai: { desk: 0, ask: 0, write: 0, mcp: 0, portal: 0 } },
     { workspace: "ws_report_test", licenseId: "lic_report", mismatch: null }
   );
   const once = (res: Response | (() => Promise<Response>)) =>
