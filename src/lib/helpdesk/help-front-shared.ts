@@ -245,10 +245,10 @@ export function parseAnswer(raw: string, given: readonly AnswerSource[]): Parsed
   if (!text || /\bNO_ANSWER\b/.test(text)) return null;
   // Markdown links and images keep only their text: [label](url) → label.
   text = text.replace(/!?\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, "$1");
-  // Any markup or HTML comment, until none is left ("<scr<script>ipt>" re-forms once).
+  // Any tag or HTML comment, innermost first, until none is left ("<scr<script>ipt>" re-forms once).
   for (let prev = ""; prev !== text; ) {
     prev = text;
-    text = text.replace(/<!--[\s\S]*?-->/g, "").replace(/<\/?[a-z][^>\n]*>/gi, "");
+    text = text.replace(/<[!/?a-z][^<>]*>/gi, "");
   }
   text = text
     // Whatever is left (a lone "<", an unclosed "<!--"): no angle bracket survives.
