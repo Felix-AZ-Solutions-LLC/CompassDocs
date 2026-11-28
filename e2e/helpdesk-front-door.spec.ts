@@ -59,7 +59,7 @@ async function customer(browser: Browser, base: string, theme: Theme, width = 12
 }
 
 async function noSidewaysScroll(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  expect.soft(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `no sideways scroll on ${page.url()}`).toBe(true);
 }
 
 async function shot(page: Page, name: string, theme: Theme) {

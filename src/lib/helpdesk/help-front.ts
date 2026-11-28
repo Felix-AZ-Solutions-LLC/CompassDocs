@@ -646,9 +646,10 @@ export async function settlePortalAi(id: number, outcome: { costUsd: number } | 
 }
 
 export const PORTAL_AI_LIMITS = {
-  ipPerMinute: 5,
-  ipPerHour: 30,
-  contactPerMinute: 8,
+  // An office behind one address asks too; the cap bounds the spending, these the pace.
+  ipPerMinute: 10,
+  ipPerHour: 60,
+  contactPerMinute: 10,
   contactPerHour: 60,
 } as const;
 

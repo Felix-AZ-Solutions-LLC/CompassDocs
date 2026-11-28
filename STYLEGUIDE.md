@@ -5221,7 +5221,11 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
 - **Ask.** While the assistant answers, the search carries a primary `sm`
   **Ask** (`Sparkles`) inside the box's end (`pr-24`); below `sm` it is
   icon-only with `aria-label` "Ask" and its `data-tt`. It submits the same
-  GET form.
+  GET form. The box's wrapper (and the hero) is `overflow-x: clip` with a
+  4px clip margin: a resting tooltip bubble on a control at the right edge
+  otherwise widens a phone's page (as desk panes found in 1.20.12), and
+  `clip`, unlike `hidden`, makes no scroll container, so the suggestions and
+  the focus ring still show.
 - **The status line** (`StatusPill`) sits under the search as a pill on
   `.hc-hero-pill`: a **dark** tint (slate-950 at 24%) with a white hairline,
   never a white glass (white at 14% over the accent drops white text to

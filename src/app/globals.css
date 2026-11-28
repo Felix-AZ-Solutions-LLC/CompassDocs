@@ -1711,6 +1711,9 @@ table {
  * text to 3.7:1). Paper gets none of it. */
 .hc-hero {
   position: relative;
+  /* The Ask button's resting tooltip bubble (centred, nowrap) must not widen a
+   * phone's page: clip, never a scroll container (the suggestions stay inline). */
+  overflow-x: clip;
   color: #fff;
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1080 260' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.13' stroke-width='1.5'%3E%3Cpath d='M0 200 C180 150 320 230 520 180 S860 120 1080 170'/%3E%3Cpath d='M0 170 C200 120 340 200 540 150 S880 90 1080 140'/%3E%3Cpath d='M0 140 C220 90 360 170 560 120 S900 60 1080 110'/%3E%3Cpath d='M0 110 C240 60 380 140 580 90 S920 30 1080 80'/%3E%3Cpath d='M0 80 C260 30 400 110 600 60 S940 0 1080 50'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat,

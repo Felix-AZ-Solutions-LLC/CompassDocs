@@ -157,7 +157,8 @@ export function HelpSearch({
 
   return (
     <form action="/support/search" method="get" role="search" className={`mx-auto w-full text-left ${wide ? "" : "max-w-xl"} ${className}`.replace(/\s+/g, " ").trim()}>
-      <div className="relative">
+      {/* overflow-x: clip: the Ask button's resting tooltip never widens a phone's page (TooltipPlacer slides it inside); the margin keeps the focus ring. */}
+      <div className="relative [overflow-clip-margin:0.25rem] [overflow-x:clip]">
         <Search className="pointer-events-none absolute left-4 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-slate-500" aria-hidden />
         <TextInput
           ref={input}
@@ -197,7 +198,7 @@ export function HelpSearch({
               name="ask"
               value="1"
               aria-label="Ask"
-              data-tt="Ask the assistant: an answer from our public articles"
+              data-tt="Ask the assistant"
               className={buttonClass("primary", "sm")}
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden />

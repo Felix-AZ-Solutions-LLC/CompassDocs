@@ -421,7 +421,7 @@ describe("the assistant reads and cites public articles only", () => {
       const row = (await pool().query("SELECT helpful, vote_hash FROM hd_portal_ai_usage WHERE id = $1", [ok.body.id])).rows[0];
       assert.equal(row.helpful, true);
       assert.notEqual(row.vote_hash, ok.body.token, "only the token's hash is kept");
-      // The address's limit: five a minute, then plain search.
+      // The address's limit: ten a minute, then plain search.
       const limitedIp = "198.18.0.77";
       const kinds: string[] = [];
       for (let i = 0; i < fd.PORTAL_AI_LIMITS.ipPerMinute + 1; i++) kinds.push((await call(answerRoute.POST, "/support/api/help/answer", { json: { q: `nothingmatches${i}` }, ip: limitedIp })).body.kind);
