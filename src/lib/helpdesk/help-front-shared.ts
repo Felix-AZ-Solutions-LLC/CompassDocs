@@ -243,14 +243,15 @@ export interface ParsedAnswer {
 export function parseAnswer(raw: string, given: readonly AnswerSource[]): ParsedAnswer | null {
   let text = String(raw ?? "").replace(/\r\n?/g, "\n").trim();
   if (!text || /\bNO_ANSWER\b/.test(text)) return null;
+  // Markdown links and images keep only their text: [label](url) → label.
+  text = text.replace(/!?\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, "$1");
+  // Any markup or HTML comment, until none is left ("<scr<script>ipt>" re-forms once).
+  for (let prev = ""; prev !== text; ) {
+    prev = text;
+    text = text.replace(/<!--[\s\S]*?-->/g, "").replace(/<\/?[a-z][^>\n]*>/gi, "");
+  }
   text = text
-    // Markdown links and images keep only their text: [label](url) → label.
-    .replace(/!?\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, "$1")
-    // Any markup or HTML comment.
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<\/?[a-z][^>\n]*>/gi, "")
-    // Whatever the passes above leave ("<scr<script>ipt>", an unclosed "<!--"):
-    // no angle bracket survives, so nothing can re-form into markup.
+    // Whatever is left (a lone "<", an unclosed "<!--"): no angle bracket survives.
     .replace(/[<>]/g, "")
     // Bare addresses (a link may only ever be one of our sources).
     .replace(/\b(?:https?|ftp|file|javascript|data|mailto):[^\s)\]]*/gi, "")
