@@ -185,8 +185,9 @@ test.describe("Help Center front door (licensed)", () => {
     await page.getByLabel("Title").fill(`Scheduled maintenance ${W}`);
     await page.getByLabel("Text (optional)").fill("Servers restart for updates.");
     await page.getByRole("button", { name: "Add notice" }).click();
-    await expect(page.getByText(`Scheduled maintenance ${W}`)).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator("[data-notice-row]").filter({ hasText: W }).getByText("Showing")).toBeVisible();
+    const row = page.locator("[data-notice-row]").filter({ hasText: W });
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await expect(row.getByText("Showing", { exact: true })).toBeVisible();
 
     for (const theme of THEMES) {
       // The portal takes the workspace's default dark style, whoever looks (lib/dark-style).
@@ -210,8 +211,9 @@ test.describe("Help Center front door (licensed)", () => {
         await expect(start.getByText(`Secret domain draft ${W}`)).toHaveCount(0);
         await expect(cust.locator('[data-help-section="topics"]')).toContainText("Install, upgrade and move.");
         const talk = cust.locator('[data-help-section="talk"]');
-        await expect(talk.getByText("support@example.com")).toBeVisible();
-        await expect(talk.getByRole("link", { name: "(602) 555-0148" })).toHaveAttribute("href", "tel:6025550148");
+        // Cards from sm, rows on a phone: whichever shows.
+        await expect(talk.getByText("support@example.com").filter({ visible: true }).first()).toBeVisible();
+        await expect(talk.getByRole("link", { name: "(602) 555-0148" }).filter({ visible: true }).first()).toHaveAttribute("href", "tel:6025550148");
         if (theme.style) expect(await cust.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe("dark");
         await noSidewaysScroll(cust);
         await shot(cust, "home", theme);
@@ -271,7 +273,7 @@ test.describe("Help Center front door (licensed)", () => {
         await signed.page.goto("/support/new");
         if (FAKE) {
           await expect(signed.page.getByRole("heading", { level: 1, name: "Tell us what's going on" })).toBeVisible({ timeout: 60_000 });
-          await signed.page.getByLabel("What's going on?").fill(`Our hosting problem: the site is down after the domain move ${W}`);
+          await signed.page.getByLabel("What's going on?").fill("Our hosting problem: the site is down after the domain move");
           await shot(signed.page, "new-request-start", theme);
           await signed.page.getByRole("button", { name: "Continue" }).click();
           const row = signed.page.getByTestId("request-type-row");
@@ -295,7 +297,7 @@ test.describe("Help Center front door (licensed)", () => {
     // The notice ends: gone from the home.
     await page.goto("/desk/settings/portal/notices");
     await page.locator("[data-notice-row]").filter({ hasText: W }).getByRole("button", { name: "End now" }).click();
-    await expect(page.locator("[data-notice-row]").filter({ hasText: W }).getByText("Ended")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("[data-notice-row]").filter({ hasText: W }).getByText("Ended", { exact: true })).toBeVisible({ timeout: 30_000 });
     const after = await customer(browser, base, THEMES[0]);
     await after.page.goto("/support");
     await expect(after.page.locator('[data-help-section="band"]')).toBeVisible({ timeout: 60_000 });

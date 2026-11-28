@@ -296,7 +296,8 @@ export interface TalkToUsProps {
 
 /** "Talk to us": nothing when there is nothing to offer. */
 export function TalkToUs({ assistant, canRaise, contact, compact = false }: TalkToUsProps) {
-  const items: { key: string; icon: typeof Mail; title: React.ReactNode; body: React.ReactNode; action?: React.ReactNode; href?: string }[] = [];
+  // `line`: the body as plain words, for a row that is itself a link (a link never holds another).
+  const items: { key: string; icon: typeof Mail; title: React.ReactNode; body: React.ReactNode; line?: string; action?: React.ReactNode; href?: string }[] = [];
   if (assistant) {
     items.push({
       key: "assistant",
@@ -326,6 +327,7 @@ export function TalkToUs({ assistant, canRaise, contact, compact = false }: Talk
           {contact.reply_time || (canRaise && !contact.email ? "We'll get back to you by email." : "")}
         </>
       ),
+      line: [contact.email && `Or email ${contact.email}.`, contact.reply_time].filter(Boolean).join(" ") || undefined,
       href: canRaise ? "/support/new" : undefined,
       action: canRaise ? "New request" : undefined,
     });
@@ -404,7 +406,7 @@ export function TalkToUs({ assistant, canRaise, contact, compact = false }: Talk
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-slate-900">{it.title}</span>
-                <span className="mt-0.5 block text-xs text-slate-500">{it.body}</span>
+                <span className="mt-0.5 block text-xs text-slate-500">{it.href ? (it.line ?? it.body) : it.body}</span>
               </span>
               {it.href && <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />}
             </>
