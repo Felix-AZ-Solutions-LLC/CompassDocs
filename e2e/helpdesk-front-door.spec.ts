@@ -202,6 +202,9 @@ test.describe("Help Center front door (licensed)", () => {
     await tab.goto(`/support/signin?token=${token}`);
     await tab.getByRole("button", { name: "Continue" }).click();
     await tab.waitForURL(/\/support\/new\?from=answer/, { timeout: 60_000 });
+    // Two types are offered: the picker first, saying the answer was kept; the description waits under it.
+    await expect(tab.getByTestId("draft-kept")).toBeVisible({ timeout: 30_000 });
+    await tab.getByRole("radio", { name: new RegExp(`Website change ${W}`) }).check();
     await expect(tab.locator('[data-field="body"] textarea')).toHaveValue(/The Help Center's assistant suggested/, { timeout: 30_000 });
     await expect(tab.locator('[data-field="body"] textarea')).toHaveValue(/\[1\] .+: \/support\/articles\//);
     await tab.close();

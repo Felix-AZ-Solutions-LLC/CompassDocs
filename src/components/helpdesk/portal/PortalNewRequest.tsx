@@ -79,12 +79,15 @@ export function PortalNewRequest({
   const [picking, setPicking] = useState(!(suggested && typeId !== null));
   const [subjectSuggested, setSubjectSuggested] = useState(suggested && !!initialSubject);
 
+  // A draft was waiting (the answer, or what was typed before signing in): say so while the type is still to choose.
+  const [drafted, setDrafted] = useState(false);
   useEffect(() => {
     if (!fromAnswer) return;
     const d = takeRequestDraft();
     if (!d) return;
     if (d.subject) setSubject((cur) => cur || d.subject);
     if (d.body) setBody((cur) => cur || d.body);
+    setDrafted(!!(d.subject || d.body));
   }, [fromAnswer]);
   const [name, setName] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -181,6 +184,11 @@ export function PortalNewRequest({
       ) : (
       <fieldset data-field="type">
         <legend className="mb-2 text-sm font-semibold text-slate-800">What is it about?</legend>
+        {drafted && !type && (
+          <p className="-mt-1 mb-2 text-sm text-slate-500" role="status" data-testid="draft-kept">
+            Choose what it&apos;s about. We kept what you wrote.
+          </p>
+        )}
         <div className="grid gap-2 sm:grid-cols-2">
           {types.map((t) => {
             const on = t.id === typeId;
