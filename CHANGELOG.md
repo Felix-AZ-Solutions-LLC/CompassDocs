@@ -53,13 +53,22 @@ change.
   concurrent questions can't pass it), within the plan's AI allowance on a
   cloud plan; spending is recorded in the AI ledger as the new feature
   `portal` (on the platform's key only, as in 1.22.0) and honours the
-  plan's pause. Rate-limited per network address and per contact. Off,
-  paused or capped, the Help Center is plain search and says nothing.
+  plan's pause; the cap is held within the plan's allowance as it is at the
+  time of each question, so a plan moved down lowers it at once.
+  Rate-limited per network address and per contact. Off, paused or capped,
+  or with no public article at all, the Help Center is plain search and says
+  nothing. The card asks only after a search submitted on the page: a
+  `/support/search?q=` link pre-fills the box and runs plain search, and
+  the card offers "Ask the assistant". An email address, phone number or
+  bare domain in an answer stays only when the article it cites says
+  exactly that.
 - **New request from free text.** While the assistant answers, New request
   starts with "Tell us what's going on": the assistant suggests the request
   type and a subject and an article that might fix it, then the form opens
-  filled in, the type as one row with Change. Without AI, or paused, the
-  type picker as before.
+  filled in, the type as one row with Change and the person's words as the
+  first field; "This might fix it" comes first on a phone. Without AI, or
+  paused, the type picker as before; "Choose the type yourself" keeps what
+  was typed.
 - **The article page**: a fuller breadcrumb, the topic's other articles in
   a side nav, "On this page" (DocToc: a card on narrow screens, a sticky
   rail from lg), the topic's notices, "Was this helpful?" (counts only, no
@@ -67,20 +76,34 @@ change.
   linked), related articles (document relations through the public rule,
   else the same topic) and Talk to us. Prints as the article alone.
 - **Your requests**: cards with a three-step timeline, a filter (Open,
-  Solved, All) and a search by subject or number.
-- **A setup checklist** on Help Center settings (Add folders, Describe your
-  spaces, Upload a logo, Describe 2 request types, Choose Start here
-  articles, Add contact details): each item links to its card and
-  disappears once done. "Found helpful" joins Last 30 days.
+  Solved, All) and a search by subject or number. A request joined into
+  another says "Continues in #N" instead of a timeline and is never
+  counted as solved.
+- **A setup checklist** on Help Center settings (Add folders, Describe
+  each space by name, Upload a logo, Describe the request types, Choose
+  Start here articles, Add contact details): each item links to the place
+  that does it (a space's own settings: `/admin/spaces?edit=<id>` opens
+  it) and disappears once done. "Found helpful" joins Last 30 days.
+- **A request draft survives signing in.** "Raise a request with this
+  answer", and what someone typed when their session ran out, wait in the
+  browser for 30 minutes, so the emailed sign-in link's new tab opens the
+  form filled in (`?from=answer` / `?from=draft` are kept through sign-in).
 - **Search with no match** suggests the three biggest topics and New
   request.
 
 ### Changed
 - The home follows the sheet's empty-state rules: with 1–15 public
   articles, one Start here list of every article instead of near-empty
-  cards; never one card in a three-column grid; Popular and Recently
-  updated never repeat Start here or each other; no articles at all is one
-  line in a narrow column with the tiles, contact and status around it.
+  cards; with Start here and Topics both showing, the home stops there
+  (Popular, Recently updated and the space cards fill in otherwise); topic
+  tiles are one line (rows on a phone); never one card in a three-column
+  grid, nor one alone on a last row; Popular and Recently updated never
+  repeat Start here or each other; the request tiles show only while there
+  are no articles, in a narrow column with contact and status around them.
+- Contact & status names a field it can't keep (an email, phone or address
+  that doesn't parse) instead of emptying it; the AI cap can't be saved
+  blank; Notices names the time zone and warns when "Show until" has
+  passed.
 - The usage report's `aiUsd` gains `portal` (additive: the console ignores
   a field it doesn't know yet).
 

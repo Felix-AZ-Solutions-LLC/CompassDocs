@@ -17,9 +17,10 @@
 // the eyebrow and heading, the search with Ask, the status line), and the
 // sections follow the sheet's empty-state rules (lib/helpdesk/help-front
 // frontDoorHome): notices, Start here (cards, or with 1–15 articles one
-// list of all of them), Topics with icons and lines, Popular and Recently
-// updated without overlap, the spaces, the request tiles and Talk to us.
-// No articles at all: a max-w-3xl column whose "No articles yet" is one line.
+// list of all of them), Topics as one-line tiles, and Talk to us. Popular,
+// Recently updated and the space cards only when Start here and Topics don't
+// both show (the page stays short). No articles at all: a max-w-3xl column
+// whose "No articles yet" is one line, the request tiles, and Talk to us.
 
 import Link from "next/link";
 import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Clock, TrendingUp } from "lucide-react";
@@ -75,7 +76,7 @@ export interface HelpHomeProps {
   /** The library's size (help-front-shared librarySize): the layout the empty-state rules pick. */
   size: LibrarySize;
   /** Start here: cards (full), or every article (small). */
-  start: HelpSuggestion[];
+  start: (HelpSuggestion & { minutes?: number })[];
   topics: TopicView[];
   contact: TalkToUsProps["contact"];
 }
@@ -110,7 +111,7 @@ function RequestTiles({ tiles, more }: { tiles: HomeTile[]; more: boolean }) {
       >
         What do you need?
       </SectionTitle>
-      <ul className="grid grid-cols-1 gap-2 min-[30rem]:grid-cols-2 min-[30rem]:gap-3 lg:grid-cols-4">
+      <ul className={cardGridClass(tiles.length, 4)}>
         {tiles.map((t) => {
           const Icon = requestTypeIcon(t.icon);
           return (
@@ -271,7 +272,8 @@ export function HelpCentreHome(p: HelpHomeProps) {
             {p.topics.length === 0 && p.categories.length > 1 && <CategoryCards categories={p.categories} title={p.spaces.length > 0 ? "More topics" : "Topics"} />}
           </>
         )}
-        {p.canRaise && p.tiles.length > 0 && <RequestTiles tiles={p.tiles} more={p.moreTiles} />}
+        {/* The tiles only while there is nothing to read: with articles, Talk to us → Raise a request starts one. */}
+        {empty && p.canRaise && p.tiles.length > 0 && <RequestTiles tiles={p.tiles} more={p.moreTiles} />}
         <TalkToUs assistant={p.assistant} canRaise={p.canRaise} contact={p.contact} />
       </div>
     </>

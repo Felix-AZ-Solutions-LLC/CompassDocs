@@ -25,10 +25,11 @@ import { LoadingRow } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { FRONT_LIMITS, PORTAL_AI_CAP_BOUNDS, PORTAL_AI_DEFAULT_DISCLAIMER, type PortalAiSettings } from "@/lib/helpdesk/help-front-shared";
-import { getJson, sendJson } from "../api";
+import { ApiError, getJson, sendJson } from "../api";
 
 interface Loaded {
   settings: PortalAiSettings;
+  /** capUsd: the cap that applies now (the saved one held within the plan allowance). */
   state: { on: boolean; paused: boolean; spentUsd: number; capUsd: number };
   month: { usd: number; answers: number; yes: number; no: number };
   provider: boolean;
@@ -42,6 +43,8 @@ export function PortalAi() {
   const [data, setData] = useState<Loaded | null>(null);
   const [s, setS] = useState<PortalAiSettings | null>(null);
   const [cap, setCap] = useState("");
+  // A cleared or refused cap: said beside the box; the saved cap stays until a valid one is saved.
+  const [capErr, setCapErr] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(s) + cap);
@@ -68,22 +71,32 @@ export function PortalAi() {
   };
 
   async function save() {
-    if (!s) return;
+    if (!s || !data) return;
+    const n = cap.trim() === "" ? NaN : Number(cap);
+    if (!Number.isFinite(n) || n < 0) {
+      setCapErr(`Enter a monthly cap in US dollars. Until you do, the saved cap (${usd(data.settings.cap_usd)}) stays.`);
+      return;
+    }
     setBusy(true);
     try {
-      const d = await sendJson<Loaded>(API, "PUT", { ...s, cap_usd: cap }, "Couldn't save the assistant's settings.");
+      const d = await sendJson<Loaded>(API, "PUT", { ...s, cap_usd: n }, "Couldn't save the assistant's settings.");
+      setCapErr("");
       take(d);
       markClean(JSON.stringify(d.settings) + String(d.settings.cap_usd));
       toast("ok", d.settings.enabled ? "Saved. The Help Center answers questions with AI." : "Saved. The Help Center's assistant is off.");
     } catch (e) {
-      toast("error", (e as Error).message);
+      const msg = (e as Error).message;
+      if (e instanceof ApiError && (e.fields?.cap_usd || /cap/i.test(msg))) setCapErr(e.fields?.cap_usd ?? msg);
+      else toast("error", msg);
     } finally {
       setBusy(false);
     }
   }
 
   const spent = data.month.usd;
-  const capNow = data.settings.cap_usd;
+  // The cap that applies now: the saved one, held within the plan's allowance as it is today.
+  const capNow = data.state.on ? data.state.capUsd : data.settings.cap_usd;
+  const held = data.state.on && data.state.capUsd < data.settings.cap_usd;
   const pct = capNow > 0 ? Math.min(100, Math.round((spent / capNow) * 100)) : 0;
   const votes = data.month.yes + data.month.no;
 
@@ -109,6 +122,7 @@ export function PortalAi() {
                   ? `When the month's answers reach it, the Help Center goes back to plain search until the 1st. It counts toward your plan's ${usd(data.plan.allowance_usd)} AI allowance and can't be more.`
                   : "When the month's answers reach it, the Help Center goes back to plain search until the 1st."
               }
+              error={capErr || undefined}
             >
               <TextInput
                 type="number"
@@ -117,8 +131,10 @@ export function PortalAi() {
                 max={data.plan.allowance_usd ?? PORTAL_AI_CAP_BOUNDS.max}
                 step="0.5"
                 value={cap}
+                required
                 onChange={(e) => {
                   markDirty();
+                  setCapErr("");
                   setCap(e.target.value);
                 }}
               />
@@ -147,6 +163,7 @@ export function PortalAi() {
             <span className="text-slate-500">Spent of the cap</span>
             <span className="font-semibold text-slate-900" data-testid="portal-ai-spent">
               {usd(spent)} of {usd(capNow)}
+              {held && <span className="font-normal text-slate-500"> (your plan&apos;s allowance, below the saved {usd(data.settings.cap_usd)})</span>}
               {data.state.paused && data.state.on && <span className="font-normal text-slate-500"> · paused until the 1st</span>}
             </span>
           </div>

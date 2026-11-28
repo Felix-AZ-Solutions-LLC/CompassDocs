@@ -14,7 +14,11 @@
 // picker: the person can always pick another), a subject and a description
 // (from New request's free text, an article's "No, raise a request about
 // this article", or "Raise a request with this answer", whose draft waits
-// in this tab's sessionStorage).
+// in localStorage for 30 minutes, help/draft, so it survives the sign-in
+// link's new tab). A session that ran out on Send keeps the subject and
+// description the same way. From triage, the person's own words are the
+// first field, and the article suggestions under the subject stay away
+// while "This might fix it" shows one.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Send } from "lucide-react";
@@ -25,7 +29,7 @@ import { portalFetch } from "./client";
 import { PortalAttachButton, PortalFileChips } from "./PortalFiles";
 import { RequestSuggestions } from "./help/RequestSuggestions";
 import { endJourney, journeyId } from "./help/journey";
-import { ANSWER_DRAFT_KEY } from "./help/FrontDoorClient";
+import { saveRequestDraft, signInAgainHref, takeRequestDraft } from "./help/draft";
 
 export interface PortalTypeForForm {
   id: number;
@@ -46,6 +50,8 @@ export function PortalNewRequest({
   initialBody = "",
   suggested = false,
   fromAnswer = false,
+  bodyFirst = false,
+  suggestions = true,
 }: {
   types: PortalTypeForForm[];
   askName: boolean;
@@ -57,8 +63,12 @@ export function PortalNewRequest({
   initialBody?: string;
   /** 1.23.0: the assistant chose the type: one row with Change, and "Suggested" by the subject. */
   suggested?: boolean;
-  /** 1.23.0: start from "Raise a request with this answer"'s draft (this tab's sessionStorage). */
+  /** 1.23.0: start from a waiting draft ("Raise a request with this answer", or a session that ran out). */
   fromAnswer?: boolean;
+  /** 1.23.0: the person's own words lead the form (from triage). */
+  bodyFirst?: boolean;
+  /** 1.23.0: suggest articles under the subject (off while triage shows "This might fix it"). */
+  suggestions?: boolean;
 }) {
   const [typeId, setTypeId] = useState<number | null>(initialType && types.some((t) => t.id === initialType) ? initialType : types.length === 1 ? types[0].id : null);
   const type = useMemo(() => types.find((t) => t.id === typeId) ?? null, [types, typeId]);
@@ -71,16 +81,10 @@ export function PortalNewRequest({
 
   useEffect(() => {
     if (!fromAnswer) return;
-    try {
-      const raw = sessionStorage.getItem(ANSWER_DRAFT_KEY);
-      if (!raw) return;
-      sessionStorage.removeItem(ANSWER_DRAFT_KEY);
-      const d = JSON.parse(raw) as { subject?: unknown; body?: unknown };
-      if (typeof d.subject === "string") setSubject((cur) => cur || d.subject!.toString().slice(0, 300));
-      if (typeof d.body === "string") setBody((cur) => cur || d.body!.toString().slice(0, 20000));
-    } catch {
-      /* no draft: an empty form */
-    }
+    const d = takeRequestDraft();
+    if (!d) return;
+    if (d.subject) setSubject((cur) => cur || d.subject);
+    if (d.body) setBody((cur) => cur || d.body);
   }, [fromAnswer]);
   const [name, setName] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -143,11 +147,23 @@ export function PortalNewRequest({
       return;
     }
     setBusy(false);
-    if (r.status === 401) window.location.assign("/support?next=/support/new");
+    if (r.status === 401) {
+      // Signed out meanwhile: what was written waits for the form after signing in again.
+      saveRequestDraft({ subject, body });
+      window.location.assign(signInAgainHref());
+      return;
+    }
     setFormError(r.error);
   }
 
   const set = (k: string, v: string | boolean) => setAnswers((a) => ({ ...a, [k]: v }));
+  const bodyField = (
+    <div data-field="body">
+      <Field label={bodyFirst ? "What's going on" : needsBody ? "Describe what you need" : "Anything else? (optional)"} error={errors.body}>
+        <Textarea rows={5} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} className="text-base sm:text-sm" />
+      </Field>
+    </div>
+  );
 
   return (
     <form ref={formRef} onSubmit={send} noValidate className="space-y-5">
@@ -200,6 +216,7 @@ export function PortalNewRequest({
               <TextInput autoComplete="name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
             </Field>
           )}
+          {bodyFirst && bodyField}
           <Field label="Subject (optional)" help={subjectSuggested ? "Suggested from what you wrote. Change it if you like." : undefined}>
             <TextInput
               value={subject}
@@ -211,17 +228,13 @@ export function PortalNewRequest({
               }}
             />
           </Field>
-          {helpCentre && <RequestSuggestions text={subject} />}
+          {helpCentre && suggestions && <RequestSuggestions text={subject} />}
           {type.form.map((f) => (
             <div key={f.key} data-field={f.key}>
               <FormFieldInput field={f} value={answers[f.key]} error={errors[f.key]} onChange={(v) => set(f.key, v)} />
             </div>
           ))}
-          <div data-field="body">
-            <Field label={needsBody ? "Describe what you need" : "Anything else? (optional)"} error={errors.body}>
-              <Textarea rows={5} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} className="text-base sm:text-sm" />
-            </Field>
-          </div>
+          {!bodyFirst && bodyField}
           <PortalFileChips files={files} onChange={setFiles} />
           <FormError>{formError}</FormError>
           <div className="flex items-center gap-2 border-t border-slate-100 pt-3">

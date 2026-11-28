@@ -89,7 +89,8 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
         canRaise={canRaise}
         eyebrow={hc.eyebrow}
         heroImage={heroImageUrl(hc.hero_image)}
-        assistant={aiState.on && !aiState.paused}
+        // No public article: nothing to answer from, so neither Ask nor its card.
+        assistant={aiState.on && !aiState.paused && home.total > 0}
         status={status}
         notices={notices}
         size={home.size}

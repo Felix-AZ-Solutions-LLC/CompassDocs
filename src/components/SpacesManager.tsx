@@ -35,6 +35,7 @@ export function SpacesManager({
   initialEditorsEditAll,
   initialCategories,
   policyInherit,
+  initialEditing = null,
 }: {
   initial: SpaceRow[];
   groups: GroupOption[];
@@ -47,6 +48,8 @@ export function SpacesManager({
   initialCategories: Record<number, CategoryOption[]>;
   /** The workspace layer of the policy deadline cascade over the built-ins (E1): the "Inherit (14)" placeholders. */
   policyInherit: PolicyDefaults;
+  /** 1.23.0: a space whose form opens on arrival (/admin/spaces?edit=<id>). */
+  initialEditing?: number | null;
 }) {
   const router = useRouter();
   const [spaces, setSpaces] = useState<SpaceRow[]>(initial);
@@ -55,7 +58,7 @@ export function SpacesManager({
   const [editorGrants, setEditorGrants] = useState<EditorGrants>(initialEditorGrants);
   const [editAll, setEditAll] = useState(initialEditorsEditAll);
   const [togglingEditAll, setTogglingEditAll] = useState(false);
-  const [editing, setEditing] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(initialEditing);
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
   const { run, isBusy } = useAction();

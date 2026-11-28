@@ -57,7 +57,8 @@ export default async function PortalRequests() {
             request_type_title: r.request_type_title,
             updated_at: r.updated_at,
             scheduled: r.scheduled ?? null,
-            stage: requestStage(r.status, r.status_label === "In progress"),
+            stage: requestStage(r.status, r.status_label === "In progress", r.joined_into),
+            joined_into: r.joined_into,
             notice: notices.get(r.number) ?? null,
           }))}
         />

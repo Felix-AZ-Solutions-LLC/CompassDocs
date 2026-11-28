@@ -10,38 +10,46 @@
 //   StatusPill     the state in words with a dot and an icon (never a color
 //                  alone), "checked 1 min ago" when read from a status page,
 //                  linking to the status page.
-//   NoticeBanners  live announcements and maintenance (notice-info, a
-//                  maintenance or incident one notice-warn).
+//   NoticeBanners  live notices: an announcement or maintenance is
+//                  notice-info with a megaphone; only an incident is
+//                  notice-warn (TriangleAlert).
 //   StartHere      cards (full library) or one list of every article with its
-//                  summary (1–15 articles).
-//   TopicGrid      the categories with their lucide icon and line.
+//                  summary (1–15 articles), each with "N min read".
+//   TopicGrid      the categories as compact one-line tiles (icon and name);
+//                  on a phone, rows (icon, name, chevron).
 //   TalkToUs       the assistant (only while it answers), a request (and the
 //                  email), the phone with "Open now".
-//   CardGrid       the grid that never puts one card in three columns.
+//   cardGridClass  the grid that never puts one card in three columns, nor
+//                  one card alone on a last row (it spans the row instead).
 
 import Link from "next/link";
-import { ArrowRight, BookOpen, ChevronRight, CircleCheck, CircleX, Mail, Megaphone, Phone, Sparkles, TriangleAlert, Wrench } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronRight, CircleCheck, CircleX, Clock, Mail, Megaphone, Phone, Sparkles, TriangleAlert, Wrench } from "lucide-react";
 import { chipClass } from "@/components/Chip";
-import { articleCount, categoryHref, type HelpSuggestion } from "@/lib/helpdesk/help-centre-shared";
+import { categoryHref, type HelpSuggestion } from "@/lib/helpdesk/help-centre-shared";
 import { gridColumns, type StatusLine, type StatusState } from "@/lib/helpdesk/help-front-shared";
 import { HelpSearch } from "./HelpSearch";
 import { ArticleLink } from "./HelpBits";
 import { topicIcon } from "./topic-icon";
 import { CheckedAgo } from "./FrontDoorClient";
 
-/** Grid classes for `n` cards, at most `max` across: one card takes the row, two take half each. */
+/**
+ * Grid classes for `n` cards, at most `max` across: one card takes the row,
+ * two take half each. gridColumns already drops a column when that leaves no
+ * card alone; at the breakpoints it can't choose (two across on a tablet, or
+ * a count no column number divides well) a last card alone spans the row.
+ */
 const COLS: Record<number, string> = {
   1: "grid-cols-1",
   2: "grid-cols-1 sm:grid-cols-2",
-  3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
-  4: "grid-cols-1 min-[30rem]:grid-cols-2 lg:grid-cols-4",
+  3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:max-lg:[&>*:last-child:nth-child(odd)]:col-span-2 lg:[&>*:last-child:nth-child(3n+1)]:col-span-3",
+  4: "grid-cols-1 min-[30rem]:grid-cols-2 lg:grid-cols-4 min-[30rem]:max-lg:[&>*:last-child:nth-child(odd)]:col-span-2 lg:[&>*:last-child:nth-child(4n+1)]:col-span-4",
 };
-/** Topics: two across from the smallest phone (they are short), then as COLS. */
+/** Topic tiles from sm (a phone shows rows): one line each, so up to four across. */
 const TOPIC_COLS: Record<number, string> = {
-  1: "grid-cols-1",
-  2: "grid-cols-2",
-  3: "grid-cols-2 sm:grid-cols-3",
-  4: "grid-cols-2 lg:grid-cols-4",
+  1: "sm:grid-cols-1",
+  2: "sm:grid-cols-2",
+  3: "sm:grid-cols-3",
+  4: "sm:grid-cols-3 lg:grid-cols-4 sm:max-lg:[&>*:last-child:nth-child(3n+1)]:col-span-3 lg:[&>*:last-child:nth-child(4n+1)]:col-span-4",
 };
 export function cardGridClass(n: number, max = 3): string {
   return `grid gap-3.5 ${COLS[gridColumns(n, max)]}`;
@@ -156,19 +164,22 @@ export function NoticeBanners({ notices, className = "" }: { notices: NoticeView
   return (
     <div className={`flex flex-col gap-2.5 ${className}`.trim()} data-help-section="notices">
       {notices.map((n) => {
-        const Icon = n.kind === "maintenance" ? Wrench : n.kind === "incident" ? TriangleAlert : Megaphone;
+        // Maintenance is planned news (info, the megaphone); only an incident warns.
+        const warn = n.kind === "incident";
+        const Icon = warn ? TriangleAlert : Megaphone;
         const kindWord = n.kind === "maintenance" ? "Maintenance" : n.kind === "incident" ? "Incident" : "Announcement";
         return (
           <section
             key={n.id}
             aria-label={`${kindWord}: ${n.title}`}
-            className={`${n.kind === "info" ? "notice-info" : "notice-warn"} flex items-start gap-3 rounded-xl border px-4 py-3 text-sm`}
+            className={`${warn ? "notice-warn" : "notice-info"} flex items-start gap-3 rounded-xl border px-4 py-3 text-sm`}
             data-notice={n.id}
+            data-kind={n.kind}
           >
-            <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${n.kind === "info" ? "text-compass-600" : ""}`} aria-hidden />
+            <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${warn ? "" : "text-compass-600"}`} aria-hidden />
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-slate-900">
-                <span className="sr-only">{kindWord}: </span>
+                {n.kind === "maintenance" ? <span className="font-medium text-slate-600">Maintenance · </span> : <span className="sr-only">{kindWord}: </span>}
                 {n.title}
               </p>
               {n.body && <p className="mt-0.5 whitespace-pre-line">{n.body}</p>}
@@ -192,7 +203,18 @@ function TopicChip({ name }: { name: string }) {
   return <span className={chipClass("accent", "sm", "max-w-full self-start truncate")}>{name}</span>;
 }
 
-export function StartHere({ articles, mode }: { articles: HelpSuggestion[]; mode: "cards" | "list" }) {
+/** "4 min read" (a Start here article's reading time, from its body). */
+function ReadTime({ minutes }: { minutes?: number }) {
+  if (!minutes) return null;
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-slate-500">
+      <Clock className="h-3 w-3" aria-hidden />
+      {minutes} min read
+    </span>
+  );
+}
+
+export function StartHere({ articles, mode }: { articles: (HelpSuggestion & { minutes?: number })[]; mode: "cards" | "list" }) {
   if (!articles.length) return null;
   return (
     <section aria-labelledby="hc-start" data-help-section="start" data-mode={mode}>
@@ -207,6 +229,7 @@ export function StartHere({ articles, mode }: { articles: HelpSuggestion[]; mode
                   <span className="block break-words font-semibold text-slate-900">{a.title}</span>
                   <span className="mt-0.5 line-clamp-2 block text-sm text-slate-500">
                     <span className="font-medium text-slate-600">{a.category}</span>
+                    {a.minutes ? ` · ${a.minutes} min read` : ""}
                     {a.summary && " · "}
                     {a.summary}
                   </span>
@@ -223,6 +246,9 @@ export function StartHere({ articles, mode }: { articles: HelpSuggestion[]; mode
                 <TopicChip name={a.category} />
                 <span className="break-words text-[0.95rem] font-semibold text-slate-900">{a.title}</span>
                 {a.summary && <span className="line-clamp-2 text-sm text-slate-500">{a.summary}</span>}
+                <span className="mt-auto pt-1">
+                  <ReadTime minutes={a.minutes} />
+                </span>
               </ArticleLink>
             </li>
           ))}
@@ -244,28 +270,40 @@ export interface TopicView {
 
 export function TopicGrid({ topics }: { topics: TopicView[] }) {
   if (topics.length < 2) return null;
-  const described = topics.some((t) => t.description);
   return (
     <nav aria-labelledby="hc-topics" data-help-section="topics">
       <SectionHeading id="hc-topics">Topics</SectionHeading>
-      {/* Two across on a phone (the line waits for sm), up to four from lg; never one card in a wide grid. */}
-      <ul className={`grid gap-2.5 sm:gap-3.5 ${TOPIC_COLS[gridColumns(topics.length, 4)]}`}>
+      {/* A phone: one card of rows (icon, name, chevron), as Talk to us and the request tiles. */}
+      <ul className="overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-xs sm:hidden" data-testid="hc-topic-rows">
+        {topics.map((t) => {
+          const Icon = topicIcon(t.icon);
+          return (
+            <li key={t.key} className="border-b border-slate-100 last:border-b-0">
+              <Link href={categoryHref(t.key)} className="flex items-center gap-3 px-3.5 py-3 hover:bg-slate-50">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-compass-50 text-compass-700">
+                  <Icon className="h-4 w-4" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-900">{t.name}</span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {/* From sm: compact one-line tiles (the icon and the name; the line and the count live on the topic's page). */}
+      <ul className={`grid gap-3 max-sm:hidden ${TOPIC_COLS[gridColumns(topics.length, 4)]}`}>
         {topics.map((t) => {
           const Icon = topicIcon(t.icon);
           return (
             <li key={t.key} className="min-w-0">
               <Link
                 href={categoryHref(t.key)}
-                className={`flex h-full rounded-xl border border-slate-200 bg-surface shadow-xs transition hover:border-compass-300 hover:bg-slate-50 ${described ? "flex-col gap-2 p-3 sm:p-4" : "items-center gap-2.5 p-3"}`}
+                className="flex h-full items-center gap-2.5 rounded-xl border border-slate-200 bg-surface p-3 shadow-xs transition hover:border-compass-300 hover:bg-slate-50"
               >
-                <span className={`grid shrink-0 place-items-center rounded-lg bg-compass-50 text-compass-700 ${described ? "h-8 w-8 sm:h-10 sm:w-10" : "h-8 w-8"}`}>
-                  <Icon className={described ? "h-4 w-4 sm:h-5 sm:w-5" : "h-4 w-4"} aria-hidden />
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-compass-50 text-compass-700">
+                  <Icon className="h-4 w-4" aria-hidden />
                 </span>
-                <span className="min-w-0">
-                  <span className="block break-words text-sm font-semibold text-slate-900">{t.name}</span>
-                  {described && t.description && <span className="mt-0.5 line-clamp-2 hidden text-sm text-slate-500 sm:block">{t.description}</span>}
-                  <span className="mt-0.5 block text-xs text-slate-500">{articleCount(t.count)}</span>
-                </span>
+                <span className="min-w-0 break-words text-sm font-semibold text-slate-900">{t.name}</span>
               </Link>
             </li>
           );

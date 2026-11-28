@@ -14,7 +14,9 @@
 //                 minute, within 3 seconds; when it can't be read the manual
 //                 state shows). A preview shows the line as the portal would.
 //
-// Saves through /api/helpdesk/admin/portal/front (settings.manage).
+// Saves through /api/helpdesk/admin/portal/front (settings.manage). A field
+// the server can't keep (an email, phone or address that doesn't parse) comes
+// back as a 400 naming it, shown under that box; nothing is saved or erased.
 
 import { useEffect, useState } from "react";
 import { CircleCheck, CircleX, TriangleAlert, Wrench } from "lucide-react";
@@ -25,8 +27,8 @@ import { Segmented } from "@/components/Segmented";
 import { LoadingRow } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
-import { FRONT_LIMITS, STATUS_STATES, STATUS_TEXT, type FrontDoorSettings, type StatusLine, type StatusMode, type StatusState } from "@/lib/helpdesk/help-front-shared";
-import { getJson, sendJson } from "../api";
+import { FRONT_LIMITS, STATUS_STATES, STATUS_TEXT, type FrontDoorField, type FrontDoorSettings, type StatusLine, type StatusMode, type StatusState } from "@/lib/helpdesk/help-front-shared";
+import { ApiError, getJson, sendJson } from "../api";
 
 interface Loaded {
   settings: FrontDoorSettings;
@@ -43,6 +45,8 @@ export function PortalFrontDoor() {
   const [s, setS] = useState<FrontDoorSettings | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The server's sentence per field it refused (shown beside the box until that box changes).
+  const [fieldErr, setFieldErr] = useState<Partial<Record<FrontDoorField, string>>>({});
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(s));
   useLeaveGuard(dirty, hasUnsavedChanges);
 
@@ -58,12 +62,17 @@ export function PortalFrontDoor() {
   if (error && !s) return <p className="notice-error rounded-lg border px-3 py-2 text-sm">{error}</p>;
   if (!s || !data) return <LoadingRow className="py-10" />;
 
+  const clearErr = (keys: string[]) => {
+    if (keys.some((k) => k in fieldErr)) setFieldErr((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !keys.includes(k))));
+  };
   const contact = (p: Partial<FrontDoorSettings["contact"]>) => {
     markDirty();
+    clearErr(Object.keys(p));
     setS({ ...s, contact: { ...s.contact, ...p } });
   };
   const status = (p: Partial<FrontDoorSettings["status"]>) => {
     markDirty();
+    clearErr(Object.keys(p).concat(p.mode ? ["api_url"] : []));
     setS({ ...s, status: { ...s.status, ...p } });
   };
 
@@ -75,9 +84,13 @@ export function PortalFrontDoor() {
       setData(d);
       setS(d.settings);
       markClean(JSON.stringify(d.settings));
+      setFieldErr({});
       toast("ok", "Contact and status saved.");
     } catch (e) {
-      toast("error", (e as Error).message);
+      if (e instanceof ApiError && e.fields && Object.keys(e.fields).length) {
+        setFieldErr(e.fields as Partial<Record<FrontDoorField, string>>);
+        toast("error", "Some fields need a fix before saving.");
+      } else toast("error", (e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -91,13 +104,13 @@ export function PortalFrontDoor() {
       <div className="flex flex-col gap-4">
         <Card id="portal-contact" className="scroll-mt-6" title="Talk to us" description="The ways to reach you on the Help Center's home and beside every article. Leave a field empty to leave it out.">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Email address" help="Shown under Raise a request.">
+            <Field label="Email address" help="Shown under Raise a request." error={fieldErr.email}>
               <TextInput type="email" value={s.contact.email} maxLength={FRONT_LIMITS.email} placeholder="support@example.com" onChange={(e) => contact({ email: e.target.value })} />
             </Field>
             <Field label="Reply time" help="Under Raise a request, like “First reply within 1 business day”.">
               <TextInput value={s.contact.reply_time} maxLength={FRONT_LIMITS.line} onChange={(e) => contact({ reply_time: e.target.value })} />
             </Field>
-            <Field label="Phone number" help="Adds a Call us card.">
+            <Field label="Phone number" help="Adds a Call us card." error={fieldErr.phone}>
               <TextInput type="tel" value={s.contact.phone} maxLength={FRONT_LIMITS.phone} placeholder="(602) 555-0148" onChange={(e) => contact({ phone: e.target.value })} />
             </Field>
             <Field label="Phone hours" help="Beside the number, like “Mon–Fri, 8 AM–5 PM Arizona time”.">
@@ -133,7 +146,7 @@ export function PortalFrontDoor() {
           />
           {s.status.mode !== "off" && (
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <Field label="Status page" help="Where the line links. Optional.">
+              <Field label="Status page" help="Where the line links. Optional." error={fieldErr.page_url}>
                 <TextInput type="url" value={s.status.page_url} maxLength={FRONT_LIMITS.url} placeholder="https://status.example.com" onChange={(e) => status({ page_url: e.target.value })} />
               </Field>
               <Field label={s.status.mode === "auto" ? "When the page can't be read" : "State"} help={s.status.mode === "auto" ? "The state shown if the status page doesn't answer in time." : undefined}>
@@ -146,7 +159,12 @@ export function PortalFrontDoor() {
                 </Select>
               </Field>
               {s.status.mode === "auto" && (
-                <Field label="Status JSON address" help="A public Atlassian Statuspage address ending in /api/v2/status.json. Read by the server, never by visitors' browsers." className="sm:col-span-2">
+                <Field
+                  label="Status JSON address"
+                  help="A public Atlassian Statuspage address ending in /api/v2/status.json. Read by the server, never by visitors' browsers."
+                  error={fieldErr.api_url}
+                  className="sm:col-span-2"
+                >
                   <TextInput type="url" value={s.status.api_url} maxLength={FRONT_LIMITS.url} placeholder="https://status.example.com/api/v2/status.json" onChange={(e) => status({ api_url: e.target.value })} />
                 </Field>
               )}

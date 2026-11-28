@@ -8,12 +8,16 @@ import { startFakeAnthropic, type FakeAnthropic } from "../test/support/fake-ant
 // The Help Center's front door (1.23.0, design sheet Direction C), in light,
 // in each dark style (Slate, Graphite, Black) and at phone width:
 //   - the home: the hero (eyebrow, heading, the search with Ask, the status
-//     line in words), a notice, Start here, Topics with icons, Talk to us
-//     (the assistant, a request with the email, the phone), no sideways
-//     scroll at 390;
+//     line in words), a maintenance notice (info, the megaphone), Start here
+//     with its reading time, Topics as one-line tiles (rows on a phone), Talk
+//     to us (the assistant, a request with the email, the phone), no request
+//     tiles while there are articles, no sideways scroll at 390 or 360;
 //   - search with an answer (the fake Messages API stands in for the model):
-//     the answer card above the results, its citations linking to public
-//     articles, Yes / No, "Raise a request with this answer";
+//     a crafted ?q= link only offers Ask (the model is never asked); a search
+//     submitted on the page asks: the answer card above the results, its
+//     citations linking to public articles, Yes / No;
+//   - "Raise a request with this answer" signed out: the sign-in keeps
+//     ?from=answer, and the draft is there in the new tab the link opens;
 //   - an article: the fuller breadcrumb, the side nav, "On this page",
 //     "Was this helpful?", related articles, Talk to us in the rail, and the
 //     article alone on paper;
@@ -179,8 +183,32 @@ test.describe("Help Center front door (licensed)", () => {
     await db.query("INSERT INTO hd_portal_sessions (contact_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 day')", [ids.contact, createHash("sha256").update(portalToken).digest("hex")]);
   }
 
+  /**
+   * "Raise a request with this answer", signed out: New request sends them to sign in with ?from=answer kept,
+   * and the sign-in link (opened in a new tab, as from an email) lands on the form with the answer as its draft.
+   */
+  async function raiseSignedOut(cust: Page) {
+    await cust.getByTestId("hc-answer").getByRole("button", { name: "Raise a request with this answer" }).click();
+    await cust.waitForURL(/\/support\?next=/, { timeout: 60_000 });
+    expect(new URL(cust.url()).searchParams.get("next")).toBe("/support/new?from=answer");
+    // The link the email would carry (this spec writes it, as the portal does, for its own contact).
+    const token = randomBytes(24).toString("hex");
+    await db.query("INSERT INTO hd_portal_links (token_hash, contact_id, next_path, expires_at) VALUES ($1, $2, $3, now() + interval '15 minutes')", [
+      createHash("sha256").update(token, "utf8").digest("hex"),
+      ids.contact,
+      "/support/new?from=answer",
+    ]);
+    const tab = await cust.context().newPage();
+    await tab.goto(`/support/signin?token=${token}`);
+    await tab.getByRole("button", { name: "Continue" }).click();
+    await tab.waitForURL(/\/support\/new\?from=answer/, { timeout: 60_000 });
+    await expect(tab.locator('[data-field="body"] textarea')).toHaveValue(/The Help Center's assistant suggested/, { timeout: 30_000 });
+    await expect(tab.locator('[data-field="body"] textarea')).toHaveValue(/\[1\] .+: \/support\/articles\//);
+    await tab.close();
+  }
+
   test("home, search with an answer, an article, triage and notices, in every theme and at phone width", async ({ page, browser, baseURL }) => {
-    test.setTimeout(900_000);
+    test.setTimeout(1_800_000);
     await login(page, ADMIN);
     test.skip(!(await licensed(page)), "helpdesk is not licensed in this build; the EE rig runs the flow");
     await seed();
@@ -201,7 +229,7 @@ test.describe("Help Center front door (licensed)", () => {
     for (const theme of THEMES) {
       // The portal takes the workspace's default dark style, whoever looks (lib/dark-style).
       await setSetting("dark_style", theme.style ?? "slate");
-      for (const width of [1280, 390]) {
+      for (const width of [1280, 390, 360]) {
         const { ctx, page: cust } = await customer(browser, base, theme, width);
         await cust.goto("/support");
         const hero = cust.locator('[data-help-section="band"]');
@@ -210,15 +238,26 @@ test.describe("Help Center front door (licensed)", () => {
         // The status line in words, never a color alone.
         await expect(hero.getByTestId("hc-status")).toContainText("Some systems are running slowly");
         if (FAKE) await expect(hero.getByRole("button", { name: "Ask" })).toBeVisible();
+        // The placeholder is short on a phone.
+        await expect(hero.getByRole("combobox", { name: "Search the Help Center" })).toHaveAttribute("placeholder", width < 640 ? (FAKE ? "Ask or search" : "Search") : FAKE ? "Ask a question or search the Help Center" : "Search the Help Center");
         // The heading is white on the accent in every theme.
         expect(await hero.getByRole("heading", { level: 1 }).evaluate((h) => getComputedStyle(h).color)).toBe("rgb(255, 255, 255)");
-        await expect(cust.locator('[data-help-section="notices"]')).toContainText(`Scheduled maintenance ${W}`);
+        const notice = cust.locator('[data-help-section="notices"] [data-kind="maintenance"]');
+        await expect(notice).toContainText(`Scheduled maintenance ${W}`);
+        await expect(notice).toHaveClass(/notice-info/, { timeout: 5_000 });
         // A small library: one Start here list, featured first, never the draft.
         const start = cust.locator('[data-help-section="start"]');
         await expect(start).toHaveAttribute("data-mode", "list");
         await expect(start.getByRole("link").first()).toContainText(`Point your domain at hosting ${W}`);
         await expect(start.getByText(`Secret domain draft ${W}`)).toHaveCount(0);
-        await expect(cust.locator('[data-help-section="topics"]')).toContainText("Install, upgrade and move.");
+        await expect(start).toContainText("min read");
+        // Topics: one line each (no description, no count); rows on a phone.
+        const topics = cust.locator('[data-help-section="topics"]');
+        await expect(topics.getByRole("link", { name: `Install ${W}` }).filter({ visible: true })).toHaveCount(1);
+        await expect(topics.getByText("Install, upgrade and move.")).toHaveCount(0);
+        await expect(topics.getByTestId("hc-topic-rows")).toBeVisible({ visible: width < 640 });
+        // With articles to read, the request tiles stay off the home (Talk to us raises one).
+        await expect(cust.locator('[data-help-section="tiles"]')).toHaveCount(0);
         const talk = cust.locator('[data-help-section="talk"]');
         // Cards from sm, rows on a phone: whichever shows.
         await expect(talk.getByText("support@example.com").filter({ visible: true }).first()).toBeVisible();
@@ -258,9 +297,20 @@ test.describe("Help Center front door (licensed)", () => {
         await noSidewaysScroll(cust);
         await shot(cust, "category", theme);
 
-        // Search with an answer (the fake model), above the results.
-        await cust.goto(`/support/search?q=${encodeURIComponent(`move my domain ${W}`)}`);
+        // Search. A crafted link's q only pre-fills the box and runs plain search: the card offers Ask, the model is never asked.
+        const q = `move my domain ${W}`;
+        const asked = fake?.requests.length ?? 0;
+        await cust.goto(`/support/search?q=${encodeURIComponent(q)}`);
+        await expect(cust.getByRole("list", { name: "Search results" })).toContainText(W, { timeout: 60_000 });
         if (FAKE) {
+          await expect(cust.getByTestId("hc-answer-offer")).toBeVisible();
+          await cust.waitForTimeout(800);
+          expect(fake!.requests.length, "a link alone never asks the model").toBe(asked);
+          await expect(cust.getByTestId("hc-answer")).toHaveCount(0);
+          // Submitted on the page: it asks, and the answer sits above the results.
+          const box = cust.getByRole("combobox", { name: "Search the Help Center" });
+          await box.fill(q);
+          await box.press("Enter");
           const answer = cust.getByTestId("hc-answer");
           await expect(answer).toBeVisible({ timeout: 60_000 });
           await expect(answer.getByRole("heading", { level: 2 })).toContainText("Answer from");
@@ -271,10 +321,12 @@ test.describe("Help Center front door (licensed)", () => {
           await expect(answer.getByRole("status")).toContainText("Thanks");
         } else {
           await expect(cust.getByTestId("hc-answer")).toHaveCount(0);
+          await expect(cust.getByTestId("hc-answer-offer")).toHaveCount(0);
         }
         await expect(cust.getByRole("list", { name: "Search results" })).toContainText(W);
         await noSidewaysScroll(cust);
         await shot(cust, "search", theme);
+        if (FAKE && theme.name === "light" && width === 1280) await raiseSignedOut(cust);
         await ctx.close();
 
         // Signed in: triage on New request, and Your requests.
@@ -289,12 +341,26 @@ test.describe("Help Center front door (licensed)", () => {
           await expect(row).toContainText(`Hosting problem ${W}`, { timeout: 60_000 });
           await expect(signed.page.getByLabel("Subject (optional)")).not.toHaveValue("");
           await expect(signed.page.getByTestId("triage-article")).toBeVisible();
+          // The person's words lead the form; on a narrow screen "This might fix it" comes before it.
+          await expect(signed.page.locator('form [data-field="body"] textarea').first()).toHaveValue(/site is down after the domain move/);
+          if (width < 1024) {
+            const [art, form] = await Promise.all([signed.page.getByTestId("triage-article").boundingBox(), signed.page.getByTestId("request-type-row").boundingBox()]);
+            expect(art!.y, "the article above the form").toBeLessThan(form!.y);
+          }
+          await expect(signed.page.getByTestId("request-suggestions")).toHaveCount(0);
           await noSidewaysScroll(signed.page);
           await shot(signed.page, "new-request", theme);
           await row.getByRole("button", { name: /Change/ }).click();
           await expect(signed.page.getByRole("radio", { name: new RegExp(`Website change ${W}`) })).toBeVisible();
         } else {
           await expect(signed.page.getByRole("heading", { level: 1, name: "New request" })).toBeVisible({ timeout: 60_000 });
+        }
+        // "Choose the type yourself" keeps what was typed.
+        if (FAKE && width === 1280 && theme.name === "light") {
+          await signed.page.goto("/support/new");
+          await signed.page.getByLabel("What's going on?").fill("Kept words for the picker");
+          await signed.page.getByRole("button", { name: "Choose the type yourself" }).click();
+          await expect(signed.page.locator('[data-field="body"] textarea')).toHaveValue("Kept words for the picker");
         }
         await signed.page.goto("/support/requests");
         await expect(signed.page.getByRole("heading", { level: 1, name: "Your requests" })).toBeVisible({ timeout: 60_000 });

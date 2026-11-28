@@ -11,13 +11,16 @@
 // now / Show again and Delete (behind a danger confirmDialog). The form: the
 // kind (Announcement, Maintenance, Incident), the title and a short text,
 // an optional Details link, when it shows (from, until; both optional, in
-// this browser's time zone), the topics whose pages show it too, and the
-// request numbers it is linked to ("Part of …" on Your requests).
+// this browser's time zone, which the help names), the topics whose pages show it too, and the
+// request numbers it is linked to ("Part of …" on Your requests). The
+// window's help names the time zone it is read in, and a "Show until"
+// already past says so. An open form with changes keeps the page's leave
+// guard (as the sibling settings pages).
 //
 // Saves through /api/helpdesk/admin/portal/notices (settings.manage).
 
 import { useEffect, useState } from "react";
-import { Megaphone, Pencil, Plus, Trash2, Wrench, TriangleAlert } from "lucide-react";
+import { Megaphone, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { chipClass } from "@/components/Chip";
@@ -26,6 +29,7 @@ import { Field, FormError, SectionEmpty, TextInput, Textarea } from "@/component
 import { Segmented } from "@/components/Segmented";
 import { LoadingRow } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
+import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { FRONT_LIMITS, NOTICE_KIND_LABEL, noticeState, type NoticeKind, type PortalNotice } from "@/lib/helpdesk/help-front-shared";
 import { getJson, sendJson } from "../api";
 
@@ -64,7 +68,17 @@ function when(n: PortalNotice): string {
   return "Until you end it";
 }
 
-const KIND_ICON: Record<NoticeKind, typeof Megaphone> = { info: Megaphone, maintenance: Wrench, incident: TriangleAlert };
+// As on the Help Center: maintenance is planned news (the megaphone); only an incident warns.
+const KIND_ICON: Record<NoticeKind, typeof Megaphone> = { info: Megaphone, maintenance: Megaphone, incident: TriangleAlert };
+
+/** This browser's time zone ("America/Phoenix"), which the window's times are read in. */
+function browserZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "your time zone";
+  } catch {
+    return "your time zone";
+  }
+}
 
 export function PortalNotices() {
   const [notices, setNotices] = useState<PortalNotice[] | null>(null);
@@ -73,6 +87,19 @@ export function PortalNotices() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(draft));
+  useLeaveGuard(dirty, hasUnsavedChanges);
+  const zone = browserZone();
+  /** A change typed in the form (the leave guard follows it). */
+  const change = (p: Partial<Draft>) => {
+    if (!draft) return;
+    markDirty();
+    setDraft({ ...draft, ...p });
+  };
+  const close = () => {
+    markClean();
+    setDraft(null);
+  };
 
   async function load() {
     try {
@@ -90,6 +117,7 @@ export function PortalNotices() {
 
   function edit(n: PortalNotice) {
     setFormError("");
+    markClean();
     setDraft({ id: n.id, kind: n.kind, title: n.title, body: n.body, link: n.link, starts: toLocal(n.starts_at), ends: toLocal(n.ends_at), topics: n.topics, requests: n.requests.join(", ") });
   }
 
@@ -103,7 +131,7 @@ export function PortalNotices() {
       const r = await sendJson<{ notice: PortalNotice; unknown_requests?: number[] }>(draft.id ? `${API}/${draft.id}` : API, draft.id ? "PATCH" : "POST", body, "Couldn't save the notice.");
       const unknown = r.unknown_requests ?? [];
       toast("ok", unknown.length ? `Notice saved. No request numbered ${unknown.join(", ")}, so it isn't linked.` : "Notice saved.");
-      setDraft(null);
+      close();
       await load();
     } catch (err) {
       setFormError((err as Error).message);
@@ -144,7 +172,7 @@ export function PortalNotices() {
         description="Announcements and maintenance notices for customers, on the Help Center's home and, when you pick topics, on those topics' pages and articles."
         actions={
           !draft && (
-            <Button variant="secondary" size="sm" icon={<Plus />} onClick={() => (setFormError(""), setDraft({ ...EMPTY }))}>
+            <Button variant="secondary" size="sm" icon={<Plus />} onClick={() => (setFormError(""), markClean(), setDraft({ ...EMPTY }))}>
               New notice
             </Button>
           )
@@ -156,26 +184,34 @@ export function PortalNotices() {
             <Segmented<NoticeKind>
               label="Kind of notice"
               value={draft.kind}
-              onChange={(v) => setDraft({ ...draft, kind: v })}
+              onChange={(v) => change({ kind: v })}
               options={(["info", "maintenance", "incident"] as NoticeKind[]).map((k) => ({ value: k, label: NOTICE_KIND_LABEL[k] }))}
               className="flex-wrap"
             />
             <Field label="Title" help="One line, like “Scheduled maintenance · Sat, Dec 6, 1:00–3:00 AM Arizona time”.">
-              <TextInput value={draft.title} maxLength={FRONT_LIMITS.noticeTitle} required onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+              <TextInput value={draft.title} maxLength={FRONT_LIMITS.noticeTitle} required onChange={(e) => change({ title: e.target.value })} />
             </Field>
             <Field label="Text (optional)" help="A sentence or two under the title.">
-              <Textarea rows={2} value={draft.body} maxLength={FRONT_LIMITS.noticeBody} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
+              <Textarea rows={2} value={draft.body} maxLength={FRONT_LIMITS.noticeBody} onChange={(e) => change({ body: e.target.value })} />
             </Field>
             <Field label="Details link (optional)" help="An https:// address, or a Help Center page such as /support/articles/12.">
-              <TextInput value={draft.link} maxLength={FRONT_LIMITS.url} onChange={(e) => setDraft({ ...draft, link: e.target.value })} />
+              <TextInput value={draft.link} maxLength={FRONT_LIMITS.url} onChange={(e) => change({ link: e.target.value })} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Show from (optional)" help="Empty: as soon as it's saved.">
-                <TextInput type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} />
+              <Field label="Show from (optional)" help={`Empty: as soon as it's saved. In ${zone} time.`}>
+                <TextInput type="datetime-local" value={draft.starts} onChange={(e) => change({ starts: e.target.value })} />
               </Field>
-              <Field label="Show until (optional)" help="Empty: until you end it.">
-                <TextInput type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} />
-              </Field>
+              <div>
+                <Field label="Show until (optional)" help={`Empty: until you end it. In ${zone} time.`}>
+                  <TextInput type="datetime-local" value={draft.ends} onChange={(e) => change({ ends: e.target.value })} />
+                </Field>
+                {draft.ends && new Date(draft.ends).getTime() <= Date.now() && (
+                  <p className="notice-warn mt-2 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm" role="status" data-testid="notice-ends-past">
+                    <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                    That time has already passed, so the notice won&apos;t show.
+                  </p>
+                )}
+              </div>
             </div>
             {topics.length > 0 && (
               <fieldset>
@@ -186,7 +222,7 @@ export function PortalNotices() {
                       <input
                         type="checkbox"
                         checked={draft.topics.includes(t.key)}
-                        onChange={(e) => setDraft({ ...draft, topics: e.target.checked ? [...draft.topics, t.key] : draft.topics.filter((k) => k !== t.key) })}
+                        onChange={(e) => change({ topics: e.target.checked ? [...draft.topics, t.key] : draft.topics.filter((k) => k !== t.key) })}
                       />
                       {t.name}
                     </label>
@@ -195,11 +231,11 @@ export function PortalNotices() {
               </fieldset>
             )}
             <Field label="Linked requests (optional)" help="Request numbers, separated by commas. Their customers see “Part of” this notice on Your requests.">
-              <TextInput value={draft.requests} placeholder="1042, 1037" onChange={(e) => setDraft({ ...draft, requests: e.target.value })} />
+              <TextInput value={draft.requests} placeholder="1042, 1037" onChange={(e) => change({ requests: e.target.value })} />
             </Field>
             <FormError>{formError}</FormError>
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" onClick={() => setDraft(null)}>
+              <Button variant="ghost" onClick={close}>
                 Cancel
               </Button>
               <Button type="submit" busy={busy}>

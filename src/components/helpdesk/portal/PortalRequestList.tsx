@@ -5,18 +5,19 @@
 // subject or #number above the list, then a card per request: the subject
 // (a link), "#N · type · updated …", a three-step timeline (Received → In
 // progress → Solved: an <ol> with aria-current="step" and the step named in
-// words beside it, never the bars alone), the status chip, and, for a
+// words beside it, never the bars alone; a request joined into another has
+// no timeline: "Continues in #N", and it is neither Open nor Solved), the status chip, and, for a
 // request an announcement is linked to, "Part of …" (Desk settings →
 // Customer portal → Notices). Filtering happens on the rows the page holds
 // (at most 200, newest activity first).
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Megaphone, Search, Wrench } from "lucide-react";
+import { GitMerge, Megaphone, Search, TriangleAlert } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { SectionEmpty, TextInput } from "@/components/form";
 import { Segmented } from "@/components/Segmented";
-import { REQUEST_STAGES, filterRequests, type RequestFilter, type RequestStage } from "@/lib/helpdesk/help-front-shared";
+import { REQUEST_STAGES, filterRequests, requestOpen, requestSolved, type RequestFilter, type RequestStage } from "@/lib/helpdesk/help-front-shared";
 import type { HdScheduled } from "@/lib/helpdesk/types";
 import { PortalTime } from "./PortalTime";
 import { PortalScheduledChip } from "@/components/helpdesk/help/ScheduledChip";
@@ -30,12 +31,15 @@ export interface PortalRequestCard {
   request_type_title: string | null;
   updated_at: string;
   scheduled: HdScheduled | null;
-  stage: RequestStage;
+  /** null: joined into another request (no timeline of its own). */
+  stage: RequestStage | null;
+  joined_into: number | null;
   notice: { kind: "info" | "maintenance" | "incident"; title: string } | null;
 }
 
 export function PortalRequestList({ rows }: { rows: PortalRequestCard[] }) {
-  const open = rows.filter((r) => r.status !== "solved" && r.status !== "closed").length;
+  const open = rows.filter(requestOpen).length;
+  const solved = rows.filter(requestSolved).length;
   const [filter, setFilter] = useState<RequestFilter>(open > 0 ? "open" : "all");
   const [q, setQ] = useState("");
   const shown = useMemo(() => filterRequests(rows, filter, q), [rows, filter, q]);
@@ -48,7 +52,7 @@ export function PortalRequestList({ rows }: { rows: PortalRequestCard[] }) {
           onChange={setFilter}
           options={[
             { value: "open", label: `Open · ${open}` },
-            { value: "solved", label: `Solved · ${rows.length - open}` },
+            { value: "solved", label: `Solved · ${solved}` },
             { value: "all", label: `All · ${rows.length}` },
           ]}
         />
@@ -77,12 +81,23 @@ export function PortalRequestList({ rows }: { rows: PortalRequestCard[] }) {
                   </span>
                   {r.notice && (
                     <span className="mt-1.5 inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-slate-600" data-testid="request-notice">
-                      {r.notice.kind === "maintenance" ? <Wrench className="h-3.5 w-3.5 shrink-0 text-compass-600" aria-hidden /> : <Megaphone className="h-3.5 w-3.5 shrink-0 text-compass-600" aria-hidden />}
+                      {r.notice.kind === "incident" ? (
+                        <TriangleAlert className="ink-warn h-3.5 w-3.5 shrink-0" aria-hidden />
+                      ) : (
+                        <Megaphone className="h-3.5 w-3.5 shrink-0 text-compass-600" aria-hidden />
+                      )}
                       <span className="truncate">Part of: {r.notice.title}</span>
                     </span>
                   )}
                 </span>
-                <Timeline stage={r.stage} label={r.status === "pending" ? "In progress, waiting on you" : REQUEST_STAGES[r.stage - 1]} />
+                {r.stage === null ? (
+                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500" data-testid="request-joined">
+                    <GitMerge className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    {r.joined_into ? `Continues in #${r.joined_into}` : "Joined with another request"}
+                  </span>
+                ) : (
+                  <Timeline stage={r.stage} label={r.status === "pending" ? "In progress, waiting on you" : REQUEST_STAGES[r.stage - 1]} />
+                )}
                 <span className="sm:justify-self-end">
                   {r.scheduled && r.status === "on_hold" ? (
                     <PortalScheduledChip scheduled={r.scheduled} className="min-w-0" />

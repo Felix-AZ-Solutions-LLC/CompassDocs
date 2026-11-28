@@ -1725,6 +1725,16 @@ table {
     var(--hc-hero-image) center / cover no-repeat,
     rgb(var(--compass-700));
 }
+/* Keyboard focus on the accent: white, which the accent (and the scrim) always
+ * carries (the accent-600 outline would vanish on it). :root matches the dark
+ * rule's weight, and this comes later. The box gets a gap so the ring reads
+ * outside its white field (the wrapper's clip margin leaves room for it). */
+:root .hc-hero :focus-visible {
+  outline-color: #fff;
+}
+:root .hc-hero input[type="search"]:focus-visible {
+  outline-offset: 2px;
+}
 .hc-hero-pill {
   background: rgb(2 6 23 / 0.24);
   border: 1px solid rgb(255 255 255 / 0.35);

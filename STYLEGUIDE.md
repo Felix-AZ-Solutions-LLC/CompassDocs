@@ -5217,7 +5217,10 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   (`.hc-hero[data-image]`), the same in light and every dark style, as on
   the sign-in cover; never a scrim from a theme token (it would lighten in
   dark mode). The image's address rides in `--hc-hero-image`. On paper the
-  hero paints nothing and its text turns slate.
+  hero paints nothing and its text turns slate. **Focus on the hero is
+  white** (`:root .hc-hero :focus-visible`: the accent-600 outline vanishes
+  on the accent), and the search box's ring sits 2px outside its white field.
+  Below `sm` the hero's placeholder is "Ask or search" (or "Search").
 - **Ask.** While the assistant answers, the search carries a primary `sm`
   **Ask** (`Sparkles`) inside the box's end (`pr-24`); below `sm` it is
   icon-only with `aria-label` "Ask" and its `data-tt`. It submits the same
@@ -5225,7 +5228,10 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   4px clip margin: a resting tooltip bubble on a control at the right edge
   otherwise widens a phone's page (as desk panes found in 1.20.12), and
   `clip`, unlike `hidden`, makes no scroll container, so the suggestions and
-  the focus ring still show.
+  the focus ring still show. A submit marks the search **typed here**
+  (`help/ask-flag`, this tab's sessionStorage, a minute): the only way the
+  answer card asks by itself. The assistant (Ask, its card and its Talk to
+  us card) is hidden while there are no public articles.
 - **The status line** (`StatusPill`) sits under the search as a pill on
   `.hc-hero-pill`: a **dark** tint (slate-950 at 24%) with a white hairline,
   never a white glass (white at 14% over the accent drops white text to
@@ -5236,40 +5242,49 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   from a status page. A link opens the status page in a new tab with an
   `sr-only` "(status page, opens in a new tab)".
 - **Notices** (`NoticeBanners`) lead the column: a `rounded-xl` row per
-  live notice, `notice-info` for an announcement (`Megaphone` in
-  `text-compass-600`), `notice-warn` for maintenance (`Wrench`) and an
-  incident (`TriangleAlert`); the title bold, the text under it, **Details**
-  at the end. Each is a `section` named "Kind: title" (the kind also in an
-  `sr-only` prefix). At most three; a topic's pages and articles show the
-  ones linked to that topic.
+  live notice, `notice-info` with a `Megaphone` (`text-compass-600`) for an
+  announcement **and for maintenance** (planned news, with a visible
+  "Maintenance · " before the title), and `notice-warn` with
+  `TriangleAlert` **only for an incident**; the title bold, the text under
+  it, **Details** at the end. Each is a `section` named "Kind: title" (the
+  kind also in an `sr-only` prefix). At most three; a topic's pages and
+  articles show the ones linked to that topic. The same icons on Your
+  requests' "Part of:" and in Desk settings → Notices.
 - **The empty-state rules** (`librarySize`, `startHere`, `dedupeLists`,
   `gridColumns`), so the page is never barren:
   - **No public articles**: the column narrows to `max-w-3xl`; "No articles
     yet" is one `text-sm text-slate-500` line with a `BookOpen`, and the
-    tiles, Talk to us and the status line carry the page.
+    request tiles (**only in this state**), Talk to us and the status line
+    carry the page.
   - **1 to 15**: **Start here** is one list (`ArticleRows`' recipe) of every
     article with its topic and summary, featured first; no Popular, Recently
     updated or space cards. Topics show only with two or more.
   - **16 or more**: Start here is three cards (a topic chip `accent` `sm`,
-    the title, two lines of summary), then Topics, then Popular and Recently
-    updated, then the spaces (only with two or more:
-    one space alone is already its topics).
-  - **Never one card in a three-column grid**: `cardGridClass(n, max)` gives
-    one column for one card, two for two, then the maximum. Use it for
-    every card grid on these pages (Start here, Topics, Talk to us, Related).
+    the title, two lines of summary, "N min read" with a `Clock` at the
+    foot), then Topics, and **there the home stops**: Popular, Recently
+    updated and the space cards show only when Start here and Topics don't
+    both show (then the spaces only with two or more: one space alone is
+    already its topics). Search and the topic pages reach the rest.
+  - **Never one card in a three-column grid, nor one alone on a last
+    row**: `cardGridClass(n, max)` gives one column for one card, two for
+    two, then the maximum; `gridColumns` drops a column when that leaves no
+    card alone (4 in threes: 2 + 2), and at the breakpoints it can't choose
+    (two across on a tablet, 7 in threes) the last card spans the row. Use
+    it for every card grid on these pages (Start here, Talk to us, Related,
+    the request tiles).
   - **No overlap**: Popular and Recently updated drop what Start here shows;
     when what's left is mostly the same (half the shorter list), one list
     stays. A space card's top three never repeat a list above it.
   - **Start here never disappears** while anything is public: the admin's
     featured articles, then the most opened, then the newest.
-- **Topics** (`TopicGrid`): the categories with their lucide icon
-  (`topic-icon.ts`, `TOPIC_ICON_NAMES`; BookOpen by default; never a
-  space's emoji) on a `bg-compass-50 text-compass-700` tile, the name
-  `font-semibold`, the one-line description `line-clamp-2`, the count in
-  `text-xs`. With no descriptions they are compact rows (a 32px tile and
-  the name). A `nav` named by its heading. On a phone two across, the line
-  waiting for `sm`; the request tiles there are rows (a 32px tile, the
-  title, a `ChevronRight`), their description waiting for 30rem.
+- **Topics** (`TopicGrid`): on the home always **compact one-line
+  tiles**: the lucide icon (`topic-icon.ts`, `TOPIC_ICON_NAMES`; BookOpen
+  by default; never a space's emoji) on a 32px `bg-compass-50
+  text-compass-700` tile and the name `font-semibold`; no description and no
+  count (the topic's own page has both). Up to four across from `lg`. A
+  `nav` named by its heading. **On a phone, rows** in one card (a 32px
+  tile, the name, a `ChevronRight`), as Talk to us and the request tiles
+  (their description waiting for 30rem).
 - **Talk to us** (`TalkToUs`): a card per way in, in this order, each left
   out when it has nothing: **Ask the assistant** (only while it answers),
   **Raise a request** ("Or email …", the reply time; **Email us** when
@@ -5286,10 +5301,18 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   `sr-only` "Source N: title"); the sources as an `ol`; **Did this answer
   it?** with secondary `sm` Yes / No (`aria-pressed`, the other disabled
   once voted, a live "Thanks"); a primary `sm` **Raise a request with this
-  answer**; the disclaimer in `text-xs`. While it loads: one muted line
+  answer** (its draft waits in localStorage for 30 minutes, `help/draft`,
+  so signing in through the emailed link's new tab keeps it; the sign-in's
+  `next` keeps `?from=answer`); the disclaimer in `text-xs`. While it loads: one muted line
   ("Finding an answer in our articles…", `aria-busy`). **Off, paused,
   capped, rate-limited or with nothing to cite, it draws nothing**: never a
-  "the assistant is unavailable" box on the visitor's page.
+  "the assistant is unavailable" box on the visitor's page. **It never asks
+  on a link's word alone**: a `q` that arrives in a URL pre-fills the box
+  and runs plain search, and the card is one `.hc-answer` row, "Get an
+  answer from our articles" with a primary `sm` **Ask the assistant**; only
+  a search submitted on the page (typed here) or that button asks. The
+  answer's text keeps an email address, phone number or bare domain only
+  when that exact text is in an article it cites.
 - **No match** on the results page: the `EmptyState` with the three
   biggest topics as pills (their icon, name and count) under it, then
   "Still need help?".
@@ -5318,23 +5341,34 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   (`PortalNewRequest` `suggested`: the person can always pick another), the
   subject with "Suggested from what you wrote." as its help until edited,
   and, beside it from `lg`, **This might fix it** (`.hc-answer`, one article
-  card that opens in a new tab). No type fits, or the assistant is
-  unavailable: "Choose what it's about. We kept what you wrote." over the
-  picker.
+  card that opens in a new tab; **above the form** on a narrow screen,
+  and while it shows the form's own suggestions under the subject stay
+  away). The person's own words are the form's **first field** ("What's
+  going on"). No type fits, or the assistant is unavailable: "Choose what
+  it's about. We kept what you wrote." over the picker. "Choose the type
+  yourself" keeps the text too, and a session that runs out on Continue or
+  Send keeps it through signing in (`?from=draft`).
 - **Your requests** (`PortalRequestList`): a `Segmented` **Open · N /
   Solved · N / All · N** and a search ("Subject or #number") above a card
   per request: the subject, "#N · type · updated …", "Part of: {notice}"
-  (`Megaphone` or `Wrench`) when a notice is linked, a **three-step
-  timeline** (an `ol` of three bars, `aria-current="step"` on the current
-  one, its name in words beside it: Received, In progress, Solved; "In
-  progress, waiting on you" while pending) and the status chip. Never the
-  bars alone.
+  (`Megaphone`, or `TriangleAlert` in `ink-warn` for an incident) when a
+  notice is linked, a **three-step timeline** (an `ol` of three bars,
+  `aria-current="step"` on the current one, its name in words beside it:
+  Received (new), In progress (open, a workflow, pending, on hold), Solved;
+  "In progress, waiting on you" while pending) and the status chip. Never
+  the bars alone. A request **joined into another** has no timeline: a
+  `GitMerge` and "Continues in #N" in its place, and it counts under All
+  only, never as Solved.
 - **Desk settings → Customer portal** gains three pages (six in all:
   Settings, Help Center, Contact & status, Notices, AI answers, Customers).
   **Help Center** leads with a **Set up your Help Center** card
-  (`ListChecks`) while anything is left: a row per item (a muted
-  `CircleCheck`, the label as a link to its card or page, the reason under
-  it), each gone once done; then **Hero** (Eyebrow and Heading `Field`s side
+  (`ListChecks`) while anything is left: a row per item (an open `Circle`,
+  never a muted `CircleCheck`; the label as a link to **the place that does
+  it**: a space by name to its own settings at `/admin/spaces?edit=<id>`,
+  several as a row of links; folders to Settings → Spaces with how; the
+  reason under it), worded by count ("Describe your request type" when one
+  is offered), each gone once done, and following the spaces on screen as
+  the Start here picker does; then **Hero** (Eyebrow and Heading `Field`s side
   by side, the image as an 80×48 preview with Upload / Change and Remove,
   as the logo), **Home page** gains **Start here** (neutral `md` chips
   numbered in order with a remove `X`, a `warn` chip for one that isn't
@@ -5343,16 +5377,24 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   `TextInput`. **Contact & status**: *Talk to us* (six `Field`s, two
   columns) and *Status line* (a `Segmented` Off / Manual / From a status
   page, then the link, the state and the status.json address, and "Showing
-  now:" with the line as the portal reads it). **Notices**: one card,
+  now:" with the line as the portal reads it). **Nothing typed is erased
+  quietly**: an email, phone or address that can't be kept is a 400 with
+  `fields` (`ApiError.fields`), shown as that `Field`'s `error` until the
+  box changes, and nothing is saved. **Notices**: one card,
   **New notice** in its header opens the form inline on `bg-slate-50`; rows
   with the kind's icon, the title, "Kind · window · N topics", a state chip
   in words (**Showing** `ok`, **Scheduled** `info`, **Ended** `neutral`),
-  Edit, End now / Show again, Delete behind a danger `confirmDialog`.
+  Edit, End now / Show again, Delete behind a danger `confirmDialog`. The
+  window's help names the time zone it is read in ("In America/Phoenix
+  time."), a "Show until" already past says so in a `notice-warn` under it,
+  and an open form with changes keeps the leave guard.
   **AI answers**: *Assistant* (the `Toggle`, a `notice-warn` without an AI
-  provider, the cap, the triage `Toggle`, the disclaimer with the default
-  as its placeholder), a `notice-info` with `Lock` on what it can see, and
-  *This month* (spent of the cap as words and a `role="meter"` bar, answers,
-  "% yes").
+  provider, the cap (required: a cleared box is an inline error that keeps
+  the saved cap, never a silent $10), the triage `Toggle`, the disclaimer
+  with the default as its placeholder), a `notice-info` with `Lock` on what it can see, and
+  *This month* (spent of the cap as words and a `role="meter"` bar, the cap
+  that applies now: the saved one held within the plan's allowance as it is
+  today, said so when lower; answers, "% yes").
 - **Words**: "Help Center", "Start here", "Topics", "Talk to us", "Ask the
   assistant", "Raise a request", "Call us", "Open now" / "Closed now", "Was
   this helpful?", "Did this answer it?", "Tell us what's going on",

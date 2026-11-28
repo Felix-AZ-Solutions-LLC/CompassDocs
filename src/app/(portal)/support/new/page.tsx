@@ -13,7 +13,9 @@
 // always change the type. Off, paused or capped: the type picker, as
 // before. ?about=<article> (No on "Was this helpful?") starts the
 // description with the article's title and address, only for a public
-// article; ?from=answer starts from "Raise a request with this answer".
+// article; ?from=answer starts from "Raise a request with this answer" and
+// ?from=draft from what was typed when a session ran out (both wait in
+// localStorage for 30 minutes, and survive signing in).
 
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
@@ -35,10 +37,15 @@ export default async function PortalNew({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const initial = typeof sp.type === "string" && ID_RE.test(sp.type) ? Number(sp.type) : null;
   const about = typeof sp.about === "string" && ID_RE.test(sp.about) ? Number(sp.about) : null;
-  const fromAnswer = sp.from === "answer";
+  // A draft waiting in the browser: "Raise a request with this answer", or what was typed when a session ran out.
+  const fromAnswer = sp.from === "answer" || sp.from === "draft";
   const contact = await currentPortalContact(settings);
   // 1.20.37: a Help Center tile's chosen type survives signing in (1.23.0: and the article a request is about).
-  if (!contact) redirect(`/support?next=${encodeURIComponent(initial ? `/support/new?type=${initial}` : about ? `/support/new?about=${about}` : "/support/new")}`);
+  // And the draft waiting in the browser (?from=answer / ?from=draft), for the sign-in link's new tab.
+  if (!contact) {
+    const back = initial ? `/support/new?type=${initial}` : about ? `/support/new?about=${about}` : fromAnswer ? `/support/new?from=${sp.from}` : "/support/new";
+    redirect(`/support?next=${encodeURIComponent(back)}`);
+  }
   const [types, hc, ai] = await Promise.all([offeredTypes(settings), getHelpCentreSettings(), getPortalAi()]);
   const helpCentre = await helpCentreOpen({ hc, portal: settings });
   let initialBody = "";

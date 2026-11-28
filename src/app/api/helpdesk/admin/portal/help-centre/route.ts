@@ -3,7 +3,8 @@
 // PUT /api/helpdesk/admin/portal/help-centre  HelpCentreSettings
 //     → the same shape, after saving
 // POST /api/helpdesk/admin/portal/help-centre  { preview: HelpCentreSettings }
-//     → { categories } for a selection not saved yet (nothing stored)
+//     → { categories, articles, setup } for a selection not saved yet
+//       (nothing stored; 1.23.0: the Start here picker and the checklist too)
 //
 // Helpdesk 1.19.4 (C3), Desk settings → Customer portal → Help centre: on
 // or off, what's public (chosen spaces and/or documents tagged public),
@@ -89,7 +90,15 @@ export async function POST(req: Request) {
   if (gate instanceof NextResponse) return gate;
   const b = await readJson(req, 64 * 1024);
   if (!b || typeof b.preview !== "object") return badRequest("Send the selection to preview.");
-  return NextResponse.json({ categories: await helpCentreAdminCategories(cleanHelpCentreSettings(b.preview)) });
+  // 1.23.0: the Start here picker and the setup checklist follow the selection on screen too.
+  const draft = cleanHelpCentreSettings(b.preview);
+  const portal = await getPortalSettings();
+  const [categories, articles, setup] = await Promise.all([
+    helpCentreAdminCategories(draft, portal),
+    helpCentreArticleOptions(draft, portal),
+    helpCentreSetup(draft, portal).catch(() => []),
+  ]);
+  return NextResponse.json({ categories, articles, setup });
 }
 
 export async function PUT(req: Request) {

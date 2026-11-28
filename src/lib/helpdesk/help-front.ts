@@ -75,6 +75,7 @@ import {
   oneLine,
   parseAnswer,
   questionWords,
+  readMinutes,
   setupChecklist,
   startHere,
   statusFromIndicator,
@@ -481,8 +482,8 @@ export interface FrontTopic {
 
 export interface FrontDoorHome extends HelpHome {
   size: LibrarySize;
-  /** Start here: cards (full) or every article with its summary (small). */
-  start: HelpSuggestion[];
+  /** Start here: cards (full) or every article with its summary (small), with the reading time. */
+  start: (HelpSuggestion & { minutes: number })[];
   /** The topics (all public categories, the admin's order), with their icons and lines. */
   topics: FrontTopic[];
 }
@@ -511,9 +512,13 @@ export async function frontDoorHome(given?: HelpCentreContext): Promise<FrontDoo
   if (size === "small") {
     // One list of every article (featured first), instead of a grid of near-empty cards.
     const all = (await publicHelpArticles({ limit: home.total }, ctx)).map(toSuggestion);
-    return { ...home, popular: [], recent: [], spaces: [], categories: [], size, start: startHere(featured, all, [], home.total), topics: topics.length >= 2 ? topics : [] };
+    return { ...home, popular: [], recent: [], spaces: [], categories: [], size, start: await withMinutes(startHere(featured, all, [], home.total), ctx), topics: topics.length >= 2 ? topics : [] };
   }
-  const start = startHere(featured, home.popular, home.recent, START_HERE_CARDS);
+  const start = await withMinutes(startHere(featured, home.popular, home.recent, START_HERE_CARDS), ctx);
+  const shownTopics = topics.length >= 2 ? topics : [];
+  // Start here and Topics both show: that is the page (Popular, Recently updated and the space cards
+  // would only repeat them further down; search and the topic pages reach the rest).
+  if (start.length > 0 && shownTopics.length > 0) return { ...home, popular: [], recent: [], spaces: [], size, start, topics: shownTopics };
   const shown = new Set(start.map((a) => a.id));
   const lists = dedupeLists(hc.show_popular ? home.popular : [], hc.show_recent ? home.recent : [], shown);
   for (const a of [...lists.popular, ...lists.recent]) shown.add(a.id);
@@ -527,8 +532,16 @@ export async function frontDoorHome(given?: HelpCentreContext): Promise<FrontDoo
     spaces,
     size,
     start,
-    topics: topics.length >= 2 ? topics : [],
+    topics: shownTopics,
   };
+}
+
+/** Start here's "N min read", from each article's body (as the outside reads it). */
+async function withMinutes(list: HelpSuggestion[], ctx: HelpCentreContext): Promise<(HelpSuggestion & { minutes: number })[]> {
+  if (!list.length) return [];
+  const rows = await publicHelpArticles({ ids: list.map((a) => a.id), body: true, limit: list.length }, ctx).catch(() => []);
+  const mins = new Map(rows.map((a) => [a.id, readMinutes(a.body ?? "")]));
+  return list.map((a) => ({ ...a, minutes: mins.get(a.id) ?? 0 }));
 }
 
 // --- The assistant: availability, the cap, the limits -----------------------------------------------
@@ -565,7 +578,29 @@ export async function portalAiMonth(now: Date = new Date(), client?: Parameters<
 
 type PlanGate = (now: Date) => Promise<{ until: string } | null>;
 type Chat = (typeof import("../ai-config"))["chatComplete"];
-const hooks: { planGate: PlanGate | null; chat: Chat | null } = { planGate: null, chat: null };
+type PlanAllowance = () => Promise<number | null>;
+const hooks: { planGate: PlanGate | null; chat: Chat | null; allowance: PlanAllowance | null } = { planGate: null, chat: null, allowance: null };
+
+/** The plan's monthly AI allowance in US dollars (a CompassDocs Cloud workspace with a plan), or null for none. */
+export async function portalPlanAllowance(): Promise<number | null> {
+  try {
+    if (hooks.allowance) return await hooks.allowance();
+    const { cloudPlanState } = await import("../plan");
+    return (await cloudPlanState())?.plan.aiAllowanceUsd ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The cap that applies now: the admin's, held within the plan's allowance as
+ * it is today (a plan moved down after the cap was saved lowers it at once,
+ * without anyone re-saving the page).
+ */
+export async function effectivePortalCap(ai: Pick<PortalAiSettings, "cap_usd">): Promise<number> {
+  const allowance = await portalPlanAllowance();
+  return allowance === null ? ai.cap_usd : Math.min(ai.cap_usd, Math.max(0, allowance));
+}
 
 /**
  * Tests: stand in for the plan's pause check (lib/plan-usage aiGate) and for
@@ -573,9 +608,10 @@ const hooks: { planGate: PlanGate | null; chat: Chat | null } = { planGate: null
  * change at the same time, so a test that needs it paused says so here
  * rather than writing it; null restores the real ones.
  */
-export function setPortalAiHooksForTests(h: { planGate?: PlanGate | null; chat?: Chat | null }): void {
+export function setPortalAiHooksForTests(h: { planGate?: PlanGate | null; chat?: Chat | null; allowance?: PlanAllowance | null }): void {
   if (h.planGate !== undefined) hooks.planGate = h.planGate;
   if (h.chat !== undefined) hooks.chat = h.chat;
+  if (h.allowance !== undefined) hooks.allowance = h.allowance;
 }
 
 /** Is the assistant on, and is it paused (its cap, or the plan's)? Never throws: anything that fails reads as off. */
@@ -586,14 +622,14 @@ export async function portalAiState(given?: HelpCentreContext & { ai?: PortalAiS
     if (!ai.enabled) return { ...off, capUsd: ai.cap_usd };
     const { aiAvailable } = await import("../ai-config");
     if (!(await aiAvailable()) || !(await helpCentreOpen(given))) return { ...off, capUsd: ai.cap_usd };
-    const month = await portalAiMonth(now);
-    let paused = ai.cap_usd <= 0 || month.usd >= ai.cap_usd;
+    const [month, cap] = await Promise.all([portalAiMonth(now), effectivePortalCap(ai)]);
+    let paused = cap <= 0 || month.usd >= cap;
     if (!paused) {
       // The plan's pause (1.22.0): a cloud workspace on the platform's key whose monthly AI limit is reached.
       const gate: PlanGate = hooks.planGate ?? (async (at) => (await import("../plan-usage")).aiGate(at, "chat"));
       paused = (await gate(now)) !== null;
     }
-    return { on: true, paused, spentUsd: month.usd, capUsd: ai.cap_usd };
+    return { on: true, paused, spentUsd: month.usd, capUsd: cap };
   } catch {
     return off;
   }
@@ -739,7 +775,7 @@ async function reserveFor(system: string, user: string, maxTokens: number): Prom
 /** One metered turn: admitted against the portal's cap, sent with feature "portal" (the plan's ledger and pause), settled. */
 async function portalTurn(kind: "answer" | "triage", prompt: { system: string; user: string }, maxTokens: number, ai: PortalAiSettings): Promise<{ text: string; ledgerId: number }> {
   const reserve = await reserveFor(prompt.system, prompt.user, maxTokens);
-  const ledgerId = await admitPortalAi(kind, reserve, ai.cap_usd);
+  const ledgerId = await admitPortalAi(kind, reserve, await effectivePortalCap(ai));
   const chatComplete: Chat = hooks.chat ?? (await import("../ai-config")).chatComplete;
   const { estimateCostUsd } = await import("./claude/shared");
   const seen: { usage: { model: string; tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } } | null } = { usage: null };
@@ -795,7 +831,12 @@ export async function answerForPortal(question: string, given?: HelpCentreContex
     if (e instanceof PortalAiUnavailable) return { kind: "unavailable" };
     throw e;
   }
-  const parsed = parseAnswer(turn.text, sources);
+  // Contact details in the answer must be the cited articles' own (the text the model was given).
+  const parsed = parseAnswer(
+    turn.text,
+    sources,
+    articles.map((a) => `${a.title}\n${a.summary ?? ""}\n${a.body ?? ""}`)
+  );
   if (!parsed) return { kind: "none" };
   // The answer's vote token: only this browser holds it; the row keeps its hash.
   const token = randomBytes(18).toString("hex");
@@ -870,9 +911,9 @@ export async function helpCentreSetupFacts(draft: HelpCentreSettings, portal: Po
   const shown = cats.filter((c) => !c.hidden);
   const chosen = draft.from_spaces ? draft.spaces : [];
   const withArticles = new Set(shown.filter((c) => c.key.startsWith("s")).map((c) => Number(c.key.slice(1))));
-  let undescribed = 0;
+  let undescribed: { id: number; name: string }[] = [];
   if (chosen.length) {
-    const rows = await hq<{ id: number; description: string }>("SELECT id, description FROM spaces WHERE id = ANY($1::int[]) AND visibility <> 'private'", [chosen]);
+    const rows = await hq<{ id: number; name: string; description: string }>("SELECT id, name, description FROM spaces WHERE id = ANY($1::int[]) AND visibility <> 'private' ORDER BY name", [chosen]);
     // A chosen space counts when it has public articles of its own (unfiled, or in a folder of it).
     const folderSpaces = new Set(
       (shown.some((c) => c.key.startsWith("c"))
@@ -880,7 +921,9 @@ export async function helpCentreSetupFacts(draft: HelpCentreSettings, portal: Po
         : []
       ).map((r) => Number(r.space_id))
     );
-    undescribed = rows.filter((r) => (withArticles.has(r.id) || folderSpaces.has(r.id)) && !(r.description ?? "").trim()).length;
+    undescribed = rows
+      .filter((r) => (withArticles.has(r.id) || folderSpaces.has(r.id)) && !(r.description ?? "").trim())
+      .map((r) => ({ id: Number(r.id), name: r.name }));
   }
   const featuredPublic = draft.featured.length
     ? (await publicHelpArticles({ ids: draft.featured, limit: draft.featured.length }, { hc: { ...draft, enabled: true }, portal: { ...portal, enabled: true } }).catch(() => [])).length

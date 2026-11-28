@@ -7,15 +7,17 @@
 // line (off, a link with a manual state, or a public status.json read
 // server-side with the manual state as its fallback). Everything empty or
 // off by default. `status` is the line as the portal would show it now.
-// Desk capability settings.manage. Audited as helpdesk.portal.contact_updated
-// with { changed }.
+// A field that can't be kept (an email, phone or address that doesn't
+// parse) is a 400 { error, code: "invalid_fields", fields: { name: sentence } }
+// and nothing is saved. Desk capability settings.manage. Audited as
+// helpdesk.portal.contact_updated with { changed }.
 
 import { NextResponse } from "next/server";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { readJson } from "@/lib/helpdesk/access";
 import { hdCapGate } from "@/lib/helpdesk/roles";
 import { badRequest } from "@/lib/helpdesk/routes";
-import { cleanFrontDoor, getFrontDoor, saveFrontDoor, statusLine, type FrontDoorSettings } from "@/lib/helpdesk/help-front";
+import { cleanFrontDoor, frontDoorFieldErrors, getFrontDoor, saveFrontDoor, statusLine, type FrontDoorSettings } from "@/lib/helpdesk/help-front";
 
 export const dynamic = "force-dynamic";
 
@@ -36,8 +38,13 @@ export async function PUT(req: Request) {
   if (gate instanceof NextResponse) return gate;
   const b = await readJson(req, 16 * 1024);
   if (!b) return badRequest("Send the settings as JSON.");
+  // Nothing typed is erased quietly: a field that can't be kept is a 400 naming it, shown beside the box.
+  const fields: Record<string, string> = { ...frontDoorFieldErrors(b) };
   const sent = cleanFrontDoor(b);
-  if (sent.status.mode === "auto" && !sent.status.api_url) return badRequest("Add the status page's status.json address, or use a manual state.");
+  if (sent.status.mode === "auto" && !sent.status.api_url && !fields.api_url) fields.api_url = "Add the status page's status.json address, or use a manual state.";
+  if (Object.keys(fields).length) {
+    return NextResponse.json({ error: Object.values(fields)[0], code: "invalid_fields", fields }, { status: 400 });
+  }
   if (sent.contact.calendar_id) {
     const { getCalendar } = await import("@/lib/helpdesk/calendars");
     if (!(await getCalendar(sent.contact.calendar_id).catch(() => undefined))) sent.contact.calendar_id = null;

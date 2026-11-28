@@ -8,7 +8,10 @@
 // form then opens filled in, the type as one row with Change, so the person
 // can always pick another. Unavailable (off, paused, capped, limited, a
 // failure) or no type fits: the type picker as before, the description
-// already filled. "Choose the type yourself" skips the assistant.
+// already filled. "Choose the type yourself" skips the assistant and keeps
+// what was typed; a session that ran out keeps it too (help/draft). With an
+// article to suggest, "This might fix it" comes first on a narrow screen and
+// sits beside the form from lg; the form's own suggestions stay away then.
 
 import { useRef, useState } from "react";
 import { ArrowRight, BookOpen, ExternalLink, Sparkles } from "lucide-react";
@@ -17,6 +20,7 @@ import { Field, FormError, Textarea } from "@/components/form";
 import { portalFetch } from "./client";
 import { PortalNewRequest, type PortalTypeForForm } from "./PortalNewRequest";
 import { ArticleLink } from "./help/HelpBits";
+import { saveRequestDraft, signInAgainHref } from "./help/draft";
 
 interface Triage {
   type_id: number | null;
@@ -49,18 +53,23 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
     );
     setBusy(false);
     if (r.ok) setResult(r.data);
-    else if (r.status === 401) window.location.assign("/support?next=/support/new");
+    else if (r.status === 401) {
+      saveRequestDraft({ subject: "", body: text.trim() });
+      window.location.assign(signInAgainHref());
+    }
     // Anything else: the type picker, with the description kept.
     else setResult({ type_id: null, subject: "", article: null, assisted: false });
   }
 
-  if (skipped) return <PortalNewRequest types={types} askName={askName} initialType={null} helpCentre={helpCentre} />;
+  if (skipped) return <PortalNewRequest types={types} askName={askName} initialType={null} helpCentre={helpCentre} initialBody={text.trim()} />;
 
   if (result) {
     const suggested = result.type_id !== null && types.some((t) => t.id === result.type_id);
     return (
       <div className={result.article ? "grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]" : ""}>
-        <div className="min-w-0">
+        {/* The article first in the reading order (above the form on a phone); beside it from lg. */}
+        {result.article && <TriageArticle article={result.article} />}
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
           {!suggested && (
             <p className="mb-3 text-sm text-slate-500" role="status">
               Choose what it&apos;s about. We kept what you wrote.
@@ -74,26 +83,10 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
             initialSubject={result.subject}
             initialBody={text.trim()}
             helpCentre={helpCentre}
+            bodyFirst
+            suggestions={!result.article}
           />
         </div>
-        {result.article && (
-          <aside aria-label="This might fix it" className="hc-answer rounded-xl border p-4" data-testid="triage-article">
-            <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <Sparkles className="h-4 w-4 text-compass-600" aria-hidden /> This might fix it
-            </p>
-            <ArticleLink href={result.article.href} newTab className="mt-2.5 block rounded-lg border border-slate-200 bg-surface p-3 transition hover:border-compass-300">
-              <span className="flex items-start gap-2 text-sm font-semibold text-slate-900">
-                <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-compass-600" aria-hidden />
-                <span className="min-w-0">
-                  {result.article.title}
-                  <ExternalLink className="ml-1 inline h-3 w-3 align-[-0.1em] text-compass-600" aria-hidden />
-                  <span className="sr-only"> (opens in a new tab)</span>
-                </span>
-              </span>
-              {result.article.summary && <span className="mt-1 block text-xs text-slate-500">{result.article.summary}</span>}
-            </ArticleLink>
-          </aside>
-        )}
       </div>
     );
   }
@@ -113,5 +106,26 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
         </Button>
       </div>
     </form>
+  );
+}
+
+function TriageArticle({ article }: { article: NonNullable<Triage["article"]> }) {
+  return (
+    <aside aria-label="This might fix it" className="hc-answer rounded-xl border p-4 lg:col-start-2 lg:row-start-1" data-testid="triage-article">
+      <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+        <Sparkles className="h-4 w-4 text-compass-600" aria-hidden /> This might fix it
+      </p>
+      <ArticleLink href={article.href} newTab className="mt-2.5 block rounded-lg border border-slate-200 bg-surface p-3 transition hover:border-compass-300">
+        <span className="flex items-start gap-2 text-sm font-semibold text-slate-900">
+          <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-compass-600" aria-hidden />
+          <span className="min-w-0">
+            {article.title}
+            <ExternalLink className="ml-1 inline h-3 w-3 align-[-0.1em] text-compass-600" aria-hidden />
+            <span className="sr-only"> (opens in a new tab)</span>
+          </span>
+        </span>
+        {article.summary && <span className="mt-1 block text-xs text-slate-500">{article.summary}</span>}
+      </ArticleLink>
+    </aside>
   );
 }

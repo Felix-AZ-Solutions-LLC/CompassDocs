@@ -14,7 +14,8 @@ import { ADMIN, api, login } from "./helpers";
 // the logo stays in the header), and this spec's three public articles are
 // a small library, so the home is one Start here list (Popular, Recently
 // updated and the one space's card give way: help-front-shared's
-// empty-state rules); the space keeps its page.
+// empty-state rules); the space keeps its page, and the request tiles show
+// only while there are no articles.
 //
 // The portal and Help Center settings are workspace keys: written under
 // advisory lock 728661 (shared with the portal's unit tests and specs) and
@@ -176,11 +177,12 @@ test.describe("portal Help Center home (licensed)", () => {
     await box.press("Enter");
     await expect(cust).toHaveURL(/\/support\/search\?q=/, { timeout: 60_000 });
 
-    // A tile opens its form (signed out: sign in first, then straight back to the chosen form).
+    // With articles to read, the request tiles give way (1.23.0: they show only while the library is empty;
+    // Talk to us → Raise a request opens New request). A chosen type still survives signing in.
     await cust.goto("/support");
-    const tiles = cust.locator('[data-help-section="tiles"]');
-    await expect(tiles.getByRole("heading", { name: "What do you need?" })).toBeVisible();
-    await tiles.getByRole("link", { name: new RegExp(`Reset a password ${W}`) }).click();
+    await expect(cust.locator('[data-help-section="tiles"]')).toHaveCount(0);
+    await expect(cust.locator('[data-help-section="talk"]').getByRole("link", { name: /New request|Raise a request/ }).filter({ visible: true }).first()).toHaveAttribute("href", "/support/new");
+    await cust.goto(`/support/new?type=${ids.typeB}`);
     await expect(cust).toHaveURL(new RegExp(`next=${encodeURIComponent(`/support/new?type=${ids.typeB}`).replace(/[?]/g, "\\?")}`), { timeout: 60_000 });
 
     // A phone: nothing scrolls sideways.

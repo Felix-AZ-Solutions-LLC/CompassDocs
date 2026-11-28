@@ -27,7 +27,7 @@
 // description; *Last 30 days* adds "Found helpful".
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, BookOpen, CircleCheck, Eye, EyeOff, GripVertical, ImagePlus, ListChecks, Lock, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Circle, Eye, EyeOff, GripVertical, ImagePlus, ListChecks, Lock, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { Button, buttonClass, iconButtonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -96,7 +96,7 @@ export function PortalHelpCentre() {
       .catch((e: Error) => setError(e.message));
   }, []);
 
-  // A changed selection previews its categories (the same rule as the portal).
+  // A changed selection previews its categories, its public articles (the Start here picker) and the checklist (the same rule as the portal).
   useEffect(() => {
     if (!s || !selection || selection === loadedSelection.current) return;
     const ctl = new AbortController();
@@ -108,10 +108,14 @@ export function PortalHelpCentre() {
           headers: { "content-type": "application/json", accept: "application/json" },
           body: JSON.stringify({ preview: s }),
         });
-        const body = (await res.json().catch(() => ({}))) as { categories?: AdminCategory[] };
+        const body = (await res.json().catch(() => ({}))) as { categories?: AdminCategory[]; articles?: Loaded["articles"]; setup?: SetupItem[] };
         if (!ctl.signal.aborted && res.ok && body.categories) {
           loadedSelection.current = selection;
           setCats(body.categories);
+          // The Start here picker and the checklist follow the spaces on screen, not the saved ones.
+          const articles = body.articles;
+          const setup = body.setup;
+          if (articles || setup) setData((cur) => (cur ? { ...cur, ...(articles ? { articles } : {}), ...(setup ? { setup } : {}) } : cur));
         }
       } catch {
         /* the list keeps what it had; Save checks again */
@@ -223,7 +227,7 @@ export function PortalHelpCentre() {
             <ul className="space-y-2" aria-label="Still to do">
               {data.setup.map((item) => (
                 <li key={item.key} className="flex flex-wrap items-start gap-x-3 gap-y-0.5 text-sm" data-setup={item.key}>
-                  <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                  <Circle className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
                   <span className="min-w-0 flex-1">
                     {item.href.startsWith("#") ? (
                       <a href={item.href} className="font-medium text-compass-700 hover:underline">
@@ -235,6 +239,15 @@ export function PortalHelpCentre() {
                       </Link>
                     )}
                     <span className="block text-slate-500">{item.help}</span>
+                    {item.links && item.links.length > 0 && (
+                      <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                        {item.links.map((l) => (
+                          <Link key={l.href} href={l.href} className="text-compass-700 hover:underline">
+                            {l.label}
+                          </Link>
+                        ))}
+                      </span>
+                    )}
                   </span>
                 </li>
               ))}
@@ -334,10 +347,11 @@ export function PortalHelpCentre() {
               {data.articles.length === 0 && <SectionEmpty>No public articles yet.</SectionEmpty>}
             </div>
           </Field>
+          <p className="mt-4 text-sm text-slate-500">While Start here and Topics both show, the home stops there; Popular, Recently updated and the space cards fill in when they don&apos;t.</p>
           <div className="mt-4 space-y-4">
             <Toggle
               label="Request tiles"
-              help={`“What do you need?”: up to ${HC_LIMITS.tiles} of the things customers can ask for, as tiles that open the request form. Hidden when nothing can be raised.`}
+              help={`“What do you need?”: up to ${HC_LIMITS.tiles} of the things customers can ask for, as tiles that open the request form. Shown while there are no articles yet; with articles, Talk to us → Raise a request opens them.`}
               checked={s.show_tiles}
               onChange={(v) => set({ show_tiles: v })}
               size="full"

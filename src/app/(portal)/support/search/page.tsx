@@ -13,7 +13,10 @@
 // set, not paused at its cap or the plan's), the answer card sits above the
 // results (AnswerCard: public articles only, numbered citations, Yes / No,
 // "Raise a request with this answer"); off, paused, capped or limited, the
-// page is plain search and says nothing about it. ?ask=1 without a question
+// page is plain search and says nothing about it (and with no public article
+// at all there is no Ask either). The card asks by itself only after a search
+// submitted on this page (help/ask-flag): a q that arrives in a link pre-fills
+// the box and runs plain search, and the card offers Ask. ?ask=1 without a question
 // (Talk to us → Ask the assistant) opens "Ask a question" with the box
 // focused. No match: the three biggest topics and New request.
 
@@ -25,7 +28,18 @@ import { SearchX } from "lucide-react";
 import { EmptyState } from "@/components/form";
 import { ipFrom } from "@/lib/audit";
 import { getPortalSettings, offeredTypes, portalOriginRejection } from "@/lib/helpdesk/portal";
-import { HC_LIMITS, articleCount, categoryHref, cleanHelpQuery, getHelpCentreSettings, helpCentreCategories, helpCentreOpen, helpSearchLimited, searchHelpCentre } from "@/lib/helpdesk/help-centre";
+import {
+  HC_LIMITS,
+  articleCount,
+  categoryHref,
+  cleanHelpQuery,
+  getHelpCentreSettings,
+  helpCentreCategories,
+  helpCentreOpen,
+  helpSearchLimited,
+  publicHelpArticles,
+  searchHelpCentre,
+} from "@/lib/helpdesk/help-centre";
 import { getPortalAi, portalAiDisclaimer, portalAiState } from "@/lib/helpdesk/help-front";
 import { ArticleRows, HelpBack, StillNeedHelp } from "@/components/helpdesk/portal/help/HelpCentre";
 import { HelpSearch } from "@/components/helpdesk/portal/help/HelpSearch";
@@ -46,12 +60,14 @@ export default async function HelpSearchPage({ searchParams }: { searchParams: P
   const fromHere = portalOriginRejection(asked) === null;
   const limited = q.length >= 2 && helpSearchLimited(ip);
   const ai = await getPortalAi();
-  const [results, types, aiState] = await Promise.all([
+  const [results, types, aiState, anyPublic] = await Promise.all([
     q.length >= 2 && !limited ? searchHelpCentre(q, { journey: sp.j, source: "home", limit: HC_LIMITS.results, record: fromHere }, { hc, portal }) : Promise.resolve([]),
     offeredTypes(portal),
     portalAiState({ hc, portal, ai }),
+    ai.enabled ? publicHelpArticles({ limit: 1 }, { hc, portal }).catch(() => []) : Promise.resolve([]),
   ]);
-  const answers = aiState.on && !aiState.paused;
+  // No public article at all: nothing to answer from, so no Ask and no card.
+  const answers = aiState.on && !aiState.paused && anyPublic.length > 0;
   const canRaise = types.length > 0;
   // No match: the three biggest topics, so the page never ends at a dead end.
   const topics =

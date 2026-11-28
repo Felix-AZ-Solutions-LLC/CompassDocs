@@ -9,13 +9,17 @@
 //                    "Thanks"), "Raise a request with this answer" and the
 //                    disclaimer. Off, paused, capped, limited or with no
 //                    article to answer from, it draws nothing at all: the
-//                    page is plain search (a silent fallback).
+//                    page is plain search (a silent fallback). It asks by
+//                    itself only after a search submitted on the page (a
+//                    same-tab flag, ASK_FLAG_KEY); a `q` from a link gets
+//                    "Ask the assistant" instead, so a crafted link can't
+//                    make the branded card speak on its own.
 //   ArticleFeedback  "Was this helpful?" on an article: counts only, no
 //                    personal data; No offers a request with the article
 //                    already linked.
 //   CheckedAgo       "checked 1 min ago" in the reader's clock.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MessageSquarePlus, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
 import { Button, buttonClass } from "@/components/Button";
@@ -23,9 +27,8 @@ import { chipClass } from "@/components/Chip";
 import { citationParts, type AnswerSource } from "@/lib/helpdesk/help-front-shared";
 import { DocToc, TocPlacementContext, type TocPlacement } from "@/components/DocToc";
 import { ArticleLink } from "./HelpBits";
-
-/** Where "Raise a request with this answer" leaves its draft for New request (this tab only). */
-export const ANSWER_DRAFT_KEY = "compass_hc_answer_draft";
+import { saveRequestDraft } from "./draft";
+import { forgetTypedHere, typedHere } from "./ask-flag";
 
 export function CheckedAgo({ at }: { at: string }) {
   const [now, setNow] = useState<number | null>(null);
@@ -51,10 +54,12 @@ type Vote = "yes" | "no" | null;
 
 export function AnswerCard({ q, canRaise, disclaimer }: { q: string; canRaise: boolean; disclaimer: string }) {
   const router = useRouter();
-  const [state, setState] = useState<"loading" | "done" | "gone">("loading");
+  // "idle": nothing asked yet (the server render, and a `q` from a link): the card offers Ask.
+  const [state, setState] = useState<"idle" | "loading" | "done" | "gone">("idle");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [vote, setVote] = useState<Vote>(null);
-  const asked = useRef("");
+  // Bumped by the card's own Ask: a person on this page asked.
+  const [askedHere, setAskedHere] = useState(0);
 
   useEffect(() => {
     const question = q.trim();
@@ -62,11 +67,16 @@ export function AnswerCard({ q, canRaise, disclaimer }: { q: string; canRaise: b
       setState("gone");
       return;
     }
-    if (asked.current === question) return;
-    asked.current = question;
+    // Only a search submitted on the page (this tab, just now) or the card's Ask: never a link's q alone.
+    if (!askedHere && !typedHere(question)) {
+      setState("idle");
+      return;
+    }
     setState("loading");
     setAnswer(null);
     setVote(null);
+    // No guard ref: in development StrictMode runs this twice, and the first run's abort must not
+    // leave the card waiting (the second run asks again; the flag stays until an answer lands).
     const ctl = new AbortController();
     (async () => {
       try {
@@ -79,6 +89,7 @@ export function AnswerCard({ q, canRaise, disclaimer }: { q: string; canRaise: b
         });
         const data = (await res.json().catch(() => ({}))) as Partial<Answer> & { kind?: string };
         if (ctl.signal.aborted) return;
+        forgetTypedHere();
         if (res.ok && data.kind === "answer" && Array.isArray(data.paragraphs) && Array.isArray(data.sources) && data.sources.length) {
           setAnswer(data as Answer);
           setState("done");
@@ -88,9 +99,22 @@ export function AnswerCard({ q, canRaise, disclaimer }: { q: string; canRaise: b
       }
     })();
     return () => ctl.abort();
-  }, [q]);
+  }, [q, askedHere]);
 
   if (state === "gone") return null;
+  if (state === "idle") {
+    return (
+      <section aria-labelledby="hc-answer-offer" className="hc-answer flex flex-wrap items-center justify-between gap-3 rounded-xl border px-5 py-3.5 print:hidden" data-testid="hc-answer-offer">
+        <p id="hc-answer-offer" className="flex min-w-0 items-center gap-2 text-sm text-slate-700">
+          <Sparkles className="h-4 w-4 shrink-0 text-compass-600" aria-hidden />
+          Get an answer from our articles
+        </p>
+        <Button size="sm" icon={<Sparkles />} onClick={() => setAskedHere((n) => n + 1)}>
+          Ask the assistant
+        </Button>
+      </section>
+    );
+  }
   if (state === "loading" || !answer) {
     return (
       <section aria-label="Answer" aria-busy="true" className="hc-answer rounded-xl border px-5 py-4 print:hidden" data-testid="hc-answer-loading">
@@ -127,11 +151,8 @@ export function AnswerCard({ q, canRaise, disclaimer }: { q: string; canRaise: b
       "",
       ...answer.sources.map((s, i) => `[${i + 1}] ${s.title}: ${s.href}`),
     ];
-    try {
-      sessionStorage.setItem(ANSWER_DRAFT_KEY, JSON.stringify({ subject: q.trim().slice(0, 120), body: lines.join("\n").slice(0, 4000) }));
-    } catch {
-      /* no storage: New request opens empty */
-    }
+    // localStorage for 30 minutes (help/draft): signed out, the sign-in link opens a new tab, and the draft must be there.
+    saveRequestDraft({ subject: q.trim().slice(0, 120), body: lines.join("\n").slice(0, 4000) });
     router.push("/support/new?from=answer");
   }
 

@@ -20,7 +20,9 @@
 // borderless on the accent, and while the assistant answers (`ask`) an Ask
 // button sits at its end: it submits the same form (the results page shows
 // the answer card above the results). Icon-only on a phone, with its
-// aria-label and data-tt.
+// aria-label and data-tt; the hero's placeholder shortens to "Ask or
+// search" there. A submit marks the search as typed here (ask-flag), the
+// only way the answer card asks by itself.
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -29,6 +31,7 @@ import { SectionEmpty, TextInput } from "@/components/form";
 import { buttonClass } from "@/components/Button";
 import { requestTypeIcon } from "@/components/helpdesk/help/request-type-icon";
 import { journeyId, journeyStep } from "./journey";
+import { markTypedHere } from "./ask-flag";
 import type { HelpSuggestion, HelpTypeSuggestion } from "@/lib/helpdesk/help-centre-shared";
 
 const MIN_QUERY = 2;
@@ -79,6 +82,17 @@ export function HelpSearch({
   useEffect(() => {
     setJourney(journeyId());
   }, []);
+
+  // The hero's placeholder is short below sm ("Ask or search"): the long one is cut off on a phone.
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!hero || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(max-width: 39.99rem)");
+    const on = () => setNarrow(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [hero]);
 
   useEffect(() => {
     if (!open || query.length < MIN_QUERY) {
@@ -156,7 +170,13 @@ export function HelpSearch({
   }
 
   return (
-    <form action="/support/search" method="get" role="search" className={`mx-auto w-full text-left ${wide ? "" : "max-w-xl"} ${className}`.replace(/\s+/g, " ").trim()}>
+    <form
+      action="/support/search"
+      method="get"
+      role="search"
+      // Submitted here: the results page's answer card may ask (a link's q alone never does).
+      onSubmit={() => markTypedHere(query)}
+      className={`mx-auto w-full text-left ${wide ? "" : "max-w-xl"} ${className}`.replace(/\s+/g, " ").trim()}>
       {/* overflow-x: clip: the Ask button's resting tooltip never widens a phone's page (TooltipPlacer slides it inside); the margin keeps the focus ring. */}
       <div className="relative [overflow-clip-margin:0.25rem] [overflow-x:clip]">
         <Search className="pointer-events-none absolute left-4 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-slate-500" aria-hidden />
@@ -178,7 +198,7 @@ export function HelpSearch({
           // eslint-disable-next-line jsx-a11y/no-autofocus
           autoFocus={autoFocus}
           maxLength={120}
-          placeholder={ask ? "Ask a question or search the Help Center" : "Search the Help Center"}
+          placeholder={narrow && hero ? (ask ? "Ask or search" : "Search") : ask ? "Ask a question or search the Help Center" : "Search the Help Center"}
           aria-label="Search the Help Center"
           role="combobox"
           aria-autocomplete="list"

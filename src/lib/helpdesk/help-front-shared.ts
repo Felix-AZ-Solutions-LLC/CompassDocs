@@ -135,6 +135,25 @@ export function cleanFrontDoor(raw: unknown): FrontDoorSettings {
   };
 }
 
+export type FrontDoorField = "email" | "phone" | "page_url" | "api_url";
+
+/**
+ * What the admin typed that can't be kept (a field that cleanFrontDoor would
+ * otherwise empty without a word): one sentence per field. {} when all is well. Pure.
+ */
+export function frontDoorFieldErrors(raw: unknown): Partial<Record<FrontDoorField, string>> {
+  const v = isObj(raw) ? raw : {};
+  const c = isObj(v.contact) ? v.contact : {};
+  const s = isObj(v.status) ? v.status : {};
+  const typed = (x: unknown) => typeof x === "string" && x.trim() !== "";
+  const out: Partial<Record<FrontDoorField, string>> = {};
+  if (typed(c.email) && !EMAIL_RE.test(oneLine(c.email, FRONT_LIMITS.email).toLowerCase())) out.email = "Enter an email address like support@example.com.";
+  if (typed(c.phone) && !cleanPhone(c.phone)) out.phone = "Enter a phone number with digits, like (602) 555-0148.";
+  if (typed(s.page_url) && !cleanWebUrl(s.page_url)) out.page_url = "Enter a web address starting with https://.";
+  if (typed(s.api_url) && !cleanWebUrl(s.api_url)) out.api_url = "Enter the status.json address, starting with https://.";
+  return out;
+}
+
 /** A phone number as shown: digits, spaces, + ( ) - . only, and an extension kept as "ext. 12". */
 export function cleanPhone(raw: unknown): string {
   const v = oneLine(raw, FRONT_LIMITS.phone);
@@ -233,15 +252,33 @@ export interface ParsedAnswer {
 }
 
 /**
+ * An email address, a bare domain or a run of digits that reads as a phone
+ * number (7 digits or more): what a phishing answer would plant. Email
+ * first, so its domain is not matched on its own.
+ */
+const CONTACT_TOKEN_RE =
+  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}|\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}\b|\+?\(?\d[\d ().-]{5,}\d/g;
+
+/** Citation placeholders while the text is cleaned (private-use characters; stripped from the model's text first). */
+const CITE_OPEN = "\uE000";
+const CITE_CLOSE = "\uE001";
+
+/**
  * The model's reply as the page may show it, or null when it is no answer.
  * The model's text is data too (prompt-injection hardening): markup, links
  * and bare addresses are removed (only our own source list links anywhere),
  * a citation is kept only when it names one of the articles it was given
  * (1..sources.length), and an answer that cites none of them, or says
- * NO_ANSWER, is no answer at all. Pure (the tests drive it directly).
+ * NO_ANSWER, is no answer at all. An email address, phone number or bare
+ * domain stays only when that exact text is in one of the articles it cites
+ * (`bodies[i]` is given[i]'s text): a planted "call 555-…" never reaches the
+ * branded card. Pure (the tests drive it directly).
  */
-export function parseAnswer(raw: string, given: readonly AnswerSource[]): ParsedAnswer | null {
-  let text = String(raw ?? "").replace(/\r\n?/g, "\n").trim();
+export function parseAnswer(raw: string, given: readonly AnswerSource[], bodies: readonly string[] = []): ParsedAnswer | null {
+  let text = String(raw ?? "")
+    .replace(/[\uE000\uE001]/g, "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
   if (!text || /\bNO_ANSWER\b/.test(text)) return null;
   // Markdown links and images keep only their text: [label](url) → label.
   text = text.replace(/!?\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g, "$1");
@@ -260,6 +297,8 @@ export function parseAnswer(raw: string, given: readonly AnswerSource[]): Parsed
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/(\*\*|__)(.+?)\1/g, "$2")
     .replace(/`([^`\n]*)`/g, "$1");
+  // Citations become placeholders first, then whatever still looks like one is
+  // stripped until none is left ("[[9]4]" re-forms into "[4]" once), then they come back.
   const order: number[] = [];
   text = text.replace(/\[(?:Doc\s*)?(\d{1,2})\]/gi, (_m, d: string) => {
     const n = Number(d);
@@ -269,9 +308,21 @@ export function parseAnswer(raw: string, given: readonly AnswerSource[]): Parsed
       order.push(n);
       i = order.length - 1;
     }
-    return `[${i + 1}]`;
+    return `${CITE_OPEN}${i + 1}${CITE_CLOSE}`;
   });
+  for (let prev = ""; prev !== text; ) {
+    prev = text;
+    text = text.replace(/\[(?:Doc\s*)?\d{1,2}\]/gi, "");
+  }
   if (!order.length) return null;
+  // Contact details only as the cited articles write them.
+  const cited = order.map((n) => bodies[n - 1] ?? "").join("\n").toLowerCase();
+  text = text.replace(CONTACT_TOKEN_RE, (tok) => {
+    const t = tok.trim();
+    if (/^\+?\(?\d/.test(t) && (t.match(/\d/g) ?? []).length < 7) return tok;
+    return cited.includes(t.toLowerCase()) ? tok : "";
+  });
+  text = text.replace(new RegExp(`${CITE_OPEN}(\\d+)${CITE_CLOSE}`, "g"), "[$1]");
   const paragraphs = text
     .split(/\n{2,}/)
     .map((p) => p.replace(/[ \t]+/g, " ").replace(/ *\n */g, " ").replace(/\s+([.,;:!?])/g, "$1").trim())
@@ -300,9 +351,13 @@ export function citationParts(paragraph: string): ({ text: string } | { cite: nu
   return out;
 }
 
-/** Text an article or question carries into a prompt: the tags that frame data can't be opened or closed from inside it. */
+/**
+ * Text an article or question carries into a prompt: no angle bracket at all,
+ * so no frame (<article>, <articles>, <question>, <types>, <request>, or any
+ * other) can be opened or closed from inside it.
+ */
 export function neutralizePromptText(s: string): string {
-  return s.replace(/<\s*\/?\s*(article|question|request|types|type|instructions|system)\b[^>]*>/gi, (m) => m.replace(/</g, "‹").replace(/>/g, "›"));
+  return s.replace(/</g, "‹").replace(/>/g, "›");
 }
 
 /**
@@ -529,10 +584,14 @@ export function dedupeLists<T extends { id: number }>(popular: readonly T[], rec
 
 /**
  * Grid columns for `n` cards with at most `max` across: never one card in a
- * three-column grid (one card takes the row; two take half each). Pure.
+ * three-column grid (one card takes the row; two take half each), and never
+ * one card alone on the last row (4 in threes become two rows of two; 5 in
+ * fours, rows of three). Pure.
  */
 export function gridColumns(n: number, max = 3): number {
-  return Math.max(1, Math.min(n, max));
+  const cols = Math.max(1, Math.min(n, max));
+  // One fewer column when that leaves no card alone (4 in threes: 2 + 2); otherwise the page lets the last card span.
+  return n > cols && cols > 2 && n % cols === 1 && n % (cols - 1) !== 1 ? cols - 1 : cols;
 }
 
 // --- The admin's setup checklist ------------------------------------------------------------------
@@ -542,8 +601,8 @@ export interface SetupFacts {
   articles: number;
   /** Public categories that are folders (c<id>). */
   folders: number;
-  /** Chosen spaces with public articles and an empty description. */
-  undescribedSpaces: number;
+  /** Chosen spaces with public articles and an empty description, by name. */
+  undescribedSpaces: { id: number; name: string }[];
   /** The portal has its own logo. */
   logo: boolean;
   /** Offered request types with a description. */
@@ -560,28 +619,51 @@ export interface SetupItem {
   key: "folders" | "spaces" | "logo" | "types" | "featured" | "contact";
   label: string;
   help: string;
+  /** Where it is done (the page or card that does it). */
   href: string;
+  /** One link per thing to do, when there are several (each undescribed space's own settings). */
+  links?: { label: string; href: string }[];
+}
+
+/** A space's own settings (Settings → Spaces, opened on that space), where its description and categories live. */
+export function spaceSettingsHref(id: number): string {
+  return `/admin/spaces?edit=${id}`;
 }
 
 /**
  * What is left to set up for a Help Center that never looks empty (design
- * sheet, Shared foundations): each item links to its card and disappears
- * once done. Nothing to do: []. Pure.
+ * sheet, Shared foundations): each item links to the place that does it and
+ * disappears once done. Nothing to do: []. Pure.
  */
 export function setupChecklist(f: SetupFacts): SetupItem[] {
   const out: SetupItem[] = [];
   if (f.articles > 0 && f.folders === 0)
-    out.push({ key: "folders", label: "Add folders", help: "Group articles into folders inside their space, so the home shows topics.", href: "#help-center-categories" });
-  if (f.undescribedSpaces > 0)
+    out.push({
+      key: "folders",
+      label: "Add folders",
+      help: "In Settings → Spaces, open a space and add categories: each becomes a folder, and the home shows them as topics.",
+      href: "/admin/spaces",
+    });
+  const spaces = f.undescribedSpaces;
+  if (spaces.length > 0)
     out.push({
       key: "spaces",
-      label: "Describe your spaces",
-      help: f.undescribedSpaces === 1 ? "A chosen space has no description." : `${f.undescribedSpaces} chosen spaces have no description.`,
-      href: "#help-center-public",
+      label: spaces.length === 1 ? `Describe ${spaces[0].name}` : "Describe your spaces",
+      help: spaces.length === 1 ? "It has no description, so its card on the home says nothing about it." : `${spaces.length} chosen spaces have no description.`,
+      href: spaceSettingsHref(spaces[0].id),
+      ...(spaces.length > 1 ? { links: spaces.slice(0, 6).map((sp) => ({ label: sp.name, href: spaceSettingsHref(sp.id) })) } : {}),
     });
   if (!f.logo) out.push({ key: "logo", label: "Upload a logo", help: "Without one, the portal shows its name's initials.", href: "/desk/settings/portal#portal-access" });
-  if (f.offeredTypes > 0 && f.describedTypes < Math.min(2, f.offeredTypes))
-    out.push({ key: "types", label: "Describe 2 request types", help: "A line under each tile says what it's for.", href: "/desk/settings/request-types" });
+  const wanted = Math.min(2, f.offeredTypes);
+  if (f.offeredTypes > 0 && f.describedTypes < wanted) {
+    const left = wanted - f.describedTypes;
+    out.push({
+      key: "types",
+      label: f.offeredTypes === 1 ? "Describe your request type" : left === 1 && f.describedTypes > 0 ? "Describe 1 more request type" : `Describe ${wanted} request types`,
+      help: f.offeredTypes === 1 ? "A line under its tile says what it's for." : "A line under each tile says what it's for.",
+      href: "/desk/settings/request-types",
+    });
+  }
   if (f.articles > 0 && f.featured === 0)
     out.push({ key: "featured", label: "Choose Start here articles", help: "Until you do, the most opened and newest articles fill it.", href: "#help-center-home" });
   if (!f.contact) out.push({ key: "contact", label: "Add contact details", help: "An email address or phone number for Talk to us.", href: "/desk/settings/portal/contact" });
@@ -593,24 +675,38 @@ export function setupChecklist(f: SetupFacts): SetupItem[] {
 export type RequestStage = 1 | 2 | 3;
 export const REQUEST_STAGES = ["Received", "In progress", "Solved"] as const;
 
-/** Where a request stands on the three-step timeline (from its status and whether a workflow runs). */
-export function requestStage(status: string, inProgress: boolean): RequestStage {
+/**
+ * Where a request stands on the three-step timeline (from its status and
+ * whether a workflow runs); null for a request merged into another (it has
+ * no timeline of its own: the page says where it went).
+ */
+export function requestStage(status: string, inProgress: boolean, joinedInto: number | null = null): RequestStage | null {
+  if (joinedInto) return null;
   if (status === "solved" || status === "closed") return 3;
-  // A workflow running, a question back to the requester or a hold: someone is on it.
-  if (inProgress || status === "pending" || status === "on_hold") return 2;
-  // New and open: received, not yet worked.
+  // Open (an agent has it), a workflow running, a question back to the requester or a hold: someone is on it.
+  if (inProgress || status === "open" || status === "pending" || status === "on_hold") return 2;
+  // New: received, not yet worked.
   return 1;
 }
 
 export type RequestFilter = "open" | "solved" | "all";
 
-/** The Your requests filter and search, on rows the page already holds. Pure. */
-export function filterRequests<T extends { number: number; subject: string; status: string }>(rows: readonly T[], filter: RequestFilter, q: string): T[] {
+/** Solved (or closed), and not merely closed because it was joined into another request. */
+export function requestSolved(r: { status: string; joined_into?: number | null }): boolean {
+  return !r.joined_into && (r.status === "solved" || r.status === "closed");
+}
+
+/** Open: neither solved nor joined into another request. */
+export function requestOpen(r: { status: string; joined_into?: number | null }): boolean {
+  return !r.joined_into && r.status !== "solved" && r.status !== "closed";
+}
+
+/** The Your requests filter and search, on rows the page already holds; a joined request shows under All only. Pure. */
+export function filterRequests<T extends { number: number; subject: string; status: string; joined_into?: number | null }>(rows: readonly T[], filter: RequestFilter, q: string): T[] {
   const needle = q.trim().toLowerCase().replace(/^#/, "");
   return rows.filter((r) => {
-    const solved = r.status === "solved" || r.status === "closed";
-    if (filter === "open" && solved) return false;
-    if (filter === "solved" && !solved) return false;
+    if (filter === "open" && !requestOpen(r)) return false;
+    if (filter === "solved" && !requestSolved(r)) return false;
     if (!needle) return true;
     return String(r.number).startsWith(needle) || r.subject.toLowerCase().includes(needle);
   });
