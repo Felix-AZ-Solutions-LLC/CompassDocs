@@ -4,6 +4,117 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.23.0] - 2026-11-28
+
+The Help Center's front door (design sheet Direction C). The customer
+portal's Help Center becomes a branded public face: a hero in the workspace
+accent with an optional image, a status line, announcements and maintenance
+notices, admin-chosen "Start here" articles, topics with icons, and three
+ways to reach the team, including an assistant that answers from public
+articles only. Everything new is off or empty until an admin sets it up;
+the layout follows the sheet's empty-state rules so a small library never
+looks barren. Self-hosted installs without the helpdesk license don't
+change.
+
+### Added
+- **The hero.** The Help Center's home opens on the workspace accent with
+  faint contour lines, an optional eyebrow, the heading (the old greeting),
+  the big search and the status line. An uploaded hero image (Desk settings
+  → Customer portal → Help Center → Hero, uploaded like the portal's logo:
+  PNG, JPEG, GIF or WebP, up to 4 MB) sits under a fixed dark scrim, the
+  same in light and every dark style, so white text clears AA over any
+  picture.
+- **Start here.** Up to 12 articles the admin chooses, in order, falling
+  back to the most opened and then the newest. Only public articles ever
+  show, whatever is chosen.
+- **Topics.** Each category gets a lucide icon and a one-line description
+  (Help Center → Categories), on the home and on the category's new banner,
+  which also shows one featured article above the list.
+- **Talk to us** (Customer portal → Contact & status): Ask the assistant
+  (only while it answers), Raise a request with the email address and reply
+  time, and Call us with hours and "Open now" or "Closed now" from a chosen
+  business calendar. Also in the rail beside every article.
+- **The status line** (Contact & status): off, a manual state
+  (operational, degraded, outage, maintenance) with a link to the status
+  page, or read from a public Atlassian Statuspage-style
+  `/api/v2/status.json` by the server, once a minute at most, within 3
+  seconds, falling back to the manual state. Always in words, with a dot
+  and an icon that only repeat them.
+- **Notices** (Customer portal → Notices): announcements, maintenance and
+  incidents for customers, separate from the workspace's own
+  announcements. Show from / until (both optional), end now or show again,
+  linked to topics (their pages and articles show it too) and to requests
+  ("Part of …" on Your requests). Audited.
+- **The assistant for requesters** (Customer portal → AI answers, off by
+  default): an answer card above the search results, grounded only in the
+  articles the Help Center makes public, with numbered citations, Yes / No
+  and "Raise a request with this answer"; a configurable disclaimer. Its own
+  monthly cap in US dollars (reserved before each request under a lock, so
+  concurrent questions can't pass it), within the plan's AI allowance on a
+  cloud plan; spending is recorded in the AI ledger as the new feature
+  `portal` (on the platform's key only, as in 1.22.0) and honours the
+  plan's pause; the cap is held within the plan's allowance as it is at the
+  time of each question, so a plan moved down lowers it at once.
+  Rate-limited per network address and per contact. Off, paused or capped,
+  or with no public article at all, the Help Center is plain search and says
+  nothing. The card asks only after a search submitted on the page: a
+  `/support/search?q=` link pre-fills the box and runs plain search, and
+  the card offers "Ask the assistant". An email address, phone number or
+  bare domain in an answer stays only when the article it cites says
+  exactly that.
+- **New request from free text.** While the assistant answers, New request
+  starts with "Tell us what's going on": the assistant suggests the request
+  type and a subject and an article that might fix it, then the form opens
+  filled in, the type as one row with Change and the person's words as the
+  first field; "This might fix it" comes first on a phone. Without AI, or
+  paused, the type picker as before; "Choose the type yourself" keeps what
+  was typed.
+- **The article page**: a fuller breadcrumb, the topic's other articles in
+  a side nav, "On this page" (DocToc: a card on narrow screens, a sticky
+  rail from lg), the topic's notices, "Was this helpful?" (counts only, no
+  personal data, like views; No offers a request with the article already
+  linked), related articles (document relations through the public rule,
+  else the same topic) and Talk to us. Prints as the article alone.
+- **Your requests**: cards with a three-step timeline, a filter (Open,
+  Solved, All) and a search by subject or number. A request joined into
+  another says "Continues in #N" instead of a timeline and is never
+  counted as solved.
+- **A setup checklist** on Help Center settings (Add folders, Describe
+  each space by name, Upload a logo, Describe the request types, Choose
+  Start here articles, Add contact details): each item links to the place
+  that does it (a space's own settings: `/admin/spaces?edit=<id>` opens
+  it) and disappears once done. "Found helpful" joins Last 30 days.
+- **A request draft survives signing in.** "Raise a request with this
+  answer", and what someone typed when their session ran out, wait in the
+  browser for 30 minutes, so the emailed sign-in link's new tab opens the
+  form filled in (`?from=answer` / `?from=draft` are kept through sign-in).
+- **Search with no match** suggests the three biggest topics and New
+  request.
+
+### Changed
+- The home follows the sheet's empty-state rules: with 1–15 public
+  articles, one Start here list of every article instead of near-empty
+  cards; with Start here and Topics both showing, the home stops there
+  (Popular, Recently updated and the space cards fill in otherwise); topic
+  tiles are one line (rows on a phone); never one card in a three-column
+  grid, nor one alone on a last row; Popular and Recently updated never
+  repeat Start here or each other; the request tiles show only while there
+  are no articles, in a narrow column with contact and status around them.
+- Contact & status names a field it can't keep (an email, phone or address
+  that doesn't parse) instead of emptying it; the AI cap can't be saved
+  blank; Notices names the time zone and warns when "Show until" has
+  passed.
+- The usage report's `aiUsd` gains `portal` (additive: the console ignores
+  a field it doesn't know yet).
+
+### Upgrade notes
+- New tables only (`hd_hc_article_feedback`, `hd_portal_notices`,
+  `hd_portal_notice_tickets`, `hd_portal_ai_usage`), created on start.
+  Nothing to configure: every new section stays hidden until it has
+  something to show. The assistant needs an AI provider (Settings → AI).
+- No `ee/` change: the portal is gated by the existing `helpdesk`
+  entitlement.
+
 ## [1.22.0] - 2026-11-28
 
 Plan limits, usage and the AI allowance. A CompassDocs Cloud workspace's

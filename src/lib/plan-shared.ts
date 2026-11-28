@@ -352,13 +352,17 @@ export function lastMonths(now: Date, count = 6): string[] {
 // --- The AI allowance ----------------------------------------------------------------------------------
 
 /** Where AI spending is recorded, by feature (design A6, H). */
-export type AiFeature = "desk" | "ask" | "write" | "mcp";
-export const AI_FEATURES: readonly AiFeature[] = ["desk", "ask", "write", "mcp"];
+// 1.23.0: "portal", the Help Center's assistant for requesters (answers and
+// New request's triage). Additive in the usage report (aiUsd.portal): the
+// console ignores a field it doesn't know yet.
+export type AiFeature = "desk" | "ask" | "write" | "mcp" | "portal";
+export const AI_FEATURES: readonly AiFeature[] = ["desk", "ask", "write", "mcp", "portal"];
 export const AI_FEATURE_LABEL: Record<AiFeature, { label: (workspace: string) => string; help: string }> = {
   desk: { label: () => "Claude in the desk", help: "The desk's Claude panel" },
   ask: { label: (w) => `Ask ${w || "CompassDocs"}`, help: "Answers from your documents" },
   write: { label: () => "Write and Proofread", help: "In the document editor" },
   mcp: { label: () => "MCP tools", help: "Summaries for Claude and other apps" },
+  portal: { label: () => "Help Center answers", help: "The customer portal's assistant" },
 };
 
 /** What happens past the allowance (Decision 2: keep AI on, no cap, by default). */

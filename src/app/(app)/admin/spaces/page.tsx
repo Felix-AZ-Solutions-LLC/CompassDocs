@@ -20,8 +20,11 @@ import { settingsMetadata } from "@/lib/settings-sections";
 export const dynamic = "force-dynamic";
 export const metadata = settingsMetadata("/admin/spaces");
 
-export default async function SpacesPage() {
+export default async function SpacesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireSettingsSection("/admin/spaces");
+  // 1.23.0: ?edit=<id> opens that space's form (the Help Center's setup checklist links here).
+  const sp = await searchParams;
+  const editId = typeof sp.edit === "string" && /^[1-9]\d{0,9}$/.test(sp.edit) ? Number(sp.edit) : null;
   const [spaces, groups, users, spaceGroups, subscriptionGroups, editorGrants, editAll, cats, templates, workspaceDue] =
     await Promise.all([
       listSpaces(EVERY_SPACE_UNFILTERED),
@@ -64,6 +67,7 @@ export default async function SpacesPage() {
       initialEditorsEditAll={editAll}
       initialCategories={categoriesBySpace}
       policyInherit={resolveDefaults({ workspace: workspaceDue }).values}
+      initialEditing={editId !== null && spaces.some((x) => x.id === editId) ? editId : null}
     />
     </SettingsPage>
   );

@@ -24,19 +24,26 @@ export class ApiError extends Error {
   status: number;
   /** The server's machine-readable `code`, when it sends one (e.g. "agent_limit"). */
   code?: string;
-  constructor(message: string, status: number, code?: string) {
+  /** 1.23.0: per-field sentences, when the server names the fields it refused ({ fields: { name: sentence } }). */
+  fields?: Record<string, string>;
+  constructor(message: string, status: number, code?: string, fields?: Record<string, string>) {
     super(message);
     this.status = status;
     this.code = code;
+    this.fields = fields;
   }
 }
 
 async function parse(res: Response, fallback: string): Promise<unknown> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const { error: msg, code } = (data ?? {}) as { error?: string; code?: unknown };
+    const { error: msg, code, fields } = (data ?? {}) as { error?: string; code?: unknown; fields?: unknown };
     noteDuoRequired(res.status, code);
-    throw new ApiError(msg || fallback, res.status, typeof code === "string" ? code : undefined);
+    const named =
+      fields && typeof fields === "object" && !Array.isArray(fields)
+        ? Object.fromEntries(Object.entries(fields as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"))
+        : undefined;
+    throw new ApiError(msg || fallback, res.status, typeof code === "string" ? code : undefined, named);
   }
   return data;
 }

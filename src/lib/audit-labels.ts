@@ -216,6 +216,13 @@ export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.portal.csat": "Rated a request in the customer portal",
   // Customer portal help centre (1.19.4 C3, lib/helpdesk/help-centre).
   "helpdesk.portal.help_centre_updated": "Changed the customer portal Help Center",
+  // The Help Center's front door (1.23.0, lib/helpdesk/help-front).
+  "helpdesk.portal.contact_updated": "Changed the Help Center's contact details and status line",
+  "helpdesk.portal.ai_updated": "Changed the Help Center's assistant",
+  "helpdesk.portal.notice_created": "Added a Help Center notice",
+  "helpdesk.portal.notice_updated": "Changed a Help Center notice",
+  "helpdesk.portal.notice_ended": "Ended a Help Center notice",
+  "helpdesk.portal.notice_deleted": "Deleted a Help Center notice",
   // "New" badges in the desk settings rail (1.19.2, agent W5, lib/helpdesk/whats-new).
   "helpdesk.whats_new.seen": "Saw what's new in the desk",
   "helpdesk.automation.created": "Created helpdesk rule",

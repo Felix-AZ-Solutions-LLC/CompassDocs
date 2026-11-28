@@ -14,7 +14,20 @@ import { PortalSignOut } from "./PortalSignOut";
 
 const NAV_LINK = "whitespace-nowrap hover:text-compass-700";
 
-export function PortalHeader({ name, logoUrl, email, helpCentre = false }: { name: string; logoUrl: string | null; email: string | null; helpCentre?: boolean }) {
+export function PortalHeader({
+  name,
+  logoUrl,
+  email,
+  helpCentre = false,
+  statusUrl = "",
+}: {
+  name: string;
+  logoUrl: string | null;
+  email: string | null;
+  helpCentre?: boolean;
+  /** 1.23.0: the status page the status line links to ("" for none): "Status" joins the nav. */
+  statusUrl?: string;
+}) {
   return (
     <header className="border-b border-slate-200 bg-surface print:border-b-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 sm:px-7">
@@ -37,6 +50,14 @@ export function PortalHeader({ name, logoUrl, email, helpCentre = false }: { nam
                   Help Center
                 </Link>
                 <span aria-hidden>·</span>
+                {statusUrl && (
+                  <>
+                    <a href={statusUrl} className={NAV_LINK} target="_blank" rel="noopener">
+                      Status<span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                    <span aria-hidden>·</span>
+                  </>
+                )}
                 <Link href="/support/requests" className={NAV_LINK}>
                   Your requests
                 </Link>

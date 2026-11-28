@@ -269,6 +269,13 @@ export async function chatComplete(input: {
   feature?: AiFeature;
   /** Who asked, for the ledger. */
   userId?: number | null;
+  /**
+   * 1.23.0: told what the request used once it is known (the Help Center
+   * assistant settles its own monthly cap with it, whatever the key or
+   * provider); null when a request failed before any answer, or when the
+   * provider reported no usage. Never throws into the caller.
+   */
+  onUsage?: (usage: { model: string; tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } } | null) => void;
 }): Promise<string> {
   metric("ai_requests");
   const provider = await getAiProvider();
@@ -299,6 +306,13 @@ export async function chatComplete(input: {
     let settled = false;
     const record = (m: string, u: AnthropicUsage) => {
       settled = true;
+      try {
+        input.onUsage?.(
+          u ? { model: m, tokens: { input: Number(u.input_tokens ?? 0) || 0, output: Number(u.output_tokens ?? 0) || 0, cacheRead: Number(u.cache_read_input_tokens ?? 0) || 0, cacheWrite: Number(u.cache_creation_input_tokens ?? 0) || 0 } } : null
+        );
+      } catch {
+        /* the caller's ledger is its own */
+      }
       if (!plan || ticket === null) return;
       void plan.settleAi(
         ticket,
@@ -314,7 +328,23 @@ export async function chatComplete(input: {
       if (!settled) record(model, null);
     }
   }
-  return openAiTurn(input);
+  try {
+    const text = await openAiTurn(input);
+    // An admin's own endpoint reports no price we know: the caller keeps what it reserved.
+    try {
+      input.onUsage?.(null);
+    } catch {
+      /* the caller's ledger is its own */
+    }
+    return text;
+  } catch (e) {
+    try {
+      input.onUsage?.(null);
+    } catch {
+      /* the caller's ledger is its own */
+    }
+    throw e;
+  }
 }
 
 /** One Anthropic request; `record` gets the response's usage as soon as there is one (a refusal's too). */
