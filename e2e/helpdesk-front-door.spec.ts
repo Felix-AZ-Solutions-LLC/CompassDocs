@@ -375,7 +375,9 @@ test.describe("Help Center front door (licensed)", () => {
           // "No" on an article: the description starts with the article, at the address this page is on.
           await signed.page.goto(`/support/new?about=${ids.a1}`);
           await signed.page.getByRole("radio", { name: new RegExp(`Website change ${W}`) }).check();
-          await expect(signed.page.locator('[data-field="body"] textarea')).toHaveValue(new RegExp(`About the article “Move your site to a new domain ${W}” \\(${base.replace(/[.:/]/g, "\\$&")}/support/articles/${ids.a1}-`));
+          const about = signed.page.locator('[data-field="body"] textarea');
+          await expect(about).toHaveValue(/About the article/);
+          expect(await about.inputValue()).toContain(`About the article “Move your site to a new domain ${W}” (${base}/support/articles/${ids.a1}-`);
         }
         await signed.page.goto("/support/requests");
         await expect(signed.page.getByRole("heading", { level: 1, name: "Your requests" })).toBeVisible({ timeout: 60_000 });
