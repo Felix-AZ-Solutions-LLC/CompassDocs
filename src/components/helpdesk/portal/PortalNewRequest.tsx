@@ -30,6 +30,7 @@ import { PortalAttachButton, PortalFileChips } from "./PortalFiles";
 import { RequestSuggestions } from "./help/RequestSuggestions";
 import { endJourney, journeyId } from "./help/journey";
 import { saveRequestDraft, signInAgainHref, takeRequestDraft } from "./help/draft";
+import { aboutArticleBody } from "@/lib/helpdesk/help-front-shared";
 
 export interface PortalTypeForForm {
   id: number;
@@ -52,6 +53,7 @@ export function PortalNewRequest({
   fromAnswer = false,
   bodyFirst = false,
   suggestions = true,
+  aboutArticle = null,
 }: {
   types: PortalTypeForForm[];
   askName: boolean;
@@ -69,6 +71,8 @@ export function PortalNewRequest({
   bodyFirst?: boolean;
   /** 1.23.0: suggest articles under the subject (off while triage shows "This might fix it"). */
   suggestions?: boolean;
+  /** 1.23.0: "No" on "Was this helpful?": the description starts with this public article's title and address. */
+  aboutArticle?: { title: string; href: string } | null;
 }) {
   const [typeId, setTypeId] = useState<number | null>(initialType && types.some((t) => t.id === initialType) ? initialType : types.length === 1 ? types[0].id : null);
   const type = useMemo(() => types.find((t) => t.id === typeId) ?? null, [types, typeId]);
@@ -79,6 +83,11 @@ export function PortalNewRequest({
   const [picking, setPicking] = useState(!(suggested && typeId !== null));
   const [subjectSuggested, setSubjectSuggested] = useState(suggested && !!initialSubject);
 
+  // The article it is about, with the address this page is on.
+  useEffect(() => {
+    if (!aboutArticle) return;
+    setBody((cur) => cur || aboutArticleBody(aboutArticle.title, `${window.location.origin}${aboutArticle.href}`));
+  }, [aboutArticle]);
   // A draft was waiting (the answer, or what was typed before signing in): say so while the type is still to choose.
   const [drafted, setDrafted] = useState(false);
   useEffect(() => {

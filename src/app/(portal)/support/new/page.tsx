@@ -20,11 +20,11 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { currentPortalContact, getPortalSettings, offeredTypes, portalLinkOrigin, portalOpen } from "@/lib/helpdesk/portal";
+import { currentPortalContact, getPortalSettings, offeredTypes, portalOpen } from "@/lib/helpdesk/portal";
 import { PortalNewRequest } from "@/components/helpdesk/portal/PortalNewRequest";
 import { PortalTriage } from "@/components/helpdesk/portal/PortalTriage";
 import { getHelpCentreSettings, helpCentreOpen, publicHelpArticles } from "@/lib/helpdesk/help-centre";
-import { aboutArticleBody, getPortalAi, portalAiState } from "@/lib/helpdesk/help-front";
+import { getPortalAi, portalAiState } from "@/lib/helpdesk/help-front";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "New request" };
@@ -48,13 +48,15 @@ export default async function PortalNew({ searchParams }: { searchParams: Promis
   }
   const [types, hc, ai] = await Promise.all([offeredTypes(settings), getHelpCentreSettings(), getPortalAi()]);
   const helpCentre = await helpCentreOpen({ hc, portal: settings });
-  let initialBody = "";
+  // The article a request is about: its title and public path. The form writes the description with the
+  // address the person is on (window.location), so no stored setting ever rides into a draft it may keep.
+  let aboutArticle: { title: string; href: string } | null = null;
   if (about && helpCentre) {
     const [a] = await publicHelpArticles({ ids: [about], limit: 1 }, { hc, portal: settings });
-    if (a) initialBody = aboutArticleBody(a.title, `${(await portalLinkOrigin().catch(() => null)) ?? ""}${a.href}`);
+    if (a) aboutArticle = { title: a.title, href: a.href };
   }
   const state = helpCentre && ai.enabled && ai.triage ? await portalAiState({ hc, portal: settings, ai }) : null;
-  const triage = !!state && state.on && !state.paused && initial === null && !initialBody && !fromAnswer && types.length > 1;
+  const triage = !!state && state.on && !state.paused && initial === null && !aboutArticle && !fromAnswer && types.length > 1;
   const formTypes = types.map((t) => ({ id: t.id, title: t.title, description: t.description, eta_label: t.eta_label, form: t.form }));
   return (
     <div className={`mx-auto mt-6 w-full sm:mt-8 ${triage ? "max-w-4xl" : "max-w-3xl"}`}>
@@ -71,7 +73,7 @@ export default async function PortalNew({ searchParams }: { searchParams: Promis
         ) : triage ? (
           <PortalTriage types={formTypes} askName={!contact.name} helpCentre={helpCentre} />
         ) : (
-          <PortalNewRequest types={formTypes} askName={!contact.name} initialType={initial} helpCentre={helpCentre} initialBody={initialBody} fromAnswer={fromAnswer} />
+          <PortalNewRequest types={formTypes} askName={!contact.name} initialType={initial} helpCentre={helpCentre} aboutArticle={aboutArticle} fromAnswer={fromAnswer} />
         )}
       </div>
     </div>
