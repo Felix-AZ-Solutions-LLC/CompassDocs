@@ -51,8 +51,17 @@ async function licensed(page: Page): Promise<boolean> {
   return r.status !== 402;
 }
 
+let visitor = 0;
 async function customer(browser: Browser, base: string, theme: Theme, width = 1280, portalToken?: string) {
-  const ctx = await browser.newContext({ colorScheme: theme.scheme, viewport: { width, height: width < 600 ? 844 : 900 }, deviceScaleFactor: 1, baseURL: base });
+  // Each visitor its own address: the assistant is rate-limited per address, and these passes are quick.
+  visitor++;
+  const ctx = await browser.newContext({
+    colorScheme: theme.scheme,
+    viewport: { width, height: width < 600 ? 844 : 900 },
+    deviceScaleFactor: 1,
+    baseURL: base,
+    extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${(Number(stamp.slice(-2)) + visitor) % 250 + 1}` },
+  });
   // Light or dark follows the browser (no saved preference: "system"); the portal wears the workspace's dark style.
   if (portalToken) await ctx.addCookies([{ name: "compass_portal", value: portalToken, domain: new URL(base).hostname, path: "/support" }]);
   return { ctx, page: await ctx.newPage() };
