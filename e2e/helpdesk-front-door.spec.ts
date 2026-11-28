@@ -87,7 +87,15 @@ test.describe("Help Center front door (licensed)", () => {
   let fake: FakeAnthropic | null = null;
   const saved = new Map<string, string | null>();
   const ids = { space: 0, catA: 0, catB: 0, a1: 0, a2: 0, a3: 0, b1: 0, draft: 0, typeA: 0, typeB: 0, contact: 0 };
-  let portalToken = "";
+  // Every signed-in pass its own contact: the assistant is rate-limited per contact (10 a minute), and the passes are quick.
+  const contacts: number[] = [];
+  async function signedIn(): Promise<string> {
+    const id = (await db.query("INSERT INTO hd_portal_contacts (email, name) VALUES ($1, 'Dana Ruiz') RETURNING id", [`dana-${stamp}-${contacts.length}@customer.example`])).rows[0].id as number;
+    contacts.push(id);
+    const token = randomBytes(32).toString("hex");
+    await db.query("INSERT INTO hd_portal_sessions (contact_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 day')", [id, createHash("sha256").update(token).digest("hex")]);
+    return token;
+  }
 
   test.beforeAll(async () => {
     db = new Client({ connectionString: process.env.DATABASE_URL || "postgresql://postgres@127.0.0.1:5599/compass_e2e" });
@@ -102,10 +110,11 @@ test.describe("Help Center front door (licensed)", () => {
       else await db.query("INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [k, v]);
     }
     await db.query("DELETE FROM hd_portal_notices WHERE title LIKE $1", [`%${W}%`]).catch(() => {});
-    if (ids.contact) {
-      await db.query("DELETE FROM hd_portal_sessions WHERE contact_id = $1", [ids.contact]);
-      await db.query("DELETE FROM hd_tickets WHERE portal_contact_id = $1", [ids.contact]);
-      await db.query("DELETE FROM hd_portal_contacts WHERE id = $1", [ids.contact]);
+    for (const id of [ids.contact, ...contacts].filter(Boolean)) {
+      await db.query("DELETE FROM hd_portal_links WHERE contact_id = $1", [id]).catch(() => {});
+      await db.query("DELETE FROM hd_portal_sessions WHERE contact_id = $1", [id]);
+      await db.query("DELETE FROM hd_tickets WHERE portal_contact_id = $1", [id]);
+      await db.query("DELETE FROM hd_portal_contacts WHERE id = $1", [id]);
     }
     if (ids.typeA || ids.typeB) await db.query("DELETE FROM hd_request_types WHERE id = ANY($1)", [[ids.typeA, ids.typeB]]);
     if (ids.space) {
@@ -177,10 +186,8 @@ test.describe("Help Center front door (licensed)", () => {
       await setSetting("anthropic_api_key", `sk-ant-e2e-fake-${stamp}`);
       await setSetting("ai_model", "claude-haiku-5-5");
     }
-    // A signed-in contact (a session row, as the sign-in link would leave one).
+    // The contact "Raise a request with this answer" signs in as (through a link this spec writes, as the portal does).
     ids.contact = (await db.query("INSERT INTO hd_portal_contacts (email, name) VALUES ($1, 'Dana Ruiz') RETURNING id", [`dana-${stamp}@customer.example`])).rows[0].id;
-    portalToken = randomBytes(32).toString("hex");
-    await db.query("INSERT INTO hd_portal_sessions (contact_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 day')", [ids.contact, createHash("sha256").update(portalToken).digest("hex")]);
   }
 
   /**
@@ -333,7 +340,7 @@ test.describe("Help Center front door (licensed)", () => {
         await ctx.close();
 
         // Signed in: triage on New request, and Your requests.
-        const signed = await customer(browser, base, theme, width, portalToken);
+        const signed = await customer(browser, base, theme, width, await signedIn());
         await signed.page.goto("/support/new");
         if (FAKE) {
           await expect(signed.page.getByRole("heading", { level: 1, name: "Tell us what's going on" })).toBeVisible({ timeout: 60_000 });
@@ -363,6 +370,7 @@ test.describe("Help Center front door (licensed)", () => {
           await signed.page.goto("/support/new");
           await signed.page.getByLabel("What's going on?").fill("Kept words for the picker");
           await signed.page.getByRole("button", { name: "Choose the type yourself" }).click();
+          await signed.page.getByRole("radio", { name: new RegExp(`Website change ${W}`) }).check();
           await expect(signed.page.locator('[data-field="body"] textarea')).toHaveValue("Kept words for the picker");
         }
         await signed.page.goto("/support/requests");
