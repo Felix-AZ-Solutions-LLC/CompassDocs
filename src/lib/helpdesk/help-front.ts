@@ -612,7 +612,14 @@ export class PortalAiUnavailable extends Error {
  * all slip under it, and the month never passes the cap (each request
  * reserves the most it can cost). Returns the row's id.
  */
+let lastLedgerPrune = 0;
+
 export async function admitPortalAi(kind: "answer" | "triage", reserveUsd: number, capUsd: number, now: Date = new Date()): Promise<number> {
+  // 13 months, like the plan's ledger; at most once an hour.
+  if (Date.now() - lastLedgerPrune > 3_600_000) {
+    lastLedgerPrune = Date.now();
+    await hq("DELETE FROM hd_portal_ai_usage WHERE at < now() - interval '13 months'").catch(() => {});
+  }
   return withTx(async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('portal-ai-admit'))");
     const month = await portalAiMonth(now, client);

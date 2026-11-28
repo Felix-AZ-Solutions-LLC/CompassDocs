@@ -385,7 +385,36 @@ export function TalkToUs({ assistant, canRaise, contact, compact = false }: Talk
   return (
     <section aria-labelledby="hc-talk" data-help-section="talk" className="print:hidden">
       <SectionHeading id="hc-talk">Talk to us</SectionHeading>
-      <ul className={cardGridClass(items.length)}>
+      {/* A phone: one card of rows (icon, title, chevron), as the request tiles become. */}
+      <ul className="overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-xs sm:hidden" aria-label="Ways to reach us">
+        {items.map((it) => {
+          const Icon = it.icon;
+          const inner = (
+            <>
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-compass-50 text-compass-700">
+                <Icon className="h-4 w-4" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-slate-900">{it.title}</span>
+                <span className="mt-0.5 block text-xs text-slate-500">{it.body}</span>
+              </span>
+              {it.href && <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />}
+            </>
+          );
+          return (
+            <li key={it.key} className="border-b border-slate-100 last:border-b-0">
+              {it.href ? (
+                <Link href={it.href} className="flex items-center gap-3 px-3.5 py-3 hover:bg-slate-50">
+                  {inner}
+                </Link>
+              ) : (
+                <div className="flex items-center gap-3 px-3.5 py-3">{inner}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <ul className={`${cardGridClass(items.length)} max-sm:hidden`}>
         {items.map((it) => {
           const Icon = it.icon;
           return (
