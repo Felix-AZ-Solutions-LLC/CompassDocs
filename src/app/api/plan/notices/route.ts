@@ -1,4 +1,4 @@
-// GET  /api/plan/notices → { notices: PlanNotice[], mismatch }
+// GET  /api/plan/notices → { notices: PlanNotice[], mismatch, plan, trial }
 // POST /api/plan/notices { dismiss: [{ meter, threshold }] } → 200 { ok: true }
 //   The admin banners (1.22.0, design B): one per meter at its highest
 //   threshold this month (80% is a fact, notice-info; the limit and past
@@ -27,7 +27,17 @@ export async function GET() {
   if (user instanceof NextResponse) return user;
   const r = await planResolution();
   if (!r.state && !r.mismatch) return NextResponse.json({ error: "This workspace has no CompassDocs Cloud plan.", code: "no_plan" }, { status: 404 });
-  return NextResponse.json({ notices: r.state ? await noticesFor(user.id) : [], mismatch: r.mismatch, plan: r.state ? r.state.plan.name : null });
+  // 1.24.0: a trial's days left ("Trial: 4 days left"), never dismissible: it is the plan's state, not news.
+  const { trialView } = await import("@/lib/plan-shared");
+  const { workspaceName } = await import("@/lib/plan-usage");
+  const { workspaceId } = await import("@/lib/plan");
+  const trial = r.state ? trialView(r.state.plan, new Date()) : null;
+  return NextResponse.json({
+    notices: r.state ? await noticesFor(user.id) : [],
+    mismatch: r.mismatch,
+    plan: r.state ? r.state.plan.name : null,
+    trial: trial ? { ...trial, workspace: { name: await workspaceName(), id: workspaceId() }, aiAllowanceUsd: r.state!.plan.aiAllowanceUsd } : null,
+  });
 }
 
 export async function POST(req: Request) {

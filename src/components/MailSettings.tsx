@@ -396,7 +396,22 @@ function SmtpForm({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
 
   return (
     <div id="smtp" className="scroll-mt-6" data-testid="mail-smtp">
-      <p className="mb-3 text-sm text-slate-500">Any SMTP relay works: Microsoft 365, Google Workspace, SES, Postmark, or your own server.</p>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p className="min-w-0 flex-1 basis-64 text-sm text-slate-500">Any SMTP relay works: Microsoft 365, Google Workspace, SES, Postmark, or your own server.</p>
+        {/* 1.24.0: Google Workspace's SMTP relay in one click (its Admin console setting is named in the help below). */}
+        {s.host.trim().toLowerCase() !== "smtp-relay.gmail.com" && (
+          <Button variant="secondary" size="sm" onClick={() => setS({ ...s, host: "smtp-relay.gmail.com", port: 587, secure: "starttls" })}>
+            Use Google&rsquo;s SMTP relay
+          </Button>
+        )}
+      </div>
+      {s.host.trim().toLowerCase() === "smtp-relay.gmail.com" && (
+        <p className="notice-info mb-3 rounded-lg border px-3 py-2 text-xs" data-testid="mail-google-relay">
+          Google Workspace&rsquo;s SMTP relay: in the Admin console open Apps, Google Workspace, Gmail, Routing, and turn on the SMTP relay service
+          with &ldquo;Only addresses in my domains&rdquo;, SMTP authentication and TLS. Sign in below as a Workspace user (an app password if it uses
+          2-Step Verification), and send From an address in your domain.
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="sm:col-span-2">
           <Field label="SMTP host">
@@ -551,6 +566,7 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
       <div className="mt-4">
         {v.one_click === "available" ? (
           <MsDeviceSetup
+            manualTarget="mail-m365-manual"
             startUrl="/api/ee/mail/setup/start"
             pollUrl="/api/ee/mail/setup/poll"
             refreshUrl={URL_}
@@ -589,7 +605,7 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
         )}
       </div>
 
-      <details className="text-sm text-slate-600" open={v.one_click !== "available" || Boolean(m.client_id)} data-testid="mail-m365-manual">
+      <details id="mail-m365-manual" className="scroll-mt-6 text-sm text-slate-600" open={v.one_click !== "available" || Boolean(m.client_id)} data-testid="mail-m365-manual">
         <summary className={SUMMARY}>App registration</summary>
         <p className="mt-2 text-xs text-slate-500">
           In Entra, register an app (single tenant), add the Microsoft Graph application permission Mail.Send and grant admin consent, then add a client secret. Copy its values

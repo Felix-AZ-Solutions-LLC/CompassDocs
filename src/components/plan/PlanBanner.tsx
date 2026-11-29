@@ -14,21 +14,28 @@
 //     Not repeated on Plan & usage itself, whose meters already say it.
 //   - The licence-mismatch notice (design F): notice-error, plain words,
 //     never dismissible; one line on the dashboard.
+//   - 1.24.0: a trial's days left ("Trial: 4 days left"), notice-info, and
+//     notice-warn from 3 days before the end; never dismissible (it is the
+//     plan's state); one link to convert (an email to sales naming the
+//     workspace); on every settings page and the dashboard, Plan & usage
+//     included, since nothing else there says when the trial ends.
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUpRight, Info, ShieldAlert, Sparkles, TriangleAlert, X } from "lucide-react";
+import { ArrowUpRight, Hourglass, Info, ShieldAlert, Sparkles, TriangleAlert, X } from "lucide-react";
 import { buttonClass, iconButtonClass } from "@/components/Button";
 import { CopyButton } from "@/components/CopyButton";
 import { toast } from "@/components/Toasts";
-import { PLAN_CATALOGUE, planLabel, shortDate, SUPPORT_EMAIL, type LicenceMismatch, type PlanName, type PlanNotice } from "@/lib/plan-shared";
+import { PLAN_CATALOGUE, planLabel, shortDate, SUPPORT_EMAIL, trialConvertHref, trialLabel, usdShort, type LicenceMismatch, type PlanName, type PlanNotice, type TrialView } from "@/lib/plan-shared";
 import { PLAN_CHANGED_EVENT } from "./plan-data";
 
 interface NoticesBody {
   notices: PlanNotice[];
   mismatch: LicenceMismatch | null;
   plan: PlanName | null;
+  /** 1.24.0: the trial, with the workspace its convert email names. */
+  trial?: (TrialView & { workspace: { name: string; id: string | null }; aiAllowanceUsd?: number | null }) | null;
 }
 
 export function PlanBanner({ place }: { place: "dashboard" | "settings" }) {
@@ -59,7 +66,8 @@ export function PlanBanner({ place }: { place: "dashboard" | "settings" }) {
   if (!data) return null;
   const onPlanPage = path.startsWith("/admin/plan");
   const notices = onPlanPage || hidden ? [] : data.notices;
-  if (!notices.length && !data.mismatch) return null;
+  const trial = data.trial ?? null;
+  if (!notices.length && !data.mismatch && !trial) return null;
 
   async function dismiss() {
     setHidden(true);
@@ -83,6 +91,7 @@ export function PlanBanner({ place }: { place: "dashboard" | "settings" }) {
   return (
     <div className="mb-4 flex flex-col gap-3 print:hidden" data-testid="plan-banner">
       {data.mismatch && <MismatchNotice m={data.mismatch} short={place === "dashboard"} />}
+      {trial && <TrialNotice t={trial} plan={data.plan} short={place === "dashboard"} />}
       {notices.length > 0 && (
         <div role="note" aria-label="Plan usage" className={`${warn ? "notice-warn" : "notice-info"} flex items-start gap-2 rounded-lg border px-3 py-2 text-sm`} data-plan-tone={warn ? "warn" : "info"}>
           <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${warn ? "" : "text-compass-600"}`} aria-hidden />
@@ -117,6 +126,32 @@ export function PlanBanner({ place }: { place: "dashboard" | "settings" }) {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * 1.24.0: a CompassDocs Cloud trial. Its days left, what happens at the end
+ * (no grace: the workspace stops), the trial's AI cap, and one way to convert.
+ * The console also emails the billing contact a page to add a card; this
+ * link asks sales from here.
+ */
+export function TrialNotice({ t, plan, short }: { t: NonNullable<NoticesBody["trial"]>; plan: PlanName | null; short: boolean }) {
+  const soon = t.daysLeft <= 3;
+  const label = plan ? planLabel(plan) : "the plan";
+  const ends = shortDate(t.endsAt);
+  return (
+    <div role="note" aria-label="Trial" className={`${soon ? "notice-warn" : "notice-info"} flex items-start gap-2 rounded-lg border px-3 py-2 text-sm`} data-testid="plan-trial" data-trial-tone={soon ? "warn" : "info"}>
+      <Hourglass className={`mt-0.5 h-4 w-4 shrink-0 ${soon ? "" : "text-compass-600"}`} aria-hidden />
+      <p className="min-w-0 flex-1">
+        <b className="font-semibold">{trialLabel(t.daysLeft)}.</b>{" "}
+        {short
+          ? `Your ${label} trial ends on ${ends}.`
+          : `Your ${label} trial ends on ${ends}, and the workspace stops then unless it is converted to a paid plan. During the trial AI stops at the plan's ${typeof t.aiAllowanceUsd === "number" ? usdShort(t.aiAllowanceUsd) + " " : ""}monthly allowance.`}{" "}
+        <a href={trialConvertHref(t.workspace)} className="link font-medium print:hidden" data-testid="plan-trial-convert">
+          Contact us to convert
+        </a>
+      </p>
     </div>
   );
 }

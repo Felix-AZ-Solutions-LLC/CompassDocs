@@ -59,7 +59,7 @@ pricing on the core product, ever.
 - **Roles & approval workflow** — Viewer/Editor/Approver/Admin, with a review queue for changes to live docs (strict mode) or direct publishing (open mode), plus suggestions from any reader.
 - **Security** — authenticator-app 2FA with recovery codes, per-device sessions, idle timeout, login throttling with lockout, security headers, and a full audit log.
 - **Encryption at rest** — credentials (SMTP, AI key, SSO secret, backup creds) sealed with AES-256-GCM under a master key that never touches the database; session tokens stored hashed; backups encrypted before they reach disk or a bucket.
-- **Trash & retention**, import/export as front-matter Markdown, scheduled **encrypted** backups with off-site mirroring (S3/R2/MinIO/Azure).
+- **Trash & retention**, import/export as front-matter Markdown, scheduled **encrypted** backups with off-site mirroring (S3/R2/MinIO/Google Cloud Storage/Azure).
 
 **Measure**
 - **Knowledge-base analytics** — views, unique readers, time-on-doc, trending / most / least viewed, search analytics with content gaps (searches that found nothing), reader engagement, author reach, and download counts — filterable by range, space, category, author, and tag, with per-document drill-downs.
@@ -806,6 +806,7 @@ keep their seats and agent rules exactly as before.
 | `billingContact` | no | an email address | Where the warning emails go instead of every admin. Plan & usage shows it as the license's contact; an admin can choose another address, or every admin, instead. |
 | `priceUsd` | no | number ≥ 0 | The monthly price shown on the plan card; else the published price (Starter $199, Shared $449, Dedicated $2,950). |
 | `billing` | no (`"annual"`) | `"annual"` \| `"monthly"` | How the plan is billed: an extra agent is prorated to the renewal ($119.88 a year) or to the month's end. |
+| `trialEndsAt` | no | `YYYY-MM-DD` (or an ISO time, read as its day) | 1.24.0: the last day of a trial. While it is set the plan is a trial: admins see "Trial: N days left" with a way to convert, AI stops at `aiAllowanceUsd` whatever the spending choice, and the license gets no grace after it expires. A malformed value reads as no trial (never as no plan). |
 
 **Missing, partial or malformed is no plan.** Every required key must be
 present (a limit may be `null`, never absent); a value of the wrong type,
@@ -814,6 +815,30 @@ but malformed makes the whole claim read as no plan, never as a guess.
 Keep the existing `plan` label claim set to the same name: older versions
 read it, and the `cloudPlan` object is a separate claim so that they never
 see an object where they expect a string.
+
+**A trial** (1.24.0, `cloudPlan.trialEndsAt`). The console signs a trial's
+license to the trial's end; with `trialEndsAt` in its plan, core:
+
+- shows every admin who can open Plan & usage "Trial: 4 days left" on the
+  dashboard and every settings page (Plan & usage included), `notice-warn`
+  from 3 days before the end, with **Contact us to convert**: an email to
+  sales@compassdocs.io naming the workspace and its id. The console also
+  emails the billing contact a page to add a card, which converts the trial
+  at its end; the plan card says "Trial ends" instead of "Renews". The
+  "license expires in N days" notice is not shown while a trial runs;
+- switches the monthly AI cap on at the plan's allowance (Stop at the
+  allowance), whatever the admin chose: a trial's AI is at the vendor's
+  cost. The choice is kept and applies once the trial is converted (a
+  license without `trialEndsAt`);
+- gives the license **no grace**: the day after it expires, the plan, its
+  features and the workspace's license stop at once, instead of after 14
+  days. Only in cloud mode, and only for a license whose plan carries
+  `trialEndsAt`; every other license keeps its 14 days.
+
+An older core ignores `trialEndsAt` (a trial then sees an ordinary license
+that expires on its last day, with the 14 days' grace). The console must
+add `trialEndsAt` to its `cloudPlan` checker before it signs one: as of
+console #87 it refuses unknown members.
 
 **The workspace check (design F).** With `COMPASSDOCS_WORKSPACE_ID` set, a
 license carrying `cloudPlan` is used for the plan only when its `workspace`
@@ -940,6 +965,7 @@ starts one in the background.
   | `storage` | object of integers | `files`, `documents` (text, versions, the Trash), `helpdesk` (ticket files and email): they add up to `storageBytes`. |
   | `aiUsd` | object of numbers | AI at cost in US dollars this month up to the end of `day` (month to date), six decimals: `total` and by feature, `desk` (Claude in the desk), `ask` (Ask), `write` (Write and Proofread), `mcp` (AI served to MCP clients), `portal` (1.23.0: the customer portal's Help Center assistant, its answers and New request's triage). `portal` is additive: a console that doesn't know it yet ignores it, and `total` already includes it. Beyond the plan's `aiAllowanceUsd`, bill × 1.3. |
   | `licenseMismatch` | object or `null` | `{ "licenseWorkspace": "ws_7f3a9c" }` when the license in force names another workspace (design F): the console should raise it to staff. |
+  | `email` | integer | 1.24.0: messages the workspace's outbox sent on `day` (Azure Communication Services or Microsoft 365: every message a CompassDocs Cloud workspace sends), up to `countedAt`. The day's own count, not the month's: sum the days. A test email sent on the spot and mail sent by SMTP leave no outbox row and aren't counted. Additive: a console that doesn't know it ignores it. |
 
 - **Idempotency.** One report per workspace and day: the console keeps one
   row per (`workspace`, `day`), the one with the newest `countedAt`. A
@@ -1148,6 +1174,35 @@ public or signed URL, never by a support session, and not when another site
 starts the download. It can be deleted sooner. After 7 days it is removed.
 Each start, finish, failure, download and deletion is in the audit log
 (category `workspace`).
+
+### Backups to Google Cloud Storage
+
+1.24.0: Settings → Backups → Off-site destinations → S3-compatible takes
+Google Cloud Storage through its XML API with an HMAC key. **Use Google
+Cloud Storage** fills in the endpoint (`https://storage.googleapis.com`)
+and region (`auto`); then:
+
+1. Create a bucket (any location; Standard or Nearline storage).
+2. Create a service account with the **Storage Object User** role on that
+   bucket (it writes and deletes objects; it needs nothing on the project).
+3. Cloud Storage → Settings → **Interoperability** → Create a key for that
+   service account. Paste its access key and secret, the bucket and an
+   optional prefix, then **Save & test**: it writes and deletes
+   `.compassdocs-connection-test`.
+
+The same works without the page: `BACKUP_S3_ENDPOINT=https://storage.googleapis.com`,
+`BACKUP_S3_REGION=auto`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`,
+`BACKUP_S3_SECRET_ACCESS_KEY` and optionally `BACKUP_S3_PREFIX`.
+
+Two things differ from AWS, and `lib/backup-s3` handles both for a
+`storage.googleapis.com` endpoint: addressing is path-style, and uploads
+carry no aws-chunked body or trailing checksum (AWS SDK v3's default since
+2025, which Cloud Storage refuses), only the checksums an operation
+requires. Every other endpoint keeps the SDK's defaults. Backups are
+encrypted before they leave the server, as for every destination; an HMAC
+key doesn't expire, and Settings → Connections lists the bucket under
+Google Workspace. `test/backup-gcs.test.ts` runs the destination and its
+test against a stand-in for the XML API (no request reaches Google).
 
 ### Moving a self-hosted install to COMPASSDOCS_SECRET_KEY
 

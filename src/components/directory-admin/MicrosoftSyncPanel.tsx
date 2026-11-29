@@ -181,6 +181,7 @@ export function MicrosoftSyncPanel({ graph, report }: { graph: GraphState; repor
       </p>
 
       <MsDeviceSetup
+        manualTarget="ms-sync-fields"
         startUrl="/api/ee/directory/setup/start"
         pollUrl="/api/ee/directory/setup/poll"
         refreshUrl="/api/admin/directory/graph"
@@ -193,7 +194,7 @@ export function MicrosoftSyncPanel({ graph, report }: { graph: GraphState; repor
         }}
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div id="ms-sync-fields" className="grid scroll-mt-6 gap-3 sm:grid-cols-3">
         <Field label="Tenant ID">
           <TextInput value={g.tenant} onChange={(e) => setG({ ...g, tenant: e.target.value })} placeholder="00000000-0000-…" spellCheck={false} />
         </Field>

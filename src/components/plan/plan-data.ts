@@ -11,7 +11,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AiSpending, LicenceMismatch, PlanOverview } from "@/lib/plan-shared";
 
-export type PlanData = PlanOverview & { spending: { spending: AiSpending; capUsd: number | null } };
+/** 1.24.0: `trialCap`: during a trial AI stops at the allowance whatever is chosen (the choice is kept for after it). */
+export type PlanData = PlanOverview & { spending: { spending: AiSpending; capUsd: number | null }; trialCap?: boolean };
 
 export type PlanLoad = { state: "loading" } | { state: "none"; mismatch: LicenceMismatch | null } | { state: "error"; message: string } | { state: "ready"; data: PlanData };
 

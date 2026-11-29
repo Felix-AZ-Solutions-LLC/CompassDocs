@@ -1,8 +1,10 @@
 "use client";
 
 // Settings › Notifications: outgoing webhooks to chat platforms (Webex, Teams,
-// Slack, generic JSON) for approval-workflow events. URLs are write-only —
-// they embed the channel secret — so the list shows a masked preview.
+// Slack, Google Chat since 1.24.0, generic JSON) for approval-workflow
+// events. URLs are write-only — they embed the channel secret — so the list
+// shows a masked preview. A row's Test leaves its answer under the row
+// (components/TestResult) until the next test.
 
 import { useState } from "react";
 import { chipClass } from "@/components/Chip";
@@ -12,11 +14,35 @@ import { toast } from "@/components/Toasts";
 import { Field, SectionEmpty, Select, TextInput } from "@/components/form";
 import { EntityPicker } from "@/components/EntityPicker";
 import { useFormatDate } from "./SettingsProvider";
+import { TestResult, type TestOutcome } from "./TestResult";
+
+/** A platform's short name for chips and sentences ("Google Chat", "Teams"). */
+function platformName(format: string): string {
+  if (format === "google_chat") return "Google Chat";
+  if (format === "generic") return "Generic";
+  return FORMATS.find((f) => f.value === format)?.label.split(" ")[0] || format;
+}
+
+/** What a Test answered, as the row's status line: the delivery's own result ("ok (200)", "failed (HTTP 404)"). */
+function testOutcome(format: string, status: string): TestOutcome {
+  const ok = status.startsWith("ok");
+  return { ok, message: ok ? `${platformName(format)} accepted the test message: ${status}.` : `The test message didn't arrive: ${status}.` };
+}
+
+/** Where a platform's incoming webhook comes from, under the URL field. */
+const URL_HELP: Record<string, string> = {
+  google_chat: "In the Google Chat space: Apps & integrations, then Webhooks, then Add webhook. Copy its URL, which ends in /messages?key=…&token=….",
+  slack: "In Slack: create an app with Incoming Webhooks turned on, then Add New Webhook to Workspace.",
+  teams: "In Teams: the channel's Workflows, “Post to a channel when a webhook request is received”.",
+  webex: "In Webex: the Incoming Webhooks integration, then Connect, and copy the URL.",
+  generic: "Any https endpoint: it receives JSON with the event, its title, a link and a text line.",
+};
 
 const FORMATS = [
   { value: "webex", label: "Webex (incoming webhook)" },
   { value: "teams", label: "Microsoft Teams (Workflows webhook)" },
   { value: "slack", label: "Slack (incoming webhook)" },
+  { value: "google_chat", label: "Google Chat (incoming webhook)" },
   { value: "email", label: "Email (workspace email)" },
   { value: "generic", label: "Generic JSON" },
 ];
@@ -78,7 +104,7 @@ export function WebhooksPanel({
   const [events, setEvents] = useState<string[]>(["change_request.submitted"]);
   const [spaceIds, setSpaceIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
-  const [testResult, setTestResult] = useState<Record<number, string>>({});
+  const [testResult, setTestResult] = useState<Record<number, TestOutcome | "sending">>({});
 
   async function reload() {
     const res = await fetch("/api/admin/webhooks");
@@ -105,15 +131,15 @@ export function WebhooksPanel({
     toast("ok", "Webhook added.");
   }
 
-  async function test(id: number) {
-    setTestResult({ ...testResult, [id]: "sending…" });
-    const res = await fetch(`/api/admin/webhooks/${id}`, {
+  async function test(h: HookView) {
+    setTestResult((r) => ({ ...r, [h.id]: "sending" }));
+    const res = await fetch(`/api/admin/webhooks/${h.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "test" }),
     });
     const data = await res.json().catch(() => ({}));
-    setTestResult({ ...testResult, [id]: data?.status || "failed" });
+    setTestResult((r) => ({ ...r, [h.id]: testOutcome(h.format, String(data?.status || (res.ok ? "unknown" : `failed (HTTP ${res.status})`))) }));
     reload();
   }
 
@@ -148,8 +174,8 @@ export function WebhooksPanel({
       <h2 className="text-lg font-semibold text-slate-900">Webhooks</h2>
       <p className="mb-4 text-sm text-slate-500">
         Send approval-workflow events to your chat tools or by email. Create an incoming webhook
-        in Webex, Teams (via Workflows), or Slack — or set up email under the Email tab and add an
-        email channel.
+        in Webex, Teams (via Workflows), Slack or Google Chat — or set up email under the Email tab
+        and add an email channel.
       </p>
 
       <form onSubmit={add} className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
@@ -178,10 +204,11 @@ export function WebhooksPanel({
             <TextInput
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder={format === "email" ? "approvers@acme.com, docs-team@acme.com" : "https://…"}
+              placeholder={format === "email" ? "approvers@acme.com, docs-team@acme.com" : format === "google_chat" ? "https://chat.googleapis.com/v1/spaces/…/messages?key=…&token=…" : "https://…"}
               spellCheck={false}
             />
           </Field>
+          {URL_HELP[format] && <p className="mt-1 text-xs text-slate-500" data-testid="webhook-url-help">{URL_HELP[format]}</p>}
         </div>
         <div className="mt-3 flex flex-wrap gap-4 text-sm text-slate-600">
           {EVENTS.map(eventCheck)}
@@ -228,15 +255,13 @@ export function WebhooksPanel({
           <li key={h.id} className="rounded-xl border border-slate-200 bg-surface p-3 shadow-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-slate-800">{h.name || "Unnamed"}</span>
-              <span className={chipClass("neutral")}>
-                {FORMATS.find((f) => f.value === h.format)?.label.split(" ")[0] || h.format}
-              </span>
+              <span className={chipClass("neutral")}>{platformName(h.format)}</span>
               {!h.enabled && (
                 <span className={chipClass("warn")}>off</span>
               )}
               <span className="min-w-0 flex-1 truncate text-xs text-slate-500">{h.url_preview}</span>
-              <button onClick={() => test(h.id)} className={buttonClass("secondary", "sm")}>
-                Test
+              <button onClick={() => test(h)} disabled={testResult[h.id] === "sending"} className={buttonClass("secondary", "sm")}>
+                {testResult[h.id] === "sending" ? "Sending…" : "Test"}
               </button>
               <button onClick={() => toggle(h)} className={buttonClass("secondary", "sm")}>
                 {h.enabled ? "Disable" : "Enable"}
@@ -262,8 +287,8 @@ export function WebhooksPanel({
                   </span>
                 </>
               )}
-              {testResult[h.id] && <span className="ml-2 font-medium">test: {testResult[h.id]}</span>}
             </div>
+            {testResult[h.id] && testResult[h.id] !== "sending" && <TestResult result={testResult[h.id] as TestOutcome} className="mt-2" />}
           </li>
         ))}
       </ul>

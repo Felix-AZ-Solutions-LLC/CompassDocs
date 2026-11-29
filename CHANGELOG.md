@@ -4,6 +4,105 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.24.0] - 2026-11-29
+
+Google Workspace quick wins and the Connections page (Google Workspace
+parity, release 1). Google districts get sign-in with Google from the
+Single sign-on page, a Google SAML walkthrough, Google Chat notifications,
+desk email guidance and Cloud Storage backups, none of which needs a Google
+app or verification. A new Settings → Connections page lists every
+Microsoft and Google connection with its secret's expiry, a Conditional
+Access block on Microsoft's one-click setups is now said plainly with the
+manual form as the way out, and three CompassDocs Cloud items: a trial's
+days left, the trial's AI cap and an email count in the usage report.
+Self-hosted installs change only where an admin picks a new option.
+
+### Added
+- **An identity provider picker on Single sign-on** (Microsoft · Google ·
+  Other). The API has had the vendor since 0.96; the page now sets it.
+  Google shows its own steps as a checklist (an Internal consent screen, a
+  Web application client with the redirect URI to copy, the client ID and
+  secret, the Workspace domain), each ticked from what is filled in; the
+  login button says "Sign in with Google", and with the Workspace domain
+  filled in Google is asked to offer only accounts there (`hd`). Other
+  takes any OIDC issuer. A workspace saved with a custom authority under
+  Microsoft opens on Other, which is how it already signed in.
+- **Set up with Google Workspace** on the SAML card: Google's custom SAML
+  app step by step (the app, the metadata to import, the ACS URL and entity
+  ID to copy, Name ID, the name attributes, user access, the button's
+  words), open by itself once Google's issuer is saved.
+- **Google Chat notifications.** A Google Chat format for workspace
+  webhooks (Settings → Notifications → Webhooks), with Chat's own bold and
+  links, and Google Chat for your personal chat webhook (Account →
+  Notifications). Both check that a Google Chat URL is a space's incoming
+  webhook, and both have a Send test whose answer stays under the form
+  ("Delivered: Google Chat accepted the test (HTTP 200)."). A personal
+  Google Chat or Slack webhook can be tried before it is saved (sent to
+  that service's own host); any other is tested once saved.
+- **Settings → Connections** (read-only): the up to six Microsoft app
+  registrations (single sign-on and SCIM, directory sync, workspace email,
+  help mailboxes, Intune, the Teams bot) and every Google connection (Sign
+  in with Google, the SAML app and its certificate's end date, directory
+  sync, Chat webhooks, Google's SMTP relay, Cloud Storage backups), each
+  with its status, its secret's expiry ("Expires in 12 days", "Expiry not
+  recorded" for a secret entered by hand), a link to the page that manages
+  it (**Renew** within 30 days of expiry) and to the app's Certificates &
+  secrets in Entra. One notice names whatever expires within 30 days.
+- **The Connect button**, one component for connecting to a vendor (a
+  device code for Microsoft, a checklist for bring-your-own, a browser
+  redirect for later releases). Single sign-on uses the first two.
+- **Conditional Access, said plainly.** When a tenant blocks the device
+  code flow (as Microsoft recommends), the one-click Microsoft setups (SSO,
+  SCIM, directory sync, Intune, help mailboxes, workspace email) say "Your
+  organization blocks this kind of Microsoft sign-in", that nothing was
+  created, and offer **Enter the details by hand**, with Microsoft's own
+  words folded away. Needs the enterprise image built with this release
+  (compassdocs-ee `claude/ee-1.24.0`); with an older overlay core still
+  recognizes Microsoft's AADSTS530xx words.
+- **Google desk email**: Desk settings → Email → Webhook explains help
+  addresses on Google Workspace (forward each through Gmail routing to an
+  inbound-parse service that posts to the desk, reply through Google's SMTP
+  relay); **Use Google's SMTP relay** on the SMTP form fills in
+  smtp-relay.gmail.com, 587, STARTTLS and names the Admin console setting.
+- **Backups to Google Cloud Storage**, tested and documented: **Use Google
+  Cloud Storage** on the S3 destination fills in the endpoint and region
+  and says where to make an HMAC key (README "Backups to Google Cloud
+  Storage").
+- **A CompassDocs Cloud trial** (an optional `cloudPlan.trialEndsAt`):
+  admins see "Trial: N days left" on the dashboard and every settings page,
+  with **Contact us to convert** (an email to sales naming the workspace);
+  the monthly AI cap is on at the plan's allowance during the trial,
+  whatever is chosen (the choice is kept for after it); and the trial's
+  license has no grace once it expires.
+- **`email` in the usage report**: messages the outbox sent that day
+  (schema 1, additive).
+
+### Changed
+- The OIDC card is titled "OpenID Connect sign-in"; Microsoft's custom
+  authority field moved to Other as its issuer.
+- The generic webhook envelope gains a `text` line beside its fields, so
+  chat tools that read only `text` show the message.
+- Uploads to a `storage.googleapis.com` endpoint carry only the checksums
+  an operation requires: AWS SDK v3's default aws-chunked upload with a
+  trailing CRC32 is refused by Cloud Storage. Other endpoints keep the
+  SDK's default.
+- `docs/rbac/google-workspace-provider.md` lists the three scopes the
+  directory sync requests (it said five, and not to request
+  `group.member.readonly`), why the list can't grow silently, and the
+  settled scope decisions (sensitive only, no Gmail, no Marketplace app
+  in R1).
+- While a cloud trial runs, the settings pages' "license expires in N
+  days" notice gives way to the trial's.
+
+### Upgrade notes
+- One new column, `plan_usage_daily.email`, added on start. Nothing to
+  configure.
+- Enterprise: build the image from compassdocs-ee after its PR for 1.24.0
+  merges (Conditional Access answered as `code: "conditional_access"`;
+  Intune's one-click setup records its secret's expiry for Connections).
+- The license console must accept `trialEndsAt` in its `cloudPlan` checker
+  before it can sign one; until then nothing changes for trials.
+
 ## [1.23.0] - 2026-11-28
 
 The Help Center's front door (design sheet Direction C). The customer

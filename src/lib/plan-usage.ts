@@ -59,8 +59,10 @@ import {
   nextMonthStartLabel,
   planLabel,
   PLAN_CATALOGUE,
+  spendingInForce,
   storageSteps,
   thresholdsToEmail,
+  trialView,
   visibleNotices,
   dismissalKey,
   validEmail,
@@ -368,7 +370,9 @@ export async function setAiSpending(choice: AiSpendingChoice): Promise<void> {
 export async function aiSpendNow(now: Date = new Date(), state?: PlanState | null): Promise<(AiSpendView & { month: AiMonth }) | null> {
   const s = state === undefined ? await cloudPlanState() : state;
   if (!s) return null;
-  const [month, choice] = await Promise.all([aiMonth(now), getAiSpending()]);
+  const [month, saved] = await Promise.all([aiMonth(now), getAiSpending()]);
+  // 1.24.0: a trial stops at the allowance whatever was chosen (spendingInForce).
+  const choice = spendingInForce(saved, s.plan);
   return { ...aiSpend(month.total, s.plan.aiAllowanceUsd, choice.spending, choice.capUsd), month };
 }
 
@@ -401,11 +405,13 @@ export function aiPausedSentence(until: string, admin: boolean): string {
 export async function aiGate(now: Date = new Date(), path: "chat" | "desk" = "desk"): Promise<{ until: string } | null> {
   if (!isCloud()) return null;
   try {
-    const choice = await getAiSpending();
-    if (choice.spending === "keep") return null;
-    if (!(await aiMetered(path))) return null;
+    const saved = await getAiSpending();
+    // A trial is capped whatever was chosen (1.24.0), so "keep" alone no longer means no cap: the plan (memoised for 30 seconds) decides.
     const state = await cloudPlanState();
     if (!state) return null;
+    const choice = spendingInForce(saved, state.plan);
+    if (choice.spending === "keep") return null;
+    if (!(await aiMetered(path))) return null;
     const month = await aiMonth(now, undefined, { reserved: true });
     return aiSpend(month.total, state.plan.aiAllowanceUsd, choice.spending, choice.capUsd).paused ? { until: nextMonthStartLabel(now) } : null;
   } catch {
@@ -484,6 +490,25 @@ export interface DailyCounts {
   storage: StorageCount;
   aiUsd: number;
   ai: Record<AiFeature, number>;
+  /** 1.24.0: messages sent on the day, up to `asOf` (countEmail). */
+  email: number;
+}
+
+/**
+ * The emails the workspace sent on `asOf`'s UTC day, up to `asOf` (1.24.0):
+ * messages the outbox marked sent (Azure Communication Services and
+ * Microsoft 365, which is how a CompassDocs Cloud workspace sends). The
+ * outbox keeps a sent message's row (never its body) for 30 days, and only
+ * today and yesterday are ever counted, so the day's rows are all there.
+ * A test send made on the spot, and mail sent by SMTP, leave no row and are
+ * not counted. A day's own count, not the month's: the month to date would
+ * need rows older than the outbox keeps.
+ */
+export async function countEmail(asOf: Date, client?: Parameters<typeof hq>[2]): Promise<number> {
+  const monthOf = new Date(asOf.getTime() - 1);
+  const start = `${dayKey(monthOf)}T00:00:00Z`;
+  const r = await hq<{ n: number }>("SELECT count(*)::int AS n FROM mail_outbox WHERE status = 'sent' AND sent_at >= $1 AND sent_at < $2", [start, asOf.toISOString()], client);
+  return Number(r[0]?.n ?? 0);
 }
 
 /**
@@ -500,6 +525,7 @@ export async function countUsage(state: PlanState, asOf: Date, opts: { store?: P
   const users = await activeUsers(monthOf, asOf);
   const storage = await countStorage(opts.store);
   const ai = await aiMonth(monthOf, asOf);
+  const email = await countEmail(asOf);
   return {
     day: dayKey(monthOf),
     countedAt: new Date().toISOString(),
@@ -510,18 +536,19 @@ export async function countUsage(state: PlanState, asOf: Date, opts: { store?: P
     storage,
     aiUsd: ai.total,
     ai: ai.byFeature,
+    email,
   };
 }
 
 /** Write a day's counts (replacing an earlier count of the same day). */
 export async function saveCounts(c: DailyCounts, client?: Parameters<typeof hq>[2]): Promise<void> {
   await hq(
-    `INSERT INTO plan_usage_daily (day, counted_at, plan, agents, active_users, storage_bytes, storage, ai_usd, ai)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    `INSERT INTO plan_usage_daily (day, counted_at, plan, agents, active_users, storage_bytes, storage, ai_usd, ai, email)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      ON CONFLICT (day) DO UPDATE SET counted_at = EXCLUDED.counted_at, plan = EXCLUDED.plan, agents = EXCLUDED.agents,
        active_users = EXCLUDED.active_users, storage_bytes = EXCLUDED.storage_bytes, storage = EXCLUDED.storage,
-       ai_usd = EXCLUDED.ai_usd, ai = EXCLUDED.ai`,
-    [c.day, c.countedAt, c.plan, c.agents, c.activeUsers, c.storageBytes, JSON.stringify(c.storage), c.aiUsd, JSON.stringify(c.ai)],
+       ai_usd = EXCLUDED.ai_usd, ai = EXCLUDED.ai, email = EXCLUDED.email`,
+    [c.day, c.countedAt, c.plan, c.agents, c.activeUsers, c.storageBytes, JSON.stringify(c.storage), c.aiUsd, JSON.stringify(c.ai), c.email ?? 0],
     client
   );
 }
@@ -536,6 +563,8 @@ export interface DailyRow {
   storage: StorageCount;
   ai_usd: number;
   ai: Record<AiFeature, number>;
+  /** 1.24.0: emails sent on the day (0 for a day counted before). */
+  email?: number;
   reported_at: string | null;
   reported_counted_at: string | null;
   report_attempts: number;
@@ -550,6 +579,7 @@ function toDaily(r: Record<string, unknown>): DailyRow {
     active_users: Number(r.active_users),
     storage_bytes: Number(r.storage_bytes),
     ai_usd: Number(r.ai_usd),
+    email: Number(r.email ?? 0),
   };
 }
 
@@ -607,7 +637,7 @@ export function readingsFrom(state: PlanState, c: { agents: number; active_users
 }
 
 /** The workspace's name as the banners say it. */
-async function workspaceName(): Promise<string> {
+export async function workspaceName(): Promise<string> {
   try {
     const { getAppSettings } = await import("./settings-store");
     return (await getAppSettings()).company_name || "This workspace";
@@ -939,6 +969,7 @@ export async function planOverview(now: Date = new Date()): Promise<PlanOverview
       lastMonthUsd: lastMonthRows.length ? Number(lastMonthRows[lastMonthRows.length - 1].ai_usd) : 0,
       paceUsd: aiPace(ai.spentUsd, now),
     },
+    trial: trialView(p, now),
     ...(() => {
       const c = billingContactFrom(contact, p.billingContact);
       return { billingContact: c.email, billingContactSource: c.source, licenseContact: c.licenseContact };
@@ -972,7 +1003,7 @@ export async function aiPlanStatus(planAdmin: boolean, now: Date = new Date()): 
   try {
     const state = await cloudPlanState();
     if (!state) return null;
-    const choice = await getAiSpending();
+    const choice = spendingInForce(await getAiSpending(), state.plan);
     const restart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     const words = {
       workspace: await workspaceName(),

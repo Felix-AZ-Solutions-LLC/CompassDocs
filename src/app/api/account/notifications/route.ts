@@ -9,6 +9,7 @@ import {
   getWeeklyDigest,
 } from "@/lib/db";
 import { apiGuard } from "@/lib/api-auth";
+import { personalWebhookCheck } from "@/lib/personal-webhook";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -49,12 +50,11 @@ export async function PATCH(req: Request) {
     await setWeeklyDigest(user.id, body.weekly_digest);
   }
   if (typeof body?.notify_webhook_url === "string") {
-    const url = body.notify_webhook_url.trim().slice(0, 500);
-    if (url && !/^https:\/\//.test(url)) {
-      return NextResponse.json(
-        { error: "Webhook URL must start with https://." },
-        { status: 400 }
-      );
+    const url = body.notify_webhook_url.trim();
+    // 1.24.0: the same rules as the test (lib/personal-webhook): https, and a Google Chat URL that is a space's webhook. Empty turns it off.
+    if (url) {
+      const checked = personalWebhookCheck(url);
+      if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
     }
     await setNotifyWebhookUrl(user.id, url);
   }

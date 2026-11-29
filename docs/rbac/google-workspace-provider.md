@@ -414,29 +414,40 @@ Omitting `sub` yields a token for the service account's own identity, which the 
 
 ### 2.4 Exact scopes (least privilege)
 
-**Required — request exactly these five, read-only:**
+> **Updated in 1.24.0** to match the code. This section once listed five
+> scopes and said not to request `group.member.readonly`; the code has always
+> asked for three, including it. The code is the record:
+> `GOOGLE_DIRECTORY_SCOPES` in `src/lib/directory-google-config.ts`, which
+> the overlay's token request (`ee/google.ts`) and the admin panel's copy
+> button both read.
+
+**Requested — exactly these three, all read-only:**
 
 ```
 https://www.googleapis.com/auth/admin.directory.user.readonly
 https://www.googleapis.com/auth/admin.directory.group.readonly
-https://www.googleapis.com/auth/admin.directory.orgunit.readonly
-https://www.googleapis.com/auth/admin.directory.userschema.readonly
-https://www.googleapis.com/auth/admin.directory.domain.readonly
+https://www.googleapis.com/auth/admin.directory.group.member.readonly
 ```
 
-- `admin.directory.user.readonly` — `users.list`, `users.get`, **and `users.photos.get`** (there is no separate photo scope).
-- `admin.directory.group.readonly` — `groups.list`, `groups.get`, **and `members.list`**. `admin.directory.group.member.readonly` is therefore **redundant** for a read-only consumer; deliberately do not request it.
-- `orgunit.readonly` — only needed if the customer scopes the sync by org unit or maps `orgUnitPath` to a field. Make it optional in the UI.
-- `userschema.readonly` — only needed to *enumerate* custom schemas for the field-mapper dropdown. Reading a user's `customSchemas` values works with `user.readonly` + `projection=full`. Also optional.
-- `domain.readonly` — only for the "connected to domain X" confirmation in the probe. Optional.
+- `admin.directory.user.readonly` — `users.list`, `users.get`, **and `users.photos.get`** (there is no separate photo scope). Reading a user's `customSchemas` values works with it and `projection=full`.
+- `admin.directory.group.readonly` — `groups.list` and `groups.get`.
+- `admin.directory.group.member.readonly` — `members.list`. Google documents `group.readonly` as covering `members.list` too, so this one is strictly redundant for a read-only consumer. It stays because every install authorized it: the token request asks for the constant's scopes, and Google refuses a JWT that names a scope the domain-wide delegation grant lacks (`unauthorized_client`). Removing a scope from the constant is safe for existing grants; **adding** one breaks every install until its super admin adds it to the grant, so a new scope ships with a notice and a way to re-check, never silently.
 
-**A truly minimal install needs just two:** `admin.directory.user.readonly` and `admin.directory.group.readonly`.
+All three are *sensitive* scopes, not restricted ones, so they need no CASA assessment.
 
-**Conditionally required:**
+**Not requested today:**
+
+- `admin.directory.orgunit.readonly` — org units, for scoping the sync by org unit or mapping `orgUnitPath`. Planned with Connect (Google Workspace parity R2), where org units become a group kind; it is the scope that release adds, declared in its OAuth verification.
+- `admin.directory.userschema.readonly` — only to *enumerate* custom schemas for a field-mapper dropdown.
+- `admin.directory.domain.readonly` — only for a "connected to domain X" line in the probe.
+
+**Conditionally useful later:**
 ```
 https://www.googleapis.com/auth/cloud-identity.groups.readonly       # dynamic / security groups
 https://www.googleapis.com/auth/admin.reports.audit.readonly         # Reports-based incremental sync
 ```
+
+**Settled for the Google Workspace parity plan:** sensitive scopes only; no restricted scopes, so no Gmail API (`gmail.modify`, `gmail.readonly`) until demand and a CASA budget exist; no Google Marketplace app in R1. Help mailboxes on Google forward to an inbound-parse service, and mail goes out through Google's SMTP relay (Desk settings → Email has the steps).
 
 **Never request:** `admin.directory.user` (read-write), `admin.directory.group` (read-write), or anything under `/auth/admin.directory.user.security`. CompassDocs is a downstream consumer and must never be able to mutate the customer's directory. Enforce this by keeping the write scopes out of the constant entirely, not just out of the docs.
 
@@ -451,8 +462,9 @@ const SENSITIVE_SETTINGS = new Set([
   "directory_graph_client_secret",
   // Google Workspace service-account key (full JSON, contains an RSA private
   // key). Sealed exactly like directory_graph_client_secret; existing plaintext
-  // rows auto-seal on next boot via migrateSecuritySealing().
-  "directory_google_sa_key",
+  // rows auto-seal on next boot via migrateSecuritySealing(). As shipped
+  // (0.97) the key is "directory_google_service_account".
+  "directory_google_service_account",
 ]);
 ```
 
@@ -471,7 +483,7 @@ const KEYS = {
   enabled:        "directory_google_enabled",
   customer:       "directory_google_customer",       // "my_customer" or a customer id
   adminEmail:     "directory_google_admin_email",    // the DWD `sub`
-  saKey:          "directory_google_sa_key",         // SEALED — full JSON
+  saKey:          "directory_google_service_account", // SEALED — full JSON (as shipped)
   authMode:       "directory_google_auth_mode",      // "service_account" | "oauth"
   refreshToken:   "directory_google_refresh_token",  // SEALED — oauth mode only
   group:          "directory_google_group",          // optional scope: group email/id
@@ -524,7 +536,7 @@ export async function updateGoogleDirectoryConfig(patch: Partial<GoogleDirectory
 
 The admin `PATCH` follows `admin/directory/graph/route.ts` precisely:
 ```ts
-...(typeof body?.sa_key === "string" && body.sa_key !== "" ? { saKey: body.sa_key } : {}),
+...(typeof body?.service_account === "string" && body.service_account !== "" ? { serviceAccount: body.service_account } : {}),
 ...(body?.clear_key === true ? { saKey: "" } : {}),
 ```
 — an empty string never clobbers a stored key; clearing is an explicit flag.
@@ -546,7 +558,7 @@ There is **no one-click equivalent to `MsDeviceSetup`** for Google. Microsoft's 
 6. **Security → Access and data control → API controls → Domain-wide delegation → Manage domain-wide delegation**.
 7. **Add new**. Paste the Unique ID from step 5 as *Client ID*. In *OAuth scopes*, paste the comma-separated list — CompassDocs renders this with a copy button so it can't be mistyped:
    ```
-   https://www.googleapis.com/auth/admin.directory.user.readonly,https://www.googleapis.com/auth/admin.directory.group.readonly,https://www.googleapis.com/auth/admin.directory.orgunit.readonly,https://www.googleapis.com/auth/admin.directory.userschema.readonly,https://www.googleapis.com/auth/admin.directory.domain.readonly
+   https://www.googleapis.com/auth/admin.directory.user.readonly,https://www.googleapis.com/auth/admin.directory.group.readonly,https://www.googleapis.com/auth/admin.directory.group.member.readonly
    ```
    **Authorize.** Scopes are matched exactly — a missing scope produces `unauthorized_client` at token exchange, not a per-call 403, which is the single most common setup failure.
 8. Decide which admin the sync impersonates. Simplest is an existing super admin. Least privilege is a dedicated account (e.g. `compassdocs-sync@customer.com`) with a **custom admin role** carrying only *Users → Read* and *Groups → Read* privileges. Note its address.

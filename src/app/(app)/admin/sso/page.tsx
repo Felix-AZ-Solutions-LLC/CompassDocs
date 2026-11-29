@@ -72,6 +72,8 @@ export default async function SsoAdminPage() {
           default_role: cfg.defaultRole,
           allowed_domains: cfg.allowedDomains.join(", "),
           sso_only: cfg.ssoOnly,
+          // 1.24.0: the card's identity provider picker.
+          vendor: cfg.vendor,
           break_glass_user_ids: breakGlass,
           local_password_count: localPasswords,
           admins_outside_break_glass: outside.map((a) => a.name || a.username),

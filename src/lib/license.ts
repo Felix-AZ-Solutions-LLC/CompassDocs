@@ -17,7 +17,8 @@
 import { verify } from "node:crypto";
 import { getSetting } from "./db";
 import { INCLUDED_AGENTS } from "./agent-allowance";
-import { licensePullConfig, platformValue } from "./cloud";
+import { isCloud, licensePullConfig, platformValue } from "./cloud";
+import { trialEndsAtOf } from "./plan-shared";
 
 // Vendor Ed25519 public key (SPKI PEM). This is the production CompassDocs
 // license-signing public key; the matching private key lives only in the vendor
@@ -29,6 +30,17 @@ MCowBQYDK2VwAyEA3zj2D3VLyIij/SovtpZWwY1xFrX8F6n876GPISVnxE0=
 // Days a license keeps working past its expiry (soft grace) before features
 // switch off — avoids a renewal-paperwork lapse breaking, e.g., SSO.
 export const GRACE_DAYS = 14;
+
+/**
+ * The grace a licence gets past its expiry (1.24.0). A CompassDocs Cloud
+ * trial's licence (its `cloudPlan` claim carries `trialEndsAt`) runs to the
+ * trial's end and stops there: no grace, so an unconverted trial ends on
+ * its day. Only in cloud mode, where the claim means anything; every other
+ * licence, and every self-hosted install, keeps GRACE_DAYS.
+ */
+export function licenseGraceDays(license: Pick<License, "cloudPlan">, env: Record<string, string | undefined> = process.env): number {
+  return isCloud(env) && trialEndsAtOf(license.cloudPlan) ? 0 : GRACE_DAYS;
+}
 
 export type EntitlementFeature =
   | "sso"
@@ -116,7 +128,7 @@ export function evaluate(raw: string, now = new Date()): LicenseState {
   if (!license) return { status: "none" };
 
   const expires = new Date(license.expires);
-  const graceEnd = new Date(expires.getTime() + GRACE_DAYS * 86_400_000);
+  const graceEnd = new Date(expires.getTime() + licenseGraceDays(license) * 86_400_000);
   if (now <= expires) return { status: "active", license, daysLeft: daysBetween(now, expires) };
   if (now <= graceEnd) return { status: "grace", license, daysLeft: daysBetween(now, graceEnd) };
   return { status: "expired", license };

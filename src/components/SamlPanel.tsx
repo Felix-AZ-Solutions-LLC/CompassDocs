@@ -3,6 +3,10 @@
 // SAML 2.0 IdP settings — sibling of the Entra/OIDC panel on Settings → SSO.
 // The IdP certificate is public-key material (not write-only like the OIDC
 // client secret). Shares the "sso" license entitlement with OIDC.
+//
+// 1.24.0: "Set up with Google Workspace", a closed <details> (open once the
+// imported issuer is Google's) holding Google's custom SAML app steps as a
+// ConnectButton checklist, each ticked from the fields.
 
 import { useState } from "react";
 import { SaveRow } from "@/components/SaveRow";
@@ -12,6 +16,13 @@ import { buttonClass } from "@/components/Button";
 import type { Role } from "@/lib/types";
 import { Field, Select, TextInput, Textarea, Toggle } from "@/components/form";
 import { toast } from "@/components/Toasts";
+import { Button } from "@/components/Button";
+import { ConnectButton, type ConnectStep } from "./ConnectButton";
+
+/** Google's SAML issuer ("https://accounts.google.com/o/saml2?idpid=…"). */
+export function isGoogleSamlIssuer(issuer: string): boolean {
+  return /^https:\/\/accounts\.google\.com\/o\/saml2(\?|$)/.test(issuer.trim());
+}
 
 export interface SamlState {
   enabled: boolean; // bundled AND licensed
@@ -103,6 +114,8 @@ export function SamlPanel({ initial }: { initial: SamlState }) {
           <span className={urlCls}>{s.sp_acs_url}</span>
         </div>
       </div>
+
+      <GoogleSamlSteps s={s} onLabel={() => { setS({ ...s, button_label: "Sign in with Google" }); setShowAdvanced(true); }} />
 
       {/* Quick fill from IdP metadata */}
       <div className="mb-4">
@@ -228,5 +241,77 @@ export function SamlPanel({ initial }: { initial: SamlState }) {
         )}
       </SaveRow>
     </div>
+  );
+}
+
+/** Google Workspace's custom SAML app, step by step (1.24.0). */
+function GoogleSamlSteps({ s, onLabel }: { s: SamlState; onLabel: () => void }) {
+  const google = isGoogleSamlIssuer(s.idp_issuer);
+  const steps: ConnectStep[] = [
+    {
+      id: "app",
+      title: "Add a custom SAML app in the Google Admin console",
+      body: <>Apps, then Web and mobile apps, then Add app, then Add custom SAML app. Name it CompassDocs.</>,
+      link: { href: "https://admin.google.com/ac/apps/unified", label: "Open Web and mobile apps" },
+      done: google,
+    },
+    {
+      id: "metadata",
+      title: "Download the IdP metadata and import it here",
+      body: <>On Google Identity Provider details, choose Download metadata, then paste the file into the box below and press Import.</>,
+      done: google && Boolean(s.idp_cert && s.idp_sso_url),
+    },
+    {
+      id: "sp",
+      title: "Enter CompassDocs as the service provider",
+      body: (
+        <>
+          Paste these two, set Name ID format to EMAIL and Name ID to Basic Information, Primary email. Leave Signed response off.
+        </>
+      ),
+      copy: [
+        { label: "ACS URL", value: s.sp_acs_url },
+        { label: "Entity ID", value: s.sp_metadata_url },
+      ],
+      // Set in Google's console: nothing here can see it.
+    },
+    {
+      id: "attributes",
+      title: "Map the names (optional)",
+      body: (
+        <>
+          Under Attribute mapping, map First name to <code className="font-mono">givenName</code> and Last name to{" "}
+          <code className="font-mono">surname</code>, so new accounts carry people&rsquo;s names.
+        </>
+      ),
+    },
+    {
+      id: "access",
+      title: "Turn user access on",
+      body: <>In the app&rsquo;s User access, turn it on for everyone, or for the organizational units that should sign in. It can take a few minutes to apply.</>,
+    },
+    {
+      id: "label",
+      title: "Name the button and save",
+      body: (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>Set the login button to say Sign in with Google, save, turn it on and use Test sign-in.</span>
+          {s.button_label !== "Sign in with Google" && (
+            <Button variant="secondary" size="sm" onClick={onLabel}>
+              Use &ldquo;Sign in with Google&rdquo;
+            </Button>
+          )}
+        </div>
+      ),
+      done: s.button_label === "Sign in with Google",
+    },
+  ];
+  return (
+    <details className="mb-4 rounded-lg border border-slate-200 bg-surface text-left" open={google} data-testid="saml-google">
+      <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-slate-800">Set up with Google Workspace</summary>
+      <div className="px-3 pb-1">
+        <ConnectButton vendor="google" manualTarget="saml" strategy={{ kind: "checklist", steps }} />
+      </div>
+    </details>
   );
 }

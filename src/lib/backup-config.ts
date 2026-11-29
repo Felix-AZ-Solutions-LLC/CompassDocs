@@ -186,20 +186,22 @@ const TEST_OBJECT = ".compassdocs-connection-test";
 export async function testS3(): Promise<{ ok: boolean; error?: string }> {
   const cfg = await getS3Config();
   if (!cfg) return { ok: false, error: "Fill in the bucket, access key, and secret first." };
+  return testS3With(cfg);
+}
+
+/** testS3 for a given config (1.24.0: the tests run it against a stand-in for Google Cloud Storage). */
+export async function testS3With(cfg: S3Config): Promise<{ ok: boolean; error?: string }> {
+  const { isGcsEndpoint, s3ClientOptions } = await import("./backup-s3");
+  const where = isGcsEndpoint(cfg.endpoint) ? "Cloud Storage" : "S3";
   try {
     const { S3Client, PutObjectCommand, DeleteObjectCommand } = await import("@aws-sdk/client-s3");
-    const c = new S3Client({
-      region: cfg.region,
-      endpoint: cfg.endpoint,
-      forcePathStyle: !!cfg.endpoint,
-      credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
-    });
+    const c = new S3Client(s3ClientOptions(cfg));
     const key = cfg.prefix ? `${cfg.prefix}/${TEST_OBJECT}` : TEST_OBJECT;
     await c.send(new PutObjectCommand({ Bucket: cfg.bucket, Key: key, Body: "ok" }));
     await c.send(new DeleteObjectCommand({ Bucket: cfg.bucket, Key: key }));
     return { ok: true };
   } catch (e: any) {
-    return { ok: false, error: `S3 test failed: ${e?.message || e}` };
+    return { ok: false, error: `${where} test failed: ${e?.message || e}` };
   }
 }
 

@@ -7,7 +7,7 @@ import { PageContainer } from "@/components/PageWidth";
 import { RAIL_GROUP_TEXT } from "@/components/RailLink";
 import { getAllSettings } from "@/lib/db";
 import { duoSwitchedOn } from "@/lib/duo-policy";
-import { licenseState } from "@/lib/license";
+import { licenseGraceDays, licenseState } from "@/lib/license";
 import { licenceDaysLeft } from "@/lib/license-enforcement";
 import { eePresent } from "@/lib/ee";
 import { ssoOnlyDisabledByEnv } from "@/lib/sign-in-security-shared";
@@ -40,7 +40,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (eePresent() && reachable.includes("/admin/license")) {
     const state = await licenseState();
     const days = licenceDaysLeft(state);
-    if (days !== null && days <= LICENCE_WARN_DAYS && "license" in state) licenceNote = { days, expires: state.license.expires };
+    // 1.24.0: a CompassDocs Cloud trial's licence ends with the trial, so
+    // while it runs the plan's banner says "Trial: N days left" instead.
+    const trialRunning = "license" in state && days !== null && days >= 0 && licenseGraceDays(state.license) === 0;
+    if (days !== null && days <= LICENCE_WARN_DAYS && "license" in state && !trialRunning) licenceNote = { days, expires: state.license.expires };
   }
 
   // 1.21.4: CompassDocs support used emergency access (lib/support): said on

@@ -1046,6 +1046,94 @@ focus):
   `grid-cols-[minmax(0,1fr)]` track, so no card's content can widen the
   column on a phone.
 
+- **The Connect button** (1.24.0, `components/ConnectButton`): every way of
+  connecting CompassDocs to a vendor is one component, `<ConnectButton
+  vendor strategy manualTarget>`, placed above the fields it fills in,
+  which stay as the way to do it by hand (`manualTarget` is their wrapper's
+  id). Three strategies, one look (a `rounded-lg border-compass-100
+  bg-compass-50/50 p-3` panel, `dark:border-compass-500/40`):
+  **`device_code`** is `MsDeviceSetup` unchanged (Microsoft: §Helpdesk: the
+  Integrations hub, "One-click Microsoft setup"); **`checklist`** is bring
+  your own: an `ol` of steps, each a 24px circle with its number (an
+  emerald `CircleCheck` with an `sr-only` "Done:" once done), the title in
+  `text-sm font-semibold`, a `text-xs` body, the values to paste as mono
+  `code` with a `CopyButton` each, and the vendor's page as an external
+  `link` (`ExternalLink`, `sr-only` "(opens in a new tab)"). **A step is
+  ticked by an automatic check of what is filled in below** (a Google
+  client ID's shape, a domain entered), never by a box the admin ticks;
+  one `role="status"` line under the list counts what is done ("2 of 4
+  steps done…", "Every step is done. Save, then use Test sign-in.").
+  **`redirect`** (later releases: Google through Connect) is an `<a href>`
+  in `buttonClass("primary")`, never `<Button href>` (next/link could
+  prefetch the GET that starts the flow), with one `text-xs` sentence
+  beside it; unavailable, a disabled button in `Tooltip` with the reason
+  as that sentence. The Google OAuth client on Single sign-on and Google's
+  custom SAML app (a closed `<details>`, open once the saved issuer is
+  Google's) are the first checklists.
+- **An identity provider picker** (1.24.0, Single sign-on's OIDC card):
+  a `Segmented` "Identity provider" (Microsoft · Google · Other) at the
+  top of the card, its label a `text-xs font-medium text-slate-500` span
+  beside it. The card's title names the protocol ("OpenID Connect
+  sign-in"), never a vendor. The choice swaps the connect strategy, the
+  fields (Microsoft: tenant, client, secret; Google: client, secret and the
+  Workspace domain, which is the allowed-domains field relabeled; Other:
+  the issuer URL above the client), the domain field's label and help, and
+  the enable toggle's words ("Enable “Sign in with Google”…"). Switching
+  dirties the form; until it is saved, one `text-xs text-slate-500` line
+  beside the picker says what keeps working ("Sign in with Microsoft keeps
+  working until you save."). A value that belongs to another choice (a
+  Google issuer typed under Other) gets a `notice-info` with a `secondary`
+  `sm` **Use Google**, never a silent switch.
+- **A fill-in for a known provider** (1.24.0: **Use Google Cloud Storage**
+  on the S3 destination, **Use Google's SMTP relay** on SMTP): a
+  `secondary` `sm` button above the fields that sets the provider's
+  values (endpoint, region; host, port, encryption) and dirties nothing
+  else; once they match, the button gives way to a `notice-info` with the
+  provider's own steps (where to make the key, which console setting to
+  turn on) and its console as an external `link`, and the fields take the
+  provider's names ("HMAC access key"). Never a provider `Select` that
+  hides the fields.
+- **A test's answer that stays** (1.24.0, `components/TestResult`): a
+  "Send test" to a webhook leaves its answer under the controls it tested,
+  one `role="status"` `text-xs text-slate-600` line: an `sm` chip in words
+  (**Delivered** `ok` with `CircleCheckBig`, **Not delivered** `error` with
+  `CircleX`), then the service's answer as a sentence ("Delivered: Google
+  Chat accepted the test (HTTP 200)."). It stays until the URL changes or
+  the next test, and no toast repeats it. Account → Notifications' Chat
+  webhook (which tests a Google Chat or Slack URL on screen before it is
+  saved, and any other once saved: the server answers 409 `save_first`,
+  shown as the field's error) and each row of
+  Settings → Notifications → Webhooks use it; the desk's API webhooks keep
+  their toast (§Helpdesk: API tokens and webhooks), as their delivery log
+  holds every answer.
+- **Connections** (1.24.0, Settings → Connections, `components/ConnectionsList`,
+  `lib/connections`): every connection to Microsoft and Google on one
+  read-only page. Two groups under a `SectionHeading` (Microsoft 365,
+  `Building2`; Google Workspace, `Cable`), each with one `text-sm
+  text-slate-500` line under the heading that counts them ("3 of 6
+  connected. …") over a `padding="none"` `Card` holding a `divide-y`
+  list. A row: the name in `text-sm font-semibold`, its status chip (`sm`:
+  **Connected** `ok`, **Needs attention** `warn`, **Not connected**
+  `neutral`, each after an `sr-only` comma), an expiry chip for the
+  credential (**Expired 3 Nov 2026** `error` and **Expires in 12 days**
+  `warn` with `TriangleAlert` from 30 days out, **Expires 14 Mar 2028**
+  `ok`, **Expiry not recorded** and **Doesn't expire** `neutral` with
+  `KeyRound`; "not recorded" carries the where-to-find-it sentence as its
+  `data-tt`, focusable, and as a `text-xs` line under `sm`), then `text-xs`
+  lines for the purpose (`text-slate-500`), the facts (tenant, client,
+  counts) and a reason in `ink-warn`. On the right, one `sm` link to the
+  page that manages it: **Renew** (`primary`, `RotateCw`) while the
+  credential is expiring or expired, else **Open** or **Set up**
+  (`secondary`), with an `sr-only` name; and, where the vendor has a page
+  for the credential (Entra's Certificates & secrets), a bordered
+  icon-only `ExternalLink` with `data-tt` "Entra" and an `aria-label`
+  naming the row. A row the viewer can't open is absent (the hub rule).
+  Above the groups, one `notice-warn` (`role="note"`, `TriangleAlert`)
+  lists what expires within 30 days or has expired, most urgent first,
+  each a `link` to its page. A closing `text-xs` line says it is
+  read-only. No connection the viewer may see: the page-level
+  `EmptyState` (`Cable`).
+
 ## Forms
 
 One field recipe, one input recipe, one width scale. Everything lives in
@@ -1953,6 +2041,24 @@ like this, and nothing else in the app invents its own way:
   unlike a security notice. `role="note"`, `aria-label` "Plan usage",
   `print:hidden`. It reads again on every page and after a Plan & usage
   change (the `compass:plan-changed` event).
+- **A trial** (1.24.0, `cloudPlan.trialEndsAt`; `TrialNotice` in
+  `components/plan/PlanBanner`): in the same slot, for the same admins, on
+  every settings page **including Plan & usage** (nothing else there says
+  when it ends) and on the dashboard. `role="note"`, `aria-label` "Trial",
+  lucide `Hourglass`: `notice-info` (the icon in `text-compass-600`), and
+  `notice-warn` from 3 days before the end. The bold "Trial: 4 days left."
+  ("Trial: 1 day left.", "Trial: ends today."), then on settings pages
+  when it ends, that the workspace stops then unless it is converted, and
+  that AI stops at the plan's allowance during the trial; on the dashboard
+  only when it ends. It ends with one `link`, **Contact us to convert** (a
+  `mailto:` to sales naming the workspace and its id), `print:hidden`.
+  Never dismissible: it is the plan's state, not news. On Plan & usage the
+  plan card's billing chip gives way to the trial's (`accent`, `warn` in
+  the last 3 days) and "Renews" to "Trial ends"; Monthly AI spending opens
+  with a `notice-info` (`Hourglass`) "During the trial, AI stops at the $15
+  allowance." and keeps the choice below it, which applies after the
+  trial. The settings pages' "license expires in N days" notice is not
+  shown while a trial runs.
 - **A license for another workspace** (1.22.0, design F): `notice-error`
   with `ShieldAlert`, never dismissible, in the same slot: the bold "This
   workspace's plan license is for a different workspace.", both workspace
@@ -7085,6 +7191,20 @@ addresses 1.20.5 (`lib/helpdesk/send-addresses`).
   closing notice in its place, `notice-ok`, or `notice-warn` (`doneWarn`)
   when the setup finished with something left for the admin to do. A
   refusal is a red line under the button, which can be pressed again.
+  **A sign-in Conditional Access blocked** (1.24.0, `lib/ms-device-errors`:
+  the overlay's `code: "conditional_access"`, or Microsoft's AADSTS530xx
+  words) is not a red line but a `notice-warn` (`role="alert"`,
+  `ShieldAlert`): the bold "Your organization blocks this kind of Microsoft
+  sign-in.", one plain sentence on why (the device code flow, which
+  Microsoft recommends blocking) and that nothing was created, then a
+  `secondary` `sm` **Enter the details by hand** (`PenLine`, shown when the
+  caller passes `manualTarget`; it scrolls to the fields and focuses the
+  first, without smooth scrolling under reduced motion) beside a `text-xs`
+  sentence on the other way (an exclusion for one sign-in), and
+  Microsoft's own words in a closed `<details>` "What Microsoft said". While
+  the code waits, one `text-xs text-slate-500` line under it says the same
+  way out ("If Microsoft says your organization blocked the sign-in
+  (AADSTS53003), cancel and enter the details by hand.").
   Offer it only while it has something to create: Intune's is hidden once
   an app registration of its own is saved, because a second run would
   leave a second app in Entra.

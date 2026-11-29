@@ -114,7 +114,11 @@ describe("the body: counts only", () => {
 
   test("exactly the documented fields, numbers where the contract says numbers", () => {
     const b = report.buildReport(row, { workspace: "ws_report_test", licenseId: "lic_report", mismatch: null });
-    assert.deepEqual(Object.keys(b).sort(), ["activeUsers", "agents", "aiUsd", "appVersion", "countedAt", "day", "licenseId", "licenseMismatch", "plan", "schema", "storage", "storageBytes", "workspace"]);
+    assert.deepEqual(Object.keys(b).sort(), ["activeUsers", "agents", "aiUsd", "appVersion", "countedAt", "day", "email", "licenseId", "licenseMismatch", "plan", "schema", "storage", "storageBytes", "workspace"]);
+    // 1.24.0: email is additive too (0 for a day counted before it existed).
+    assert.equal(b.email, 0);
+    assert.equal(report.buildReport({ ...row, email: 42 }, { workspace: "ws_report_test", licenseId: null, mismatch: null }).email, 42);
+    assert.equal(report.buildReport({ ...row, email: -3 }, { workspace: "ws_report_test", licenseId: null, mismatch: null }).email, 0, "never negative");
     // 1.23.0: portal is additive (0 for a day counted before it existed); the console ignores what it doesn't know.
     assert.deepEqual(b.aiUsd, { total: 13.1, desk: 7.85, ask: 2.4, write: 1.95, mcp: 0.6, portal: 0 });
     assert.deepEqual(b.storage, { files: 6300000000, documents: 3400000000, helpdesk: 2325908428 });

@@ -7,7 +7,8 @@ import { confirmDialog } from "@/components/Dialog";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/Toasts";
 import { Field, TextInput } from "@/components/form";
-import { Check } from "lucide-react";
+import { Check, Cloud, ExternalLink } from "lucide-react";
+import { GCS_ENDPOINT, GCS_REGION, isGcsEndpoint } from "@/lib/backup-s3";
 
 interface DestState {
   s3: {
@@ -149,19 +150,59 @@ function S3Card({
     refresh();
   }
 
+  const gcs = isGcsEndpoint(endpoint);
+
   return (
-    <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
-      <div className="mb-3 flex items-center justify-between">
+    <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs" data-testid="backup-s3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-slate-900">
           S3-compatible{" "}
-          <span className="text-xs font-normal text-slate-500">(AWS S3, Cloudflare R2, MinIO)</span>
+          <span className="text-xs font-normal text-slate-500">(AWS S3, Cloudflare R2, MinIO, Google Cloud Storage)</span>
         </h3>
-        {s3.configured && (
-          <span className={chipClass("ok")}>
-            <Check className="h-3.5 w-3.5" aria-hidden /> Active
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {gcs && (
+            <span className={chipClass("info")}>
+              <Cloud className="h-3.5 w-3.5" aria-hidden /> Google Cloud Storage
+            </span>
+          )}
+          {s3.configured && (
+            <span className={chipClass("ok")}>
+              <Check className="h-3.5 w-3.5" aria-hidden /> Active
+            </span>
+          )}
+        </div>
       </div>
+
+      {/* 1.24.0: Google Cloud Storage through its XML API with an HMAC key (lib/backup-s3), filled in with one click. */}
+      {gcs ? (
+        <div className="notice-info mb-3 rounded-lg border px-3 py-2 text-sm" data-testid="backup-gcs-help">
+          <p>
+            <b className="font-semibold">Google Cloud Storage, through its XML API with an HMAC key.</b> In the Google Cloud console open Cloud Storage,
+            then Settings, then Interoperability, and create a key for a service account that has the Storage Object User role on the bucket. Paste its
+            access key and secret below, then Save &amp; test.
+          </p>
+          <a href="https://console.cloud.google.com/storage/settings;tab=interoperability" target="_blank" rel="noreferrer" className="link mt-1 inline-flex items-center gap-1 text-xs font-medium">
+            Open Interoperability
+            <ExternalLink className="h-3 w-3" aria-hidden />
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        </div>
+      ) : (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={buttonClass("secondary", "sm")}
+            onClick={() => {
+              setEndpoint(GCS_ENDPOINT);
+              setRegion(GCS_REGION);
+            }}
+          >
+            <Cloud className="h-3.5 w-3.5" aria-hidden />
+            Use Google Cloud Storage
+          </button>
+          <span className="text-xs text-slate-500">Fills in Cloud Storage&rsquo;s endpoint and region.</span>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Bucket">
@@ -170,16 +211,16 @@ function S3Card({
         <Field label="Region">
           <TextInput value={region} onChange={(e) => setRegion(e.target.value)} placeholder="us-east-1" />
         </Field>
-        <Field label="Endpoint (optional — for R2 / MinIO)">
+        <Field label="Endpoint (optional — for R2, MinIO or Cloud Storage)">
           <TextInput value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="https://<account>.r2.cloudflarestorage.com" />
         </Field>
         <Field label="Key prefix (optional)">
           <TextInput value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="compassdocs" />
         </Field>
-        <Field label="Access key ID">
+        <Field label={gcs ? "HMAC access key" : "Access key ID"}>
           <TextInput value={accessKeyId} onChange={(e) => setAccessKeyId(e.target.value)} className="font-mono" autoComplete="off" />
         </Field>
-        <Field label={s3.has_secret ? "Secret access key (leave blank to keep)" : "Secret access key"}>
+        <Field label={`${gcs ? "HMAC secret" : "Secret access key"}${s3.has_secret ? " (leave blank to keep)" : ""}`}>
           <TextInput
             type="password"
             value={secret}

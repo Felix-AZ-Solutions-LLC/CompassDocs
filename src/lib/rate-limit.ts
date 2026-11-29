@@ -161,3 +161,8 @@ export function mcpRateLimited(key: string, calls = 1): number {
 export function supportEndpointRateLimited(ip: string): number {
   return limitedFor(`support:${ip}`, 30, 60_000);
 }
+
+/** 1.24.0: Account → Notifications' "Send test" to a personal chat webhook: 6 a minute per person. */
+export function webhookTestRateLimited(key: string): boolean {
+  return limited(`webhook-test:${key}`, 6, 60_000);
+}
