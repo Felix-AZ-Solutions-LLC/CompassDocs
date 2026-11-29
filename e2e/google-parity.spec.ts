@@ -311,7 +311,7 @@ test.describe("Single sign-on (licensed)", () => {
     await expect(page.getByRole("button", { name: "Set up automatically with Microsoft" })).toBeVisible();
     await picker.getByRole("radio", { name: "Google" }).click();
     await expect(page.getByTestId("sso-vendor-pending")).toHaveText("Sign in with Microsoft keeps working until you save.");
-    const steps = page.getByTestId("connect-google");
+    const steps = page.locator("#oidc").getByTestId("connect-google");
     await expect(steps).toContainText("Set up the consent screen as Internal");
     await expect(steps.getByText(/\/api\/ee\/sso\/callback$/)).toBeVisible();
     await expect(steps.getByRole("status")).toHaveText("0 of 4 steps done. Each is ticked from what you fill in below.");
@@ -380,11 +380,11 @@ test.describe("Single sign-on (licensed)", () => {
       await expect(steps).not.toHaveAttribute("open", "");
       await steps.getByText("Set up with Google Workspace").click();
       await expect(steps).toContainText("Add a custom SAML app in the Google Admin console");
-      await expect(steps.getByRole("status")).toHaveText("0 of 4 steps done. Each is ticked from what you fill in below.");
+      await expect(steps.getByRole("status")).toHaveText("0 of 3 steps done. Each is ticked from what you fill in below.");
       await api(page, "/api/admin/saml", { method: "PATCH", body: { idp_issuer: "https://accounts.google.com/o/saml2?idpid=C01e2etest", idp_sso_url: "https://accounts.google.com/o/saml2/idp?idpid=C01e2etest", idp_cert: CERT } });
       await page.reload();
       await expect(page.getByTestId("saml-google")).toHaveAttribute("open", "");
-      await expect(page.getByTestId("saml-google").getByRole("status")).toHaveText("3 of 4 steps done. Each is ticked from what you fill in below.");
+      await expect(page.getByTestId("saml-google").getByRole("status")).toHaveText("2 of 3 steps done. Each is ticked from what you fill in below.");
       await page.getByTestId("saml-google").getByRole("button", { name: "Use “Sign in with Google”" }).click();
       await expect(page.getByTestId("saml-google").getByRole("status")).toHaveText("Everything CompassDocs can check is done. Save, then use Test sign-in.");
       await shoot(page, "saml-google-steps", page.locator("#saml"));

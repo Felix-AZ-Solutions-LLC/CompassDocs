@@ -224,16 +224,18 @@ export async function connectionsView(user: SessionUser, now: Date = new Date())
 
   const gSaml = { key: "google_saml", vendor: "google", name: "Google SAML app", purpose: "Single sign-on through a custom SAML app in the Google Admin console.", href: "/admin/sso#saml" } as const;
   await add(google, may("/admin/sso"), async () => {
-    const { getSamlConfig, samlConfigured } = await import("./saml-config");
+    const { getSamlConfig, samlCertBody } = await import("./saml-config");
     const c = await getSamlConfig();
     const isGoogle = /^https:\/\/accounts\.google\.com\/o\/saml2(\?|$)/.test(c.idpIssuer.trim());
     if (!isGoogle) return { ...gSaml, status: "not_set_up", facts: c.idpIssuer ? "SAML uses another identity provider." : "", note: "", expiry: null, vendorHref: null };
     const end = certificateEnd(c.idpCert);
+    // Set up (switched on or not): the sign-on URL, the issuer and a certificate.
+    const complete = Boolean(c.idpSsoUrl && c.idpIssuer && samlCertBody(c.idpCert));
     return {
       ...gSaml,
-      status: samlConfigured(c) ? "connected" : "attention",
+      status: complete ? "connected" : "attention",
       facts: `${c.allowedDomains.length ? c.allowedDomains.join(", ") : "Any domain"}${c.enabled ? "" : " · not on the sign-in page"}`,
-      note: samlConfigured(c) ? "" : "Not fully set up.",
+      note: complete ? "" : "Not fully set up.",
       expiry: end ? { kind: "date", date: end, what: "Signing certificate" } : { kind: "unknown", date: null, what: "Signing certificate", help: "The certificate doesn't parse. Download the metadata from Google again." },
       vendorHref: "https://admin.google.com/ac/apps/unified",
     };

@@ -273,7 +273,7 @@ function GoogleSamlSteps({ s, onLabel }: { s: SamlState; onLabel: () => void }) 
         { label: "ACS URL", value: s.sp_acs_url },
         { label: "Entity ID", value: s.sp_metadata_url },
       ],
-      done: google && s.configured,
+      // Set in Google's console: nothing here can see it.
     },
     {
       id: "attributes",
