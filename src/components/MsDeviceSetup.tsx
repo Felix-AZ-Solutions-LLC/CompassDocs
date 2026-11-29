@@ -43,6 +43,8 @@ import { blockedByConditionalAccess } from "@/lib/ms-device-errors";
 export function focusManualForm(id: string): void {
   const el = typeof document !== "undefined" ? document.getElementById(id) : null;
   if (!el) return;
+  // A manual form folded in a closed <details> (the help mailboxes, workspace email) is opened first.
+  if (el instanceof HTMLDetailsElement) el.open = true;
   const still = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
   const field = el.querySelector<HTMLElement>("input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled])");

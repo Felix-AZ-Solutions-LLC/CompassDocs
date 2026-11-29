@@ -226,6 +226,7 @@ export function M365MailCard() {
           <>
             {manage && (!v.connected || setupDone) && (
               <MsDeviceSetup
+                manualTarget="hd-m365-manual"
                 startUrl="/api/ee/m365-mail/setup/start"
                 pollUrl="/api/ee/m365-mail/setup/poll"
                 refreshUrl={URL_}
@@ -288,7 +289,7 @@ function NotConnected({ v, manage }: { v: M365MailView; manage: boolean }) {
           The connection was removed, so the mailboxes below are not being read. Connect the same Microsoft 365 organization again, or disconnect them.
         </p>
       )}
-      <details className="text-sm text-slate-600" data-testid="hd-m365-manual">
+      <details id="hd-m365-manual" className="scroll-mt-6 text-sm text-slate-600" data-testid="hd-m365-manual">
         <summary className={SUMMARY}>Enter an app registration by hand</summary>
         <p className="mt-2 text-xs text-slate-500">
           Register an app in Entra (single tenant), add a client secret, and give it no Microsoft Graph mail permissions: you limit it to your help mailboxes in the next step.

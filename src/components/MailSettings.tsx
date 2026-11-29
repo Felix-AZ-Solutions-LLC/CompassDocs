@@ -566,6 +566,7 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
       <div className="mt-4">
         {v.one_click === "available" ? (
           <MsDeviceSetup
+            manualTarget="mail-m365-manual"
             startUrl="/api/ee/mail/setup/start"
             pollUrl="/api/ee/mail/setup/poll"
             refreshUrl={URL_}
@@ -604,7 +605,7 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
         )}
       </div>
 
-      <details className="text-sm text-slate-600" open={v.one_click !== "available" || Boolean(m.client_id)} data-testid="mail-m365-manual">
+      <details id="mail-m365-manual" className="scroll-mt-6 text-sm text-slate-600" open={v.one_click !== "available" || Boolean(m.client_id)} data-testid="mail-m365-manual">
         <summary className={SUMMARY}>App registration</summary>
         <p className="mt-2 text-xs text-slate-500">
           In Entra, register an app (single tenant), add the Microsoft Graph application permission Mail.Send and grant admin consent, then add a client secret. Copy its values
