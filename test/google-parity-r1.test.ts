@@ -93,11 +93,11 @@ describe("Google Chat notifications (lib/webhooks, lib/personal-webhook)", () =>
   test("a personal webhook: https, and a Google Chat URL must be a space's webhook", () => {
     const good = "https://chat.googleapis.com/v1/spaces/AAAA1234/messages?key=AIzaKEY&token=TOKEN%3D";
     assert.deepEqual(personalWebhookCheck(good), { ok: true, url: good, service: "Google Chat" });
-    for (const bad of ["https://chat.googleapis.com/v1/spaces/AAAA1234", "https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k", "https://chat.google.com/room/AAAA"]) {
-      const r = personalWebhookCheck(bad);
-      if (bad.startsWith("https://chat.google.com")) assert.equal(r.ok, true, "chat.google.com isn't the API host: left to the test send");
-      else assert.equal(r.ok, false, bad);
+    for (const bad of ["https://chat.googleapis.com/v1/spaces/AAAA1234", "https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k"]) {
+      assert.equal(personalWebhookCheck(bad).ok, false, bad);
     }
+    // chat.google.com (a space's link) isn't the API host: it is left to the test send.
+    assert.equal(personalWebhookCheck("https://chat.google.com/room/AAAA").ok, true);
     assert.equal(personalWebhookCheck("http://hooks.slack.com/services/x").ok, false);
     assert.equal(personalWebhookCheck("https://user:pw@hooks.slack.com/x").ok, false);
     assert.equal(personalWebhookCheck("").ok, false);
