@@ -40,6 +40,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import { pool, getSetting, createSession } from "../src/lib/db";
 import { newToken } from "../src/lib/password";
 import { fixtureQuery } from "./support/retry";
+import { untilNotBusy } from "./support/retention-run";
 
 // --- The request scope outside Next, the licence and the Duo rule -------------------
 
@@ -937,7 +938,7 @@ describe("privacy, merge and the API", () => {
     const { t, first } = await opened(mail(P.req, { html: "<p>Old ticket</p>" }));
     await pool().query("UPDATE hd_tickets SET status = 'closed', closed_at = now() - interval '2 years', solved_at = now() - interval '2 years' WHERE id = $1", [t.id]);
     const settings = { ...retentionShared.HD_RETENTION_DEFAULTS, retention_enabled: true, keep_amount: 1, keep_unit: "months" as const, action: "delete" as const };
-    const run = await retention.runRetention({ settings, only: [t.id] });
+    const run = await untilNotBusy(() => retention.runRetention({ settings, only: [t.id] }));
     assert.deepEqual(run.deleted, [t.id]);
     // "Delete" moves it to the recycle bin first (1.19.4): kept there, unreadable, then purged with the ticket.
     assert.ok(await stored(first.id));
@@ -951,14 +952,14 @@ describe("privacy, merge and the API", () => {
     const token = t.reply_token;
     await pool().query("UPDATE hd_tickets SET status = 'closed', closed_at = now() - interval '2 years', solved_at = now() - interval '2 years' WHERE id = $1", [t.id]);
     const settings = { ...retentionShared.HD_RETENTION_DEFAULTS, retention_enabled: true, keep_amount: 1, keep_unit: "months" as const, action: "anonymise" as const };
-    assert.deepEqual((await retention.runRetention({ settings, only: [t.id] })).anonymised, [t.id]);
+    assert.deepEqual((await untilNotBusy(() => retention.runRetention({ settings, only: [t.id] }))).anonymised, [t.id]);
     // A message added since (an agent writes on it), then anonymised again.
     await pool().query("UPDATE hd_tickets SET status = 'open', reply_token = $2 WHERE id = $1", [t.id, token]);
     await deliver(mail(P.agent, { subject: `[#${t.number} ref:${token}]`, html: "<p>Added later</p>" }));
     const later = (await messagesOf(t.id)).at(-1)!;
     assert.ok(await stored(later.id));
     await pool().query("UPDATE hd_tickets SET status = 'closed' WHERE id = $1", [t.id]);
-    assert.deepEqual((await retention.runRetention({ settings, only: [t.id] })).anonymised, [t.id]);
+    assert.deepEqual((await untilNotBusy(() => retention.runRetention({ settings, only: [t.id] }))).anonymised, [t.id]);
     assert.equal(await stored(later.id), undefined);
   });
 

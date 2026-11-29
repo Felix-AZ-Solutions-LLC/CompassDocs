@@ -41,6 +41,7 @@ import type { AddressInfo } from "node:net";
 import { pool, getSetting, createSession, listUsers } from "../src/lib/db";
 import { newToken } from "../src/lib/password";
 import { fixtureQuery } from "./support/retry";
+import { untilNotBusy } from "./support/retention-run";
 
 // --- The request scope outside Next ------------------------------------------
 
@@ -1122,7 +1123,7 @@ describe("webhooks: review fixes", () => {
     await pool().query("UPDATE hd_tickets SET status = 'solved', solved_at = now() - interval '30 days' WHERE id = $1", [solved.id]);
     const { runRetention } = await import("../src/lib/helpdesk/retention");
     const { HD_RETENTION_DEFAULTS } = await import("../src/lib/helpdesk/retention-shared");
-    const out = await runRetention({ settings: { ...HD_RETENTION_DEFAULTS, auto_close_enabled: true, auto_close_days: 3, retention_enabled: false }, only: [solved.id] });
+    const out = await untilNotBusy(() => runRetention({ settings: { ...HD_RETENTION_DEFAULTS, auto_close_enabled: true, auto_close_days: 3, retention_enabled: false }, only: [solved.id] }));
     assert.deepEqual(out.closed, [solved.id]);
     const closed = (await deliveries(h.id)).filter((d) => d.payload?.ticket?.number === solved.number);
     assert.deepEqual(closed.map((d) => [d.event, d.payload.changes, d.payload.ticket.status]), [["ticket.updated", ["status"], "closed"]]);

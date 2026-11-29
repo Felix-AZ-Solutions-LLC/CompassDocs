@@ -26,6 +26,7 @@ import path from "node:path";
 import { pool, getSetting, createSession, getUserById } from "../src/lib/db";
 import { newToken } from "../src/lib/password";
 import { fixtureQuery } from "./support/retry";
+import { untilNotBusy } from "./support/retention-run";
 
 let currentRequest: Request | null = null;
 let licensed = true;
@@ -799,21 +800,21 @@ describe("not closed until setup is complete", () => {
     const plain = await ticket("Solved plain", "A", "solved");
     await pool().query("UPDATE hd_tickets SET solved_at = now() - interval '30 days' WHERE id = ANY($1)", [[t.id, plain.id]]);
     const settings = { ...(await retention.getRetentionSettings()), auto_close_enabled: true, auto_close_days: 7, retention_enabled: false };
-    let run = await retention.runRetention({ settings, only: [t.id, plain.id] });
+    let run = await untilNotBusy(() => retention.runRetention({ settings, only: [t.id, plain.id] }));
     assert.deepEqual(run.closed, [plain.id], "the event ticket is not closed early");
     assert.equal(await statusOf(t.id), "solved");
     const plan = await retention.planRetention({ settings, only: [t.id], at: new Date() });
     assert.equal(plan.counts.close, 0, "the preview says the same");
     // Cancelled: nothing is held.
     await cal.cancelTicketEvent(t.id, { id: null, name: "Helpdesk" }, "Canceled for the test.");
-    run = await retention.runRetention({ settings, only: [t.id] });
+    run = await untilNotBusy(() => retention.runRetention({ settings, only: [t.id] }));
     assert.deepEqual(run.closed, [t.id]);
     // And marked complete: the same.
     const t2 = await ticket("Solved marked", "A", "solved");
     await putEvent("agent", t2.number, when(14));
     await setup("agent", t2.number, true);
     await pool().query("UPDATE hd_tickets SET solved_at = now() - interval '30 days' WHERE id = $1", [t2.id]);
-    assert.deepEqual((await retention.runRetention({ settings, only: [t2.id] })).closed, [t2.id]);
+    assert.deepEqual((await untilNotBusy(() => retention.runRetention({ settings, only: [t2.id] }))).closed, [t2.id]);
     assert.equal((await patch("agent", (await ticket("Open cancelled")).number, { status: "solved" })).status, 200);
   });
 
