@@ -1107,8 +1107,9 @@ focus):
 - **Connections** (1.24.0, Settings → Connections, `components/ConnectionsList`,
   `lib/connections`): every connection to Microsoft and Google on one
   read-only page. Two groups under a `SectionHeading` (Microsoft 365,
-  `Building2`; Google Workspace, `Cable`), each a `padding="none"` `Card`
-  whose description counts them ("3 of 6 connected. …") over a `divide-y`
+  `Building2`; Google Workspace, `Cable`), each with one `text-sm
+  text-slate-500` line under the heading that counts them ("3 of 6
+  connected. …") over a `padding="none"` `Card` holding a `divide-y`
   list. A row: the name in `text-sm font-semibold`, its status chip (`sm`:
   **Connected** `ok`, **Needs attention** `warn`, **Not connected**
   `neutral`, each after an `sr-only` comma), an expiry chip for the

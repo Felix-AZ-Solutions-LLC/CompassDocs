@@ -22,6 +22,9 @@ import {
   type ConnectionsView,
 } from "@/lib/connections-shared";
 
+/** "Expired 24 Nov 2026" → "expired 24 Nov 2026" (the month keeps its capital). */
+const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
 const STATUS: Record<ConnectionRow["status"], { tone: "ok" | "warn" | "neutral"; text: string }> = {
   connected: { tone: "ok", text: "Connected" },
   attention: { tone: "warn", text: "Needs attention" },
@@ -88,7 +91,10 @@ function Group({ id, title, icon, description, rows, now }: { id: string; title:
       <SectionHeading icon={icon} id={`${id}-h`}>
         {title}
       </SectionHeading>
-      <Card padding="none" description={`${on} of ${rows.length} connected. ${description}`}>
+      <p className="-mt-2 mb-3 text-sm text-slate-500" data-testid={`connections-${id}-summary`}>
+        {on} of {rows.length} connected. {description}
+      </p>
+      <Card padding="none">
         <ul role="list" className="divide-y divide-slate-100" data-testid={`connections-${id}`}>
           {rows.map((r) => (
             <Row key={r.key} r={r} now={now} />
@@ -129,7 +135,7 @@ export function ConnectionsList({ view, now }: { view: ConnectionsView; now: Dat
                   <a href={r.href} className="link font-medium">
                     {r.vendor === "microsoft" ? "Microsoft" : "Google"}: {r.name}
                   </a>{" "}
-                  ({expiryChip(r.expiry, now)?.text.toLowerCase()})
+                  ({lowerFirst(expiryChip(r.expiry, now)?.text ?? "")})
                 </li>
               ))}
             </ul>

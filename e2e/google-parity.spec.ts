@@ -235,6 +235,8 @@ test.describe("Settings → Connections", () => {
       await expect(links.nth(1)).toHaveText("Microsoft: Single sign-on");
       await expect(links.nth(0)).toHaveAttribute("href", "/admin/directory/sync");
 
+      await expect(page.getByTestId("connections-microsoft-summary")).toContainText("2 of 6 connected.".replace("6", String(await page.getByTestId("connections-microsoft").locator("[data-connection]").count())));
+      await expect(notice).toContainText(`(expired ${short(day(-5))})`);
       const ms = page.getByTestId("connections-microsoft");
       const sso = ms.locator('[data-connection="ms_sso"]');
       await expect(sso).toHaveAttribute("data-status", "connected");
