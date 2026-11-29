@@ -29,6 +29,7 @@ process.env.COMPASSDOCS_UPLOAD_DIR = UPLOADS;
 
 import { pool, getSetting, deleteUser } from "../src/lib/db";
 import { fixtureQuery } from "./support/retry";
+import { runRetentionSettled } from "./support/retention";
 import { anonymiseRemovedAccount, personalHelpdeskExport, planRetention, runRetention } from "../src/lib/helpdesk/retention";
 import { HD_FORMER_REQUESTER, HD_RETENTION_DEFAULTS, normalizeRetention, planSentence, retentionCutoff, retentionPatchError } from "../src/lib/helpdesk/retention-shared";
 import type { HdRetentionSettings } from "../src/lib/helpdesk/retention-shared";
@@ -168,7 +169,7 @@ describe("off by default", () => {
     assert.deepEqual(plan.counts, { close: 0, anonymise: 0, delete: 0, held: 0 });
     assert.deepEqual(plan.ids, { close: [], purge: [] });
     assert.deepEqual(plan.items, []);
-    const ran = await runRetention({ now: NOW, settings: HD_RETENTION_DEFAULTS, only: mine });
+    const ran = await runRetentionSettled(() => runRetention({ now: NOW, settings: HD_RETENTION_DEFAULTS, only: mine }));
     assert.deepEqual([ran.closed, ran.anonymised, ran.deleted], [[], [], []]);
     assert.equal((await subject(solvedOld)).status, "solved");
     assert.deepEqual(await subject(closedOld), before, "nothing anonymised");
@@ -177,7 +178,7 @@ describe("off by default", () => {
     const closeOnly = { ...HD_RETENTION_DEFAULTS, auto_close_enabled: true };
     const p2 = await planRetention({ at: NOW, settings: closeOnly, only: mine, withIds: true });
     assert.deepEqual(p2.ids, { close: [solvedOld], purge: [] });
-    const r2 = await runRetention({ now: NOW, settings: closeOnly, only: mine });
+    const r2 = await runRetentionSettled(() => runRetention({ now: NOW, settings: closeOnly, only: mine }));
     assert.deepEqual([r2.closed, r2.anonymised, r2.deleted], [[solvedOld], [], []]);
     assert.equal((await subject(closedOld)).anonymised_at, null, "the retention period is still off");
 
@@ -185,7 +186,7 @@ describe("off by default", () => {
     const purgeOnly = { ...HD_RETENTION_DEFAULTS, retention_enabled: true };
     const p3 = await planRetention({ at: NOW, settings: purgeOnly, only: [closedOld], withIds: true });
     assert.deepEqual(p3.ids, { close: [], purge: [closedOld] });
-    const r3 = await runRetention({ now: NOW, settings: purgeOnly, only: [closedOld] });
+    const r3 = await runRetentionSettled(() => runRetention({ now: NOW, settings: purgeOnly, only: [closedOld] }));
     assert.deepEqual(r3.anonymised, [closedOld]);
   });
 });
@@ -207,7 +208,7 @@ describe("the run", () => {
     assert.deepEqual(plan.counts, { close: 1, anonymise: 1, delete: 0, held: 2 });
     assert.deepEqual(plan.items.map((i) => [i.id, i.what]), [[solvedOld, "close"], [closedOld, "anonymise"]]);
 
-    const ran = await runRetention({ now: NOW, settings: ANON, only: mine });
+    const ran = await runRetentionSettled(() => runRetention({ now: NOW, settings: ANON, only: mine }));
     assert.deepEqual(ran.closed, plan.ids!.close, "closed exactly what the preview listed");
     assert.deepEqual(ran.anonymised, plan.ids!.purge, "anonymised exactly what the preview listed");
     assert.deepEqual(ran.deleted, []);
@@ -243,7 +244,7 @@ describe("the run", () => {
     ]);
     const range = { from: "2022-02-01", to: "2022-02-28", team_id: teamId };
     const before = await reportSummary(range, { now: NOW.getTime() });
-    const ran = await runRetention({ now: NOW, settings: ANON, only: [id] });
+    const ran = await runRetentionSettled(() => runRetention({ now: NOW, settings: ANON, only: [id] }));
     assert.deepEqual(ran.anonymised, [id]);
     const afterSummary = await reportSummary(range, { now: NOW.getTime() });
     assert.deepEqual(afterSummary, before, "reports count it the same");
@@ -278,7 +279,7 @@ describe("the run", () => {
     const stored = (await pool().query("SELECT stored_name FROM hd_attachments WHERE id = $1", [att.id])).rows[0].stored_name as string;
     const plan = await planRetention({ at: NOW, settings: DEL, only: [id], withIds: true });
     assert.deepEqual(plan.counts, { close: 0, anonymise: 0, delete: 1, held: 0 });
-    const ran = await runRetention({ now: NOW, settings: DEL, only: [id] });
+    const ran = await runRetentionSettled(() => runRetention({ now: NOW, settings: DEL, only: [id] }));
     assert.deepEqual(ran.deleted, plan.ids!.purge);
     const binned = (await pool().query("SELECT deleted_at, deleted_by, deleted_by_name FROM hd_tickets WHERE id = $1", [id])).rows[0];
     assert.ok(binned?.deleted_at, "in the recycle bin");
@@ -302,7 +303,7 @@ describe("the run", () => {
     const parent = await ticket({ status: "closed" });
     const task = await ticket({ status: "open" });
     await pool().query("UPDATE hd_tickets SET parent_ticket_id = $1, source = 'workflow' WHERE id = $2", [parent, task]);
-    const ran = await runRetention({ now: NOW, settings: DEL, only: [parent, task] });
+    const ran = await runRetentionSettled(() => runRetention({ now: NOW, settings: DEL, only: [parent, task] }));
     assert.deepEqual(ran.deleted, [parent]);
     assert.ok((await row(parent)).deleted_at, "the closed request is in the bin");
     const t = await row(task);
@@ -313,7 +314,7 @@ describe("the run", () => {
 
   test("delete also removes tickets anonymised earlier; anonymise skips them", async () => {
     const id = await ticket({ status: "closed" });
-    await runRetention({ now: NOW, settings: ANON, only: [id] });
+    await runRetentionSettled(() => runRetention({ now: NOW, settings: ANON, only: [id] }));
     assert.deepEqual((await planRetention({ at: NOW, settings: ANON, only: [id], withIds: true })).ids!.purge, []);
     assert.deepEqual((await planRetention({ at: NOW, settings: DEL, only: [id], withIds: true })).ids!.purge, [id]);
   });
@@ -477,7 +478,7 @@ describe("1.19.1 review: anonymising", () => {
       )
     ).rows[0].id;
     try {
-      assert.deepEqual((await runRetention({ now: NOW, settings: ANON, only: [id] })).anonymised, [id]);
+      assert.deepEqual((await runRetentionSettled(() => runRetention({ now: NOW, settings: ANON, only: [id] }))).anonymised, [id]);
       const body = async (mid: number) => (await pool().query("SELECT body FROM hd_messages WHERE id = $1", [mid])).rows[0].body;
       assert.equal(await body(reopen), `${HD_FORMER_REQUESTER} changed the status from Solved to Open`, "Reopened still counts it");
       assert.equal(await body(took), "Andy Agent took the ticket", "pick-up time still reads it");
@@ -499,13 +500,13 @@ describe("1.19.1 review: anonymising", () => {
 
   test("content added after anonymising is anonymised on the next run", async () => {
     const id = await ticket({ status: "closed", requester: await user("rita-later", "Rita Requester") });
-    await runRetention({ now: NOW, settings: ANON, only: [id] });
+    await runRetentionSettled(() => runRetention({ now: NOW, settings: ANON, only: [id] }));
     assert.deepEqual((await planRetention({ at: NOW, settings: ANON, only: [id], withIds: true })).ids!.purge, [], "nothing new yet");
     const lines = (await msgs(id)).length;
     await pool().query("INSERT INTO hd_messages (ticket_id, author_id, author_name, kind, body, via, created_at) VALUES ($1, $2, 'Andy Agent', 'internal', 'Rita phoned: 0170 555', 'desk', now() + interval '1 minute')", [id, agentId]);
     await saveHelpdeskAttachment({ buf: Buffer.from("later"), filename: "later.txt", ticketId: id, userId: agentId });
     assert.deepEqual((await planRetention({ at: NOW, settings: ANON, only: [id], withIds: true })).ids!.purge, [id]);
-    assert.deepEqual((await runRetention({ now: new Date(Date.now() + 120_000), settings: ANON, only: [id] })).anonymised, [id]);
+    assert.deepEqual((await runRetentionSettled(() => runRetention({ now: new Date(Date.now() + 120_000), settings: ANON, only: [id] }))).anonymised, [id]);
     const m = await msgs(id);
     assert.equal(m.length, lines + 1, "no second 'Anonymized' line");
     assert.ok(!m.some((x: { body: string }) => x.body.includes("0170")));
@@ -527,7 +528,7 @@ describe("1.19.1 review: anonymising", () => {
     const second = await ticket({ status: "open", requester: null, requesterEmail: `${STAMP}-twice@ext.example.test` });
     await pool().query("UPDATE hd_tickets SET portal_contact_id = $2 WHERE id = $1", [second, twice.c]);
     try {
-      await runRetention({ now: NOW, settings: ANON, only: [plain.id, blocked.id, twice.id] });
+      await runRetentionSettled(() => runRetention({ now: NOW, settings: ANON, only: [plain.id, blocked.id, twice.id] }));
       assert.equal((await pool().query("SELECT count(*)::int AS n FROM hd_portal_contacts WHERE id = $1", [plain.c])).rows[0].n, 0, "contact gone");
       assert.equal((await pool().query("SELECT count(*)::int AS n FROM hd_portal_sessions WHERE contact_id = $1", [plain.c])).rows[0].n, 0, "sessions gone");
       const b = (await pool().query("SELECT name, blocked FROM hd_portal_contacts WHERE id = $1", [blocked.c])).rows[0];
