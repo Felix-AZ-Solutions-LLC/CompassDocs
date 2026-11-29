@@ -604,7 +604,7 @@ test.describe.serial("cloud mode: Plan & usage", () => {
       expect(href.startsWith("mailto:sales@compassdocs.io?subject=")).toBe(true);
       expect(decodeURIComponent(href)).toContain("Convert Northwind Traders (ws_2c91e4) to a paid plan");
       await expect(page.getByTestId("plan-trial-chip")).toHaveText("Trial: 4 days left");
-      await expect(page.getByText("Trial ends")).toBeVisible();
+      await expect(page.getByText("Trial ends", { exact: true })).toBeVisible();
       await expect(page.getByText("Billed annually")).toHaveCount(0);
       await shoot(page, "plan-trial", false);
       // Every settings page says it (and the dashboard, shorter).
