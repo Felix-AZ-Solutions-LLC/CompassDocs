@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { getWebhook, updateWebhook, deleteWebhook } from "@/lib/db";
 import { WEBHOOK_EVENTS, WEBHOOK_FORMATS, testWebhook } from "@/lib/webhooks";
+import { personalWebhookCheck } from "@/lib/personal-webhook";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
 
@@ -48,6 +49,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         );
       }
       patch.url = body.url.trim();
+    } else if (nextFormat === "google_chat") {
+      const checked = personalWebhookCheck(body.url.trim());
+      if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
+      patch.url = checked.url;
     } else {
       try {
         const parsed = new URL(body.url.trim());

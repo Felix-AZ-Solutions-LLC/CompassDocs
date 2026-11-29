@@ -24,15 +24,9 @@ const KEYS = {
 
 const ROLES: Role[] = ["viewer", "editor", "approver", "admin"];
 
-/**
- * Which identity vendor this workspace signs in against. Only affects the
- * default authority; the protocol is OIDC either way.
- */
-export type SsoVendor = "microsoft" | "google" | "generic";
-
-export function asSsoVendor(v: string | null | undefined): SsoVendor {
-  return v === "google" || v === "generic" ? v : "microsoft";
-}
+// The vendor type, its parser and Google's issuer live in ./sso-vendor (client-safe, 1.24.0).
+import { asSsoVendor, GOOGLE_OIDC_AUTHORITY, type SsoVendor } from "./sso-vendor";
+export { asSsoVendor, GOOGLE_OIDC_AUTHORITY, type SsoVendor };
 
 export interface SsoConfig {
   enabled: boolean;
@@ -79,7 +73,6 @@ export function ssoAuthority(cfg: Pick<SsoConfig, "authority" | "tenant"> & { ve
   return `https://login.microsoftonline.com/${cfg.tenant}/v2.0`;
 }
 
-export const GOOGLE_OIDC_AUTHORITY = "https://accounts.google.com";
 
 /** Configured completely enough for the login flow to run. */
 export function ssoConfigured(cfg: SsoConfig): boolean {

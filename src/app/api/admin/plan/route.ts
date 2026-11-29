@@ -17,5 +17,8 @@ export async function GET() {
   const overview = await planOverview();
   if (!overview) return NextResponse.json({ error: "This workspace has no CompassDocs Cloud plan.", code: "no_plan" }, { status: 404 });
   const { getAiSpending } = await import("@/lib/plan-usage");
-  return NextResponse.json({ ...overview, spending: await getAiSpending() });
+  const { spendingInForce } = await import("@/lib/plan-shared");
+  const spending = await getAiSpending();
+  // 1.24.0: during a trial AI stops at the allowance whatever is chosen; the choice is kept for after it.
+  return NextResponse.json({ ...overview, spending, trialCap: spendingInForce(spending, overview.plan).trialCap });
 }

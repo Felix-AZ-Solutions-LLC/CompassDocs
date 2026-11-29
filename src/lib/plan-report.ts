@@ -68,10 +68,16 @@ export interface UsageReport {
   aiUsd: { total: number } & Record<AiFeature, number>;
   /** Set when the licence in force names another workspace (design F): the workspace it names. */
   licenseMismatch: { licenseWorkspace: string } | null;
+  /**
+   * 1.24.0: emails sent on the day (lib/plan-usage countEmail), so the
+   * console can split mail cost by use. Additive in schema 1: a console
+   * that doesn't know it ignores it.
+   */
+  email: number;
 }
 
 /** Pure: a day's report. Only counts, ids and names of things, never a person or content. */
-export function buildReport(row: Pick<DailyRow, "day" | "counted_at" | "plan" | "agents" | "active_users" | "storage_bytes" | "storage" | "ai_usd" | "ai">, ctx: { workspace: string; licenseId: string | null; mismatch: string | null }): UsageReport {
+export function buildReport(row: Pick<DailyRow, "day" | "counted_at" | "plan" | "agents" | "active_users" | "storage_bytes" | "storage" | "ai_usd" | "ai" | "email">, ctx: { workspace: string; licenseId: string | null; mismatch: string | null }): UsageReport {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
   const r6 = (v: unknown) => Math.round(n(v) * 1_000_000) / 1_000_000;
   const ai = Object.fromEntries(AI_FEATURES.map((f) => [f, r6(row.ai?.[f])])) as Record<AiFeature, number>;
@@ -90,6 +96,7 @@ export function buildReport(row: Pick<DailyRow, "day" | "counted_at" | "plan" | 
     storage: { files: Math.trunc(n(areas.files)), documents: Math.trunc(n(areas.documents)), helpdesk: Math.trunc(n(areas.helpdesk)) },
     aiUsd: { total: r6(row.ai_usd), ...ai },
     licenseMismatch: ctx.mismatch ? { licenseWorkspace: ctx.mismatch.slice(0, 64) } : null,
+    email: Math.max(0, Math.trunc(n(row.email))),
   };
 }
 

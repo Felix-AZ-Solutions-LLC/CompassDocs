@@ -5,7 +5,8 @@
 //
 //   plan_usage_daily        one row per UTC day: the day's counts (agents,
 //                           active users this month, storage bytes, AI
-//                           dollars this month by feature) as last counted,
+//                           dollars this month by feature, and since 1.24.0
+//                           the emails sent that day) as last counted,
 //                           and where its report to the console stands.
 //                           Counts only: no names, no content. Kept 13
 //                           months (the trends read six).
@@ -44,6 +45,8 @@ export const PLAN_SCHEMA = `
     report_attempts integer NOT NULL DEFAULT 0,
     report_error text NOT NULL DEFAULT ''
   );
+  -- 1.24.0: messages the outbox sent on the day (lib/plan-usage countEmail), for the usage report's email count.
+  ALTER TABLE plan_usage_daily ADD COLUMN IF NOT EXISTS email integer NOT NULL DEFAULT 0;
 
   CREATE TABLE IF NOT EXISTS plan_active_users (
     month date NOT NULL,

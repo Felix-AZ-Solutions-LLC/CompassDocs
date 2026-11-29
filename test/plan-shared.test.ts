@@ -74,6 +74,7 @@ describe("the cloudPlan claim", () => {
       billingContact: null,
       priceUsd: null,
       billing: "annual",
+      trialEndsAt: null,
     });
   });
 
@@ -413,6 +414,21 @@ describe("resolvePlan: the licence names its workspace", () => {
     const t = mint({ workspace: "ws_2c91e4", cloudPlan: STARTER });
     assert.equal(resolvePlan({ inForce: `${t.split(".")[0]}.AAAA`, workspaceId: "ws_2c91e4", now: NOW }, parse).state, null);
     assert.ok(resolvePlan({ inForce: mint({ workspace: "ws_2c91e4", cloudPlan: STARTER, expires: "2026-11-20" }), workspaceId: "ws_2c91e4", now: NOW }, parse).state, "in grace still counts");
+  });
+
+  test("1.24.0: a trial's licence has no grace in cloud mode: the day after it expires there is no plan", () => {
+    const was = process.env.COMPASSDOCS_CLOUD;
+    process.env.COMPASSDOCS_CLOUD = "1";
+    try {
+      const trial = mint({ workspace: "ws_2c91e4", cloudPlan: { ...STARTER, renewsAt: "2026-11-26", trialEndsAt: "2026-11-26" }, expires: "2026-11-26T23:59:59Z" });
+      assert.equal(resolvePlan({ inForce: trial, workspaceId: "ws_2c91e4", now: new Date("2026-11-26T12:00:00Z") }, parse).state?.plan.trialEndsAt, "2026-11-26", "on its last day");
+      assert.equal(resolvePlan({ inForce: trial, workspaceId: "ws_2c91e4", now: NOW }, parse).state, null, "the day after: no grace");
+      const paid = mint({ workspace: "ws_2c91e4", cloudPlan: STARTER, expires: "2026-11-26T23:59:59Z" });
+      assert.ok(resolvePlan({ inForce: paid, workspaceId: "ws_2c91e4", now: NOW }, parse).state, "a paid plan keeps its grace");
+    } finally {
+      if (was === undefined) delete process.env.COMPASSDOCS_CLOUD;
+      else process.env.COMPASSDOCS_CLOUD = was;
+    }
   });
 
   test("without COMPASSDOCS_WORKSPACE_ID there is nothing to compare: the plan is used, never remembered", () => {

@@ -25,7 +25,7 @@
 import "server-only";
 import { isCloud, PLAN_SECTION } from "./cloud";
 import { getSetting, setSetting } from "./db";
-import { GRACE_DAYS, licenseKey, parseLicense, type License } from "./license";
+import { licenseGraceDays, licenseKey, parseLicense, type License } from "./license";
 import { parsePlanClaim, type CloudPlan, type LicenceMismatch } from "./plan-shared";
 import { roleAtLeast, type SessionUser } from "./types";
 
@@ -51,10 +51,10 @@ export interface PlanResolution {
   remember: string | null;
 }
 
-/** Active or in grace, by lib/license's dates. */
+/** Active or in grace, by lib/license's dates (a trial's licence has no grace, 1.24.0). */
 function current(l: License, now: Date): boolean {
   const end = Date.parse(l.expires);
-  return Number.isFinite(end) && now.getTime() <= end + GRACE_DAYS * 86_400_000;
+  return Number.isFinite(end) && now.getTime() <= end + licenseGraceDays(l) * 86_400_000;
 }
 
 /**

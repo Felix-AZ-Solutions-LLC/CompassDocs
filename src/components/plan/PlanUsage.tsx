@@ -20,6 +20,7 @@ import {
   ExternalLink,
   HardDrive,
   Headset,
+  Hourglass,
   Info,
   RefreshCw,
   ShieldAlert,
@@ -54,6 +55,7 @@ import {
   monthName,
   pct,
   shortDate,
+  trialLabel,
   usd,
   usdShort,
   validEmail,
@@ -154,9 +156,16 @@ function Overview({ d, reload }: { d: PlanData; reload: () => void }) {
       <Card padding="p-5" className="@container">
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle>{p.label}</CardTitle>
-          <Chip tone="info" size="sm">
-            {p.billing === "annual" ? "Billed annually" : "Billed monthly"}
-          </Chip>
+          {d.trial ? (
+            // 1.24.0: a trial says so where the billing would be; the banner above says how to convert.
+            <Chip tone={d.trial.daysLeft <= 3 ? "warn" : "accent"} size="sm" data-testid="plan-trial-chip">
+              {trialLabel(d.trial.daysLeft)}
+            </Chip>
+          ) : (
+            <Chip tone="info" size="sm">
+              {p.billing === "annual" ? "Billed annually" : "Billed monthly"}
+            </Chip>
+          )}
         </div>
         <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-600">
           <div className="flex gap-1">
@@ -165,10 +174,17 @@ function Overview({ d, reload }: { d: PlanData; reload: () => void }) {
               <b className="font-semibold text-slate-900">{usdShort(p.priceUsd)}</b> a month
             </dd>
           </div>
-          <div className="flex gap-1">
-            <dt>Renews</dt>
-            <dd className="font-semibold text-slate-900">{shortDate(p.renewsAt)}</dd>
-          </div>
+          {d.trial ? (
+            <div className="flex gap-1">
+              <dt>Trial ends</dt>
+              <dd className="font-semibold text-slate-900">{shortDate(d.trial.endsAt)}</dd>
+            </div>
+          ) : (
+            <div className="flex gap-1">
+              <dt>Renews</dt>
+              <dd className="font-semibold text-slate-900">{shortDate(p.renewsAt)}</dd>
+            </div>
+          )}
           {d.workspace.address && (
             <div className="flex min-w-0 gap-1">
               <dt>Workspace</dt>
@@ -780,6 +796,15 @@ function Spending({ d, reload }: { d: PlanData; reload: () => void }) {
       icon={<Wallet />}
       description={allowance !== null ? `${d.plan.label} includes about ${a} of AI a month. Choose what happens after that.` : `${d.plan.label}'s AI is by contract. You can cap it at a monthly amount.`}
     >
+      {d.trialCap && (
+        <p className="notice-info mb-4 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm" role="note" data-testid="plan-trial-ai-cap">
+          <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-compass-600" aria-hidden />
+          <span>
+            <b className="font-semibold">During the trial, AI stops at the {a} allowance.</b> Nothing beyond it is used or billed. The choice below is
+            kept and applies once the trial is converted.
+          </span>
+        </p>
+      )}
       <RadioCards
         label="Monthly AI spending"
         name="ai-spending"
@@ -827,7 +852,7 @@ function Spending({ d, reload }: { d: PlanData; reload: () => void }) {
           AI is paused until {d.nextMonthStart}. Raise the cap or keep AI on to start it again now.
         </p>
       )}
-      {!d.ai.paused && d.spending.spending !== "keep" && (
+      {!d.ai.paused && d.spending.spending !== "keep" && !d.trialCap && (
         <p className="mt-3 flex items-center gap-1.5 text-sm text-slate-700">
           <CircleCheckBig className="h-4 w-4 ink-ok" aria-hidden />
           AI is on. It pauses at {d.spending.spending === "stop" ? a : usd(d.spending.capUsd ?? 0)} this month.

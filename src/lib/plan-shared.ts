@@ -39,6 +39,13 @@ export interface CloudPlan {
   priceUsd: number | null;
   /** How the plan is billed: proration of an extra agent follows it. */
   billing: "annual" | "monthly";
+  /**
+   * 1.24.0: the last day of a trial (YYYY-MM-DD, UTC), or null for a paid
+   * plan. While it is set the plan is a trial: admins see "Trial: N days
+   * left", AI stops at the allowance whatever the spending choice, and the
+   * licence has no grace after it expires (lib/license licenseGraceDays).
+   */
+  trialEndsAt: string | null;
 }
 
 export const DEFAULT_BUFFER_PCT = 20;
@@ -114,6 +121,11 @@ function field<T>(o: Record<string, unknown>, key: string, ok: (v: unknown) => v
  * present). Optional: bufferPct (0–100, default 20), billingContact (an
  * email), priceUsd, billing ("annual", the default, or "monthly"). An
  * optional field that is present but malformed also reads as no plan.
+ *
+ * One exception (1.24.0): `trialEndsAt` (a YYYY-MM-DD day, or the date part
+ * of an ISO time) that is malformed reads as no trial, not as no plan. It
+ * only adds a banner, the trial's AI cap and the end of the licence's
+ * grace, and with no plan there would be no AI cap at all.
  */
 export function parsePlanClaim(raw: unknown): CloudPlan | null {
   if (!isObj(raw)) return null;
@@ -160,7 +172,54 @@ export function parsePlanClaim(raw: unknown): CloudPlan | null {
     billingContact,
     priceUsd,
     billing,
+    trialEndsAt: trialEndsAtOf(raw),
   };
+}
+
+/**
+ * The trial's last day from a `cloudPlan` claim (1.24.0), or null: absent,
+ * null or not a real day. "2026-12-03" and "2026-12-03T00:00:00Z" both read
+ * as 2026-12-03. Pure; lib/license reads it too (no grace after a trial).
+ */
+export function trialEndsAtOf(raw: unknown): string | null {
+  if (!isObj(raw) || typeof raw.trialEndsAt !== "string") return null;
+  const v = raw.trialEndsAt.trim();
+  const day = /^\d{4}-\d{2}-\d{2}(T[0-9:.]+(Z|[+-]\d{2}:?\d{2})?)?$/.test(v) ? v.slice(0, 10) : "";
+  return isRealDay(day) ? day : null;
+}
+
+/** Whole days from `now`'s UTC day to the trial's last day: 0 on the day itself and after it. */
+export function trialDaysLeft(now: Date, trialEndsAt: string): number {
+  return daysToRenewal(now, trialEndsAt);
+}
+
+/** "Trial: 4 days left", "Trial: 1 day left", "Trial: ends today". */
+export function trialLabel(daysLeft: number): string {
+  if (daysLeft <= 0) return "Trial: ends today";
+  return `Trial: ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`;
+}
+
+/** What a trial shows (the banner, Plan & usage): its last day and the days left. Null without a trial. */
+export interface TrialView {
+  endsAt: string;
+  daysLeft: number;
+}
+
+export function trialView(plan: Pick<CloudPlan, "trialEndsAt">, now: Date): TrialView | null {
+  return plan.trialEndsAt ? { endsAt: plan.trialEndsAt, daysLeft: trialDaysLeft(now, plan.trialEndsAt) } : null;
+}
+
+/**
+ * Where "Convert to a paid plan" goes (1.24.0): an email to sales naming the
+ * workspace. The console emails the trial's billing contact an add-a-card
+ * page (and converts the trial when a card is added); a workspace has no
+ * page of its own in the console, so this is the way to ask from here.
+ */
+export function trialConvertHref(workspace: { name: string; id: string | null }): string {
+  const who = workspace.id ? `${workspace.name} (${workspace.id})` : workspace.name;
+  const subject = `Convert ${who} to a paid plan`;
+  const body = `Please convert our CompassDocs Cloud trial for ${who} to a paid plan.`;
+  return `mailto:${SALES_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 /** Is `s` a plausible email address (the billing contact setting)? */
@@ -407,6 +466,20 @@ export function aiSpend(spentUsd: number, allowanceUsd: number | null, spending:
   };
 }
 
+/**
+ * The spending choice in force (1.24.0). A trial's AI is at the vendor's
+ * cost, so while the plan carries `trialEndsAt` (and has an allowance) AI
+ * stops at the allowance, whatever the admin chose; their choice is kept
+ * and applies once the trial is converted. `trialCap` says which it is.
+ */
+export function spendingInForce(
+  choice: { spending: AiSpending; capUsd: number | null },
+  plan: Pick<CloudPlan, "trialEndsAt" | "aiAllowanceUsd">
+): { spending: AiSpending; capUsd: number | null; trialCap: boolean } {
+  if (plan.trialEndsAt && plan.aiAllowanceUsd !== null) return { spending: "stop", capUsd: null, trialCap: true };
+  return { spending: choice.spending, capUsd: choice.capUsd, trialCap: false };
+}
+
 /** "On pace for about $14.60 by 30 Nov": only from day 7 (design A4), else null. */
 export function aiPace(spentUsd: number, now: Date): number | null {
   const day = now.getUTCDate();
@@ -636,6 +709,8 @@ export interface PlanOverview {
   licenseContact: string | null;
   /** The licence in force names another workspace (design F): the plan shown is the last that matched. */
   mismatch: LicenceMismatch | null;
+  /** 1.24.0: the trial (its last day and the days left), or null on a paid plan. */
+  trial: TrialView | null;
 }
 
 /** The billing contact setting's value for "every admin", chosen here over the licence's contact. */

@@ -577,4 +577,57 @@ test.describe.serial("cloud mode: Plan & usage", () => {
     await expect(page.getByText("Dedicated's AI is by contract. You can cap it at a monthly amount.")).toBeVisible();
     await expect(page.getByRole("radio", { name: "Stop at the allowance" })).toHaveCount(0);
   });
+
+  // 1.24.0: a trial (cloudPlan.trialEndsAt), at deviceScaleFactor 2 for its screenshots.
+  test("a trial: days left on every settings page and the dashboard, the way to convert, and AI stopped at the allowance", async ({ browser }) => {
+    const ctx = await browser.newContext({ baseURL: BASE, deviceScaleFactor: 2, viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    try {
+      await login(page, ADMIN);
+      const ends = new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10);
+      const trial = { endsAt: ends, daysLeft: 4 };
+      const base = northwind();
+      await standIn(
+        page,
+        northwind({ plan: { ...base.plan, renewsAt: ends, trialEndsAt: ends }, trial, trialCap: true, ai: { ...base.ai, spending: "stop", capUsd: 15 } }),
+        { plan: "starter", notices: [], mismatch: null, trial: { ...trial, workspace: { name: "Northwind Traders", id: "ws_2c91e4" }, aiAllowanceUsd: 15 } }
+      );
+      await page.goto("/admin/plan");
+      const banner = page.getByTestId("plan-trial");
+      await expect(banner).toContainText("Trial: 4 days left.");
+      await expect(banner).toContainText("the workspace stops then unless it is converted to a paid plan");
+      await expect(banner).toContainText("AI stops at the plan's $15 monthly allowance");
+      await expect(banner).toHaveAttribute("data-trial-tone", "info");
+      await expect(banner.getByRole("button", { name: /Dismiss/ })).toHaveCount(0);
+      const convert = banner.getByRole("link", { name: "Contact us to convert" });
+      const href = (await convert.getAttribute("href")) ?? "";
+      expect(href.startsWith("mailto:sales@compassdocs.io?subject=")).toBe(true);
+      expect(decodeURIComponent(href)).toContain("Convert Northwind Traders (ws_2c91e4) to a paid plan");
+      await expect(page.getByTestId("plan-trial-chip")).toHaveText("Trial: 4 days left");
+      await expect(page.getByText("Trial ends")).toBeVisible();
+      await expect(page.getByText("Billed annually")).toHaveCount(0);
+      await shoot(page, "plan-trial", false);
+      // Every settings page says it (and the dashboard, shorter).
+      await page.goto("/admin/license");
+      await expect(page.getByTestId("plan-trial")).toContainText("Trial: 4 days left.");
+      await page.goto("/");
+      await expect(page.getByTestId("plan-trial")).toContainText(`Your Starter trial ends on`);
+      await expect(page.getByTestId("plan-trial")).not.toContainText("AI stops");
+      // The AI tab: stopped at the allowance during the trial; the choice is kept for after it.
+      await page.goto("/admin/plan/ai#ai-spending");
+      await expect(page.getByTestId("plan-trial-ai-cap")).toContainText("During the trial, AI stops at the $15 allowance.");
+      await expect(page.getByRole("radiogroup", { name: "Monthly AI spending" }).getByRole("radio", { name: "Keep AI on" })).toBeChecked();
+      // The last three days are amber.
+      await page.unroute("**/api/plan/notices");
+      await page.route("**/api/plan/notices", (route) =>
+        route.fulfill({ json: { plan: "starter", notices: [], mismatch: null, trial: { endsAt: ends, daysLeft: 1, workspace: { name: "Northwind Traders", id: "ws_2c91e4" }, aiAllowanceUsd: 15 } } })
+      );
+      await page.goto("/admin/license");
+      await expect(page.getByTestId("plan-trial")).toHaveAttribute("data-trial-tone", "warn");
+      await expect(page.getByTestId("plan-trial")).toContainText("Trial: 1 day left.");
+      await shoot(page, "plan-trial-last-days", false);
+    } finally {
+      await ctx.close();
+    }
+  });
 });

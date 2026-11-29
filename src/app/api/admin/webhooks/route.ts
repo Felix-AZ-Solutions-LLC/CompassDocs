@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { listWebhooks, createWebhook } from "@/lib/db";
 import { WEBHOOK_EVENTS, WEBHOOK_FORMATS } from "@/lib/webhooks";
+import { personalWebhookCheck } from "@/lib/personal-webhook";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
 
@@ -66,6 +67,10 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+  } else if (format === "google_chat") {
+    // 1.24.0: a Google Chat space's incoming webhook, https, in the one shape Chat hands out.
+    const checked = personalWebhookCheck(url);
+    if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
   } else {
     try {
       const parsed = new URL(url);

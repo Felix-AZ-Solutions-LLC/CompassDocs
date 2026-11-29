@@ -415,6 +415,7 @@ export function EmailSettings() {
                 Your provider must check SPF and DKIM: Postmark and Mailgun (with spam filtering on) add the results to each message, SendGrid sends them as fields.
                 Other services: add spf, dkim and dmarc results, or forward the receiving server&apos;s Authentication-Results header.
               </p>
+              <GoogleDeskEmailSteps webhook={url} />
             </div>
           ) : (
             <div className="notice-warn flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-sm">
@@ -752,5 +753,45 @@ function SendAddressDialog({ sender, onClose, onSaved }: { sender: HdSendAddress
         </div>
       </form>
     </Modal>
+  );
+}
+
+/**
+ * 1.24.0 (Google Workspace parity R1): help addresses on Google Workspace.
+ * The desk can't read Gmail (that needs a restricted scope, so it waits for
+ * a later release), but it doesn't need to: Gmail forwards each address to
+ * an inbound-parse service that posts here, and replies go out through
+ * Google's SMTP relay. A closed <details> (the DocBlocksStatic accordion
+ * recipe), with the webhook address to copy.
+ */
+function GoogleDeskEmailSteps({ webhook }: { webhook: string }) {
+  return (
+    <details className="mt-3 rounded-lg border border-slate-200 bg-surface text-left" data-testid="desk-email-google">
+      <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-slate-800">Help addresses on Google Workspace (Gmail)</summary>
+      <ol className="list-decimal space-y-2 px-3 pb-3 pl-8 text-xs text-slate-600">
+        <li>
+          <b className="font-semibold text-slate-800">Make an inbound address</b> in Postmark, SendGrid or Mailgun (its inbound parse), and set its
+          webhook to the address above.
+          {webhook && (
+            <span className="mt-1 flex flex-wrap items-center gap-2">
+              <CopyButton text={webhook} label="Copy webhook address" />
+            </span>
+          )}
+        </li>
+        <li>
+          <b className="font-semibold text-slate-800">Forward each help address to it from Google.</b> In the Google Admin console, open Apps, Google
+          Workspace, Gmail, Routing, and add a routing rule for the address that also delivers to the inbound address (Add more recipients). A Google
+          Group used as the help address can instead have the inbound address as a member.
+        </li>
+        <li>
+          <b className="font-semibold text-slate-800">Send replies through Google.</b> In the Admin console&rsquo;s Routing, turn on the SMTP relay
+          service (only addresses in your domains, SMTP authentication and TLS required), then in CompassDocs&rsquo;s Settings, Notifications, Email,
+          use SMTP with smtp-relay.gmail.com on port 587. Each help address must be a user or group in your Workspace to send as it.
+        </li>
+        <li>
+          <b className="font-semibold text-slate-800">Send a test</b> to the help address from outside your domain: it becomes a ticket within a minute.
+        </li>
+      </ol>
+    </details>
   );
 }

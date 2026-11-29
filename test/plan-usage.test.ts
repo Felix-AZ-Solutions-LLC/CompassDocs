@@ -464,3 +464,70 @@ describe("review: the billing contact (Decision 5)", () => {
     assert.deepEqual(await usage.warningRecipients(LIC), [{ email: `${STAMP}-here@example.test`, userId: null }]);
   });
 });
+
+// --- 1.24.0: a trial's AI cap, and the email count -----------------------------------------------
+
+describe("a trial (cloudPlan.trialEndsAt): AI stops at the allowance whatever was chosen", () => {
+  const TRIAL = parsePlanClaim({ name: "starter", agentsIncluded: 3, agentsMax: 10, activeUsersLimit: 250, storageGb: 25, aiAllowanceUsd: 15, renewsAt: "2030-08-20", trialEndsAt: "2030-08-20" }) as CloudPlan;
+  const AUG = new Date("2030-08-12T12:00:00Z");
+  const at = "2030-08-10T10:00:00.000Z";
+
+  test("keep AI on is chosen; the trial still pauses AI once the $15 is used, and the choice is kept for after it", async () => {
+    assert.equal(TRIAL.trialEndsAt, "2030-08-20");
+    await usage.setAiSpending({ spending: "keep", capUsd: null });
+    await usage.recordAiUsage({ feature: "ask", model: "x", tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, costUsd: 14 }, new Date(at));
+    try {
+      setPlanForTests({ state: { ...STATE, plan: TRIAL }, mismatch: null, remember: null });
+      assert.equal(await usage.aiGate(AUG), null, "$14 of the trial's $15");
+      await usage.recordAiUsage({ feature: "write", model: "x", tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, costUsd: 1.5 }, new Date(at));
+      assert.deepEqual(await usage.aiGate(AUG), { until: "1 Sep" }, "past the allowance: paused, though Keep AI on is chosen");
+      const now = await usage.aiSpendNow(AUG);
+      assert.equal(now?.capUsd, 15);
+      assert.equal(now?.paused, true);
+      assert.deepEqual(await usage.getAiSpending(), { spending: "keep", capUsd: null }, "the admin's choice is untouched");
+      const status = await usage.aiPlanStatus(false, AUG);
+      assert.equal(status?.pausedUntil, "1 Sep", "everyone sees the pause");
+      // The same month on a paid plan: Keep AI on means no cap.
+      setPlanForTests({ state: STATE, mismatch: null, remember: null });
+      assert.equal(await usage.aiGate(AUG), null);
+    } finally {
+      setPlanForTests({ state: STATE, mismatch: null, remember: null });
+      await pool().query("DELETE FROM ai_usage WHERE at = $1", [at]);
+    }
+  });
+});
+
+describe("the email count (usage report, 1.24.0)", () => {
+  const subject = `${STAMP} email count`;
+  before(async () => {
+    const rows: [string, string][] = [
+      ["sent", "2030-08-09T23:59:00Z"],
+      ["sent", "2030-08-10T00:00:00Z"],
+      ["sent", "2030-08-10T05:00:00Z"],
+      ["sent", "2030-08-10T23:00:00Z"],
+      ["failed", "2030-08-10T06:00:00Z"],
+      ["sent", "2030-08-11T01:00:00Z"],
+    ];
+    for (const [status, sentAt] of rows) {
+      await pool().query("INSERT INTO mail_outbox (subject, status, sent_at, updated_at) VALUES ($1, $2, $3, $4)", [subject, status, status === "sent" ? sentAt : null, sentAt]);
+    }
+  });
+  after(async () => {
+    await pool().query("DELETE FROM mail_outbox WHERE subject = $1", [subject]);
+  });
+
+  test("messages the outbox sent on the day, up to the count's time; failed ones and other days are not counted", async () => {
+    assert.equal(await usage.countEmail(new Date("2030-08-11T00:00:00Z")), 3, "counted at midnight: the day that ended");
+    assert.equal(await usage.countEmail(new Date("2030-08-10T12:00:00Z")), 2, "so far today");
+    assert.equal(await usage.countEmail(new Date("2030-08-12T00:00:00Z")), 1);
+  });
+
+  test("a day's count carries it, and the saved row keeps it", async () => {
+    const c = await usage.countUsage(STATE, new Date("2030-08-11T00:00:00Z"));
+    assert.equal(c.day, "2030-08-10");
+    assert.equal(c.email, 3);
+    await usage.saveCounts(c);
+    const [kept] = await usage.countsBetween("2030-08-10", "2030-08-10");
+    assert.equal(kept.email, 3);
+  });
+});
