@@ -9,7 +9,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { aadstsCodes, blockedByConditionalAccess, CONDITIONAL_ACCESS_CODE, isConditionalAccessCode } from "../src/lib/ms-device-errors";
-import { personalWebhookCheck, webhookAnswer, webhookService } from "../src/lib/personal-webhook";
+import { fixedHostWebhookUrl, personalWebhookCheck, webhookAnswer, webhookService } from "../src/lib/personal-webhook";
 import {
   daysUntil,
   entraCredentialsHref,
@@ -105,6 +105,15 @@ describe("Google Chat notifications (lib/webhooks, lib/personal-webhook)", () =>
     assert.equal(webhookService("https://hooks.slack.com/services/x"), "Slack");
     assert.equal(webhookService("https://prod-01.westus.logic.azure.com/workflows/x"), "Microsoft Teams");
     assert.equal(webhookService("https://example.org/hook"), "the webhook");
+  });
+
+  test("a test before saving goes only to Google Chat's or Slack's own host, rebuilt (never a host from the request)", () => {
+    assert.equal(fixedHostWebhookUrl("https://chat.googleapis.com/v1/spaces/A/messages?key=k&token=t"), "https://chat.googleapis.com/v1/spaces/A/messages?key=k&token=t");
+    assert.equal(fixedHostWebhookUrl("https://hooks.slack.com/services/T/B/x"), "https://hooks.slack.com/services/T/B/x");
+    assert.equal(fixedHostWebhookUrl("https://chat.googleapis.com:8443/v1/spaces/A/messages"), null, "no other port");
+    assert.equal(fixedHostWebhookUrl("http://hooks.slack.com/services/x"), null);
+    assert.equal(fixedHostWebhookUrl("https://prod-01.westus.logic.azure.com/workflows/x"), null, "Teams: tested once saved");
+    assert.equal(fixedHostWebhookUrl("https://chat.googleapis.com.evil.example/v1"), null);
   });
 
   test("a test's answer in a sentence", () => {

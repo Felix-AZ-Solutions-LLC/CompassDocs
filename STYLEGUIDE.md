@@ -1100,7 +1100,9 @@ focus):
   `CircleX`), then the service's answer as a sentence ("Delivered: Google
   Chat accepted the test (HTTP 200)."). It stays until the URL changes or
   the next test, and no toast repeats it. Account → Notifications' Chat
-  webhook (which tests the URL on screen, saved or not) and each row of
+  webhook (which tests a Google Chat or Slack URL on screen before it is
+  saved, and any other once saved: the server answers 409 `save_first`,
+  shown as the field's error) and each row of
   Settings → Notifications → Webhooks use it; the desk's API webhooks keep
   their toast (§Helpdesk: API tokens and webhooks), as their delivery log
   holds every answer.

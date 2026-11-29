@@ -1,7 +1,10 @@
 // POST /api/account/notifications/webhook-test { url } → { ok, status, message }
 //   Account → Notifications, Chat webhook (1.24.0): one test message to the
-//   webhook URL on screen (saved or not), so a Google Chat, Slack or Teams
-//   webhook can be tried before it is saved. The same body notifications
+//   webhook URL on screen. A Google Chat or Slack URL is tried before it is
+//   saved, rebuilt on that service's fixed host (lib/personal-webhook
+//   fixedHostWebhookUrl: the host never comes from the request); any other
+//   URL (Teams' hosts vary by tenant) is tested once it is saved, and the
+//   saved URL is the one sent to. The same body notifications
 //   send ({ text }), through the same SSRF-guarded fetch, five seconds at
 //   most; the answer says what the chat service said, in a sentence. Rate
 //   limited per person. Sends nothing else and changes nothing.
@@ -10,7 +13,8 @@ import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { readJson } from "@/lib/helpdesk/access";
 import { webhookTestRateLimited } from "@/lib/rate-limit";
-import { personalWebhookCheck, personalWebhookTestText, webhookAnswer } from "@/lib/personal-webhook";
+import { fixedHostWebhookUrl, personalWebhookCheck, personalWebhookTestText, webhookAnswer } from "@/lib/personal-webhook";
+import { getUserById } from "@/lib/db";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -25,9 +29,17 @@ export async function POST(req: Request) {
   const body = await readJson(req, 4 * 1024);
   const checked = personalWebhookCheck(typeof body?.url === "string" ? body.url : "");
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
+  let target = fixedHostWebhookUrl(checked.url);
+  if (!target) {
+    const saved = (await getUserById(user.id))?.notify_webhook_url?.trim() ?? "";
+    if (!saved || saved !== checked.url) {
+      return NextResponse.json({ error: "Save the webhook first, then send a test: only Google Chat and Slack webhooks can be tried before they are saved.", code: "save_first" }, { status: 409 });
+    }
+    target = saved;
+  }
   try {
     const { safeFetch } = await import("@/lib/safe-fetch");
-    const res = await safeFetch(checked.url, {
+    const res = await safeFetch(target, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: personalWebhookTestText(user.name || user.username) }),

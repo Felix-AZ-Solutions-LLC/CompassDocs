@@ -69,3 +69,25 @@ export function webhookAnswer(status: number, service: string): { ok: boolean; s
   if (status === 429) return { ok: false, status, message: `${service} asked to slow down (HTTP 429). Try again in a minute.` };
   return { ok: false, status, message: `${service} answered HTTP ${status}, so the test didn't arrive.` };
 }
+
+/**
+ * A webhook URL on screen, rebuilt on its chat service's own fixed host, or
+ * null when it is on no host we know (1.24.0). The webhook test sends to a
+ * URL the request carries, so its host must never come from the request
+ * (CodeQL js/request-forgery, as lib/chat-ask slackResponseUrl): Google
+ * Chat's and Slack's hosts are constants here, and anything else is tested
+ * only once it is saved (the saved URL is the one sent to).
+ */
+export function fixedHostWebhookUrl(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.port || u.username || u.password) return null;
+  const path = u.pathname.replace(/^\/+/, "");
+  if (u.hostname === "chat.googleapis.com") return `https://chat.googleapis.com/${path}${u.search}`;
+  if (u.hostname === "hooks.slack.com") return `https://hooks.slack.com/${path}${u.search}`;
+  return null;
+}

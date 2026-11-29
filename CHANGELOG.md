@@ -36,7 +36,9 @@ Self-hosted installs change only where an admin picks a new option.
   links, and Google Chat for your personal chat webhook (Account →
   Notifications). Both check that a Google Chat URL is a space's incoming
   webhook, and both have a Send test whose answer stays under the form
-  ("Delivered: Google Chat accepted the test (HTTP 200).").
+  ("Delivered: Google Chat accepted the test (HTTP 200)."). A personal
+  Google Chat or Slack webhook can be tried before it is saved (sent to
+  that service's own host); any other is tested once saved.
 - **Settings → Connections** (read-only): the up to six Microsoft app
   registrations (single sign-on and SCIM, directory sync, workspace email,
   help mailboxes, Intune, the Teams bot) and every Google connection (Sign
