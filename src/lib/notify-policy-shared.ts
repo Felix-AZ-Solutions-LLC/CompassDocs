@@ -845,7 +845,11 @@ export function pauseForPreset(preset: PausePreset, now: Date, timeZone: string)
   return deskPauseFor(preset, now, timeZone);
 }
 
-/** The time zone for quiet hours: the person's, else the workspace's, else UTC. */
+/**
+ * The first of two zones this runtime knows, else UTC. For a person's own
+ * zone use lib/zone personZone, which also reads "Workspace default" and
+ * "Browser (automatic)".
+ */
 export function zoneFor(personal: string | null | undefined, workspace: string | null | undefined): string {
   for (const z of [personal, workspace]) {
     const t = (z ?? "").trim();

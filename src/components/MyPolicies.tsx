@@ -231,6 +231,8 @@ function PolicyRow({ row: r, date }: { row: MyPolicyRow; date: (iso: string | nu
 
 /** The closed set of standings (STYLEGUIDE §Status chips): shown, never a link. */
 function StateChip({ row: r, date }: { row: MyPolicyRow; date: (iso: string | null) => string }) {
+  // A deadline is a day the workspace set: its day there, wherever the reader is (lib/format formatDue).
+  const due = useFormatDate().due;
   if (r.state === "confirmed") {
     return (
       <span className={chipClass("ok")}>
@@ -243,7 +245,7 @@ function StateChip({ row: r, date }: { row: MyPolicyRow; date: (iso: string | nu
   if (r.state === "overdue") {
     return (
       <span className={chipClass("error")}>
-        <CircleAlert className="h-3 w-3" aria-hidden /> Overdue · due {date(r.due_at)}
+        <CircleAlert className="h-3 w-3" aria-hidden /> Overdue · due {due(r.due_at)}
       </span>
     );
   }
@@ -256,7 +258,7 @@ function StateChip({ row: r, date }: { row: MyPolicyRow; date: (iso: string | nu
   }
   return (
     <span className={chipClass("warn")}>
-      <CircleDashed className="h-3 w-3" aria-hidden /> To confirm{r.due_at ? ` · due ${date(r.due_at)}` : ""}
+      <CircleDashed className="h-3 w-3" aria-hidden /> To confirm{r.due_at ? ` · due ${due(r.due_at)}` : ""}
     </span>
   );
 }

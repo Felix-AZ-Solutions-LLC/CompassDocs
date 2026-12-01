@@ -18,6 +18,7 @@ export default async function PreferencesPage() {
         workspaceDarkStyle={settings.dark_style}
         initialScale={user.ui_scale}
         initialTimezone={user.timezone}
+        browserTimezone={user.browser_timezone ?? ""}
         initialDateFormat={user.date_format}
         initialSingleKey={user.single_key_shortcuts}
         workspaceTimezone={settings.timezone}

@@ -81,31 +81,40 @@ export const HD_CAP_BADGES: Record<string, "New" | "Changed"> = {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number) => String(n).padStart(2, "0");
-const dayKey = (d: Date) => d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate();
 
-/** "Today, 14:02", "Yesterday, 09:15", "2 Nov", "9 Oct 2025": when it was binned, in the viewer's clock. */
-export function binWhenLabel(iso: string, now: Date = new Date()): string {
-  const d = new Date(iso);
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  if (dayKey(d) === dayKey(now)) return `Today, ${time}`;
-  const y = new Date(now);
-  y.setDate(y.getDate() - 1);
-  if (dayKey(d) === dayKey(y)) return `Yesterday, ${time}`;
-  return binDateLabel(iso, now);
+/** The wall clock in `timeZone` (the viewer's, lib/zone; the runtime's own when not given). */
+function wall(d: Date, timeZone?: string): { y: number; m: number; d: number; h: number; min: number } {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(d);
+  const n = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  return { y: n("year"), m: n("month"), d: n("day"), h: n("hour") % 24, min: n("minute") };
+}
+const dayKey = (w: { y: number; m: number; d: number }) => w.y * 400 + w.m * 32 + w.d;
+
+/** "Today, 14:02", "Yesterday, 09:15", "2 Nov", "9 Oct 2025": when it was binned, by the viewer's clock in `timeZone`. */
+export function binWhenLabel(iso: string, now: Date = new Date(), timeZone?: string): string {
+  const w = wall(new Date(iso), timeZone);
+  const time = `${pad(w.h)}:${pad(w.min)}`;
+  if (dayKey(w) === dayKey(wall(now, timeZone))) return `Today, ${time}`;
+  // Yesterday: the calendar day before today (date arithmetic, so a clock change cannot skip it).
+  const today = wall(now, timeZone);
+  const y = new Date(Date.UTC(today.y, today.m - 1, today.d - 1));
+  if (dayKey(w) === dayKey({ y: y.getUTCFullYear(), m: y.getUTCMonth() + 1, d: y.getUTCDate() })) return `Yesterday, ${time}`;
+  return binDateLabel(iso, now, timeZone);
 }
 
-/** "6 Dec" ("6 Dec 2027" in another year). */
-export function binDateLabel(iso: string, now: Date = new Date()): string {
-  const d = new Date(iso);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() !== now.getFullYear() ? ` ${d.getFullYear()}` : ""}`;
+/** "6 Dec" ("6 Dec 2027" in another year), in `timeZone`. */
+export function binDateLabel(iso: string, now: Date = new Date(), timeZone?: string): string {
+  const w = wall(new Date(iso), timeZone);
+  const thisYear = wall(now, timeZone).y;
+  return `${w.d} ${MONTHS[w.m - 1]}${w.y !== thisYear ? ` ${w.y}` : ""}`;
 }
 
 /** The binned ticket's banner sentence (v3): "Ana Kowalski deleted it today at 14:02. It's deleted for good on 6 Dec unless it's restored." */
-export function binBannerText(info: Pick<HdBinnedInfo, "deleted_at" | "deleted_by_name" | "purge_at" | "legal_hold">, now: Date = new Date()): string {
-  const when = binWhenLabel(info.deleted_at, now);
+export function binBannerText(info: Pick<HdBinnedInfo, "deleted_at" | "deleted_by_name" | "purge_at" | "legal_hold">, now: Date = new Date(), timeZone?: string): string {
+  const when = binWhenLabel(info.deleted_at, now, timeZone);
   const at = /^(Today|Yesterday), /.test(when) ? `${when.replace(/, .*/, "").toLowerCase()} at ${when.replace(/^.*, /, "")}` : `on ${when}`;
   const tail = info.legal_hold
     ? "It's on legal hold, so it stays until the hold is lifted."
-    : `It's deleted for good on ${binDateLabel(info.purge_at, now)} unless it's restored.`;
+    : `It's deleted for good on ${binDateLabel(info.purge_at, now, timeZone)} unless it's restored.`;
   return `${info.deleted_by_name} deleted it ${at}. ${tail}`;
 }

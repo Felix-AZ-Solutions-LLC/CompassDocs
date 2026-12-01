@@ -8,7 +8,7 @@ import { canAccessSection } from "@/lib/section-access";
 import { featureEnabled } from "@/lib/ee";
 import { getUserById, userTrainingTranscript } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings-store";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDue, settingsForUser } from "@/lib/format";
 import { PrintButton } from "@/components/PrintButton";
 import { PageContainer } from "@/components/PageWidth";
 import { SectionEmpty } from "@/components/form";
@@ -27,8 +27,10 @@ export default async function TrainingPersonPage({ params }: { params: Promise<{
   const person = await getUserById(Number(id));
   if (!person) notFound();
   const { current, history } = await userTrainingTranscript(person.id);
-  const settings = await getAppSettings();
+  // When things happened, in the viewer's zone; a due date is the workspace's day (lib/format formatDue).
+  const settings = settingsForUser(await getAppSettings(), user);
   const day = (iso: string | null) => (iso ? formatDate(iso, settings) : "—");
+  const dueDay = (iso: string | null) => (iso ? formatDue(iso, settings) : "—");
   const status = (completed_at: string | null, source: string) =>
     completed_at ? (source === "waived" ? "Waived" : "Completed") : "Open";
 
@@ -91,7 +93,7 @@ export default async function TrainingPersonPage({ params }: { params: Promise<{
                   </span>
                 </td>
                 <td className="px-2 py-2 text-slate-500">{day(r.assigned_at)}</td>
-                <td className="px-2 py-2 text-slate-500">{day(r.due_at)}</td>
+                <td className="px-2 py-2 text-slate-500">{dueDay(r.due_at)}</td>
                 <td className="px-2 py-2 text-slate-500">{day(r.completed_at)}</td>
                 <td className="px-2 py-2 text-slate-500">
                   {r.quiz_total ? `${r.quiz_score}/${r.quiz_total}` : "—"}

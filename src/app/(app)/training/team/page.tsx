@@ -9,7 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { featureEnabled } from "@/lib/ee";
 import { userLeadGroups, teamTrainingRows, type TeamTrainingRow } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings-store";
-import { formatDate } from "@/lib/format";
+import { formatDue } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Team training" };
@@ -106,7 +106,7 @@ export default async function TrainingTeamPage() {
                             )}
                           </td>
                           <td className="px-2 py-1.5 text-xs text-slate-500">
-                            {r.due_at ? formatDate(r.due_at, settings) : "—"}
+                            {r.due_at ? formatDue(r.due_at, settings) : "—"}
                           </td>
                         </tr>
                       ))}

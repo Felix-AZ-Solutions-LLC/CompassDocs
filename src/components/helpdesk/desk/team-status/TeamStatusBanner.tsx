@@ -13,8 +13,10 @@ import { Button } from "@/components/Button";
 import { stateSentence } from "@/lib/helpdesk/status-teams-shared";
 import { endOfToday, useClock, useTeamStatus } from "./data";
 import { StatusDot } from "./StatusDot";
+import { useAppSettings } from "@/components/SettingsProvider";
 
 export function TeamStatusBanner({ teamId }: { teamId: number }) {
+  const { timezone } = useAppSettings();
   const { view, mark, declare } = useTeamStatus();
   const clock = useClock();
   const banners = view?.banners.filter((b) => b.team_id === teamId) ?? [];
@@ -44,7 +46,7 @@ export function TeamStatusBanner({ teamId }: { teamId: number }) {
                   </Button>
                 )
               )}
-              <Button size="sm" variant="secondary" icon={<EyeOff />} onClick={() => mark("hide_banner", { episode_id: b.episode_id, until: endOfToday() })}>
+              <Button size="sm" variant="secondary" icon={<EyeOff />} onClick={() => mark("hide_banner", { episode_id: b.episode_id, until: endOfToday(timezone) })}>
                 Hide for today
               </Button>
             </div>

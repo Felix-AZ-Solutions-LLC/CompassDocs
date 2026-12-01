@@ -39,11 +39,23 @@ const TeamStatusContext = createContext<Ctx>({
 
 export const useTeamStatus = () => useContext(TeamStatusContext);
 
-/** The end of the viewer's day, for "Hide for today". */
-export function endOfToday(): string {
-  const d = new Date();
-  d.setHours(23, 59, 59, 999);
-  return d.toISOString();
+/**
+ * The end of the viewer's day, for "Hide for today": the last instant before
+ * midnight in `timeZone` (the viewer's, lib/zone; this runtime's when not given).
+ */
+export function endOfToday(timeZone?: string): string {
+  const now = Date.now();
+  // Walk forward to the next hour whose calendar day differs, then back to the minute it turns.
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const dayOf = (t: number) => f.format(new Date(t));
+  const today = dayOf(now);
+  let t = now - (now % 60_000);
+  let step = 3_600_000;
+  while (step >= 60_000) {
+    while (dayOf(t + step) === today) t += step;
+    step = step === 3_600_000 ? 60_000 : 0;
+  }
+  return new Date(t + 59_999).toISOString();
 }
 
 export function TeamStatusProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {

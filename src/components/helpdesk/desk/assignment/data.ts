@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { getJson } from "../api";
+import { zoneAbbr } from "@/lib/zone";
 
 export interface AssignmentTeam {
   id: number;
@@ -65,10 +66,15 @@ export function useSelectedTeam(teams: AssignmentTeam[] | undefined): [number | 
   return [chosen, set];
 }
 
-/** "Mon 9 Nov, 09:00" in the viewer's zone. */
-export function whenLabel(iso: string, opts: { time?: boolean; day?: boolean } = { time: true, day: true }): string {
+/**
+ * "Mon 9 Nov, 09:00 MST" in `timeZone`, the viewer's (useAppSettings().timezone):
+ * named, as the page also shows the rota's own zone. Without a zone, the
+ * browser's, unnamed.
+ */
+export function whenLabel(iso: string, opts: { time?: boolean; day?: boolean; timeZone?: string } = { time: true, day: true }): string {
   const d = new Date(iso);
-  const day = opts.day === false ? "" : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-  const time = opts.time === false ? "" : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const tz = opts.timeZone || undefined;
+  const day = opts.day === false ? "" : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: tz });
+  const time = opts.time === false ? "" : `${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: tz })}${tz && zoneAbbr(tz, d) ? ` ${zoneAbbr(tz, d)}` : ""}`;
   return [day, time].filter(Boolean).join(", ");
 }

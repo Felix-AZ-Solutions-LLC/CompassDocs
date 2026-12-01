@@ -19,6 +19,7 @@
 import "server-only";
 import { getSetting, insertNotifications } from "../db";
 import { hq, hqOne } from "./db-core";
+import { personZone } from "../zone";
 import {
   holdReason,
   isPaused,
@@ -180,26 +181,16 @@ export async function notifyView(userId: number, prefs?: HdNotifyPrefs): Promise
   };
 }
 
-/** The agent's zone (Account → Preferences), else the workspace's, else UTC. */
+/** The agent's zone (Account → Preferences: their choice, else their browser's; lib/zone), else the workspace's, else UTC. */
 export async function userTimeZone(userId: number): Promise<string> {
-  const valid = (tz: string | undefined | null) => {
-    if (!tz) return false;
-    try {
-      new Intl.DateTimeFormat("en-US", { timeZone: tz });
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const row = await hqOne<{ timezone: string }>("SELECT timezone FROM users WHERE id = $1", [userId]);
-  if (valid(row?.timezone?.trim())) return row!.timezone.trim();
+  const row = await hqOne<{ timezone: string; browser_timezone: string | null }>("SELECT timezone, browser_timezone FROM users WHERE id = $1", [userId]);
+  let ws: string | undefined;
   try {
-    const ws = (await getSetting("timezone"))?.trim();
-    if (valid(ws)) return ws!;
+    ws = (await getSetting("timezone"))?.trim();
   } catch {
-    /* fall through */
+    ws = undefined;
   }
-  return "UTC";
+  return personZone(row, ws);
 }
 
 /** The helpdesk teams the agent belongs to, for the per-team switches. */

@@ -4,6 +4,56 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Times in each person's own time zone. Everyone now sees times where they
+are: a new Preferences choice, Browser (automatic), is the default for
+anyone who never picked a zone, beside Workspace default and a zone from
+the list. A new workspace starts in the zone of the browser it was set up
+in. Due dates, all-day events and date-only fields show the same day
+wherever they are read. Existing workspaces keep their time zone.
+
+### Added
+- **Browser (automatic)** under Account → Preferences → Time zone, the
+  default for everyone who never chose a zone: the app, the desk and the
+  emails written to them follow the zone their device is set to. The page
+  reports it (`/api/account/browser-zone`) and re-renders in place when it
+  moves. Workspace default and a picked zone are the other two choices,
+  and the help line names the zone in use ("Times show in
+  America/Phoenix (MST).").
+- **A new workspace's time zone is its creator's**: setup reads the
+  browser's zone (UTC when it won't say). Settings → Workspace offers
+  "Use {your zone}" when the workspace's differs from your browser's.
+- **Zone labels** ("2:05 PM MST") on the exact time behind every relative
+  time, on printed tickets, on SLA emails, on a newsletter's "Scheduled to
+  send" line and on the desk's on-call "until" and cover times.
+
+### Changed
+- Activity, history, comments, notifications, the desk's queue, incident,
+  recycle bin, time and asset panels, the dashboard greeting and the
+  "last updated" lines read the viewer's zone (it was the workspace's for
+  everyone who never chose one, and the browser's in a few panels that
+  formatted dates themselves).
+- Emails to a person use that person's zone (SLA warnings, event
+  reminders, the requester's event reminder for a requester with an
+  account; the workspace's otherwise). The weekly digest's Monday-morning
+  send, quiet hours and pauses follow the same choice.
+- Due dates (read confirmations, training, reviews, exemptions and
+  snoozes) are the day in the workspace's zone for every reader and in
+  every email, so they never move a day for someone east or west of it.
+- Business hours, SLA clocks, scheduled jobs, reminder send times, team
+  digests, reports, exports, saved views' "last N days" and the event
+  calendar's business days stay on the workspace's or the team calendar's
+  zone.
+
+### Fixed
+- The `toLocale*String` calls with no time zone (desk incidents, on-call,
+  chat apps, API tokens, recurring tickets, reply lock, time entries, Get
+  help's incident banners, read-confirmation reminders and notices) name
+  their zone, so the server's render and the browser's agree.
+- An asset's ticket list named the UTC day a ticket was opened; it is the
+  viewer's day now.
+
 ## [1.24.0] - 2026-11-29
 
 Google Workspace quick wins and the Connections page (Google Workspace

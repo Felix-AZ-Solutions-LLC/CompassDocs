@@ -142,13 +142,16 @@ export function parseAssignmentRequest(body: unknown, now: Date = new Date()): P
 /**
  * The roster's Exemption cell, plain text, never a tooltip inside the table:
  * "On leave until 1 Dec · Priya Shah · 3 Oct" (the reason, the expiry when
- * there is one, who recorded it, when). `fmt` is the viewer's date format.
+ * there is one, who recorded it, when). `fmt` is the viewer's date format;
+ * `untilFmt` the expiry's, a day the workspace set (lib/format formatDue:
+ * it ends at the end of that day in the workspace's zone), `fmt` when not given.
  */
 export function exemptionText(
   row: { exempt_reason: string; exempt_until: string | null; exempt_by_name: string; exempt_at: string | null },
-  fmt: (iso: string) => string
+  fmt: (iso: string) => string,
+  untilFmt: (iso: string) => string = fmt
 ): string {
-  const parts = [row.exempt_until ? `${row.exempt_reason} until ${fmt(row.exempt_until)}` : row.exempt_reason];
+  const parts = [row.exempt_until ? `${row.exempt_reason} until ${untilFmt(row.exempt_until)}` : row.exempt_reason];
   if (row.exempt_by_name) parts.push(row.exempt_by_name);
   if (row.exempt_at) parts.push(fmt(row.exempt_at));
   return parts.filter(Boolean).join(" · ");

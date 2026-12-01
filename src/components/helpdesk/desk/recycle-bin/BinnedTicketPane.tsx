@@ -25,6 +25,7 @@ import { ApiError, getJson, sendJson } from "../api";
 import { useCan, useDeskMe } from "../me";
 import { Conversation } from "../ticket/Conversation";
 import { binRequest } from "./actions";
+import { useAppSettings } from "@/components/SettingsProvider";
 
 export function BinnedTicketPane({
   number,
@@ -38,6 +39,7 @@ export function BinnedTicketPane({
   /** Where Restore goes (default: the ticket in the queue). */
   restoredHref?: string;
 }) {
+  const { timezone } = useAppSettings();
   const me = useDeskMe();
   const can = useCan();
   const router = useRouter();
@@ -133,7 +135,7 @@ export function BinnedTicketPane({
           <Trash2 className="h-4 w-4 shrink-0" aria-hidden />
           {/* 1.20.27: a 16rem basis, so on a phone the buttons drop under the sentence instead of squeezing it to a word a line. */}
           <p className="min-w-0 flex-1 basis-64">
-            <b>This ticket is in the recycle bin.</b> {binBannerText(bin)}
+            <b>This ticket is in the recycle bin.</b> {binBannerText(bin, undefined, timezone)}
           </p>
           <div className="flex flex-wrap gap-2">
             {can("settings.manage") && (

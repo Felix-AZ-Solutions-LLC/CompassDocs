@@ -469,8 +469,9 @@ the build on a primary recipe written outside the module.
 
 - **Relative times** ("3d ago") are `<RelativeTime value>` from
   `components/RelativeTime`: a real `<time dateTime>` whose house tooltip
-  is the workspace-formatted exact time, shown on hover and on keyboard
-  focus. Never a native `title` holding the raw database string.
+  is the exact time in the viewer's zone with the zone's short name
+  (§Forms, Zone labels), shown on hover and on keyboard focus. Never a
+  native `title` holding the raw database string.
 
 Use the custom tooltip, never the native `title` attribute on interactive
 elements (browsers show `title` slowly, unstyled, and never on keyboard
@@ -1222,13 +1223,34 @@ One field recipe, one input recipe, one width scale. Everything lives in
   no visible label needs `aria-label`.
 - **Dates.** An instant (a `timestamptz`: when something happened) prints
   through `useFormatDate().date` / `.dateTime` (`formatDate` /
-  `formatDateTime` in a server component), in the workspace's or the
-  person's time zone. A calendar day (a `date` column, a chosen date on a
+  `formatDateTime` over `settingsForUser(settings, user)` in a server
+  component), in the **viewer's** time zone (`lib/zone`): the zone they
+  chose in Preferences, else their browser's (Browser (automatic), the
+  default; `BrowserZoneSync` keeps it on the account), else the
+  workspace's. A calendar day (a `date` column, a chosen date on a
   `type="date"` input: an effective date, a next re-confirmation date)
   prints through `formatDay` / `useFormatDate().day`, never through the
   instant formatter — projected into a zone west of UTC, "2026-01-01"
-  reads as the day before the one the person chose. Chart buckets keep
-  `.dayShort`.
+  reads as the day before the one the person chose. A **deadline** stored
+  as an instant (a due date, an exemption's or a snooze's end, a review
+  date: a day the workspace set, ending in its zone) prints through
+  `formatDue` / `useFormatDate().due`, its day in the workspace's zone, so
+  every reader sees the same day. Chart buckets keep `.dayShort`.
+- **Zone labels.** A time read away from the app or in a zone that may not
+  be the reader's (an email, a printout, a shared page, a line other people
+  read, the exact time behind `RelativeTime`) carries the zone's short name:
+  `formatDateTime(iso, settings, { zone: true })` /
+  `useFormatDate().dateTimeZone` ("Dec 1, 2026, 2:05 PM MST"). The event
+  calendar keeps its own words ("Times are in Phoenix time",
+  `zoneLabel`). Never a bare `toLocale*String` or `Intl.DateTimeFormat`
+  without a `timeZone`: the server renders in UTC and the browser in its
+  own zone, so the two disagree. The exceptions read the browser on
+  purpose and render only there: the customer portal (`portalDate`; its
+  contacts have no account to keep a zone on) and a `datetime-local`
+  field's own value and help, which the browser reads in its zone. What is a workspace rule (business
+  hours, SLA clocks, scheduled sends, the event calendar's business days,
+  saved views' "last N days", exports and reports) keeps the workspace's
+  or the team calendar's zone and says which.
 - Checkbox *lists*, radio groups and composite pickers (EntityPicker,
   SpaceIconPicker) keep their own markup; their text inputs still use the
   recipe.

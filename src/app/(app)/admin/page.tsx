@@ -1,6 +1,7 @@
 import { requireSettingsSection } from "@/lib/auth";
 import { getSystemInfo } from "@/lib/system-info";
 import { getAppSettings } from "@/lib/settings-store";
+import { settingsForUser } from "@/lib/format";
 import { runDiagnostics } from "@/lib/diagnostics";
 import { isCloud } from "@/lib/cloud";
 import { SystemPanel } from "@/components/SystemPanel";
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 export const metadata = settingsMetadata("/admin");
 
 export default async function SystemPage() {
-  await requireSettingsSection("/admin");
+  const user = await requireSettingsSection("/admin");
   const cloud = isCloud();
   const [info, settings, checks] = await Promise.all([
     getSystemInfo(),
@@ -40,7 +41,7 @@ export default async function SystemPage() {
         <UpdatePanel />
       )}
       <DiagnosticsPanel initial={checks} />
-      <SystemPanel info={info} settings={settings} cloud={cloud} />
+      <SystemPanel info={info} settings={settingsForUser(settings, user)} cloud={cloud} />
     </div>
     </SettingsPage>
   );

@@ -43,7 +43,6 @@ import {
   quietAt,
   resolvePolicy,
   resolveUserPrefs,
-  zoneFor,
   type DeskPrefsView,
   type LegacyPrefs,
   type NotifyChannel,
@@ -54,6 +53,7 @@ import {
   type NotifySection,
   type UserNotifyPrefs,
 } from "./notify-policy-shared";
+import { personZone } from "./zone";
 import { holdReason, resolvePrefs as resolveDeskPrefs, type HdNotifyEvent } from "./helpdesk/notify-prefs-shared";
 
 export type { NotifyChannel, NotifyDecision, NotifyMode, NotifyPolicy, UserNotifyPrefs } from "./notify-policy-shared";
@@ -146,6 +146,7 @@ interface PersonRow {
   status: string;
   email: string;
   timezone: string;
+  browser_timezone: string | null;
   notify_prefs: Record<string, Record<string, boolean>> | null;
   email_notifications: number;
   weekly_digest: number;
@@ -188,7 +189,7 @@ async function loadPeople(ids: number[], now: Date): Promise<Map<number, Person>
   try {
     rows = (
       await pool().query<PersonRow>(
-        `SELECT u.id, u.status, u.email, u.timezone, u.notify_prefs, u.email_notifications, u.weekly_digest,
+        `SELECT u.id, u.status, u.email, u.timezone, u.browser_timezone, u.notify_prefs, u.email_notifications, u.weekly_digest,
                 p.prefs AS v2, h.prefs AS desk
            FROM users u
            LEFT JOIN user_notify_prefs p ON p.user_id = u.id
@@ -201,7 +202,7 @@ async function loadPeople(ids: number[], now: Date): Promise<Map<number, Person>
     // hd_notify_prefs belongs to the helpdesk schema; without it, read the rest.
     rows = (
       await pool().query<PersonRow>(
-        `SELECT u.id, u.status, u.email, u.timezone, u.notify_prefs, u.email_notifications, u.weekly_digest,
+        `SELECT u.id, u.status, u.email, u.timezone, u.browser_timezone, u.notify_prefs, u.email_notifications, u.weekly_digest,
                 p.prefs AS v2, NULL AS desk
            FROM users u LEFT JOIN user_notify_prefs p ON p.user_id = u.id
           WHERE u.id = ANY($1)`,
@@ -211,7 +212,8 @@ async function loadPeople(ids: number[], now: Date): Promise<Map<number, Person>
   }
   for (const r of rows) {
     const legacy: LegacyPrefs = { notify_prefs: r.notify_prefs, email_notifications: r.email_notifications, weekly_digest: r.weekly_digest };
-    const timeZone = zoneFor(r.timezone, zone);
+    // Quiet hours and pauses are the person's: their zone choice, else their browser's (lib/zone).
+    const timeZone = personZone(r, zone);
     out.set(r.id, {
       id: r.id,
       email: r.email ?? "",

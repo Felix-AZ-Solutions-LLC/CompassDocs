@@ -8,7 +8,7 @@ import { canAccessSection } from "@/lib/section-access";
 import { featureEnabled } from "@/lib/ee";
 import { getTrainingAssignment } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings-store";
-import { formatDate } from "@/lib/format";
+import { formatDate, settingsForUser } from "@/lib/format";
 import { PrintButton } from "@/components/PrintButton";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +51,7 @@ export default async function TrainingCertificatePage({
         <div className="mx-auto mt-8 grid max-w-md grid-cols-2 gap-x-8 gap-y-2 border-t border-slate-100 pt-6 text-sm">
           <div className="text-right text-slate-500">Completed</div>
           <div className="text-left font-medium text-slate-700">
-            {formatDate(a.completed_at, settings)}
+            {formatDate(a.completed_at, settingsForUser(settings, user))}
           </div>
           {a.quiz_total ? (
             <>

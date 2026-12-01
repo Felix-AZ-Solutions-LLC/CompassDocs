@@ -11,6 +11,7 @@ import { ToastHost } from "@/components/Toasts";
 import { DialogHost } from "@/components/Dialog";
 import { ReachableSettingsProvider } from "@/components/SettingsLink";
 import { UiScaleSync } from "@/components/UiScale";
+import { BrowserZoneSync } from "@/components/BrowserZoneSync";
 import { DarkStyleSync } from "@/components/DarkStyleSync";
 import { resolveDarkStyle } from "@/lib/dark-style";
 import { CommandPalette } from "@/components/palette/CommandPalette";
@@ -45,7 +46,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     spaceScopeFor(user).then((scope) => listSpaces(scope)),
     getAppSettings(),
   ]);
-  // Workspace defaults with this user's own time zone / date format on top.
+  // Workspace defaults with this user's own time zone (their choice, else
+  // their browser's: lib/zone) and date format on top.
   const settings = settingsForUser(workspaceSettings, user);
   // 1.22.0: the CompassDocs Cloud plan's AI allowance where people use AI (null outside cloud mode or without a plan).
   const aiPlan = await (await import("@/lib/plan-usage")).aiPlanStatus(reachable.includes(PLAN_SECTION));
@@ -60,6 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         Skip to content
       </a>
       <UiScaleSync accountPref={user.ui_scale} />
+      <BrowserZoneSync known={user.browser_timezone ?? ""} rendered={settings.timezone} />
       <DarkStyleSync style={resolveDarkStyle(user.dark_style, workspaceSettings.dark_style)} pref={user.dark_style ?? "workspace"} />
       <Sidebar user={user} caps={caps} reviewCount={reviewCount} trashCount={trashCount} />
       {/* tabIndex -1 so the skip link really lands here; outline-none because

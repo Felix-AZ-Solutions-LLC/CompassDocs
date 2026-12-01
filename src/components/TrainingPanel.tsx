@@ -109,6 +109,11 @@ function useFmtDay() {
   const fmt = useFormatDate();
   return (iso: string | null) => (iso ? fmt.date(iso) : null);
 }
+/** A due date: its day in the workspace's zone, the same for everyone (lib/format formatDue). */
+function useFmtDue() {
+  const fmt = useFormatDate();
+  return (iso: string | null) => (iso ? fmt.due(iso) : null);
+}
 const overdue = (it: MyItem) =>
   !it.completed_at && it.due_at !== null && new Date(it.due_at).getTime() < Date.now();
 
@@ -231,6 +236,7 @@ export function TrainingPanel({
 
 function MyTraining({ mine, teamLead = false }: { mine: MyItem[] | null; teamLead?: boolean }) {
   const fmtDay = useFmtDay();
+  const fmtDue = useFmtDue();
   const teamLink = teamLead ? (
     <p className="mb-4 flex items-center gap-2 rounded-xl border border-compass-200 bg-compass-50/60 px-4 py-2.5 text-sm text-compass-ink-strong dark:bg-compass-100/20">
       <Users className="h-4 w-4 shrink-0" />
@@ -290,7 +296,7 @@ function MyTraining({ mine, teamLead = false }: { mine: MyItem[] | null; teamLea
                 </span>
               ) : it.due_at ? (
                 <span className={`inline-flex items-center gap-1 font-medium ${overdue(it) ? "text-red-600" : "text-slate-500"}`}>
-                  {overdue(it) && <CircleAlert className="h-3.5 w-3.5" />} Due {fmtDay(it.due_at)}
+                  {overdue(it) && <CircleAlert className="h-3.5 w-3.5" />} Due {fmtDue(it.due_at)}
                 </span>
               ) : null}
             </div>
@@ -365,7 +371,7 @@ function Overview({
   onNotice: (s: string) => void;
   userOpts: PickerOption[];
 }) {
-  const fmtDay = useFmtDay();
+  const fmtDue = useFmtDue();
   const [data, setData] = useState<OverviewData | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const refresh = useCallback(async () => {
@@ -455,7 +461,7 @@ function Overview({
                 <span className="min-w-0 flex-1 truncate text-slate-500">{r.deck}</span>
                 <span className={`rounded-full px-2 py-0.5 text-2xs font-medium ${REASON_LABEL[r.reason].cls}`}>
                   {REASON_LABEL[r.reason].text}
-                  {r.reason === "overdue" && r.due_at ? ` · ${fmtDay(r.due_at)}` : ""}
+                  {r.reason === "overdue" && r.due_at ? ` · ${fmtDue(r.due_at)}` : ""}
                   {r.reason === "failed_quiz" && r.quiz_total ? ` · ${r.quiz_score}/${r.quiz_total}` : ""}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
@@ -1799,6 +1805,7 @@ function PeopleTable({
   post: (body: Record<string, unknown>, done: string) => Promise<void>;
 }) {
   const fmtDay = useFmtDay();
+  const fmtDue = useFmtDue();
   const [filter, setFilter] = useState<PeopleFilter>("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -1993,7 +2000,7 @@ function PeopleTable({
                         {st}
                       </span>
                     </td>
-                    <td className="px-2 py-1.5 text-xs text-slate-500">{fmtDay(p.due_at) ?? "—"}</td>
+                    <td className="px-2 py-1.5 text-xs text-slate-500">{fmtDue(p.due_at) ?? "—"}</td>
                     <td className="px-2 py-1.5 text-xs text-slate-500">{fmtDay(p.completed_at) ?? "—"}</td>
                     <td className="px-2 py-1.5 text-xs text-slate-500">
                       {p.quiz_total ? `${p.quiz_score}/${p.quiz_total}` : "—"}

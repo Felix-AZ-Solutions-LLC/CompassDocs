@@ -29,7 +29,7 @@ import type { ComposerReplyLock } from "./reply-lock";
 
 const first = (n: string) => n.trim().split(/\s+/)[0] || n;
 
-/** "10:42" (or "10:42 AM") in the workspace's zone and clock. */
+/** "10:42" (or "10:42 AM") in the viewer's zone (lib/zone) and the workspace's clock. */
 export function useLockClock(): (iso: string) => string {
   const { settings } = useFormatDate();
   return (iso: string) => {
@@ -41,7 +41,7 @@ export function useLockClock(): (iso: string) => string {
         ...(settings.timezone ? { timeZone: settings.timezone } : {}),
       }).format(new Date(iso));
     } catch {
-      return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
     }
   };
 }

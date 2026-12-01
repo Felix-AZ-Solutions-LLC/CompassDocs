@@ -38,7 +38,7 @@ import { featureEnabled } from "@/lib/ee";
 import { getComplianceSettings } from "@/lib/compliance-settings";
 import { relationsFor } from "@/lib/relations";
 import { findScopeFor } from "@/lib/handbook-visibility";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDue } from "@/lib/format";
 import { handbookItemsLabel, handbookKind, handbookPositionLabel, handbookTypeCounts, itemKind } from "@/lib/handbook-shared";
 import type { HandbookNounKind, HandbookTypeCounts } from "@/lib/handbook-shared";
 
@@ -265,7 +265,7 @@ export async function loadPolicyView(
     { label: "Approved by", value: item.approver_name },
     { label: "Version", value: item.version !== null ? String(item.version) : "" },
     { label: "Effective", value: item.effective_at ? formatDate(item.effective_at, fmt) : "" },
-    { label: "Next review", value: doc.review_due_at ? formatDate(doc.review_due_at, fmt) : "" },
+    { label: "Next review", value: doc.review_due_at ? formatDue(doc.review_due_at, fmt) : "" },
     { label: "Applies to", value: item.applies_to || "" },
   ];
 

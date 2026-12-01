@@ -29,6 +29,7 @@ import { getNotifyPrefsFor } from "../db";
 import { logEvent } from "../log";
 import { hq, hqOne } from "./db-core";
 import { getHelpdeskSettings } from "./settings";
+import { zoneAbbr } from "../zone";
 import { hdLinks, helpdeskOrigin, sendHelpdeskTemplate, userEmails, type HelpdeskThread } from "./email";
 import { markdownToPlain } from "./inbound-parse";
 import { csatBlock } from "./csat";
@@ -805,11 +806,18 @@ async function slaNotice(ticketId: number, target: SlaTarget, breach: boolean, c
   else targets = t.assignee_id ? [t.assignee_id] : leads;
   if (!targets.length) targets = await teamMemberIds(t.team_id);
   const dueIso = target === "first_reply" ? t.first_reply_due : t.resolve_due;
-  const settings = await getHelpdeskSettings();
-  const dueTime = dueIso
-    ? new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(dueIso))
-    : "now";
+  // The target's time in each agent's own zone (lib/zone), named ("Tue 1 Dec, 14:00 MST"):
+  // the SLA clock runs on the team's calendar, but the email is read where the agent is.
+  const { userTimeZone } = await import("./notify-prefs");
+  const dueTimeFor = async (userId: number): Promise<string> => {
+    if (!dueIso) return "now";
+    const tz = await userTimeZone(userId);
+    const when = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(dueIso));
+    const abbr = zoneAbbr(tz, dueIso);
+    return abbr ? `${when} ${abbr}` : when;
+  };
   for (const id of targets) {
+    const dueTime = await dueTimeFor(id);
     await deliverToAgent(
       id,
       breach ? "sla_breach" : "sla_warning",

@@ -7,7 +7,7 @@ import { sendMail } from "./mailer";
 import { mailConfigured } from "./mail-config";
 import { getAppSettings } from "./settings-store";
 import { featureEnabled } from "./ee";
-import { formatDate } from "./format";
+import { formatDue } from "./format";
 import { getComplianceSettings } from "./compliance-settings";
 import { recordNotices } from "./compliance";
 import type { Mailer } from "./compliance";
@@ -229,7 +229,8 @@ export async function weeklyTeamDigest(opts: TeamDigestOptions = {}): Promise<Te
 
   const settings = await getAppSettings();
   const origin = await mailOrigin();
-  const fmtDate = (iso: string) => formatDate(iso, settings);
+  // Overdue lines name each deadline's day in the workspace's zone (lib/format formatDue).
+  const fmtDate = (iso: string) => formatDue(iso, settings);
   // The policies page is the one the digest's newest section describes; a
   // training-only workspace keeps its 1.13.0 link.
   const teamUrl = `${origin}${policies ? "/compliance/team" : "/training/team"}`;
