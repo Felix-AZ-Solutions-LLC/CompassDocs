@@ -13,6 +13,14 @@
 //            discarded (not one being sent this moment); answers how many
 //          { action: "resume" }       → lift a pause for a refusal now (Try
 //            now); Microsoft's own slow-down is never lifted early
+//          { action: "resend", id }   → 1.25.0: a SENT email again, as a new
+//            copy (the page asks first: it arrives twice); audited
+//            (settings.mail_outbox_resend)
+//          { action: "desk_retry" }   → 1.25.0: Retry all of the desk's held
+//            replies (helpdesk.mail_retry_all)
+//   GET ?list=1&q=&status=&before= → 1.25.0: the Sent tab (OutboxList):
+//            every email, newest first, 50 at a time, searchable by
+//            recipient, subject and ticket number; never a body
 //
 // Same permissions as the rest of the email settings: integration.smtp_read
 // to look, integration.smtp_manage to act. Retry and Discard are audited
@@ -23,14 +31,26 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
-import { OutboxError, discardAllWaiting, discardOutboxMessage, outboxView, resumeOutbox, retryOutboxMessage } from "@/lib/mail-outbox";
+import { OutboxError, discardAllWaiting, discardOutboxMessage, outboxList, outboxView, resendOutboxMessage, resumeOutbox, retryAllDesk, retryOutboxMessage } from "@/lib/mail-outbox";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req?: Request) {
   const gate = await apiGuard("admin", "integration.smtp_read");
   if (gate instanceof NextResponse) return gate;
+  const url = req ? new URL(req.url) : null;
+  if (url?.searchParams.get("list") === "1") {
+    const status = url.searchParams.get("status");
+    const before = Number(url.searchParams.get("before"));
+    return NextResponse.json(
+      await outboxList({
+        q: url.searchParams.get("q") ?? "",
+        status: status === "sent" || status === "problems" || status === "waiting" ? status : "all",
+        before: Number.isSafeInteger(before) && before > 0 ? before : undefined,
+      })
+    );
+  }
   return NextResponse.json(await outboxView());
 }
 
@@ -48,11 +68,16 @@ export async function PATCH(req: Request) {
   const action = String(body?.action ?? "");
   const id = Number(body?.id);
   try {
-    if (action === "retry" || action === "discard") {
+    if (action === "retry" || action === "discard" || action === "resend") {
       if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: "Which email?" }, { status: 400 });
       if (action === "retry") await retryOutboxMessage(id, by);
+      else if (action === "resend") await resendOutboxMessage(id, by);
       else await discardOutboxMessage(id, by);
       return NextResponse.json({ ok: true, outbox: await outboxView() });
+    }
+    if (action === "desk_retry") {
+      const retried = await retryAllDesk(by);
+      return NextResponse.json({ ok: true, retried, outbox: await outboxView() });
     }
     if (action === "discard_waiting") {
       const discarded = await discardAllWaiting(by);

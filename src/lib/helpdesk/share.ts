@@ -289,6 +289,8 @@ export async function shareTicket(actor: Actor, ticket: HdTicket, input: ShareIn
           ticket_number: String(ticket.number),
           subject: ticket.subject,
           sharer_name: actor.name,
+          // 1.25.0 (D7): a reply to this private note goes to the agent who shared, never into the desk or to the relay.
+          sharer_id: String(actor.id),
           message: input.message,
           follow_line: now ? "You now follow it, so you'll hear about its new replies and notes." : "",
           ticket_url: url,

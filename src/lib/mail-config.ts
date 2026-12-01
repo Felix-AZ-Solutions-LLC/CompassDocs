@@ -47,6 +47,7 @@ import {
   type MailM365Check,
   type MailM365Input,
   type MailM365View,
+  type ChosenMailMethod,
   type MailMethod,
   type MailView,
 } from "./mail-m365-shared";
@@ -70,7 +71,16 @@ const KEYS = {
   entraSend: "mail_m365_entra_send",
   check: "mail_m365_check",
   // 1.21.5: where replies go when email leaves from a sender that takes none (Azure Communication Services).
+  // 1.25.0: every email that names no Reply-To of its own gets it, whatever the method.
   replyTo: "mail_reply_to",
+  // 1.25.0: the SMTP envelope sender (Return-Path) for every email: bounces and out-of-office replies go here.
+  bounce: "mail_bounce_address",
+  // 1.25.0: the one-click setup saved Microsoft 365 before Microsoft had activated it; the next passing check switches.
+  switchPending: "mail_m365_switch_pending",
+  // 1.25.0: the SMTP server refused an envelope sender ({ address, error, at }): it is not tried again until the settings change.
+  envelopeRefused: "smtp_envelope_refused",
+  // 1.25.0: the domain of the desk's Message-IDs, fixed the first time one is made, so a transport switch never splits a thread.
+  threadDomain: "mail_thread_domain",
 } as const;
 
 /** Every settings key this module writes (tests put them back). */
@@ -134,6 +144,105 @@ export async function getWorkspaceReplyTo(): Promise<string> {
 /** Where replies go through ACS: the workspace's reply address, else COMPASSDOCS_ACS_REPLY_TO ('' = nowhere named). */
 export async function effectiveReplyTo(): Promise<string> {
   return (await getWorkspaceReplyTo()) || acsConfig()?.replyTo || "";
+}
+
+/** 1.25.0: the helpdesk's default help address, lower-cased ('' when the desk lists none, or has no tables). */
+async function defaultHelpAddress(): Promise<string> {
+  try {
+    const r = await pool().query<{ address: string }>("SELECT address FROM hd_mailboxes ORDER BY is_default DESC, position, id LIMIT 1");
+    return (r.rows[0]?.address ?? "").trim().toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 1.25.0: where answers to an email that names no Reply-To of its own go
+ * (notifications, digests, sign-in links, reports), on every method: the
+ * workspace's reply address, else the platform's (ACS), else the
+ * helpdesk's default help address. '' when none is known, and only then do
+ * answers go to the From address (by SMTP, the relay's mailbox).
+ */
+export async function workspaceReplyTo(): Promise<string> {
+  return (await getWorkspaceReplyTo()) || (acsSelected() ? (acsConfig()?.replyTo ?? "") : "") || (await defaultHelpAddress());
+}
+
+/** 1.25.0: the bounce address ('' = none set: each email's help address, else the reply address). */
+export async function getBounceAddress(): Promise<string> {
+  return ((await getSetting(KEYS.bounce)) ?? "").trim().toLowerCase();
+}
+
+/** 1.25.0: save (or, with '', clear) the bounce address. Audited. Answers whether it changed. */
+export async function saveBounceAddress(raw: unknown, by: MailActor): Promise<boolean> {
+  const v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (v.length > 254) throw new MailConfigError("That address is too long.");
+  if (v && !isBareAddress(v)) throw new MailConfigError("Enter one email address for bounces, such as bounces@yourcompany.com, or leave it empty.");
+  const was = await getBounceAddress();
+  if (was === v) return false;
+  await setSetting(KEYS.bounce, v);
+  // A new address is worth trying even where an older one was refused.
+  await setSetting(KEYS.envelopeRefused, "");
+  await audit({ actor: by.actor, action: "settings.mail_bounce_address", targetType: "settings", targetId: "mail", targetLabel: "Email", details: { from: was || null, to: v || null }, ip: by.ip ?? null });
+  return true;
+}
+
+export interface EnvelopeRefusal {
+  address: string;
+  error: string;
+  at: string;
+}
+
+/** 1.25.0: the envelope sender the SMTP server last refused, if any. */
+export async function envelopeRefusal(): Promise<EnvelopeRefusal | null> {
+  try {
+    const v = JSON.parse((await getSetting(KEYS.envelopeRefused)) || "null");
+    return v && typeof v.address === "string" && v.address ? { address: v.address, error: String(v.error ?? ""), at: String(v.at ?? "") } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 1.25.0: the SMTP server refused `address` as the envelope sender: mail goes with the From's until the settings change. */
+export async function recordEnvelopeRefusal(address: string, error: string): Promise<void> {
+  const was = await envelopeRefusal();
+  if (was?.address === address) return;
+  await setSetting(KEYS.envelopeRefused, JSON.stringify({ address, error: error.replace(/\s+/g, " ").trim().slice(0, 300), at: new Date().toISOString() }));
+  await audit({ actor: { name: "Email" }, action: "settings.mail_bounce_refused", targetType: "settings", targetId: "mail", targetLabel: "Email", details: { address, error: error.slice(0, 300) } }).catch(() => {});
+}
+
+/** 1.25.0: the SMTP settings changed: the next email tries the bounce address again. */
+export async function clearEnvelopeRefusal(): Promise<void> {
+  if (await envelopeRefusal()) await setSetting(KEYS.envelopeRefused, "");
+}
+
+/**
+ * 1.25.0: the SMTP envelope sender (Return-Path) for one email, where
+ * bounces, delay notices and most out-of-office replies go: the bounce
+ * address, else the help address the email is about, else the reply
+ * address. Never chosen to be the relay's From. '' only when none of those
+ * is known (or the server refused the one that would be used), and the
+ * From is the envelope sender then, as before 1.25.0.
+ */
+export async function envelopeSenderFor(helpAddress?: string | null): Promise<string> {
+  const help = typeof helpAddress === "string" && isBareAddress(helpAddress.trim()) ? helpAddress.trim().toLowerCase() : "";
+  const pick = (await getBounceAddress()) || help || bareAddress(await workspaceReplyTo());
+  if (!pick) return "";
+  return (await envelopeRefusal())?.address === pick ? "" : pick;
+}
+
+/**
+ * 1.25.0: the domain of the desk's Message-IDs (<hd.TOKEN.…@domain> and the
+ * thread's root). Fixed the first time one is made, from the address mail
+ * went out from then (what earlier mail of open tickets already carries), so
+ * switching how mail is sent never changes a thread's root (D10).
+ */
+export async function mailThreadDomain(fromAddress: string): Promise<string> {
+  const saved = ((await getSetting(KEYS.threadDomain)) ?? "").trim().toLowerCase();
+  if (saved) return saved;
+  const d = (fromAddress.match(/@([A-Za-z0-9.-]+)/)?.[1] ?? "").toLowerCase();
+  if (!d) return "compassdocs.local";
+  await pool().query("INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING", [KEYS.threadDomain, d]);
+  return ((await getSetting(KEYS.threadDomain)) ?? "").trim().toLowerCase() || d;
 }
 
 /** Save (or, with '', clear) the workspace's reply address. Audited. Answers whether it changed. */
@@ -292,6 +401,14 @@ export async function mailView(): Promise<MailView> {
     m365: m365View(m365),
     one_click: oneClick ? "available" : "enterprise",
     test_base: m365TestBase(),
+    // 1.25.0: where answers and bounces go, on every method (D7), and a switch waiting for its first passing check (D4).
+    replies: {
+      reply_to: await getWorkspaceReplyTo(),
+      reply_to_used: await workspaceReplyTo(),
+      bounce: await getBounceAddress(),
+      envelope_refused: await envelopeRefusal(),
+    },
+    switch_pending: await m365SwitchPending(),
   };
 }
 
@@ -304,14 +421,11 @@ export async function mailView(): Promise<MailView> {
  * switch is to SMTP.
  */
 export async function methodSwitchWarnings(target: MailMethod, mailbox?: string): Promise<string[]> {
-  if (target !== "m365") return smtpSwitchWarnings();
+  if (target !== "m365") return [await switchSentence("smtp"), ...(await smtpSwitchWarnings())];
   const mb = (cleanSendingMailbox(mailbox) ?? (await getM365SendConfig()).mailbox).toLowerCase();
-  if (!mb) return [];
-  const out: string[] = [];
-  const smtp = await getSmtpConfig();
-  if (smtpConfigured(smtp) && bareAddress(smtp.from) !== mb) {
-    out.push(`Email now comes from ${bareAddress(smtp.from)}. Through Microsoft 365 it comes from ${mb} instead.`);
-  }
+  if (!mb) return [await switchSentence("m365", mailbox)];
+  // 1.25.0 (D3): the first sentence always says what the switch does, so the page always asks.
+  const out: string[] = [await switchSentence("m365", mb)];
   try {
     const r = (await pool().query<{ n: number }>(
       `SELECT count(*)::int AS n FROM hd_mailboxes b JOIN hd_send_addresses a ON a.id = b.send_address_id WHERE lower(a.address) <> $1`,
@@ -346,6 +460,37 @@ export async function methodSwitchWarnings(target: MailMethod, mailbox?: string)
 }
 
 /**
+ * 1.25.0 (D3): the sentence every switch opens with, what changes for
+ * everyone: all email goes the other way, from the other address. Help
+ * addresses that send through the desk's own Microsoft 365 connection are
+ * not affected, and it says so when there are any.
+ */
+async function switchSentence(target: ChosenMailMethod, mailbox?: string): Promise<string> {
+  const smtp = await getSmtpConfig();
+  const smtpFrom = smtpConfigured(smtp) ? bareAddress(smtp.from) : "";
+  const mb = (cleanSendingMailbox(mailbox) ?? (await getM365SendConfig()).mailbox).toLowerCase();
+  const what = "All email from CompassDocs (notifications, reminders, digests, newsletters, sign-in links and helpdesk replies)";
+  const sentence =
+    target === "smtp"
+      ? `${what} goes out by SMTP${smtpFrom ? ` from ${smtpFrom}` : ""} instead of through Microsoft 365${mb ? ` as ${mb}` : ""}.`
+      : `${what} goes out through Microsoft 365${mb ? ` as ${mb}` : ""} instead of by SMTP${smtpFrom ? ` from ${smtpFrom}` : ""}.`;
+  let desk = 0;
+  try {
+    desk =
+      (
+        await pool().query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM hd_mailboxes b JOIN hd_m365_links l ON l.mailbox_id = b.id WHERE b.m365_send AND b.send_address_id IS NULL"
+        )
+      ).rows[0]?.n ?? 0;
+  } catch {
+    desk = 0;
+  }
+  return desk
+    ? `${sentence} ${desk === 1 ? "The help address that sends" : `The ${desk} help addresses that send`} through the desk's own Microsoft 365 connection ${desk === 1 ? "keeps" : "keep"} doing so.`
+    : sentence;
+}
+
+/**
  * 1.20.32: switching to SMTP with mail still waiting in the Microsoft 365
  * outbox (lib/mail-outbox). The simplest behaviour that loses nothing and
  * sends nothing twice: the waiting messages go out by SMTP after the switch
@@ -356,7 +501,8 @@ export async function methodSwitchWarnings(target: MailMethod, mailbox?: string)
 async function smtpSwitchWarnings(): Promise<string[]> {
   if ((await getMailMethod()) !== "m365") return [];
   const { outboxWaiting } = await import("./mail-outbox");
-  const n = await outboxWaiting();
+  // 1.25.0: only what waits for the workspace's Microsoft 365 (desk replies keep their own way).
+  const n = await outboxWaiting("workspace");
   if (!n) return [];
   const smtp = await getSmtpConfig();
   const from = smtpConfigured(smtp) ? ` from ${bareAddress(smtp.from)}` : "";
@@ -367,8 +513,10 @@ async function smtpSwitchWarnings(): Promise<string[]> {
 
 /**
  * Choose how mail is sent. Refused (409) when that method is not set up:
- * nothing would go out; and (409, code "confirm", with the warnings) when
- * switching changes something people notice, until `confirm` is true.
+ * nothing would go out; and (409, code "confirm", with the warnings) until
+ * `confirm` is true. 1.25.0 (D3): every switch asks first, since every
+ * switch changes how all email goes out (methodSwitchWarnings always opens
+ * with that sentence); only `force` (tests, the server's own repair) skips it.
  */
 export async function setMailMethod(method: MailMethod, by: MailActor, opts: { force?: boolean; confirm?: boolean } = {}): Promise<boolean> {
   if (acsSelected()) throw new MailConfigError(isCloud() ? ACS_MANAGED : ACS_OPERATOR, 409, "cloud_managed");
@@ -382,6 +530,7 @@ export async function setMailMethod(method: MailMethod, by: MailActor, opts: { f
     if (warnings.length) throw new MailConfigError("Switching changes how some email goes out. Confirm to switch.", 409, "confirm", warnings);
   }
   await setSetting(KEYS.method, method);
+  await setSetting(KEYS.switchPending, "");
   await audit({ actor: by.actor, action: "settings.mail_method", targetType: "settings", targetId: "mail", targetLabel: "Email", details: { from, to: method }, ip: by.ip ?? null });
   // 1.20.32: whatever waits in the outbox goes now, by the method chosen (lib/mail-outbox).
   await (await import("./mail-outbox")).resumeOutbox().catch(() => {});
@@ -420,6 +569,12 @@ export interface SaveM365Options {
   /** The one-click setup: the Entra id of the secret it made, and whether it created the app. */
   secretKeyId?: string;
   createdApp?: boolean;
+  /**
+   * 1.25.0 (D4): with verify: false, the admin asked for Microsoft 365 (and
+   * confirmed the switch) but Microsoft has not activated the app yet: the
+   * next Check connection that passes switches (completePendingM365Switch).
+   */
+  switchWhenVerified?: boolean;
 }
 
 /**
@@ -530,10 +685,32 @@ export async function saveM365SendConfig(raw: MailM365Input, by: MailActor, opts
     });
   }
   let methodChanged = false;
+  // 1.25.0 (D4): saved before Microsoft activated the app: remember the switch the admin asked for, for the next passing check.
+  const pending = opts.verify === false && opts.switchWhenVerified === true && !opts.use && (await getMailMethod()) !== "m365";
+  await setSetting(KEYS.switchPending, pending ? "1" : "");
   if (opts.use) methodChanged = await setMailMethod("m365", by, { confirm: true });
   // 1.20.32: new settings may be what a paused outbox was waiting for: try again now.
   else await (await import("./mail-outbox")).resumeOutbox({ onlyRefusal: true }).catch(() => {});
   return { view: m365View(await getM365SendConfig()), verified, changed, method_changed: methodChanged };
+}
+
+/** 1.25.0 (D4): a switch to Microsoft 365 waits for its first passing check. */
+export async function m365SwitchPending(): Promise<boolean> {
+  return (await getSetting(KEYS.switchPending)) === "1" && (await getMailMethod()) !== "m365";
+}
+
+/**
+ * 1.25.0 (D4): Check connection passed after a one-click setup that saved
+ * before Microsoft had activated the app: make Microsoft 365 the way mail is
+ * sent now, as the admin asked when the setup started (and confirmed the
+ * switch's warnings then). Answers whether it switched. Audited as any
+ * switch (settings.mail_method), with `after: "check"`.
+ */
+export async function completePendingM365Switch(by: MailActor): Promise<boolean> {
+  if ((await getSetting(KEYS.switchPending)) !== "1") return false;
+  await setSetting(KEYS.switchPending, "");
+  if (acsSelected() || (await getMailMethod()) === "m365") return false;
+  return setMailMethod("m365", by, { confirm: true });
 }
 
 /** What the one-click setup must know before it touches Entra: the app this workspace already uses, if any. */

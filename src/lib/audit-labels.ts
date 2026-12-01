@@ -205,6 +205,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.m365.subscription_failed": "Microsoft 365 refused mail notifications",
   "helpdesk.m365.intake_failed": "Could not take in a Microsoft 365 message",
   "helpdesk.m365.send_refused": "Microsoft 365 refused to send as a mailbox",
+  // 1.25.0: refused desk replies wait instead of going another way (lib/mail-outbox deskHold).
+  "helpdesk.m365.replies_held": "Microsoft 365 refused helpdesk replies; they wait in the outbox",
+  "helpdesk.mail_retry_all": "Retried every helpdesk reply waiting for Microsoft 365",
   // 1.20.25: "Take in anyway" on a dropped message (lib/helpdesk/m365/mail takeInM365Anyway).
   "helpdesk.m365.taken_in_anyway": "Took in a dropped Microsoft 365 message anyway",
   // Customer portal (1.19.1, agent V6, lib/helpdesk/portal).
@@ -609,6 +612,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "settings.mail_outbox_discard": "Discarded an email from the outbox",
   "settings.mail_outbox_discard_all": "Discarded every email waiting in the outbox",
   "settings.mail_outbox_resume": "Resumed the email outbox",
+  "settings.mail_outbox_resend": "Sent an email from the outbox again",
+  "settings.mail_bounce_address": "Changed where bounces of the workspace's email go",
+  "settings.mail_bounce_refused": "The SMTP server refused the bounce address",
   "helpdesk.reply_mail_resent": "Sent a reply's email again",
   "settings.public_site": "Updated public site settings",
   "settings.sso": "Updated SSO settings",

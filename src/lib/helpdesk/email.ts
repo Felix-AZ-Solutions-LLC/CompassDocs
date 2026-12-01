@@ -46,19 +46,43 @@
 // The test mails on the Email settings page are always sent at once. Tests
 // swap the transport with setHelpdeskTransportForTests. Mail is never sent
 // while a database client is held: callers run this after their
-// transaction. Server-only.
+// transaction.
+//
+// 1.25.0 (the email audit's D5 to D10):
+//
+//   one outbox    every desk mail is queued in the outbox, by SMTP too, so
+//                 each has a row (transport, route, From, Message-ID, the
+//                 ticket and message), a delivery line on the agent's reply
+//                 and Retry. A send-from address the provider refuses is
+//                 handled by the outbox's worker (alt_from), as it was here.
+//   desk route    a help address set to send through the desk's Microsoft
+//                 365 connection is queued as a "desk" row and never goes
+//                 another way unless the address says so ("If Microsoft 365
+//                 fails, send by SMTP", off by default): refused replies are
+//                 held with a banner (lib/mail-outbox deliverDesk). That holds
+//                 while the connection is removed or redone too (D6).
+//   Reply-To      always: the ticket's help address with its plus token on
+//                 ticket mail (whether or not inbound mail is set up: it is
+//                 still the help address), the bare help address on an
+//                 agent-only notice, the workspace's reply address on mail
+//                 with no help address (D7).
+//   envelope      by SMTP the envelope sender is the bounce address, else the
+//                 ticket's help address, never the relay's From (D7).
+//   Message-ID    its domain is fixed once (lib/mail-config mailThreadDomain),
+//                 so a switch of transport never changes a thread's root (D10).
+// Server-only.
 
 import "server-only";
 import { randomBytes, randomInt } from "node:crypto";
 import { getSmtpConfig } from "../smtp-config";
-import { getMailMethod, mailConfigured, workspaceFrom } from "../mail-config";
+import { envelopeSenderFor, getMailMethod, mailConfigured, mailThreadDomain, workspaceFrom, workspaceReplyTo } from "../mail-config";
 import { workspaceTransport } from "../mailer";
 import { renderEmail } from "../email-templates";
 import { getUserById } from "../db";
 import { logEvent } from "../log";
 import { hq, hqOne } from "./db-core";
+import { isSenderRejection, smtpErrorLine } from "../mail-smtp-errors";
 import { cleanMailboxAddress, cleanMailboxName, effectiveFromName } from "./mailboxes-shared";
-import { getHelpdeskSettings } from "./settings";
 import { HD_PRIORITY_LABEL } from "./types";
 import type { HdPriority } from "./types";
 
@@ -228,7 +252,7 @@ export function setHelpdeskTransportForTests(t: HelpdeskTransport | null): void 
  * lib/helpdesk/m365/send), which is tried first as before.
  */
 type Transport = {
-  /** Through Microsoft 365: queued in the outbox with `meta`. By SMTP: sent now. */
+  /** Queued in the outbox with `meta` (1.25.0: by SMTP too). The tests' own transport: sent now. */
   send: (mail: HelpdeskOutgoingMail, meta?: MailMeta) => Promise<void>;
   /** Sent now whatever the method (the settings page's test mails). */
   sendNow: HelpdeskTransport;
@@ -267,47 +291,24 @@ function bareAddress(configured: string): string {
 }
 
 /** What a mail provider said when it refused a mail, in one line. */
-function providerError(e: unknown): string {
-  const err = e as { response?: unknown; message?: unknown };
-  const text = typeof err?.response === "string" && err.response ? err.response : e instanceof Error ? e.message : String(e);
-  return text.replace(/\s+/g, " ").trim().slice(0, 500);
-}
+const providerError = smtpErrorLine;
 
-const SENDER_POLICY =
-  /sender (?:address |identity |domain )?(?:rejected|denied|refused|not (?:allowed|authori[sz]ed|permitted|verified|owned))|not owned by|send(?:ing)?[ -]?as\b|sendasden|on behalf of|(?:from|sender) (?:address|header|domain|identity|email)|(?:address|domain|identity|sender) (?:is )?not verified|unverified (?:sender|address|domain)|not (?:allowed|authori[sz]ed|permitted) to (?:send|use)|\b5\.7\.60\b|\b5\.2\.252\b/i;
-
-/**
- * Whether a failed send is the mail provider permanently refusing the From
- * address itself: a 5xx answer to MAIL FROM or to DATA, or a 5xx at any
- * step whose text is a sender-policy refusal ("Sender address rejected: not
- * owned by user", "not allowed to send as", "The from address does not
- * match a verified Sender Identity", 5.7.60, SendAsDenied; Postfix reports
- * the sender at RCPT TO). A timeout, a dropped connection, a 4xx "try
- * again" or a refused recipient is not: nothing is known about the address
- * then, and the mail may already have been accepted.
- */
-export function isSenderRejection(e: unknown): boolean {
-  const err = (e ?? {}) as { responseCode?: unknown; response?: unknown; command?: unknown; message?: unknown };
-  const response = typeof err.response === "string" ? err.response : "";
-  const message = typeof err.message === "string" ? err.message : "";
-  const code =
-    typeof err.responseCode === "number"
-      ? err.responseCode
-      : Number(response.match(/^\s*(\d{3})(?=[ -]|$)/)?.[1] ?? message.match(/(?:^|:\s*)([45]\d{2})[ -]/)?.[1] ?? 0);
-  if (!(code >= 500 && code <= 599)) return false;
-  const command = typeof err.command === "string" ? err.command.trim().toUpperCase() : "";
-  if (command === "MAIL FROM" || command === "DATA") return true;
-  return SENDER_POLICY.test(`${response} ${message}`.slice(0, 2000));
-}
+/** 1.20.5; 1.25.0: lives in lib/mail-smtp-errors, shared with the outbox's SMTP sends. */
+export { isSenderRejection };
 
 /**
  * Hand one mail to the transport From the send-from address its mailbox
  * picked (1.20.5; `mail.from` is the workspace address under the same
  * name). A permanent refusal of that address (isSenderRejection) sends the
  * same mail from the workspace address and records the refusal on the
- * send-from address; a refusal of that too throws, as any failed send does.
- * Any other failure throws as it is, with no second send: the first one may
+ * send-from address; a refusal of that too fails, as any failed send does.
+ * Any other failure fails as it is, with no second send: the first one may
  * have gone through, and the address is not to blame.
+ *
+ * 1.25.0: the mail is queued in the outbox and the outbox's worker does the
+ * above (alt_from, send_address_id); only the tests' own transport still
+ * sends here, on the spot. A help address that sends through the desk's
+ * Microsoft 365 connection is queued as a desk row instead (queueForDesk).
  */
 async function sendAsMailbox(
   transport: Transport,
@@ -316,12 +317,10 @@ async function sendAsMailbox(
   meta: MailMeta = {}
 ): Promise<void> {
   // 1.20.7: a help address on a connected Microsoft 365 mailbox may send its tickets' mail through Microsoft Graph
-  // (lib/helpdesk/m365/send; never an agent's own notice, never when a send-from address is picked). Refused by
-  // Microsoft: the same mail by SMTP from the workspace address. Everyone else: the lines below, as before.
+  // (never an agent's own notice, never when a send-from address is picked). 1.25.0: through the outbox, no fallback.
   if (who.m365 && who.mailboxId && !who.sendFrom && (await (await import("./m365/state")).m365State()).sendVia.has(who.mailboxId)) {
-    const via = await (await import("./m365/send")).sendThroughM365(who.mailboxId, who.address, who.name, mail);
-    if (via === "sent") return;
-    if (via === "refused") return transport.send(mail, meta);
+    await queueForDesk(mail, { ...who, mailboxId: who.mailboxId }, meta);
+    return;
   }
   // The stored address went through cleanMailboxAddress when it was saved; it is checked again before it becomes a header.
   // Through Microsoft 365, never From a send-from address (see smtpTransport).
@@ -329,6 +328,11 @@ async function sendAsMailbox(
   const own = picked && picked !== bareAddress(transport.from) ? fromWithName(picked, who.name) : null;
   if (!own) {
     await transport.send(mail, meta);
+    return;
+  }
+  if (!testTransport) {
+    // The worker tries the send-from address, then the workspace address under the same name (lib/mail-outbox deliverSmtp).
+    await transport.send({ ...mail, from: own }, { ...meta, sendAddressId: who.sendAddressId, altFrom: mail.from });
     return;
   }
   try {
@@ -340,6 +344,23 @@ async function sendAsMailbox(
     return;
   }
   if (who.sendFromFailing) await (await import("./send-addresses")).clearSendAddressFailure(who.sendAddressId!).catch(() => {});
+}
+
+/**
+ * 1.25.0: one mail for a help address that sends through the desk's
+ * Microsoft 365 connection, queued as a "desk" row: From the help address
+ * under its name, posted to Graph as its mailbox by the outbox's worker,
+ * which holds it (never sends it another way) when Microsoft refuses,
+ * unless the address allows SMTP then.
+ */
+async function queueForDesk(mail: HelpdeskOutgoingMail, who: { name: string; address: string; mailboxId: number }, meta: MailMeta): Promise<void> {
+  const from = cleanMailboxAddress(who.address);
+  if (!from) throw new Error("The help address can't be used as a From.");
+  const { buildMime } = await import("./m365/send");
+  const mime = await buildMime({ ...mail, from: fromWithName(from, who.name) });
+  const box = await hqOne<{ m365_smtp_fallback: boolean }>("SELECT m365_smtp_fallback FROM hd_mailboxes WHERE id = $1", [who.mailboxId]);
+  const { enqueueMime } = await import("../mail-outbox");
+  await enqueueMime(mime, { recipients: [mail.to, ...(mail.cc ? [mail.cc] : [])], subject: mail.subject }, { ...meta, route: "desk", hdMailboxId: who.mailboxId, smtpFallback: box?.m365_smtp_fallback === true });
 }
 
 const escHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -484,9 +505,9 @@ async function sendTemplateNow(
   // 1.19.4 (C7): nothing is sent about a ticket in the recycle bin.
   if (thread && (await (await import("./recycle-bin-guard")).ticketIsBinned({ id: thread.ticketId }))) return false;
   try {
-    const transport = await smtpTransport();
-    if (!transport) return false;
-    const settings = await getHelpdeskSettings();
+    let transport = await smtpTransport();
+    // 1.25.0: a help address that sends through the desk's own Microsoft 365 needs no workspace email to reply (below).
+    if (!transport && !(thread && opts.audience !== "agent" && !HD_AGENT_ONLY_TEMPLATES.has(templateKey))) return false;
     const base = await helpdeskOrigin(origin);
     let token: string | null = null;
     const note = HD_AGENT_ONLY_TEMPLATES.has(templateKey);
@@ -500,6 +521,13 @@ async function sendTemplateNow(
     // 1.20.2: whose name and address the mail carries. The ticket's mailbox
     // for the requester and the people copied; the default for the rest.
     const who = await (await import("./mailboxes")).outboundIdentity(thread && !note && opts.audience !== "agent" ? thread.ticketId : null);
+    if (!transport) {
+      // Nothing set up under Settings → Email: only a help address on the desk's Microsoft 365 can still answer.
+      const desk = who.mailboxId && !who.sendFrom && (await (await import("./m365/state")).m365State()).sendVia.has(who.mailboxId);
+      const own = cleanMailboxAddress(who.address);
+      if (!desk || !own) return false;
+      transport = { from: own, send: async () => Promise.reject(new Error(NO_MAIL)), sendNow: async () => Promise.reject(new Error(NO_MAIL)) };
+    }
     // Links in vars are paths; the mail needs them absolute.
     for (const k of Object.keys(v)) if (/_url$/.test(k) && v[k].startsWith("/")) v[k] = `${base}${v[k]}`;
     const cc = note
@@ -526,29 +554,42 @@ async function sendTemplateNow(
       headers: { "Auto-Submitted": "auto-generated", "X-CompassDocs-Helpdesk": "1" },
     };
     if (cc.length) mail.cc = cc.slice(0, 50).join(", ");
+    // 1.25.0 (D10): one domain for the thread's ids whatever the mail goes through, fixed the first time.
+    const idsFrom = `x@${await mailThreadDomain(transport.from)}`;
+    const help = cleanMailboxAddress(who.address);
     if (thread && token && note) {
-      // An internal-note notice: grouped under the ticket's root, but no
-      // Reply-To and an id of its own, so a reply to it is recognised and
-      // kept internal (lib/helpdesk/inbound).
-      const root = threadMessageIds(token, transport.from).root;
-      mail.messageId = noteNoticeMessageId(token, transport.from);
+      // An internal-note notice: grouped under the ticket's root, but an id
+      // of its own and no plus token, so a reply to it is recognised and kept
+      // internal (lib/helpdesk/inbound). 1.25.0: Reply-To the help address
+      // itself, so an answer reaches the desk and never the relay's mailbox.
+      const root = threadMessageIds(token, idsFrom).root;
+      mail.messageId = noteNoticeMessageId(token, idsFrom);
       mail.references = root;
       mail.headers["In-Reply-To"] = root;
     } else if (thread && token) {
-      const ids = threadMessageIds(token, transport.from);
+      const ids = threadMessageIds(token, idsFrom);
       mail.messageId = ids.messageId;
       mail.references = ids.root;
       mail.headers["In-Reply-To"] = ids.root;
       // 1.20.7: a help address read through Microsoft 365 takes replies with the inbound webhook off too.
-      if ((settings.inbound_secret || (who.mailboxId && (await (await import("./m365/state")).m365State()).linked.has(who.mailboxId))) && who.address) {
-        const reply = replyToAddress(who.address, token);
-        if (reply) mail.replyTo = reply;
-      }
+      // 1.25.0 (D7): every ticket mail names the help address and the ticket, whatever is set up: it is where answers belong.
+      const reply = help ? replyToAddress(help, token) : null;
+      if (reply) mail.replyTo = reply;
     }
+    // A private note from one agent to another (hd_shared) is answered to that agent: a reply must not land in the desk.
+    if (templateKey === "hd_shared" && /^\d+$/.test(v.sharer_id ?? "")) {
+      const sharer = await hqOne<{ email: string }>("SELECT email FROM users WHERE id = $1 AND status = 'active'", [Number(v.sharer_id)]);
+      if (sharer?.email && /^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(sharer.email)) mail.replyTo = sharer.email;
+    }
+    if (!mail.replyTo) mail.replyTo = help || (await workspaceReplyTo()) || undefined;
     const toRequester = !note && opts.audience !== "agent";
     const meta: MailMeta = {
       kind: helpdeskMailKind(templateKey, toRequester),
       ref: thread?.messageId && toRequester ? { type: "hd_message", id: thread.messageId } : null,
+      ticketId: thread?.ticketId ?? null,
+      hdMailboxId: who.mailboxId ?? null,
+      // 1.25.0 (D7): by SMTP, bounces go to the bounce address or this help address, never to the relay's mailbox.
+      envelopeFrom: await envelopeSenderFor(help),
     };
     await sendAsMailbox(transport, mail, { ...who, m365: Boolean(thread && !note && opts.audience !== "agent") }, meta);
     return true;

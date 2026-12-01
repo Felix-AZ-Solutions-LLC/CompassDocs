@@ -164,6 +164,22 @@ export interface MailView {
   one_click: "available" | "enterprise";
   /** Test rigs only: the fake Microsoft's address (COMPASSDOCS_M365_MAIL_TEST_BASE), else null. */
   test_base: string | null;
+  /** 1.25.0: where answers and bounces go, whatever the method. */
+  replies: MailRepliesView;
+  /** 1.25.0: Set up with Microsoft saved before Microsoft activated the app; the next passing Check connection switches to it. */
+  switch_pending: boolean;
+}
+
+/** 1.25.0: the workspace's reply and bounce addresses (lib/mail-config). */
+export interface MailRepliesView {
+  /** The reply address saved here ('' = none). */
+  reply_to: string;
+  /** The one in use: the saved one, else the platform's, else the desk's default help address ('' = none known). */
+  reply_to_used: string;
+  /** The bounce address saved here ('' = each email's help address, else the reply address). */
+  bounce: string;
+  /** The SMTP server refused an envelope sender: mail then goes with the From's. */
+  envelope_refused: { address: string; error: string; at: string } | null;
 }
 
 export interface MailM365Input {
