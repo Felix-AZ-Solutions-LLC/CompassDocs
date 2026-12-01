@@ -225,8 +225,8 @@ test.describe("Workspace email outbox through Microsoft 365 (fake Microsoft)", (
     expect((await rows()).filter((r) => r.subject.includes(`Outbox waiting ${stamp}`)).map((r) => r.status)).toEqual(["discarded", "discarded"]);
     await db.query("UPDATE mail_outbox_control SET paused_until = NULL, rate_until = NULL, pause_reason = '', pause_kind = '' WHERE id = 1");
 
-    // Sent rows keep no body.
-    const bodies = (await db.query("SELECT count(*)::int AS n FROM mail_outbox WHERE id > $1 AND status = 'sent' AND mime IS NOT NULL", [outboxFrom])).rows[0].n;
+    // 1.25.0: a sent row keeps its body for Resend, sealed with the master key (never readable in the row).
+    const bodies = (await db.query("SELECT count(*)::int AS n FROM mail_outbox WHERE id > $1 AND status = 'sent' AND mime IS NOT NULL AND mime NOT LIKE 'enc:v1:%'", [outboxFrom])).rows[0].n;
     expect(bodies).toBe(0);
 
     // Audited.
@@ -261,6 +261,8 @@ test.describe("Workspace email outbox through Microsoft 365 (fake Microsoft)", (
     await expect.poll(async () => (await sentTo()).sent.filter((m) => m.includes(`Try turning it off and on ${stamp}`)).length, { timeout: 90_000 }).toBe(1);
     await page.reload();
     await expect(page.getByText(`Try turning it off and on ${stamp}.`).first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId("message-mail-state")).toHaveCount(0);
+    // 1.25.0: every reply has a delivery line; now it says it went, through what.
+    await expect(page.getByTestId("message-mail-state")).toHaveAttribute("data-state", "sent");
+    await expect(page.getByTestId("message-mail-state")).toContainText(`Sent to ${customer} through Microsoft 365`);
   });
 });
