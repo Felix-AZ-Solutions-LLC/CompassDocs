@@ -4,6 +4,60 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Email you can trust: no surprises, one outbox for every email, and no
+silent fallback. Replies to a helpdesk email go back to the help address,
+not to the SMTP server; the way email is sent changes only when an admin
+presses a button that says so; and every email, by every route, is listed
+with how it went and can be sent again.
+
+### Changed
+- **Looking at a method no longer switches to it.** On Settings →
+  Notifications → Email the SMTP and Microsoft 365 tabs only show each
+  method's settings, and Save only saves. Switching is one button, "Use
+  SMTP for all email" or "Use Microsoft 365 for all email", which always
+  asks first and says what changes.
+- **Each help address says how its replies leave**: "Replies: Microsoft
+  365 (support@…)", "Replies: SMTP" or "Replies: send-from address …". The
+  old "Microsoft 365" chip now reads "Reads from Microsoft 365". When a
+  mailbox is connected, the matching help address sends through it by
+  default, and that choice lives on the help address, so disconnecting and
+  reconnecting the mailbox keeps it (migrated from the old setting).
+- **Every email names where answers go.** Ticket mail carries the help
+  address with the ticket's reply token; everything else the workspace's
+  reply address (now on every method, under "Replies go to"). By SMTP the
+  bounce address (Return-Path) is the new "Bounces go to", else the help
+  address, never the relay's own From.
+- **A ticket's thread keeps one Message-ID domain** when the way mail is
+  sent changes, so mail clients don't split the conversation.
+- **Set up with Microsoft that finishes before Microsoft has activated the
+  new app** switches to Microsoft 365 on the next Check connection that
+  passes, as the admin asked, and says so.
+
+### Added
+- **One outbox for every email**, SMTP and the desk's own Microsoft 365
+  included. SMTP still goes out within seconds. Each email records how it
+  went out, its From, Message-ID, ticket and message, status, error and
+  tries.
+- **Outbox → Sent**: every email, searchable by recipient, subject or
+  ticket (#1047), with Retry on one that didn't go out and Resend (asked
+  first) on one that did. The Outbox shows on every method.
+- **A delivery line on every agent reply** (sending, sent, failed, held)
+  with Send again.
+- **"If Microsoft 365 fails, send by SMTP"**, a per-address option, off by
+  default.
+
+### Fixed
+- **No silent fallback to SMTP for desk replies through Microsoft 365.**
+  When Microsoft is busy (429, 5xx, a slow sign-in) the reply waits and is
+  tried again through Microsoft 365. When it refuses (the sign-in, an
+  expired secret, a 403, the connection removed while it is redone) the
+  replies are held: a red banner in the desk and on the ticket says why,
+  admins get one notice, and Retry all sends each once. A reply too large
+  for Microsoft 365 fails with the reason.
+- Usage counts include email sent by SMTP.
+
 ## [1.24.0] - 2026-11-29
 
 Google Workspace quick wins and the Connections page (Google Workspace

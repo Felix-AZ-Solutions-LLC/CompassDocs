@@ -882,21 +882,48 @@ focus):
   (1.20.31, Settings → Notifications → Email: SMTP or Microsoft 365,
   `components/MailSettings`) is one `Card` whose status chip is the
   chosen option's (**Not set up** `neutral`, **Set up** `ok`, **Needs
-  attention** `warn`), a `Segmented` ("Send email with") and, under it,
-  the settings of the option on screen. Picking an option that is set up
-  switches at once (toast "Email now goes out …"); picking one that is not
-  only shows its settings, with a `notice-info` saying the old way keeps
-  working until they are saved, and that card's primary button says so
-  ("Save and send through Microsoft 365"). Both configurations are kept.
+  attention** `warn`), one `text-sm` sentence saying which is in use
+  ("Email goes out **by SMTP** from docs@acme.com"), a `Segmented` ("Show
+  settings for") and, under it, the settings of the option on screen.
+  1.25.0: **looking never switches.** The `Segmented` only shows an
+  option's settings, and saving them only saves (its button is "Save").
+  While the option on screen is not the one in use, a `notice-info` row
+  under the `Segmented` says so ("These are the Microsoft 365 settings.
+  Email goes out by SMTP until you use Microsoft 365 instead. Both
+  settings are kept.") and holds the one way to switch: a `primary`
+  **Use Microsoft 365 for all email** (disabled, with "Save the …
+  settings first." in the sentence, until that option is set up). It
+  always asks first (below), and the toast says what happened ("Email
+  now goes out by SMTP."). Both configurations are kept. A one-click
+  setup started while the other option is in use asks the same question
+  before it starts ("Set up and use it"); when it saves before the
+  outside service has activated what it made, the option's card holds a
+  `notice-info` with `Clock` ("… Press Check connection in a minute: once
+  it passes, email goes out through Microsoft 365 as …, as you asked.")
+  and the first check that passes switches, with a toast ("The
+  connection works. Email now goes out through Microsoft 365.").
   A test action ("Send test email") tests the option on screen, not the
   chosen one, so a new option can be tried before switching. A refusal
   from an outside service is a `FormError` in its plain sentence, never a
-  toast: the admin has to act on it. A switch that changes something
-  people notice (the From of every email, the helpdesk's send-from
-  addresses, an attachment size limit) asks first: the server answers 409
-  `code: "confirm"` with one plain sentence per change, the page shows them
-  as a list in a `confirmDialog` ("Switch"), and only then sends the same
-  request with `confirm: true`.
+  toast: the admin has to act on it. Every switch asks first (1.25.0:
+  every one changes something people notice, so the first sentence always
+  says what: "All email from CompassDocs (…) goes out by SMTP from … instead
+  of through Microsoft 365 as …"; then the From of every email, the
+  helpdesk's send-from addresses, an attachment size limit, mail still
+  waiting): the server answers 409 `code: "confirm"` with one plain
+  sentence per change, the page shows them as a list in a `confirmDialog`
+  titled with the question ("Use SMTP for all email?") whose confirm label
+  is the button's own words, and only then sends the same request with
+  `confirm: true`.
+- **Where answers and bounces go** (1.25.0, `RepliesRow` under the test
+  row, every method): **Replies go to** (the Reply-To of every email that
+  names none of its own) and, unless the platform sends, **Bounces go to**
+  (the SMTP envelope sender), each a `Field` with its `help` line saying
+  what an empty one means ("Empty: each email's help address, else the
+  reply address above; never the SMTP From address") and its own
+  `secondary` **Save**, enabled once it changed. When the server refused
+  one, an `ink-warn` `text-xs` line under it says so, with when, and what
+  is used meanwhile.
 - **Work that runs in the background after a button** (1.20.31, a
   newsletter sent through Microsoft 365, `components/NewsletterDelivery`)
   is a card under the page's action bar: an `h2` "Delivery" with its lucide
@@ -910,7 +937,8 @@ focus):
   disabled meanwhile. "Sent to everyone" is said only when nobody failed.
 - **A queue an outside service paces** (1.20.32, Settings → Notifications
   → Email → Outbox, `components/MailOutbox`: the workspace's email through
-  Microsoft 365) is its own `Card` under the settings it belongs to (`id`
+  Microsoft 365; 1.25.0: every email, by every method, so the card is
+  shown whatever is in use) is its own `Card` under the settings it belongs to (`id`
   for the bell notice's link, a lucide `Inbox` icon, the status chip
   **Sending** `ok`, **Needs attention** `warn`, **Paused** `warn` for a
   slow-down or `error` for a refusal). Inside: a three-cell `dl`
@@ -942,6 +970,36 @@ focus):
   queue. The card reads itself again every 15 seconds (only for someone
   who may read the settings: a 403 stops it); a closing `text-xs` line says
   what is kept and for how long.
+- **A log of what went out, beside the queue** (1.25.0, the Outbox's
+  **Sent**): a `Segmented` ("Outbox view": **Queue** / **Sent**) at the top
+  of the card switches between the queue above and the list. Sent is a
+  search `TextInput` with a lucide `Search` inside it (`sr-only` label,
+  placeholder "Recipient, subject or #ticket") and a `Select` (`w-auto`,
+  `aria-label` "Show": Every email, Sent, Didn't go out, Waiting) on one
+  wrapping row, then the bordered `divide-y` list, newest first, 50 at a
+  time with a `secondary` `sm` **Show older**. A row: the subject
+  (`truncate`), its status chip (**Sent** `ok`, **Failed** `error`, **May
+  have gone out** `warn` with `CircleHelp`, **Held** `error`, **Waiting** /
+  **Sending** / **Discarded** `neutral`) and a `neutral` chip naming what
+  it went through (**SMTP**, **Microsoft 365**, **Desk's Microsoft 365**,
+  **Azure Communication Services**); a `text-xs` facts line (kind to whom ·
+  from … · `#1047` as a `link` to the ticket · `RelativeTime` · "3 tries");
+  the error in `text-red-600` (`ink-warn` when it may have gone), a note in
+  `text-slate-500`, and the Message-ID in `font-mono text-2xs
+  text-slate-500 [overflow-wrap:anywhere]`. Actions, `secondary` `sm` with
+  `data-tt`: **Retry** (`RotateCw`) on one that didn't go out (asks first
+  when it may have), **Resend** (`Send`) on one that went, which always
+  asks first (it arrives twice) and queues a new row. Empty: a
+  `SectionEmpty` that says what would be listed, or, while a search is
+  typed, how to search.
+- **Work held for a refusal another area must fix** (1.25.0, helpdesk
+  replies held for the desk's Microsoft 365, shown in the workspace's
+  Outbox): a `notice-error` at the top of the card (`TriangleAlert`, the
+  bold lead "Helpdesk replies are waiting:", the service's reason, then
+  one `text-xs` line saying how many wait, that none went another way, and
+  where it is fixed), with a `secondary` `sm` **Fix** (a `Link` to that
+  setting) and **Retry all** (`RotateCw`). The card's status chip is
+  **Replies waiting** `error` meanwhile.
 - **Commands an administrator runs elsewhere** (the Exchange Online
   PowerShell that limits an app to one mailbox; the desk's Limit access)
   are an `h4` naming what they do ("Limit the app to …"), one paragraph on
@@ -3808,21 +3866,43 @@ open in its own tab beside CompassDocs. Components live in
   newbie's held reply carries J's `ReviewStateChip`. Bodies are
   `MarkdownView` at `text-sm`, `headingOffset={2}`. Files are a list under
   their message (below, "Files under a message"); never thumbnails.
-- **A reply's email that didn't go out** (1.20.32, `MailStateLine`, the
-  workspace's Microsoft 365 outbox): an agent's public reply is accepted at
-  once and its email sent moments later, so a copy that then fails, may not
-  have gone out, was discarded by an admin, or still waits after two
-  minutes is one line under the message's meta, indented with the body
-  (`pl-9`), never a card or a banner: a 14px lucide icon (`TriangleAlert`
-  `text-red-600` for failed, `CircleHelp` `ink-warn` for "may not have
-  reached", `Ban` / `Clock` `text-slate-400` for discarded / waiting) and
-  one `text-xs` sentence naming who it was for and why ("Not sent to
-  casey@…: Microsoft 365 refused the email (error 400…)"), then a
-  `secondary` `sm` **Send again** (`RotateCw`) where the email can still
-  be sent. On one that may have gone out it asks first (it may arrive
-  twice). After it, the line reads "Queued to send again to …"
-  (`role="status"`). Agents only; `print:hidden`; the requester never sees
-  it.
+- **A reply's email** (1.20.32, `MailStateLine`; 1.25.0: every agent
+  reply, since every email goes through the outbox): an agent's public
+  reply is accepted at once and its email sent moments later, so where
+  that copy stands is one line under the message's meta, indented with the
+  body (`pl-9`), never a card: a 14px lucide icon and one `text-xs`
+  sentence naming who it was for and what happened, from a closed set:
+  sending ("Sending to casey@… by SMTP…", `Clock`), waiting after two
+  minutes (`Clock`, why), held ("Waiting to send to …: Microsoft 365
+  refused … It goes out once that is fixed.", `CirclePause` `ink-warn`),
+  **sent** ("Sent to casey@… through Microsoft 365 as the help mailbox ·
+  2 min ago", `MailCheck` `text-slate-400`, with a note under it when the
+  route changed), failed (`TriangleAlert` `text-red-600`, "Not sent to
+  casey@…: …"), may not have reached (`CircleHelp` `ink-warn`) and
+  discarded (`Ban`). Where the email can be sent again: on a failed or
+  uncertain copy a `secondary` `sm` **Send again** (`RotateCw`; an
+  uncertain one asks first: it may arrive twice); on a sent copy only a
+  quiet icon button (`iconButtonClass("quiet", "sm")`, `RotateCw`,
+  `data-tt` "Send again", the whole sentence as `aria-label`) that always
+  asks first, since it arrives twice. After it, the line reads "Queued to
+  send again to …" (`role="status"`). Agents only; `print:hidden`; the
+  requester never sees it.
+- **Replies that wait for Microsoft 365** (1.25.0, `MailHoldBanner`):
+  when the desk's own Microsoft 365 connection refuses replies (its
+  sign-in, an expired secret, a 403 for a mailbox, the connection
+  removed), they are held, never sent another way, and the desk says so
+  twice. Under the top bar, for every agent, a `notice-error` strip like
+  the workspace-address strip (`border-b px-4 py-2`, `role="alert"`,
+  `aria-label` "Replies are waiting", `TriangleAlert`): the bold "Replies
+  are waiting:", Microsoft's reason in plain words, how many are held and
+  that nothing went another way; then **Fix** (a `secondary` `sm` `Link`
+  with `Wrench` to Desk settings → Email → Microsoft 365, only for whoever
+  may open it) and **Retry all** (`secondary` `sm`, `RotateCw`, `data-tt`
+  "Each waiting reply is sent once"). Never dismissible: it is the desk's
+  state and goes by itself (read again every minute). Above a ticket's
+  conversation that has a held reply, the same `notice-error` as a
+  `rounded-lg border px-3 py-2 mb-3` card naming this ticket's replies,
+  with the same two actions.
 - **Activity lines** (1.20.28, `lib/helpdesk/conversation-shared`): what
   happened to a ticket, as opposed to what someone wrote, is one line, never
   a card: `flex items-start gap-2 px-1 text-xs text-slate-500`, a
@@ -7080,8 +7160,26 @@ addresses 1.20.5 (`lib/helpdesk/send-addresses`).
     connection is gone, or no help address lives on the mailbox yet: the
     row then says so in one `text-xs` sentence and offers no Check now). On the
     Addresses list an address read from Microsoft 365 carries
-    **Microsoft 365** (`info`), and "Sends through Microsoft 365 as …" is
-    words on its own line, as "Sends from …" is.
+    **Reads from Microsoft 365** (`info`; 1.25.0, it said "Microsoft 365"
+    and read as how replies leave), and "Sends through Microsoft 365 as …"
+    is words on its own line, as "Sends from …" is.
+  - **The route a reply takes is a chip worked out like the sending code**
+    (1.25.0, `ReplyRouteChip`, `lib/helpdesk/mailboxes-shared` `replyRoute`):
+    every address row carries one `sm` chip saying how its replies leave:
+    "Replies: Microsoft 365 (support@acme.com)", "Replies: SMTP",
+    "Replies: send-from address billing@acme.com", `neutral`; `warn` and
+    ", waiting" while the desk's connection is missing. A chip that carries
+    an address may shrink (`min-w-0 max-w-full`), its text in a `truncate`
+    span and the whole text in the chip's `data-tt`, so it never pushes a
+    phone sideways (the exception to "no address in a chip").
+  - **A fallback is a choice the admin makes, off by default** (1.25.0):
+    with "Send replies from" on Microsoft 365, the address dialog shows a
+    `Toggle size="full"` **If Microsoft 365 fails, send by SMTP** whose
+    help says, in full sentences, what on and off do (off: a refused reply
+    waits in the outbox with the desk's red banner and Retry all; on: it
+    goes out through the workspace's mail server from its address under
+    this address's name, and the outbox says so). A refusal line on the
+    row says what happens next by that choice.
   - **A row's own extras** sit under it, full width, as closed native
     `<details>` whose `summary` is `text-xs font-medium text-slate-500`
     (quieter than a section's): **Last messages** (a diagnostic) and
