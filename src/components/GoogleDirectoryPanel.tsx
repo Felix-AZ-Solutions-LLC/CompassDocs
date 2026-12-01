@@ -198,7 +198,7 @@ export function GoogleDirectoryPanel({ initial }: { initial: GoogleState }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div id="google" className="scroll-mt-6 space-y-4">
       <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h3 className="mb-1 text-base font-semibold text-slate-900">Google Workspace sync</h3>
         <p className="mb-3 max-w-2xl text-sm text-slate-500">

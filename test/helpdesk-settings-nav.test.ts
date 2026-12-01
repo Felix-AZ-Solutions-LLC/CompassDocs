@@ -230,6 +230,10 @@ describe("the registry agrees with the page guards", () => {
     "/desk/settings/calendars/test": ["sla.manage"],
     "/desk/settings/portal/help-centre": ["settings.manage"],
     "/desk/settings/portal/customers": ["settings.manage"],
+    // 1.23.0: the Help Center's front door (guarded by the portal layout, as the tabs above).
+    "/desk/settings/portal/contact": ["settings.manage"],
+    "/desk/settings/portal/notices": ["settings.manage"],
+    "/desk/settings/portal/ai": ["settings.manage"],
     "/desk/settings/email-templates": ["templates.manage"],
     "/desk/settings/integrations/alerts": ["settings.manage", "channels.manage"],
     "/desk/settings/integrations/new": ["settings.manage", "channels.manage"],

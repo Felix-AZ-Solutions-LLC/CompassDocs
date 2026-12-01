@@ -3,7 +3,8 @@
 // PUT /api/helpdesk/admin/portal/help-centre  HelpCentreSettings
 //     → the same shape, after saving
 // POST /api/helpdesk/admin/portal/help-centre  { preview: HelpCentreSettings }
-//     → { categories } for a selection not saved yet (nothing stored)
+//     → { categories, articles, setup } for a selection not saved yet
+//       (nothing stored; 1.23.0: the Start here picker and the checklist too)
 //
 // Helpdesk 1.19.4 (C3), Desk settings → Customer portal → Help centre: on
 // or off, what's public (chosen spaces and/or documents tagged public),
@@ -26,6 +27,14 @@
 // Category keys are kept only when already stored or of a space (or its
 // folders) this person is shown. A heal that wrote the stored value is
 // audited (lib/helpdesk/portal-refs auditHelpCentreHeal).
+//
+// 1.23.0 (the front door): the hero's eyebrow, the "Start here" articles
+// and each topic's icon and line join the settings; the hero image is its
+// own route's (/api/helpdesk/admin/portal/hero: a save keeps the stored
+// one); a topic's key is kept on the same terms as the order's. The page's
+// data adds `articles` (the public articles the selection shows, for the
+// featured picker), `setup` (the setup checklist: what is left, each item
+// linking to its card) and `feedback` ("Was this helpful?" over 30 days).
 
 import { NextResponse } from "next/server";
 import type { SessionUser } from "@/lib/types";
@@ -45,6 +54,7 @@ import {
   saveHelpCentreSettings,
   type HelpCentreSettings,
 } from "@/lib/helpdesk/help-centre";
+import { feedbackTotals, helpCentreArticleOptions, helpCentreSetup } from "@/lib/helpdesk/help-front";
 
 export const dynamic = "force-dynamic";
 
@@ -56,8 +66,15 @@ export const dynamic = "force-dynamic";
  */
 async function view(user: SessionUser, settings: HelpCentreSettings) {
   const portal = await getPortalSettings();
-  const [spaces, categories, stats] = await Promise.all([helpCentreSpaceOptions(user, settings.spaces), helpCentreAdminCategories(settings, portal), helpCentreStats()]);
-  return { settings, spaces, categories, stats, portal_on: portal.enabled };
+  const [spaces, categories, stats, articles, setup, feedback] = await Promise.all([
+    helpCentreSpaceOptions(user, settings.spaces),
+    helpCentreAdminCategories(settings, portal),
+    helpCentreStats(),
+    helpCentreArticleOptions(settings, portal),
+    helpCentreSetup(settings, portal).catch(() => []),
+    feedbackTotals().catch(() => ({ yes: 0, no: 0 })),
+  ]);
+  return { settings, spaces, categories, stats, portal_on: portal.enabled, articles, setup, feedback };
 }
 
 export async function GET(req: Request) {
@@ -73,7 +90,15 @@ export async function POST(req: Request) {
   if (gate instanceof NextResponse) return gate;
   const b = await readJson(req, 64 * 1024);
   if (!b || typeof b.preview !== "object") return badRequest("Send the selection to preview.");
-  return NextResponse.json({ categories: await helpCentreAdminCategories(cleanHelpCentreSettings(b.preview)) });
+  // 1.23.0: the Start here picker and the setup checklist follow the selection on screen too.
+  const draft = cleanHelpCentreSettings(b.preview);
+  const portal = await getPortalSettings();
+  const [categories, articles, setup] = await Promise.all([
+    helpCentreAdminCategories(draft, portal),
+    helpCentreArticleOptions(draft, portal),
+    helpCentreSetup(draft, portal).catch(() => []),
+  ]);
+  return NextResponse.json({ categories, articles, setup });
 }
 
 export async function PUT(req: Request) {
@@ -81,6 +106,7 @@ export async function PUT(req: Request) {
   if (gate instanceof NextResponse) return gate;
   const b = await readJson(req, 64 * 1024);
   if (!b) return badRequest("Send the settings as JSON.");
+  // The hero image is its own route's: whatever the body says, keep the stored one.
   const sent = cleanHelpCentreSettings(b);
   const healed = await healHelpCentreSettings();
   await auditHelpCentreHeal(healed, "save", ipFrom(req));
@@ -100,6 +126,8 @@ export async function PUT(req: Request) {
     spaces: sent.spaces.filter((id) => known.has(id)),
     order: sent.order.filter((k) => allowed.has(k)),
     hidden: sent.hidden.filter((k) => allowed.has(k)),
+    topics: sent.topics.filter((t) => allowed.has(t.key) || stored.topics.some((x) => x.key === t.key)),
+    hero_image: stored.hero_image,
   };
   const priv = next.spaces.map((id) => known.get(id)!).find((s) => s.private);
   if (priv) return badRequest(`“${priv.name}” is a private space. Private spaces are never public: remove it from the Help Center.`);
@@ -122,6 +150,9 @@ export async function PUT(req: Request) {
         ...(changed.includes("hidden") ? { hidden: settings.hidden } : {}),
         // 1.20.37: the home page's greeting and sections.
         ...(changed.includes("greeting") ? { greeting: settings.greeting } : {}),
+        // 1.23.0: the front door's own.
+        ...(changed.includes("eyebrow") ? { eyebrow: settings.eyebrow } : {}),
+        ...(changed.includes("featured") ? { featured: settings.featured } : {}),
         ...Object.fromEntries(HC_HOME_SECTIONS.filter((k) => changed.includes(k)).map((k) => [k, settings[k]])),
       },
       ip: ipFrom(req),

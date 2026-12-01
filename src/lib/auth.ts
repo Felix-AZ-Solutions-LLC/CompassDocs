@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isCloud, PLAN_SECTION, sectionHiddenInMode } from "./cloud";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { loginHref } from "./return-to";
@@ -119,6 +120,10 @@ function requestIsHttps(req: Request): boolean {
  * insecure in `auto` mode (config-as-code back-compat).
  */
 export async function secureCookie(req: Request): Promise<boolean> {
+  // 1.21.0: a CompassDocs Cloud workspace is only ever served over HTTPS
+  // (the platform's ingress), and the setting lives on the hidden Domain &
+  // HTTPS page, so the cookie is always Secure there.
+  if (isCloud()) return true;
   const mode = await getSecureCookieMode();
   if (mode === "always") return true;
   if (mode === "never") return false;
@@ -234,6 +239,8 @@ export async function currentSession(): Promise<CurrentSession | null> {
   if (!token) return null;
   const session = await getSessionUser(token);
   if (!session) return null;
+  // 1.21.4: a CompassDocs support session (lib/support) is checked on its own terms.
+  if (session.support_session_id) return supportSession(session, token);
 
   // One settings read serves the idle timeout, the absolute lifetime, the
   // two-step rule and the Duo rules.
@@ -258,11 +265,54 @@ export async function currentSession(): Promise<CurrentSession | null> {
   const user = toSessionUser(session);
   user.newsletter_role = await newsletterLevel(user);
   const pending = await pendingStep(session, sec);
-  if (!duoSwitchedOn(settings)) return { user, token, duo: DUO_NOTHING_OWED, pending };
+  // 1.22.0: an active user this month (lib/plan-usage; cloud mode only, once a day, never waited on),
+  // only once signed in: not while a two-step, Duo or other sign-in step is still owed.
+  const noteActive = async () => (await import("./plan-usage")).noteActive("user", user.id);
+  if (!duoSwitchedOn(settings)) {
+    if (!pending) await noteActive();
+    return { user, token, duo: DUO_NOTHING_OWED, pending };
+  }
   const standing = await (await import("./duo-gate")).duoSessionStanding(settings, session, token);
   duoStandings.set(user, standing);
   // Duo at sign-in is still to come: it is the second factor, so it is asked first (M6).
-  return { user, token, duo: standing.verdict, pending: pending === "two_step" && standing.verdict.signIn ? null : pending };
+  const owed = pending === "two_step" && standing.verdict.signIn ? null : pending;
+  if (!owed && !standing.verdict.signIn) await noteActive();
+  return { user, token, duo: standing.verdict, pending: owed };
+}
+
+/**
+ * A CompassDocs support session (1.21.4, lib/support): valid only while
+ * support access is on, its support session has not ended and its request
+ * is still approved; its end never slides (the access window is the
+ * limit, not activity), it owes no sign-in step and no Duo check (the
+ * staff member signed in to the console; the workspace's own rules are for
+ * its own people), and what the proxy tagged this request with (a page
+ * viewed, a change) goes in the audit log.
+ */
+async function supportSession(session: User & { support_session_id: number | null }, token: string): Promise<CurrentSession | null> {
+  const { liveSupportSession, recordSupportActivity, SUPPORT_ACTIVITY_HEADER } = await import("./support");
+  const live = await liveSupportSession(session.support_session_id!, session.id);
+  if (!live) return null;
+  const user = toSessionUser(session);
+  user.newsletter_role = "none";
+  user.email = "";
+  user.support = {
+    session_id: live.sessionId,
+    level: live.level,
+    staff_name: live.staffName,
+    staff_email: live.staffEmail,
+    reason: live.reason,
+    emergency: live.emergency,
+    expires_at: live.expiresAt,
+  };
+  let tag: string | null = null;
+  try {
+    tag = (await headers()).get(SUPPORT_ACTIVITY_HEADER);
+  } catch {
+    /* outside a request */
+  }
+  await recordSupportActivity(live, session.id, tag);
+  return { user, token, duo: DUO_NOTHING_OWED, pending: null };
 }
 
 // What the Duo check says about the session a SessionUser came from, kept
@@ -428,6 +478,9 @@ export async function requirePermission(
  * could call the API but not open the page that calls it.
  */
 export async function requireSettingsSection(href: string): Promise<SessionUser> {
+  // (1.21.0: a section CompassDocs Cloud manages still opens for whoever holds
+  // its permission; the page shows "Managed by CompassDocs Cloud" in place of
+  // its settings, and the rail and search leave it out: reachableSettingsSections.)
   const { settingsSection } = await import("./settings-sections");
   const section = settingsSection(href);
   if (!section) redirect("/");
@@ -469,11 +522,23 @@ export async function reachableSettingsSections(user: SessionUser): Promise<stri
   const { grantsFor, admits, legacyAuthzEnforcement } = await import("./authz");
   const ownPages = (ok: (p: import("./permissions").PermissionKey) => boolean) =>
     SETTINGS_SECTIONS.flatMap((s) => (s.pages ?? []).filter((p) => p.permission && p.href !== s.href && ok(p.permission)).map((p) => p.href));
+  // 1.21.0: in cloud mode the sections CompassDocs Cloud manages (Domain &
+  // HTTPS, Backups; lib/cloud) are left out, so the rail, its search, the
+  // desk's address link and anything else reading this never offer them.
+  // 1.22.0: Plan & usage, only in a cloud workspace whose licence carries a plan (lib/plan), or a plan
+  // licence for another workspace (design F: the page then says what is wrong).
+  const plan = isCloud()
+    ? await (await import("./plan"))
+        .planResolution()
+        .then((r) => !!(r.state || r.mismatch))
+        .catch(() => false)
+    : false;
+  const shown = (href: string) => !sectionHiddenInMode(href) && (href !== PLAN_SECTION || plan);
   if (legacyAuthzEnforcement()) {
-    return roleAtLeast(user.role, "admin") ? [...SETTINGS_SECTIONS.map((s) => s.href), ...ownPages(() => true)] : [];
+    return roleAtLeast(user.role, "admin") ? [...SETTINGS_SECTIONS.map((s) => s.href), ...ownPages(() => true)].filter(shown) : [];
   }
   const grants = await grantsFor(user.id);
-  return [...SETTINGS_SECTIONS.filter((s) => admits(grants, s.permission)).map((s) => s.href), ...ownPages((p) => admits(grants, p))];
+  return [...SETTINGS_SECTIONS.filter((s) => admits(grants, s.permission)).map((s) => s.href), ...ownPages((p) => admits(grants, p))].filter(shown);
 }
 
 /** The longest identifier the sign-in accepts: an email address's maximum. */

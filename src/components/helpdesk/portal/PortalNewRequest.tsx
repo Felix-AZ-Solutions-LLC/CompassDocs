@@ -8,8 +8,19 @@
 // With the help centre on (1.19.4, C3), articles that might answer it show
 // under the subject (RequestSuggestions), and raising the request tells the
 // help centre's stats the tab's journey ended in a request.
+//
+// 1.23.0 (the front door): the form can start filled in: a type the
+// assistant suggested (shown as one row with **Change**, which opens the
+// picker: the person can always pick another), a subject and a description
+// (from New request's free text, an article's "No, raise a request about
+// this article", or "Raise a request with this answer", whose draft waits
+// in localStorage for 30 minutes, help/draft, so it survives the sign-in
+// link's new tab). A session that ran out on Send keeps the subject and
+// description the same way. From triage, the person's own words are the
+// first field, and the article suggestions under the subject stay away
+// while "This might fix it" shows one.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Field, FormError, Select, TextInput, Textarea } from "@/components/form";
@@ -18,6 +29,8 @@ import { portalFetch } from "./client";
 import { PortalAttachButton, PortalFileChips } from "./PortalFiles";
 import { RequestSuggestions } from "./help/RequestSuggestions";
 import { endJourney, journeyId } from "./help/journey";
+import { saveRequestDraft, signInAgainHref, takeRequestDraft } from "./help/draft";
+import { aboutArticleBody } from "@/lib/helpdesk/help-front-shared";
 
 export interface PortalTypeForForm {
   id: number;
@@ -34,18 +47,57 @@ export function PortalNewRequest({
   askName,
   initialType,
   helpCentre = false,
+  initialSubject = "",
+  initialBody = "",
+  suggested = false,
+  fromAnswer = false,
+  bodyFirst = false,
+  suggestions = true,
+  aboutArticle = null,
 }: {
   types: PortalTypeForForm[];
   askName: boolean;
   initialType: number | null;
   /** The help centre is on: suggest articles from the subject. */
   helpCentre?: boolean;
+  /** 1.23.0: a subject and a description to start from. */
+  initialSubject?: string;
+  initialBody?: string;
+  /** 1.23.0: the assistant chose the type: one row with Change, and "Suggested" by the subject. */
+  suggested?: boolean;
+  /** 1.23.0: start from a waiting draft ("Raise a request with this answer", or a session that ran out). */
+  fromAnswer?: boolean;
+  /** 1.23.0: the person's own words lead the form (from triage). */
+  bodyFirst?: boolean;
+  /** 1.23.0: suggest articles under the subject (off while triage shows "This might fix it"). */
+  suggestions?: boolean;
+  /** 1.23.0: "No" on "Was this helpful?": the description starts with this public article's title and address. */
+  aboutArticle?: { title: string; href: string } | null;
 }) {
   const [typeId, setTypeId] = useState<number | null>(initialType && types.some((t) => t.id === initialType) ? initialType : types.length === 1 ? types[0].id : null);
   const type = useMemo(() => types.find((t) => t.id === typeId) ?? null, [types, typeId]);
   const [answers, setAnswers] = useState<Answers>({});
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
+  const [subject, setSubject] = useState(initialSubject);
+  const [body, setBody] = useState(initialBody);
+  // The type as one row while it is the one suggested (or preselected) and nobody asked to change it.
+  const [picking, setPicking] = useState(!(suggested && typeId !== null));
+  const [subjectSuggested, setSubjectSuggested] = useState(suggested && !!initialSubject);
+
+  // The article it is about, with the address this page is on.
+  useEffect(() => {
+    if (!aboutArticle) return;
+    setBody((cur) => cur || aboutArticleBody(aboutArticle.title, `${window.location.origin}${aboutArticle.href}`));
+  }, [aboutArticle]);
+  // A draft was waiting (the answer, or what was typed before signing in): say so while the type is still to choose.
+  const [drafted, setDrafted] = useState(false);
+  useEffect(() => {
+    if (!fromAnswer) return;
+    const d = takeRequestDraft();
+    if (!d) return;
+    if (d.subject) setSubject((cur) => cur || d.subject);
+    if (d.body) setBody((cur) => cur || d.body);
+    setDrafted(!!(d.subject || d.body));
+  }, [fromAnswer]);
   const [name, setName] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -107,16 +159,45 @@ export function PortalNewRequest({
       return;
     }
     setBusy(false);
-    if (r.status === 401) window.location.assign("/support?next=/support/new");
+    if (r.status === 401) {
+      // Signed out meanwhile: what was written waits for the form after signing in again.
+      saveRequestDraft({ subject, body });
+      window.location.assign(signInAgainHref());
+      return;
+    }
     setFormError(r.error);
   }
 
   const set = (k: string, v: string | boolean) => setAnswers((a) => ({ ...a, [k]: v }));
+  const bodyField = (
+    <div data-field="body">
+      <Field label={bodyFirst ? "What's going on" : needsBody ? "Describe what you need" : "Anything else? (optional)"} error={errors.body}>
+        <Textarea rows={5} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} className="text-base sm:text-sm" />
+      </Field>
+    </div>
+  );
 
   return (
     <form ref={formRef} onSubmit={send} noValidate className="space-y-5">
+      {!picking && type ? (
+        <div data-field="type" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-surface px-3.5 py-3 text-sm" data-testid="request-type-row">
+          <span className="min-w-0">
+            <span className="block text-xs font-medium text-slate-500">Request type{suggested ? " (suggested)" : ""}</span>
+            <span className="block font-semibold text-slate-900">{type.title}</span>
+            {type.eta_label && <span className="block text-xs text-slate-500">Usually {type.eta_label}</span>}
+          </span>
+          <button type="button" className="font-medium text-compass-700 hover:underline" onClick={() => setPicking(true)}>
+            Change<span className="sr-only"> the request type</span>
+          </button>
+        </div>
+      ) : (
       <fieldset data-field="type">
         <legend className="mb-2 text-sm font-semibold text-slate-800">What is it about?</legend>
+        {drafted && !type && (
+          <p className="-mt-1 mb-2 text-sm text-slate-500" role="status" data-testid="draft-kept">
+            Choose what it&apos;s about. We kept what you wrote.
+          </p>
+        )}
         <div className="grid gap-2 sm:grid-cols-2">
           {types.map((t) => {
             const on = t.id === typeId;
@@ -143,6 +224,7 @@ export function PortalNewRequest({
           </p>
         )}
       </fieldset>
+      )}
 
       {type && (
         <div className="space-y-4 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs sm:p-5">
@@ -151,20 +233,25 @@ export function PortalNewRequest({
               <TextInput autoComplete="name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
             </Field>
           )}
-          <Field label="Subject (optional)">
-            <TextInput value={subject} maxLength={300} placeholder={type.title} onChange={(e) => setSubject(e.target.value)} />
+          {bodyFirst && bodyField}
+          <Field label="Subject (optional)" help={subjectSuggested ? "Suggested from what you wrote. Change it if you like." : undefined}>
+            <TextInput
+              value={subject}
+              maxLength={300}
+              placeholder={type.title}
+              onChange={(e) => {
+                setSubject(e.target.value);
+                setSubjectSuggested(false);
+              }}
+            />
           </Field>
-          {helpCentre && <RequestSuggestions text={subject} />}
+          {helpCentre && suggestions && <RequestSuggestions text={subject} />}
           {type.form.map((f) => (
             <div key={f.key} data-field={f.key}>
               <FormFieldInput field={f} value={answers[f.key]} error={errors[f.key]} onChange={(v) => set(f.key, v)} />
             </div>
           ))}
-          <div data-field="body">
-            <Field label={needsBody ? "Describe what you need" : "Anything else? (optional)"} error={errors.body}>
-              <Textarea rows={5} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} className="text-base sm:text-sm" />
-            </Field>
-          </div>
+          {!bodyFirst && bodyField}
           <PortalFileChips files={files} onChange={setFiles} />
           <FormError>{formError}</FormError>
           <div className="flex items-center gap-2 border-t border-slate-100 pt-3">

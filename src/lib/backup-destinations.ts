@@ -2,6 +2,7 @@ import { createReadStream } from "fs";
 import { stat } from "fs/promises";
 import { basename } from "path";
 import { getS3Config, getAzureConfig, type S3Config, type AzureConfig } from "./backup-config";
+import { isGcsEndpoint, s3ClientOptions } from "./backup-s3";
 
 // Optional off-site backup destinations. Configuration is resolved from the
 // admin settings (with environment-variable fallback) in `backup-config.ts`;
@@ -18,25 +19,22 @@ export interface BackupDestination {
   remove(name: string): Promise<void>;
 }
 
-// --- S3 (AWS S3, Cloudflare R2, MinIO, any S3-compatible) --------------------
+// --- S3 (AWS S3, Cloudflare R2, MinIO, Google Cloud Storage, any S3-compatible) --
 
 function s3Key(prefix: string, name: string) {
   return prefix ? `${prefix}/${name}` : name;
 }
 
-function makeS3Destination(cfg: S3Config): BackupDestination {
+/** The S3 destination for a resolved config (exported for tests: test/backup-gcs.test.ts runs it against a stand-in for Cloud Storage). */
+export function makeS3Destination(cfg: S3Config): BackupDestination {
   async function client() {
     const { S3Client } = await import("@aws-sdk/client-s3");
-    return new S3Client({
-      region: cfg.region,
-      endpoint: cfg.endpoint,
-      forcePathStyle: !!cfg.endpoint, // needed by R2/MinIO
-      credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
-    });
+    // 1.24.0: lib/backup-s3 (path-style for a custom endpoint; Cloud Storage's checksum rule).
+    return new S3Client(s3ClientOptions(cfg));
   }
   return {
     key: "s3",
-    label: `S3 (${cfg.bucket})`,
+    label: isGcsEndpoint(cfg.endpoint) ? `Google Cloud Storage (${cfg.bucket})` : `S3 (${cfg.bucket})`,
     async upload(localPath, name) {
       const { PutObjectCommand } = await import("@aws-sdk/client-s3");
       const c = await client();

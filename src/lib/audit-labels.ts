@@ -216,6 +216,13 @@ export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.portal.csat": "Rated a request in the customer portal",
   // Customer portal help centre (1.19.4 C3, lib/helpdesk/help-centre).
   "helpdesk.portal.help_centre_updated": "Changed the customer portal Help Center",
+  // The Help Center's front door (1.23.0, lib/helpdesk/help-front).
+  "helpdesk.portal.contact_updated": "Changed the Help Center's contact details and status line",
+  "helpdesk.portal.ai_updated": "Changed the Help Center's assistant",
+  "helpdesk.portal.notice_created": "Added a Help Center notice",
+  "helpdesk.portal.notice_updated": "Changed a Help Center notice",
+  "helpdesk.portal.notice_ended": "Ended a Help Center notice",
+  "helpdesk.portal.notice_deleted": "Deleted a Help Center notice",
   // "New" badges in the desk settings rail (1.19.2, agent W5, lib/helpdesk/whats-new).
   "helpdesk.whats_new.seen": "Saw what's new in the desk",
   "helpdesk.automation.created": "Created helpdesk rule",
@@ -595,8 +602,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "settings.mail_m365_secret": "Replaced the Microsoft 365 email client secret",
   "settings.mail_m365_auto_setup": "Set up Microsoft 365 email with Microsoft",
   "settings.mail_test": "Sent a test email",
-  "settings.mail_check": "Checked the Microsoft 365 email connection",
+  "settings.mail_check": "Checked the email connection",
   "settings.mail_m365_auto_setup_failed": "Set up Microsoft 365 email with Microsoft (did not finish)",
+  "settings.mail_reply_to": "Changed where replies to the workspace's email go",
   "settings.mail_outbox_retry": "Retried an email from the outbox",
   "settings.mail_outbox_discard": "Discarded an email from the outbox",
   "settings.mail_outbox_discard_all": "Discarded every email waiting in the outbox",
@@ -662,6 +670,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "scim.setup_with_microsoft_failed": "Could not set up SCIM provisioning with Microsoft",
   "license.set": "Installed license",
   "license.removed": "Removed license",
+  // 1.21.3: Check now on Settings → License (cloud mode, the console's license).
+  "license.checked": "Checked for a renewed license",
+  "license.renewed": "Installed a renewed license from CompassDocs Cloud",
   "backup.create": "Created backup",
   "backup.delete": "Deleted backup",
   "backup.restore": "Restored backup",
@@ -669,6 +680,30 @@ export const AUDIT_LABELS: Record<string, string> = {
   "backup.download": "Downloaded backup",
   "audit.export": "Exported audit log",
   "system.update_triggered": "Started system update",
+  // 1.21.4: support access (lib/support), cloud mode.
+  "support.requested": "CompassDocs support asked for access",
+  "support.approved": "Approved CompassDocs support access",
+  "support.denied": "Denied CompassDocs support access",
+  "support.revoked": "Revoked CompassDocs support access",
+  "support.request_expired": "A CompassDocs support request lapsed",
+  "support.signed_in": "CompassDocs support signed in",
+  "support.emergency_access": "CompassDocs support used emergency access",
+  "support.emergency_reviewed": "Reviewed emergency support access",
+  "support.sign_in_refused": "Refused a CompassDocs support sign-in",
+  "support.page_viewed": "CompassDocs support viewed a page",
+  "support.action": "CompassDocs support made a change",
+  "support.session_ended": "CompassDocs support session ended",
+  "support.settings_changed": "Changed support access settings",
+  // 1.21.4: workspace export (lib/workspace-export), cloud mode.
+  "workspace.export_started": "Started a workspace export",
+  "workspace.export_ready": "Workspace export ready",
+  "workspace.export_failed": "Workspace export failed",
+  "workspace.export_downloaded": "Downloaded a workspace export",
+  "workspace.export_deleted": "Deleted a workspace export",
+  // 1.22.0: Plan & usage (lib/plan-usage), cloud mode with a plan.
+  "plan.ai_spending_changed": "Changed monthly AI spending",
+  "plan.billing_contact_changed": "Changed the plan's billing contact",
+  "plan.upgrade_requested": "Asked CompassDocs about an upgrade",
 };
 
 /** "person_updated" → "Person updated"; "ai_key_set" → "Ai key set". */

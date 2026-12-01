@@ -84,7 +84,7 @@ const edition = { present: true, features: ["helpdesk"] as string[] };
   ee.exports = {
     ee: () => edition,
     eePresent: () => true,
-    featureEnabled: async (feature: string) => edition.features.includes(feature), featureEnforced: async (feature: string) => edition.features.includes(feature),
+    featureEnabled: async (feature: string) => edition.features.includes(feature), featureEnforced: async (feature: string) => edition.features.includes(feature), featureEnabledFrom: (feature: string) => edition.features.includes(feature), featureEnforcedFrom: (feature: string) => edition.features.includes(feature),
   };
   require.cache[EE_STUB] = ee;
   const loader = Module as unknown as {
@@ -574,6 +574,11 @@ describe("pure helpers", () => {
       show_recent: true,
       show_spaces: true,
       show_tiles: true,
+      // 1.23.0: the front door's own, empty by default.
+      eyebrow: "",
+      hero_image: "",
+      featured: [],
+      topics: [],
     });
   });
 

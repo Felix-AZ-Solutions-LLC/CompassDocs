@@ -83,7 +83,7 @@ const edition = { present: true, features: ["helpdesk"] as string[] };
     ee: () => edition,
     eePresent: () => true,
     featureEnabled: async (feature: string) => edition.features.includes(feature),
-    featureEnforced: async (feature: string) => edition.features.includes(feature),
+    featureEnforced: async (feature: string) => edition.features.includes(feature), featureEnabledFrom: (feature: string) => edition.features.includes(feature), featureEnforcedFrom: (feature: string) => edition.features.includes(feature),
   };
   require.cache[EE_STUB] = ee;
   const loader = Module as unknown as {
@@ -669,7 +669,8 @@ describe("routes and the home page", () => {
     const p = await home();
     assert.deepEqual(p.popular, [], "the stored switch drives the page");
     assert.deepEqual(p.spaces, []);
-    assert.ok(p.categories.length > 0, "Spaces off: the categories");
+    // 1.23.0 (the front door): the categories are the Topics, with their icons and lines.
+    assert.ok(p.topics.length > 0 || p.categories.length > 0, "Spaces off: the categories, as Topics");
     assert.equal(p.greeting, "Welcome to Acme support");
     await setSetting(hc.HD_HELP_CENTRE_SETTINGS_KEY, JSON.stringify(settings()));
   });

@@ -4,6 +4,13 @@ The canonical patterns for every page and component in the app. When adding
 or touching UI, match these exactly — consistency across pages is a feature.
 If a new need doesn't fit a pattern here, extend this guide in the same PR.
 
+The rules that can be checked mechanically are checked by
+`scripts/check-styleguide.mjs` (each rule names its section; `--list-rules`
+prints them) and by the guard tests in `test/style-*.test.ts`. `npm run check:style` runs both, and it is a
+release step (RELEASING.md). A documented exception goes in the guide and in
+the rule's allow list in the same PR, never in
+`scripts/styleguide-baseline.json`, which only shrinks.
+
 ## Page skeleton
 
 Every top-level page:
@@ -763,6 +770,114 @@ focus):
   above it listing the only changes that save; every other control is
   `disabled` (a toggle that may only be turned off is disabled while
   off), and the one-click setup is hidden.
+- **An area the platform manages** (1.21.0, cloud mode, `lib/cloud`;
+  `components/CloudManaged`). In a CompassDocs Cloud workspace the parts
+  that manage hosting or install software (Domain & HTTPS, the update
+  check, Backups) are the platform's. A whole section leaves the rail, its
+  search and the palette; a page reached by an old link keeps its
+  `SettingsPage` header, without the Docs button (its docs are for
+  self-hosting), over the page-level `EmptyState` (`CloudManagedPage`:
+  lucide `Cloud`, "Managed by CompassDocs Cloud", one sentence on what the
+  platform does and where to ask, and no action, since there is nothing in
+  the workspace to go to; the one exception (1.21.4) is Backups, whose
+  `action` is **Export your workspace** (`PackageOpen`, to Import & export's
+  Workspace export card), the copy the customer can take themselves). A
+  card's worth inside a page (System's Version &
+  updates; the backup rows of its Storage card) is the section tier,
+  `CloudManagedNote`: a `SectionEmpty` whose first words, "Managed by
+  CompassDocs Cloud.", are `font-medium text-slate-700`, in the card that
+  held the controls (Version & updates keeps its title and a `neutral`
+  version chip). Never a disabled form: nothing there is the admin's to
+  change.
+- **Support access** (1.21.4, cloud mode with a support key; Settings →
+  Support access, `components/support/SupportAccessPanel`). Stacked cards
+  in the order an administrator acts: first, one `notice-warn` card per
+  unreviewed emergency access (`rounded-xl border p-4`, `role="note"`, a
+  bold first line with `ShieldAlert` naming who and when, their reason in
+  quotes, a `text-xs` facts line, then **Mark reviewed** (`secondary` `sm`,
+  `Check`) and **See what they did** (`ghost` `sm`, the audit log filtered
+  to support)); then **Requests waiting** (`Inbox`), **Active access**
+  (`ShieldCheck`), **Settings** (`SlidersHorizontal`) and **Past access**
+  (`History`, its header action **Open the audit log**), each with an `id`
+  and `scroll-mt-6` registered as a topic. The three lists are
+  `padding="none"` cards holding a `divide-y` `ul role="list"`; a row is
+  the person (name in `font-semibold`, email in `text-slate-500`), a
+  `text-xs` facts line of `sm` chips (level: **Read-only** `info`,
+  **Administrator** `warn`; **Emergency** `error`; in Past access the state
+  first: **Active** `ok`, **Revoked** `warn`, **Denied**, **Lapsed**,
+  **Ended** `neutral`) and times as `RelativeTime`, the reason as a
+  `text-sm` line, and the row's actions on the right: **Approve**
+  (`primary` `sm`, asks with a plain `confirmDialog` saying what the level
+  allows, for how long, that it is audited and revocable) and **Deny**
+  (`secondary` `sm`, acts at once: the console can ask again), or
+  **Revoke** (`danger` `sm`, `Ban`, behind a `danger` `confirmDialog`).
+  Empty lists are `SectionEmpty` lines saying what would appear. Settings
+  is a `Toggle` and a `Select` with one Save and the saved state beside it,
+  then a two-row `dl` (`text-xs`) saying what each level may do.
+- **A security event the administrators must see** (1.21.4, emergency
+  support access) is one `notice-warn` line with `ShieldAlert` on every
+  settings page (`admin/layout.tsx`, beside the server switches and the
+  license notice), for whoever can open the page that clears it, with a
+  link there ("Review it in Support access"), until one of them acts on
+  it. Never a dismissible strip: it is state, not news.
+- **Workspace export** (1.21.4, cloud mode, Settings → Import & export,
+  `components/WorkspaceExport`) is the "work that runs in the background"
+  card (below) for a file: a `Card` with `PackageOpen`, the export being
+  made as one `role="status"` `aria-live` sentence of its stage ("Adding
+  files: 120 of 400 (1.2 GB of 3.4 GB)…") over a `role="progressbar"`
+  (`h-1.5 max-w-md`; a pulsing third, `motion-reduce:animate-none`, while
+  the database stage has no total), then each export kept in a bordered
+  `divide-y` list: a state chip (**Being made** `accent`, **Ready** `ok`,
+  **Failed** `error`, **Expired** `neutral`), the file name, a `text-xs`
+  facts line (who, when, size, available until, downloads), the SHA-256 in
+  `font-mono text-2xs`, a failure's reason in `ink-warn` with
+  `TriangleAlert`, and **Download** (a `secondary` `sm` link with
+  `download`, never `Button href`: next/link could prefetch it) and
+  **Delete** (`danger` `sm` behind a `danger` `confirmDialog`). The one
+  primary **Export the workspace** sits at the bottom-left with the limits
+  in a `text-xs` line, asks first (the archive is the whole workspace,
+  unencrypted) and is disabled while one is made. The card reads itself
+  again every 3 seconds while one is made and toasts when it is ready or
+  failed.
+- **A setting the platform supplies** (1.21.0: the license key, the
+  Anthropic key, SMTP; cloud mode with the variable set) keeps its card and
+  heading; its input gives way to `SetByPlatform`: an `info` chip with
+  lucide `Cloud`, "Set by the platform", then one `text-xs text-slate-500`
+  sentence (what it does for them, or the non-secret value worth seeing,
+  such as the From address). The secret itself is never shown, and the
+  card's Save and Remove are left out; a choice that stays the workspace's
+  (the AI model, sending by Microsoft 365 instead) stays editable beside it.
+- **A choice the platform makes for the workspace** (1.21.5: email through
+  Azure Communication Services, `COMPASSDOCS_MAIL_TRANSPORT=acs`;
+  `components/MailSettings` `AcsMail`). The card keeps its title, its
+  description and its status chip (**Set up** `ok`, **Not set up**
+  `neutral`); the `Segmented` and every option's form give way to one
+  `SetByPlatform` line ("Email is sent by CompassDocs Cloud from
+  noreply@…", or "…through Azure Communication Services…" on a self-hosted
+  install that opted in), never a disabled picker. What stays the
+  workspace's (where replies go) follows as an ordinary `Field` with a
+  `help` line and its own `secondary` **Save**, enabled only once it
+  changed, in a row with the card's `border-t` rhythm; the test row and the
+  Outbox card below stay, their sentences naming the platform. The API
+  refuses the choice itself with 409 code `cloud_managed`.
+- **A setting the platform supplies and renews** (1.21.3: the license in
+  cloud mode, `components/LicensePanel` `CloudLicense`). The card keeps its
+  heading ("License key") and a `secondary` `sm` **Check now** (`RefreshCw`,
+  `busy` while it runs, `print:hidden`) at the right of the heading row,
+  shown only when the platform is asked for it. Under the heading,
+  `SetByPlatform` with `label` "Managed by CompassDocs Cloud" (the value is
+  the platform's *and* it keeps it current, so the chip says who manages it,
+  not only who set it) and one sentence on what it does and how often. Then
+  a `dl` in the page's `Row` recipe: **Expires** (the date, and "· Nd left"
+  in `text-slate-500`; "Not installed yet" in the value's own ink when there
+  is none, never a muted "No …" line, which is an empty state) and **Last
+  checked** (`RelativeTime`). Under it, the platform's last answer as one
+  `text-xs` `role="status"` sentence: `text-slate-500` when all is well,
+  `ink-warn` when its answer was not used (refused, unreachable), saying
+  that the license in force is kept. Toasts: `ok` "Installed the renewed
+  license." or "The license is up to date."; `error` for anything else, and
+  the server's sentence for a check refused as too soon. No paste box, no
+  Remove.
 - **A choice of how something works, with a configuration per choice**
   (1.20.31, Settings → Notifications → Email: SMTP or Microsoft 365,
   `components/MailSettings`) is one `Card` whose status chip is the
@@ -930,6 +1045,94 @@ focus):
   field is typed in; narrower, it stacks above them in a
   `grid-cols-[minmax(0,1fr)]` track, so no card's content can widen the
   column on a phone.
+
+- **The Connect button** (1.24.0, `components/ConnectButton`): every way of
+  connecting CompassDocs to a vendor is one component, `<ConnectButton
+  vendor strategy manualTarget>`, placed above the fields it fills in,
+  which stay as the way to do it by hand (`manualTarget` is their wrapper's
+  id). Three strategies, one look (a `rounded-lg border-compass-100
+  bg-compass-50/50 p-3` panel, `dark:border-compass-500/40`):
+  **`device_code`** is `MsDeviceSetup` unchanged (Microsoft: §Helpdesk: the
+  Integrations hub, "One-click Microsoft setup"); **`checklist`** is bring
+  your own: an `ol` of steps, each a 24px circle with its number (an
+  emerald `CircleCheck` with an `sr-only` "Done:" once done), the title in
+  `text-sm font-semibold`, a `text-xs` body, the values to paste as mono
+  `code` with a `CopyButton` each, and the vendor's page as an external
+  `link` (`ExternalLink`, `sr-only` "(opens in a new tab)"). **A step is
+  ticked by an automatic check of what is filled in below** (a Google
+  client ID's shape, a domain entered), never by a box the admin ticks;
+  one `role="status"` line under the list counts what is done ("2 of 4
+  steps done…", "Every step is done. Save, then use Test sign-in.").
+  **`redirect`** (later releases: Google through Connect) is an `<a href>`
+  in `buttonClass("primary")`, never `<Button href>` (next/link could
+  prefetch the GET that starts the flow), with one `text-xs` sentence
+  beside it; unavailable, a disabled button in `Tooltip` with the reason
+  as that sentence. The Google OAuth client on Single sign-on and Google's
+  custom SAML app (a closed `<details>`, open once the saved issuer is
+  Google's) are the first checklists.
+- **An identity provider picker** (1.24.0, Single sign-on's OIDC card):
+  a `Segmented` "Identity provider" (Microsoft · Google · Other) at the
+  top of the card, its label a `text-xs font-medium text-slate-500` span
+  beside it. The card's title names the protocol ("OpenID Connect
+  sign-in"), never a vendor. The choice swaps the connect strategy, the
+  fields (Microsoft: tenant, client, secret; Google: client, secret and the
+  Workspace domain, which is the allowed-domains field relabeled; Other:
+  the issuer URL above the client), the domain field's label and help, and
+  the enable toggle's words ("Enable “Sign in with Google”…"). Switching
+  dirties the form; until it is saved, one `text-xs text-slate-500` line
+  beside the picker says what keeps working ("Sign in with Microsoft keeps
+  working until you save."). A value that belongs to another choice (a
+  Google issuer typed under Other) gets a `notice-info` with a `secondary`
+  `sm` **Use Google**, never a silent switch.
+- **A fill-in for a known provider** (1.24.0: **Use Google Cloud Storage**
+  on the S3 destination, **Use Google's SMTP relay** on SMTP): a
+  `secondary` `sm` button above the fields that sets the provider's
+  values (endpoint, region; host, port, encryption) and dirties nothing
+  else; once they match, the button gives way to a `notice-info` with the
+  provider's own steps (where to make the key, which console setting to
+  turn on) and its console as an external `link`, and the fields take the
+  provider's names ("HMAC access key"). Never a provider `Select` that
+  hides the fields.
+- **A test's answer that stays** (1.24.0, `components/TestResult`): a
+  "Send test" to a webhook leaves its answer under the controls it tested,
+  one `role="status"` `text-xs text-slate-600` line: an `sm` chip in words
+  (**Delivered** `ok` with `CircleCheckBig`, **Not delivered** `error` with
+  `CircleX`), then the service's answer as a sentence ("Delivered: Google
+  Chat accepted the test (HTTP 200)."). It stays until the URL changes or
+  the next test, and no toast repeats it. Account → Notifications' Chat
+  webhook (which tests a Google Chat or Slack URL on screen before it is
+  saved, and any other once saved: the server answers 409 `save_first`,
+  shown as the field's error) and each row of
+  Settings → Notifications → Webhooks use it; the desk's API webhooks keep
+  their toast (§Helpdesk: API tokens and webhooks), as their delivery log
+  holds every answer.
+- **Connections** (1.24.0, Settings → Connections, `components/ConnectionsList`,
+  `lib/connections`): every connection to Microsoft and Google on one
+  read-only page. Two groups under a `SectionHeading` (Microsoft 365,
+  `Building2`; Google Workspace, `Cable`), each with one `text-sm
+  text-slate-500` line under the heading that counts them ("3 of 6
+  connected. …") over a `padding="none"` `Card` holding a `divide-y`
+  list. A row: the name in `text-sm font-semibold`, its status chip (`sm`:
+  **Connected** `ok`, **Needs attention** `warn`, **Not connected**
+  `neutral`, each after an `sr-only` comma), an expiry chip for the
+  credential (**Expired 3 Nov 2026** `error` and **Expires in 12 days**
+  `warn` with `TriangleAlert` from 30 days out, **Expires 14 Mar 2028**
+  `ok`, **Expiry not recorded** and **Doesn't expire** `neutral` with
+  `KeyRound`; "not recorded" carries the where-to-find-it sentence as its
+  `data-tt`, focusable, and as a `text-xs` line under `sm`), then `text-xs`
+  lines for the purpose (`text-slate-500`), the facts (tenant, client,
+  counts) and a reason in `ink-warn`. On the right, one `sm` link to the
+  page that manages it: **Renew** (`primary`, `RotateCw`) while the
+  credential is expiring or expired, else **Open** or **Set up**
+  (`secondary`), with an `sr-only` name; and, where the vendor has a page
+  for the credential (Entra's Certificates & secrets), a bordered
+  icon-only `ExternalLink` with `data-tt` "Entra" and an `aria-label`
+  naming the row. A row the viewer can't open is absent (the hub rule).
+  Above the groups, one `notice-warn` (`role="note"`, `TriangleAlert`)
+  lists what expires within 30 days or has expired, most urgent first,
+  each a `link` to its page. A closing `text-xs` line says it is
+  read-only. No connection the viewer may see: the page-level
+  `EmptyState` (`Cable`).
 
 ## Forms
 
@@ -1169,6 +1372,20 @@ mechanical and comes later.
   above it. `requireUser(…, { allowPending })` lets exactly this page (and
   the forced password change) render while its step is owed; every other
   page and API is refused until it is done.
+- **The support sign-in** (`/login/support`, 1.21.4, cloud mode with
+  support access) is a sign-in surface: `AuthShell`, `AuthHeading`
+  ("CompassDocs support sign-in", one sentence saying it is for
+  CompassDocs staff with access the workspace approved, and audited), then
+  (`components/support/SupportSignIn`) what the link's token says about
+  itself in a `dl` panel (`rounded-lg border bg-canvas`: Staff, Access,
+  Reason; display only, the server checks everything), the `FormError`,
+  one `lg` full-width primary **Sign in as CompassDocs support**
+  (`aria-disabled` while busy) and one `text-xs text-slate-500` sentence on
+  what happens to a session already in the browser and when this one ends.
+  The token arrives in the address's fragment and the page removes it from
+  the address bar at once (`history.replaceState`). Nothing happens without
+  the click. Without a token the column is one sentence saying to open the
+  page from the console.
 - **The first-run setup token** (1.20.27): `/setup`'s first field is
   **Setup token**, a monospace `TextInput` whose help says where it is
   (`docker compose logs app`); `/setup?token=…` fills it. A wrong token
@@ -1777,6 +1994,84 @@ like this, and nothing else in the app invents its own way:
   sentence) to remove the address the request came in on. A closing
   `text-xs` line says which address links in email use; links follow the
   live TLS mode, never the form's.
+- **A support session** (1.21.4, `components/support/SupportBanner`):
+  while a CompassDocs staff member works in a customer's workspace, every
+  page says so. A `notice-warn` strip, `role="region"` named "CompassDocs
+  support session": in the app shell it is the first thing in the content
+  column, `sticky top-0` with a `border-b` and the page's gutters; in the
+  desk it is `floating`, fixed above the bottom edge (`shadow-float`,
+  centered and `max-w-3xl` from `sm`) so the desk's top bar keeps working.
+  One sentence (LifeBuoy first): "CompassDocs support session", "(emergency
+  access)" when it is one, the level ("Read-only: nothing here can be
+  changed" / "Administrator"), the staff member's name and "ends in 2 h 05
+  min" as a `time` whose `data-tt` is the exact end (`tabIndex={0}`), then
+  one `secondary` `sm` **End session** (`LogOut`, `print:hidden`). It reads
+  the clock every 30 seconds and goes to the sign-in page at the end. Never
+  shown to the customer's own accounts, and never dismissible.
+- **A page a session may not open** (1.21.4: a support session's own
+  access, account security, exports): the request proxy shows
+  `(app)/support/not-allowed` at the page's own address, a `PageHeader`
+  (`ShieldOff`, "Not available in a support session") over an `EmptyState`
+  saying what support can't open, with **Go to the dashboard**.
+- **Plan notices** (1.22.0, CompassDocs Cloud with a plan;
+  `components/plan/PlanBanner`, mounted by `PlanBannerSlot`). The plan's
+  thresholds, for whoever can open Plan & usage
+  (`workspace.settings_manage`) and nobody else: no banner, no meter, no
+  price anywhere for anyone else, and self-hosted never fetches. Two places:
+  under the greeting on the dashboard and under the "Settings" eyebrow on
+  every settings page (not on Plan & usage itself, whose meters say it).
+  **One banner** for every meter at a threshold this month, a `p` each
+  (bold lead, then the rest; on the dashboard the notice's short form,
+  design B2: "82% of Starter's active users this month. Nothing changes
+  if you go over."), the most severe first; its tone is the
+  highest: **80%** is `notice-info` (a fact, lucide `Info` in
+  `text-compass-600`; `Sparkles` when it is only the AI allowance), **the
+  limit** and **past the buffer** are `notice-warn` (`TriangleAlert`),
+  **never** `notice-error`: nothing has gone wrong. Every sentence says that
+  nothing stops ("Nothing changes if you go over", "Everyone keeps signing
+  in", "Nobody is locked out"); storage says it is billed in 50 GB steps,
+  never a buffer. The last sentence ends with one `link` ("Open Plan &
+  usage"; "Set a spending cap" for the AI allowance used); only the
+  past-the-buffer banner carries buttons, a `primary` `sm` **Upgrade to
+  Shared** (to `/admin/plan#upgrade`, which opens the dialog) and a
+  `secondary` `sm` **Open Plan & usage**. A quiet icon-only `X`
+  (`data-tt` "Dismiss", `aria-label` saying until when) dismisses every
+  threshold in it, **for that admin, until the next threshold or the next
+  month** (`plan_banner_dismissals`); it is news, so it is dismissible,
+  unlike a security notice. `role="note"`, `aria-label` "Plan usage",
+  `print:hidden`. It reads again on every page and after a Plan & usage
+  change (the `compass:plan-changed` event).
+- **A trial** (1.24.0, `cloudPlan.trialEndsAt`; `TrialNotice` in
+  `components/plan/PlanBanner`): in the same slot, for the same admins, on
+  every settings page **including Plan & usage** (nothing else there says
+  when it ends) and on the dashboard. `role="note"`, `aria-label` "Trial",
+  lucide `Hourglass`: `notice-info` (the icon in `text-compass-600`), and
+  `notice-warn` from 3 days before the end. The bold "Trial: 4 days left."
+  ("Trial: 1 day left.", "Trial: ends today."), then on settings pages
+  when it ends, that the workspace stops then unless it is converted, and
+  that AI stops at the plan's allowance during the trial; on the dashboard
+  only when it ends. It ends with one `link`, **Contact us to convert** (a
+  `mailto:` to sales naming the workspace and its id), `print:hidden`.
+  Never dismissible: it is the plan's state, not news. On Plan & usage the
+  plan card's billing chip gives way to the trial's (`accent`, `warn` in
+  the last 3 days) and "Renews" to "Trial ends"; Monthly AI spending opens
+  with a `notice-info` (`Hourglass`) "During the trial, AI stops at the $15
+  allowance." and keeps the choice below it, which applies after the
+  trial. The settings pages' "license expires in N days" notice is not
+  shown while a trial runs.
+- **A license for another workspace** (1.22.0, design F): `notice-error`
+  with `ShieldAlert`, never dismissible, in the same slot: the bold "This
+  workspace's plan license is for a different workspace.", both workspace
+  ids in `font-mono text-xs`, "This is a setup problem on our side, not
+  something you did", what keeps working (the last matching license, named),
+  who to write to and what to quote, then **Open License** (`secondary`
+  `sm`) and **Copy details** (`CopyButton`). On the dashboard it is one line
+  with a "See what to do" link. With no earlier matching license there is
+  no plan to run on: the notice says so once ("…so Plan & usage has no plan
+  to show yet, and nothing is billed until this is fixed."), and Plan &
+  usage's empty state is its own variant (`ShieldAlert`, "Waiting for this
+  workspace's plan license", both workspace ids, **Open License**), never
+  "No CompassDocs Cloud plan".
 - **Prerequisite states** ("SMTP is not set up", "this role is built in")
   are `notice-warn` banners with the action that clears them — never a
   bare amber sentence (it reads as a validation error and fails AA in
@@ -1850,6 +2145,122 @@ agents on the license): `<UsageMeter value max label>` from
   allows no value past it) and `aria-valuetext` with the real count ("7
   of 6, over by 1"). The visible sentence says the same, so color is
   never the only signal.
+
+## Plan meter
+
+A plan limit with a soft buffer (1.22.0, Settings → Plan & usage and
+Desk settings → Agents in a CompassDocs Cloud workspace with a plan):
+`<PlanMeter value limit end marks label valueText>` from
+`components/plan/PlanMeter`, the usage meter's variant. Not for an
+allowance without a buffer (that is `UsageMeter`, above).
+
+- **The bar runs to the buffer's end** (`end`: the limit × 1.2, rounded
+  down, for agents and active users; 120% of the limit for storage and the
+  AI allowance, which have no buffer), so the buffer is the bar's hatched
+  end (`.plan-buffer`: `rgb(var(--slate-300))` stripes on the track, from
+  the limit's tick to the end). `h-2`, `rounded-full`, `bg-slate-100`.
+  Within the limit the fill is `bg-compass-600`; past it `bg-amber-500`
+  (the UsageMeter rule). **No maximum** (a Dedicated plan's agents, by
+  contract: `soft={false}`): no buffer, no hatch, never amber; the
+  accent fill only, the bar is simply how many.
+- **Ticks**: a 2px `bg-slate-600` mark at the limit, and for agents one at
+  the included count too ("3 included", "10 max"), each labeled under the
+  bar in `text-2xs text-slate-500 tabular-nums`, with the start ("0",
+  "$0") at the left. A tick at (or right by) the start takes the start's
+  place, left-aligned ("0 included" alone, never "0" under it). Every
+  label is `aria-hidden`; the meter's own values speak.
+- **State is a chip with words**, in the card's header row, never color
+  alone: `ok` **Within plan** / **Within allowance**, `warn` with a 12px
+  `TriangleAlert` **82% of plan** / **8 of 10 max** / **Over by 21 · in
+  buffer**, `error` **Past the buffer** / **At 12 · Starter's limit, new
+  agents held**, `info` for what is simply billed (**1 extra 50 GB ·
+  $25/mo**, **$2.40 beyond · billed $3.12**), `accent` for paid extras
+  within the maximum (**1 extra · $9.99/mo**; without a price for someone
+  who can't open Plan & usage: **1 extra**), `neutral` for the included
+  agents (**All 3 included in use**), agents by contract (**31 agents · by
+  contract**) and **Paused · cap reached** (`CirclePause`). The agents chip
+  is one component, `components/plan/AgentsChip`, on Plan & usage's Agents
+  card and the desk's Agents page alike.
+- **The meter card** (`MeterCard` in `components/plan/PlanUsage`): a
+  `section` with `aria-labelledby` on its `CardTitle` (16px lucide icon:
+  `Headset`, `UsersRound`, `HardDrive`, `Sparkles`), the chip on the right;
+  the number in `text-3xl font-bold tracking-tight tabular-nums` with "of
+  250 this month" in `text-sm text-slate-500`; the meter; one `text-sm
+  text-slate-600` sentence on what is billed past it and what doesn't
+  count; then a footer row under a hairline: one link to the tab behind the
+  number ("See who counted →") and the trend. Four cards in a `@2xl`
+  two-column grid inside an `@container`.
+- **The trend** (`components/plan/PlanTrend`, a chart, so on the
+  `lucide-only` rule's allow list): six calendar months, one value each
+  (the month's final count; agents the month's highest), drawn to scale
+  from zero, a 2px `stroke-compass-500` line with a 10% wash, the plan's
+  limit as a dashed `stroke-slate-400` hairline with its value at the
+  right, 8px dots with a `ring-surface` ring, **the current month hollow**
+  (the month isn't over), month labels under it, and an `sr-only` table
+  with the numbers. One sentence under the cards says what the dashed line
+  and the hollow point mean.
+- **Accessibility.** `role="meter"`, `aria-label` naming what is counted,
+  `aria-valuemin` 0, `aria-valuemax` the limit, `aria-valuenow` capped at
+  it and `aria-valuetext` with the real count ("271 of 250, over by 21").
+- **The Add agent price step** (Desk settings → Agents, design C). Within
+  the included agents the dialog is unchanged. Past them, a `notice-info`
+  price box under the fields (bold "Adds an extra agent: $9.99/mo,
+  prorated.", then one `text-xs` line with the prorated amount to the
+  renewal) and the submit says the price ("Add to desk · $9.99/mo"), so
+  nobody adds a paid agent by habit; the server answers 409
+  `confirm_price` to an add that didn't confirm it. Past the maximum, in
+  the buffer, a `notice-warn` above it says which agent this is and how
+  many more fit. At the buffer's end, a `notice-warn` (`role="note"`)
+  explains the hold, two plan boxes compare the monthly price, the primary
+  becomes **Upgrade to Shared** and **Add to desk** is `secondary` and
+  `aria-disabled` with `aria-describedby` on the notice (never
+  `disabled`); after a 402 the server's notice carries that id. The
+  person picker stays while held, with a `text-xs` hint: someone already
+  counted as an agent can still be given a role. When the next plan has
+  no maximum (Shared → Dedicated), its box shows its price and "agents by
+  contract", never a sum. The page's meter becomes the plan meter, with
+  "12 agents · 3 included in Starter · $9.99/mo each beyond that · up to
+  10", the agents chip beside it, and no "Buy more agents". **Prices and
+  the upgrade only for whoever can open Plan & usage**: a desk Manager who
+  can't sees the same rules without a price, and past the included agents
+  a `notice-info` (`Info`, `role="note"`) "…Ask an admin to add this
+  person." in place of the price box, with **Add to desk** `aria-disabled`
+  and described by it (the server answers 403 `plan_admin_needed`). Agents
+  by contract have no price step and no hold.
+- **AI in use** (design D). Past the allowance, the AI entry points (the
+  desk's Claude panel above its fixed line, Ask under the answer, the
+  editor's Write menu at its foot) show **one** `text-xs text-slate-500`
+  line with a 14px `Info`, "Beyond this month's allowance: billed at cost
+  +30%.", only to people who can open Plan & usage: no color, no chip, no
+  dismiss. With the cap reached everyone sees the pause in the same place,
+  `text-xs text-slate-600` with `CirclePause`, naming no amount ("AI is
+  paused until 1 Dec: this workspace reached its monthly AI limit."), then
+  "Ask an admin if you need it sooner." or, for admins, a link to Plan &
+  usage. **Said once** where it shows: Ask puts the line in place of the
+  answer, then "Here are the keyword matches instead, which don't use
+  AI." and the matches (the answer's `pausedUntil` says the pause even
+  when the cap was reached after the page loaded). The AI controls stay
+  where they are (nothing jumps), `aria-disabled` with `aria-describedby`
+  on the reason (an `sr-only` sentence beside them) and the pause in
+  their `data-tt`; never a bare `disabled` that hides why. **The Claude
+  panel** (design D3) says it as its state: a `neutral` `sm` chip **Paused
+  until 1 Dec** (`CirclePause`) in the header, and in place of the welcome
+  (or after a chat's turns) a centred block: a 40px `bg-slate-100` circle
+  with `CirclePause`, the bold "AI is paused for the rest of November",
+  "{Workspace} reached its monthly AI limit. Everything else in the desk
+  works as usual. It starts again on 1 December.", then the audience line;
+  Send is `aria-disabled` (Enter sends nothing) and the footer's line gives
+  way to it. `components/plan/AiPlan` (`AiPlanLine`, `AiPausedChip`,
+  `AiPausedPanel`, `useAiPlan`) is the one source; the shell resolves it
+  once per page, and a Plan & usage change refreshes it
+  (`router.refresh()`). AI on an admin's own key is never the plan's: it
+  is never paused or marked "beyond".
+- **The billing contact** (Plan & usage's plan card): the address, with
+  "(from the license)" when it is the license's, or "All admins". Change
+  opens a `Modal` with `RadioCards`: **The license's contact** (only when
+  the license names one), **Every admin**, **Another address** (with its
+  field); the toast says who the emails go to now, from the server's
+  answer.
 
 ## Status chips
 
@@ -4891,6 +5302,211 @@ Components in `components/helpdesk/portal/help`; the settings in
   public article for Popular, Recently updated and its space's top three
   (`row_number()` windows).
 
+## Helpdesk: Help Center front door
+
+The front door (1.23.0, design sheet Direction C) re-skins the Help Center
+home and the pages around it (§Helpdesk: customer portal Help Center still
+holds: one rule decides what is public, and every list below reads
+through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
+(server-safe) and `FrontDoorClient.tsx`; the rules in
+`lib/helpdesk/help-front-shared.ts`; the server in `lib/helpdesk/help-front.ts`.
+
+- **The hero** (`Hero`, `.hc-hero` in `globals.css`) replaces the 1.20.37
+  band on the home: full width (`-mx-4 sm:-mx-6`), the workspace accent as
+  a `compass-600 → compass-700` gradient with faint white contour lines (a
+  CSS data-URI background, never an inline `<svg>` in TSX), white text:
+  the primary button's own pairing, so a custom accent keeps it. Centered
+  in a `max-w-2xl` column: the optional **eyebrow** (`text-xs` uppercase
+  `tracking-wider`, the eyebrow tier), the h1 (the heading, the old
+  greeting) and the search at `h-14`, borderless on the accent. **An image**
+  goes under a **fixed scrim**: literal slate-950 at 58% to 72%
+  (`.hc-hero[data-image]`), the same in light and every dark style, as on
+  the sign-in cover; never a scrim from a theme token (it would lighten in
+  dark mode). The image's address rides in `--hc-hero-image`. On paper the
+  hero paints nothing and its text turns slate. **Focus on the hero is
+  white** (`:root .hc-hero :focus-visible`: the accent-600 outline vanishes
+  on the accent), and the search box's ring sits 2px outside its white field.
+  Below `sm` the hero's placeholder is "Ask or search" (or "Search").
+- **Ask.** While the assistant answers, the search carries a primary `sm`
+  **Ask** (`Sparkles`) inside the box's end (`pr-24`); below `sm` it is
+  icon-only with `aria-label` "Ask" and its `data-tt`. It submits the same
+  GET form. The box's wrapper (and the hero) is `overflow-x: clip` with a
+  4px clip margin: a resting tooltip bubble on a control at the right edge
+  otherwise widens a phone's page (as desk panes found in 1.20.12), and
+  `clip`, unlike `hidden`, makes no scroll container, so the suggestions and
+  the focus ring still show. A submit marks the search **typed here**
+  (`help/ask-flag`, this tab's sessionStorage, a minute): the only way the
+  answer card asks by itself. The assistant (Ask, its card and its Talk to
+  us card) is hidden while there are no public articles.
+- **The status line** (`StatusPill`) sits under the search as a pill on
+  `.hc-hero-pill`: a **dark** tint (slate-950 at 24%) with a white hairline,
+  never a white glass (white at 14% over the accent drops white text to
+  3.7:1). Words always carry the state ("All systems operational", or the
+  status page's own description); a dot and a lucide icon (`CircleCheck`,
+  `TriangleAlert`, `CircleX`, `Wrench`) only repeat them: **never a color
+  alone**. "checked 1 min ago" (`CheckedAgo`, the reader's clock) when read
+  from a status page. A link opens the status page in a new tab with an
+  `sr-only` "(status page, opens in a new tab)".
+- **Notices** (`NoticeBanners`) lead the column: a `rounded-xl` row per
+  live notice, `notice-info` with a `Megaphone` (`text-compass-600`) for an
+  announcement **and for maintenance** (planned news, with a visible
+  "Maintenance · " before the title), and `notice-warn` with
+  `TriangleAlert` **only for an incident**; the title bold, the text under
+  it, **Details** at the end. Each is a `section` named "Kind: title" (the
+  kind also in an `sr-only` prefix). At most three; a topic's pages and
+  articles show the ones linked to that topic. The same icons on Your
+  requests' "Part of:" and in Desk settings → Notices.
+- **The empty-state rules** (`librarySize`, `startHere`, `dedupeLists`,
+  `gridColumns`), so the page is never barren:
+  - **No public articles**: the column narrows to `max-w-3xl`; "No articles
+    yet" is one `text-sm text-slate-500` line with a `BookOpen`, and the
+    request tiles (**only in this state**), Talk to us and the status line
+    carry the page.
+  - **1 to 15**: **Start here** is one list (`ArticleRows`' recipe) of every
+    article with its topic and summary, featured first; no Popular, Recently
+    updated or space cards. Topics show only with two or more.
+  - **16 or more**: Start here is three cards (a topic chip `accent` `sm`,
+    the title, two lines of summary, "N min read" with a `Clock` at the
+    foot), then Topics, and **there the home stops**: Popular, Recently
+    updated and the space cards show only when Start here and Topics don't
+    both show (then the spaces only with two or more: one space alone is
+    already its topics). Search and the topic pages reach the rest.
+  - **Never one card in a three-column grid, nor one alone on a last
+    row**: `cardGridClass(n, max)` gives one column for one card, two for
+    two, then the maximum; `gridColumns` drops a column when that leaves no
+    card alone (4 in threes: 2 + 2), and at the breakpoints it can't choose
+    (two across on a tablet, 7 in threes) the last card spans the row. Use
+    it for every card grid on these pages (Start here, Talk to us, Related,
+    the request tiles).
+  - **No overlap**: Popular and Recently updated drop what Start here shows;
+    when what's left is mostly the same (half the shorter list), one list
+    stays. A space card's top three never repeat a list above it.
+  - **Start here never disappears** while anything is public: the admin's
+    featured articles, then the most opened, then the newest.
+- **Topics** (`TopicGrid`): on the home always **compact one-line
+  tiles**: the lucide icon (`topic-icon.ts`, `TOPIC_ICON_NAMES`; BookOpen
+  by default; never a space's emoji) on a 32px `bg-compass-50
+  text-compass-700` tile and the name `font-semibold`; no description and no
+  count (the topic's own page has both). Up to four across from `lg`. A
+  `nav` named by its heading. **On a phone, rows** in one card (a 32px
+  tile, the name, a `ChevronRight`), as Talk to us and the request tiles
+  (their description waiting for 30rem).
+- **Talk to us** (`TalkToUs`): a card per way in, in this order, each left
+  out when it has nothing: **Ask the assistant** (only while it answers),
+  **Raise a request** ("Or email …", the reply time; **Email us** when
+  nothing can be raised), **Call us** (the number as a `tel:` link, the
+  hours, an `ok` **Open now** or `neutral` **Closed now** chip from the
+  chosen business calendar, "Opens Mon 8:00 AM" under it, the urgent line).
+  `compact` is the article rail's version: rows of a 28px tile, the title
+  and a `text-xs` line. `print:hidden`.
+- **The answer card** (`AnswerCard`, `.hc-answer`: the info edge over a
+  compass-50 to surface wash) sits above the results: a 32px tile with
+  `Sparkles`, "Answer from N Help Center articles" (an `sr-only`
+  "AI-generated"), a `label` **AI** chip; plain paragraphs (React text,
+  never HTML) with numbered citations as `sup` links (`bg-compass-50`, an
+  `sr-only` "Source N: title"); the sources as an `ol`; **Did this answer
+  it?** with secondary `sm` Yes / No (`aria-pressed`, the other disabled
+  once voted, a live "Thanks"); a primary `sm` **Raise a request with this
+  answer** (its draft waits in localStorage for 30 minutes, `help/draft`,
+  so signing in through the emailed link's new tab keeps it; the sign-in's
+  `next` keeps `?from=answer`); the disclaimer in `text-xs`. While it loads: one muted line
+  ("Finding an answer in our articles…", `aria-busy`). **Off, paused,
+  capped, rate-limited or with nothing to cite, it draws nothing**: never a
+  "the assistant is unavailable" box on the visitor's page. **It never asks
+  on a link's word alone**: a `q` that arrives in a URL pre-fills the box
+  and runs plain search, and the card is one `.hc-answer` row, "Get an
+  answer from our articles" with a primary `sm` **Ask the assistant**; only
+  a search submitted on the page (typed here) or that button asks. The
+  answer's text keeps an email address, phone number or bare domain only
+  when that exact text is in an article it cites.
+- **No match** on the results page: the `EmptyState` with the three
+  biggest topics as pills (their icon, name and count) under it, then
+  "Still need help?".
+- **The article page** widens to `max-w-6xl`: the breadcrumb (Help Center /
+  where it sits / topic / the title, the last `aria-current="page"`); from
+  `lg` a three-column grid, `12rem` side nav (the topic's articles, the
+  current one `bg-compass-50 text-compass-700`; only with two or more), the
+  article, a `15rem` sticky rail (DocToc's **rail** placement, then Talk to
+  us `compact`). Below `lg`, DocToc's **card** placement above the body and
+  Talk to us at the end. Under the body: Files, **Was this helpful?**
+  (`ArticleFeedback`: a card, secondary `sm` Yes / No with `aria-pressed`
+  and a live thanks; No offers "Raise a request about this article", which
+  opens New request with the article linked), **Related articles** (cards,
+  `cardGridClass`). Print: the article alone (rails, the TOC, feedback,
+  related, notices and Talk to us are `print:hidden`).
+- **The category page** opens on a `.hc-band` banner (back link, a 48px
+  `bg-surface` tile with the topic's icon, the h1, the line, the count),
+  then the topic's notices, one **Featured** card (`border-compass-200
+  bg-compass-50`, `dark:border-compass-500/40`, `Star`; the admin's first
+  Start here article in the topic, else its most opened; none for a topic of
+  one) and the rest as `ArticleRows`.
+- **New request from free text** (`PortalTriage`): while the assistant's
+  triage is on, the h1 is "Tell us what's going on" with one `Textarea` card,
+  **Continue** (primary, `ArrowRight`) and a "Choose the type yourself" link.
+  The form then opens filled in, the type as **one row** with **Change**
+  (`PortalNewRequest` `suggested`: the person can always pick another), the
+  subject with "Suggested from what you wrote." as its help until edited,
+  and, beside it from `lg`, **This might fix it** (`.hc-answer`, one article
+  card that opens in a new tab; **above the form** on a narrow screen,
+  and while it shows the form's own suggestions under the subject stay
+  away). The person's own words are the form's **first field** ("What's
+  going on"). No type fits, or the assistant is unavailable: "Choose what
+  it's about. We kept what you wrote." over the picker. "Choose the type
+  yourself" keeps the text too, and a session that runs out on Continue or
+  Send keeps it through signing in (`?from=draft`).
+- **Your requests** (`PortalRequestList`): a `Segmented` **Open · N /
+  Solved · N / All · N** and a search ("Subject or #number") above a card
+  per request: the subject, "#N · type · updated …", "Part of: {notice}"
+  (`Megaphone`, or `TriangleAlert` in `ink-warn` for an incident) when a
+  notice is linked, a **three-step timeline** (an `ol` of three bars,
+  `aria-current="step"` on the current one, its name in words beside it:
+  Received (new), In progress (open, a workflow, pending, on hold), Solved;
+  "In progress, waiting on you" while pending) and the status chip. Never
+  the bars alone. A request **joined into another** has no timeline: a
+  `GitMerge` and "Continues in #N" in its place, and it counts under All
+  only, never as Solved.
+- **Desk settings → Customer portal** gains three pages (six in all:
+  Settings, Help Center, Contact & status, Notices, AI answers, Customers).
+  **Help Center** leads with a **Set up your Help Center** card
+  (`ListChecks`) while anything is left: a row per item (an open `Circle`,
+  never a muted `CircleCheck`; the label as a link to **the place that does
+  it**: a space by name to its own settings at `/admin/spaces?edit=<id>`,
+  several as a row of links; folders to Settings → Spaces with how; the
+  reason under it), worded by count ("Describe your request type" when one
+  is offered), each gone once done, and following the spaces on screen as
+  the Start here picker does; then **Hero** (Eyebrow and Heading `Field`s side
+  by side, the image as an 80×48 preview with Upload / Change and Remove,
+  as the logo), **Home page** gains **Start here** (neutral `md` chips
+  numbered in order with a remove `X`, a `warn` chip for one that isn't
+  public, and an "Add an article…" `Select`), each category row gains its
+  icon `Select` (the icon previewed on a 32px tile) and a one-line
+  `TextInput`. **Contact & status**: *Talk to us* (six `Field`s, two
+  columns) and *Status line* (a `Segmented` Off / Manual / From a status
+  page, then the link, the state and the status.json address, and "Showing
+  now:" with the line as the portal reads it). **Nothing typed is erased
+  quietly**: an email, phone or address that can't be kept is a 400 with
+  `fields` (`ApiError.fields`), shown as that `Field`'s `error` until the
+  box changes, and nothing is saved. **Notices**: one card,
+  **New notice** in its header opens the form inline on `bg-slate-50`; rows
+  with the kind's icon, the title, "Kind · window · N topics", a state chip
+  in words (**Showing** `ok`, **Scheduled** `info`, **Ended** `neutral`),
+  Edit, End now / Show again, Delete behind a danger `confirmDialog`. The
+  window's help names the time zone it is read in ("In America/Phoenix
+  time."), a "Show until" already past says so in a `notice-warn` under it,
+  and an open form with changes keeps the leave guard.
+  **AI answers**: *Assistant* (the `Toggle`, a `notice-warn` without an AI
+  provider, the cap (required: a cleared box is an inline error that keeps
+  the saved cap, never a silent $10), the triage `Toggle`, the disclaimer
+  with the default as its placeholder), a `notice-info` with `Lock` on what it can see, and
+  *This month* (spent of the cap as words and a `role="meter"` bar, the cap
+  that applies now: the saved one held within the plan's allowance as it is
+  today, said so when lower; answers, "% yes").
+- **Words**: "Help Center", "Start here", "Topics", "Talk to us", "Ask the
+  assistant", "Raise a request", "Call us", "Open now" / "Closed now", "Was
+  this helpful?", "Did this answer it?", "Tell us what's going on",
+  "Part of:". The disclaimer's default: "Written by AI from public articles
+  only. It can be wrong, so check the linked articles."
+
 ## Helpdesk: drafts from Claude and the Claude connector
 
 1.19.1 (agent V1). The Claude connector's helpdesk tools never send a
@@ -6575,6 +7191,20 @@ addresses 1.20.5 (`lib/helpdesk/send-addresses`).
   closing notice in its place, `notice-ok`, or `notice-warn` (`doneWarn`)
   when the setup finished with something left for the admin to do. A
   refusal is a red line under the button, which can be pressed again.
+  **A sign-in Conditional Access blocked** (1.24.0, `lib/ms-device-errors`:
+  the overlay's `code: "conditional_access"`, or Microsoft's AADSTS530xx
+  words) is not a red line but a `notice-warn` (`role="alert"`,
+  `ShieldAlert`): the bold "Your organization blocks this kind of Microsoft
+  sign-in.", one plain sentence on why (the device code flow, which
+  Microsoft recommends blocking) and that nothing was created, then a
+  `secondary` `sm` **Enter the details by hand** (`PenLine`, shown when the
+  caller passes `manualTarget`; it scrolls to the fields and focuses the
+  first, without smooth scrolling under reduced motion) beside a `text-xs`
+  sentence on the other way (an exclusion for one sign-in), and
+  Microsoft's own words in a closed `<details>` "What Microsoft said". While
+  the code waits, one `text-xs text-slate-500` line under it says the same
+  way out ("If Microsoft says your organization blocked the sign-in
+  (AADSTS53003), cancel and enter the details by hand.").
   Offer it only while it has something to create: Intune's is hidden once
   an app registration of its own is saved, because a second run would
   leave a second app in Entra.

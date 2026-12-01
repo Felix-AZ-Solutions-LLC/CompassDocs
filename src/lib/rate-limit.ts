@@ -91,6 +91,11 @@ export function exportRateLimited(key: string): boolean {
   return limited(`export:${key}`, 30, 60_000);
 }
 
+/** 1.22.0: Plan & usage's upgrade requests (an email to CompassDocs sales): 5 an hour per admin. */
+export function planUpgradeRateLimited(key: string): boolean {
+  return limited(`plan-upgrade:${key}`, 5, 60 * 60_000);
+}
+
 /** Public REST API (/api/v1): 120 requests per minute per token user. */
 export function apiV1RateLimited(key: string): boolean {
   return limited(`v1:${key}`, 120, 60_000);
@@ -144,4 +149,20 @@ export function mcpRateLimited(key: string, calls = 1): number {
   let wait = 0;
   for (let i = 0; i < Math.max(1, calls); i++) wait = Math.max(wait, limitedFor(`mcp:${key}`, 120, 60_000));
   return wait;
+}
+
+/**
+ * The support endpoints (1.21.4, lib/support): the console's requests and
+ * status checks and the sign-in page's token, 30 a minute per address.
+ * Each is signed and checked anyway; this keeps a client that isn't the
+ * console from making the workspace verify signatures in a loop (every
+ * refused sign-in is also an audit row).
+ */
+export function supportEndpointRateLimited(ip: string): number {
+  return limitedFor(`support:${ip}`, 30, 60_000);
+}
+
+/** 1.24.0: Account → Notifications' "Send test" to a personal chat webhook: 6 a minute per person. */
+export function webhookTestRateLimited(key: string): boolean {
+  return limited(`webhook-test:${key}`, 6, 60_000);
 }

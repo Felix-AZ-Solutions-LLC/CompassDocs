@@ -6,10 +6,13 @@
 import { useState } from "react";
 import { chipClass } from "@/components/Chip";
 import { buttonClass } from "@/components/Button";
-import { controlClass } from "@/components/form";
+import { Field, TextInput } from "@/components/form";
+import { Button } from "@/components/Button";
 import Link from "next/link";
-import { BellOff, BellRing, UsersRound } from "lucide-react";
+import { BellOff, BellRing, Send, UsersRound } from "lucide-react";
 import { toast } from "./Toasts";
+import { TestResult, type TestOutcome } from "./TestResult";
+import { webhookService } from "@/lib/personal-webhook";
 
 type Sub = {
   space_id: number;
@@ -40,21 +43,6 @@ export function NotificationsPanel({
   const [digest, setDigest] = useState(initialDigest);
   const [subs, setSubs] = useState<Sub[]>(initialSubs);
   const [busy, setBusy] = useState(false);
-  const [webhook, setWebhook] = useState(initialWebhook);
-  const [webhookSaved, setWebhookSaved] = useState<null | "ok" | string>(null);
-
-  async function saveWebhook() {
-    setBusy(true);
-    setWebhookSaved(null);
-    const res = await fetch("/api/account/notifications", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ notify_webhook_url: webhook.trim() }),
-    });
-    setBusy(false);
-    if (res.ok) setWebhookSaved("ok");
-    else setWebhookSaved((await res.json().catch(() => null))?.error || "Couldn't save.");
-  }
 
   async function toggleMaster(on: boolean) {
     setBusy(true);
@@ -153,38 +141,7 @@ export function NotificationsPanel({
       </div>
       )}
 
-      <div id="chat-webhook" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
-        <h3 className="mb-1 text-sm font-semibold text-slate-900">Chat webhook</h3>
-        <p className="mb-2 text-sm text-slate-500">
-          Paste a Slack or Teams incoming-webhook URL and your notifications are also posted
-          there — handy for a personal DM channel. Leave empty to turn off.
-        </p>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            type="url"
-            value={webhook}
-            onChange={(e) => {
-              setWebhook(e.target.value);
-              setWebhookSaved(null);
-            }}
-            placeholder="https://hooks.slack.com/services/…"
-            className={controlClass(false, "min-w-0 flex-1 py-1.5")}
-          />
-          <button
-            onClick={saveWebhook}
-            disabled={busy}
-            className={buttonClass("primary")}
-          >
-            Save
-          </button>
-        </div>
-        {webhookSaved === "ok" && (
-          <p className="mt-1.5 text-xs text-emerald-600">Saved.</p>
-        )}
-        {webhookSaved && webhookSaved !== "ok" && (
-          <p className="mt-1.5 text-xs text-red-600">{webhookSaved}</p>
-        )}
-      </div>
+      <ChatWebhookCard initial={initialWebhook} />
 
       <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h3 className="mb-2 text-sm font-semibold text-slate-900">Subscribed spaces</h3>
@@ -237,6 +194,94 @@ export function NotificationsPanel({
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Your own chat webhook (1.24.0: Google Chat beside Slack and Teams, and a
+ * Send test that tries the URL on screen before it is saved). Save toasts;
+ * the test's answer stays as one status line under the field.
+ */
+function ChatWebhookCard({ initial }: { initial: string }) {
+  const [url, setUrl] = useState(initial);
+  const [saved, setSaved] = useState(initial);
+  const [busy, setBusy] = useState<"" | "save" | "test">("");
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<TestOutcome | null>(null);
+  const dirty = url.trim() !== saved.trim();
+
+  async function save() {
+    setBusy("save");
+    setError("");
+    const res = await fetch("/api/account/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notify_webhook_url: url.trim() }),
+    });
+    setBusy("");
+    if (!res.ok) {
+      setError((await res.json().catch(() => null))?.error || "Couldn't save the webhook.");
+      return;
+    }
+    setSaved(url.trim());
+    toast("ok", url.trim() ? `Your notifications now go to ${webhookService(url.trim())} too.` : "Chat webhook turned off.");
+  }
+
+  async function test() {
+    setBusy("test");
+    setError("");
+    setResult(null);
+    const res = await fetch("/api/account/notifications/webhook-test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: url.trim() }),
+    });
+    setBusy("");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data?.error || "Couldn't send the test.");
+      return;
+    }
+    setResult({ ok: Boolean(data.ok), message: String(data.message ?? "") });
+  }
+
+  return (
+    <div id="chat-webhook" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <h3 className="mb-1 text-sm font-semibold text-slate-900">Chat webhook</h3>
+      <p className="mb-3 text-sm text-slate-500">
+        Paste a Google Chat, Slack or Teams incoming-webhook URL and your notifications are also posted there, handy for a space of your own.
+        Leave it empty to turn this off.
+      </p>
+      <Field
+        label="Webhook URL"
+        error={error || undefined}
+        help="Google Chat: in a space, open Apps & integrations, then Webhooks, and add one. Its URL starts with https://chat.googleapis.com/v1/spaces/."
+      >
+        <TextInput
+          type="url"
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setResult(null);
+            setError("");
+          }}
+          placeholder="https://chat.googleapis.com/v1/spaces/…"
+          spellCheck={false}
+          autoComplete="off"
+          data-testid="chat-webhook-url"
+        />
+      </Field>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button onClick={() => void save()} busy={busy === "save"} disabled={!!busy || !dirty}>
+          Save
+        </Button>
+        <Button variant="secondary" icon={<Send />} onClick={() => void test()} busy={busy === "test"} disabled={!!busy || !url.trim()}>
+          Send test
+        </Button>
+        {dirty && <span className="text-xs ink-warn">Unsaved changes</span>}
+      </div>
+      <TestResult result={result} className="mt-3" />
     </div>
   );
 }

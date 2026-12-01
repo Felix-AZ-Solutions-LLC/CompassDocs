@@ -274,8 +274,10 @@ export const PORTAL_BLOCKER_TEXT: Record<PortalBlocker, string> = {
 export function cleanNextPath(raw: unknown): string {
   if (typeof raw !== "string") return "";
   const v = raw.trim();
-  // 1.20.37: the one query a path may carry is New request's chosen type (a tile on the Help Center's home).
-  if (!/^\/support(\/[A-Za-z0-9/_-]*)?$/.test(v) && !/^\/support\/new\?type=[1-9]\d{0,9}$/.test(v)) return "";
+  // 1.20.37: the one query a path may carry is New request's chosen type (a tile on the Help Center's home);
+  // 1.23.0: or the article it is about ("No" on "Was this helpful?"), or a draft waiting in the browser
+  // ("Raise a request with this answer", or a session that ran out: ?from=answer / ?from=draft).
+  if (!/^\/support(\/[A-Za-z0-9/_-]*)?$/.test(v) && !/^\/support\/new\?(?:(?:type|about)=[1-9]\d{0,9}|from=(?:answer|draft))$/.test(v)) return "";
   if (v.includes("//") || v.startsWith(`${PORTAL_API}`)) return "";
   return v.slice(0, 200);
 }

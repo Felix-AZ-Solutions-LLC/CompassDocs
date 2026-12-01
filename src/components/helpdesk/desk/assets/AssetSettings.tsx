@@ -521,6 +521,7 @@ function IntuneCard({ view, snipeConnected, onView }: { view: HdAssetSettingsVie
         {(!own || setupDone) && (
           <MsDeviceSetup
             key={setupRun}
+            manualTarget="intune-fields"
             startUrl="/api/ee/intune/setup/start"
             pollUrl="/api/ee/intune/setup/poll"
             refreshUrl={URL_}
@@ -548,7 +549,7 @@ function IntuneCard({ view, snipeConnected, onView }: { view: HdAssetSettingsVie
             }}
           />
         )}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div id="intune-fields" className="grid scroll-mt-6 grid-cols-1 gap-4 md:grid-cols-2">
           <Field label="Tenant" help="The tenant ID, or a domain such as contoso.onmicrosoft.com.">
             <TextInput value={tenant} onChange={(e) => setTenant(e.target.value)} placeholder="contoso.onmicrosoft.com" autoComplete="off" spellCheck={false} autoCapitalize="none" />
           </Field>

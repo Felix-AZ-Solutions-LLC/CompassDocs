@@ -2,9 +2,76 @@
 // backups from within the app (no external cron needed). The check is cheap and
 // advisory-lock guarded, so it's safe to run on an interval and with multiple
 // instances.
+//
+// 1.21.0: cloud mode (lib/cloud) is checked first and refuses to start
+// without its encryption key; in JSON logging mode every console line
+// becomes a JSON object (lib/log); and every scheduler and background job
+// goes through lib/shutdown (every / after / runJob), so SIGTERM stops new
+// work, waits for what runs and then closes the database pool (start.cjs).
+//
+// 1.21.1: OpenTelemetry traces and metrics start first, before anything loads
+// the Postgres driver, and only when APPLICATIONINSIGHTS_CONNECTION_STRING or
+// OTEL_EXPORTER_OTLP_ENDPOINT is set (lib/telemetry-config); without one,
+// nothing of it is loaded.
 export async function register() {
   // Only in the Node.js server runtime — not during build or on the edge.
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+
+  const { installJsonConsole, logEvent } = await import("./lib/log");
+  installJsonConsole();
+
+  // 1.21.3: DATABASE_AUTH (lib/db-auth), in both modes: a setting that can't work
+  // (entra with a password, without SSL, or without a role in DATABASE_URL)
+  // exits here, saying which. Unset, nothing is said and nothing changes.
+  if (!(await (await import("./lib/db-auth")).checkDatabaseAuthStartup(logEvent))) return;
+
+  // Never fatal: a malformed setting or an SDK that fails to start is one warning, and the app runs without it.
+  await (await import("./lib/telemetry-config")).startTelemetryIfConfigured(logEvent);
+
+  const { isCloud } = await import("./lib/cloud");
+  // Cloud mode without its encryption key (or database) exits here, saying why.
+  if (isCloud()) await (await import("./lib/shutdown")).checkCloudStartup(logEvent);
+  // Self-hosted: an encryption key in the environment that differs from the
+  // key file exits here too, saying which to keep (lib/secretbox).
+  else
+    await (await import("./lib/secretbox")).checkSelfHostedKey(logEvent, undefined, async () => {
+      // One sealed value says which key this install has been using (no
+      // settings table yet: nothing is sealed).
+      const { pool } = await import("./lib/db");
+      const t = await pool().query<{ t: string | null }>("SELECT to_regclass('settings')::text AS t");
+      if (!t.rows[0]?.t) return null;
+      const r = await pool().query<{ value: string }>("SELECT value FROM settings WHERE value LIKE 'enc:v1:%' LIMIT 1");
+      return r.rows[0]?.value ?? null;
+    });
+
+  // 1.21.2: the blob file store (lib/file-store), when it is chosen: a missing or invalid
+  // setting exits here, saying which; an unreachable container is one error line and
+  // /readyz stays not ready until it answers. Nothing for the uploads folder.
+  await (await import("./lib/file-store")).checkFileStoreStartup(logEvent);
+
+  // 1.21.5: email through Azure Communication Services (COMPASSDOCS_MAIL_TRANSPORT=acs,
+  // lib/mail-acs-config), in both modes: a setting that can't work exits here, saying
+  // which (in cloud mode, a connection string to a real resource is one). Unset, nothing.
+  if (!(await (await import("./lib/mail-acs-config")).checkMailTransportStartup(logEvent))) return;
+
+  const { every, after, runJob, jobError, onDrain, onClose, exposeLifecycle } = await import("./lib/shutdown");
+  exposeLifecycle();
+  // The desk's live streams end first (they would otherwise hold the server
+  // open until the deadline); the pool closes last, once nothing uses it.
+  onDrain("helpdesk-live", async () => {
+    const { stopLive } = await import("./lib/helpdesk/live");
+    await stopLive();
+  });
+  onClose("database-pool", async () => {
+    const { closePool } = await import("./lib/db");
+    await closePool();
+  });
+
+  // The origin for links sent from the background: the custom domain (as
+  // before), or in cloud mode the platform's COMPASSDOCS_BASE_URL.
+  const backgroundOrigin = async (): Promise<string> => {
+    return ((await (await import("./lib/workspace-origin")).domainOrigin()) ?? "").replace(/\/+$/, "");
+  };
 
   const CHECK_INTERVAL_MS = 60 * 60 * 1000; // hourly
 
@@ -20,11 +87,14 @@ export async function register() {
   })();
 
   const tick = async () => {
-    try {
-      const { runScheduledBackupIfDue } = await import("./lib/backup");
-      await runScheduledBackupIfDue();
-    } catch (e) {
-      console.error("[backup] scheduler error:", e);
+    // Local backups are CompassDocs Cloud's in cloud mode (lib/cloud).
+    if (!isCloud()) {
+      try {
+        const { runScheduledBackupIfDue } = await import("./lib/backup");
+        await runScheduledBackupIfDue();
+      } catch (e) {
+        jobError("[backup] scheduler error:", e);
+      }
     }
     // Content review reminders: emails approvers when a review comes due.
     // The claim is a single atomic UPDATE, so concurrent instances are safe.
@@ -32,14 +102,14 @@ export async function register() {
       const { remindDueReviews } = await import("./lib/reviews");
       await remindDueReviews();
     } catch (e) {
-      console.error("[reviews] scheduler error:", e);
+      jobError("[reviews] scheduler error:", e);
     }
     // Weekly digest emails (Monday morning; claimed once per ISO week).
     try {
       const { maybeSendWeeklyDigests } = await import("./lib/digest");
       await maybeSendWeeklyDigests();
     } catch (e) {
-      console.error("[digest] scheduler error:", e);
+      jobError("[digest] scheduler error:", e);
     }
     // Hourly and daily notification digests (1.19.0, lib/notify-policy):
     // queued emails, one summary per person; rows are claimed with SKIP
@@ -48,14 +118,14 @@ export async function register() {
       const { sendNotificationDigests } = await import("./lib/notify-policy");
       await sendNotificationDigests();
     } catch (e) {
-      console.error("[notify-digest] scheduler error:", e);
+      jobError("[notify-digest] scheduler error:", e);
     }
     // Training due/overdue reminders (entitlement-gated inside; atomic claim).
     try {
       const { trainingHourly } = await import("./lib/training");
       await trainingHourly();
     } catch (e) {
-      console.error("[training] scheduler error:", e);
+      jobError("[training] scheduler error:", e);
     }
     // Read confirmations (Enterprise, policy_ack; gated inside): the
     // audience reconcile, expired exemptions, due and overdue reminders,
@@ -66,7 +136,7 @@ export async function register() {
       const { complianceHourly } = await import("./lib/compliance");
       await complianceHourly();
     } catch (e) {
-      console.error("[compliance] scheduler error:", e);
+      jobError("[compliance] scheduler error:", e);
     }
     // The neutral weekly and monthly work (1.14.0): the team digest for
     // group leads, the monthly compliance evidence, the weekly compliance
@@ -77,7 +147,7 @@ export async function register() {
       const { runPeriodic } = await import("./lib/periodic");
       await runPeriodic();
     } catch (e) {
-      console.error("[periodic] scheduler error:", e);
+      jobError("[periodic] scheduler error:", e);
     }
     // Scheduled directory syncs (Enterprise): each provider on its own
     // schedule, one instance at a time, with an emailed report.
@@ -85,14 +155,14 @@ export async function register() {
       const { runScheduledDirectorySyncs } = await import("./lib/directory-schedule");
       await runScheduledDirectorySyncs();
     } catch (e) {
-      console.error("[directory] scheduler error:", e);
+      jobError("[directory] scheduler error:", e);
     }
     // Export presets that email themselves (weekly / monthly), one instance.
     try {
       const { runScheduledDirectoryExports } = await import("./lib/directory-export-schedule");
       await runScheduledDirectoryExports();
     } catch (e) {
-      console.error("[directory] export scheduler error:", e);
+      jobError("[directory] export scheduler error:", e);
     }
     // Housekeeping: purge expired sessions / OAuth codes so they don't
     // accumulate forever. Plain deletes — safe to run from every instance.
@@ -100,13 +170,13 @@ export async function register() {
       const { runDbMaintenance } = await import("./lib/db");
       await runDbMaintenance();
     } catch (e) {
-      console.error("[maintenance] scheduler error:", e);
+      jobError("[maintenance] scheduler error:", e);
     }
   };
 
   // First check shortly after boot, then hourly.
-  setTimeout(tick, 60_000);
-  setInterval(tick, CHECK_INTERVAL_MS);
+  after(60_000, () => runJob("hourly", tick));
+  every(CHECK_INTERVAL_MS, () => runJob("hourly", tick));
 
   // Scheduled newsletters: check every minute. The claim is a single atomic
   // UPDATE, so overlapping instances can't double-send.
@@ -115,20 +185,20 @@ export async function register() {
       const { sendDueNewsletters } = await import("./lib/newsletter-scheduler");
       await sendDueNewsletters();
     } catch (e) {
-      console.error("[newsletter] scheduler error:", e);
+      jobError("[newsletter] scheduler error:", e);
     }
     // 1.20.31: newsletters going out through Microsoft 365, about 25 a minute
     // (lib/newsletter-delivery; one claimed job at a time, so every instance may run this).
     // 1.20.32: its sends are spread over the minute on the mailbox's shared budget, so the
     // batch is not waited on here (the job's claim keeps a second batch from starting).
-    void (async () => {
+    void runJob("newsletter-delivery", async () => {
       try {
         const { newsletterDeliveryTick } = await import("./lib/newsletter-delivery");
         await newsletterDeliveryTick();
       } catch (e) {
-        console.error("[newsletter] delivery error:", e);
+        jobError("[newsletter] delivery error:", e);
       }
-    })();
+    });
     // 1.20.32: the outbox of the workspace's email through Microsoft 365 (lib/mail-outbox):
     // rows a dead instance left half-sent are taken back, uncertain ones settled where the
     // mailbox can be read, and the worker started. Each enqueue starts it too; the claim
@@ -137,24 +207,22 @@ export async function register() {
       const { outboxTick } = await import("./lib/mail-outbox");
       await outboxTick();
     } catch (e) {
-      console.error("[mail-outbox] tick error:", e);
+      jobError("[mail-outbox] tick error:", e);
     }
     // Scheduled document publishes / auto-unpublishes (atomic claims too).
     try {
       const { runDueDocSchedules } = await import("./lib/doc-schedule");
       await runDueDocSchedules();
     } catch (e) {
-      console.error("[doc-schedule] scheduler error:", e);
+      jobError("[doc-schedule] scheduler error:", e);
     }
     // SaaS status polling: the per-service claim limits real work to one poll
     // per service per POLL_INTERVAL, so a minutely call here is cheap.
     try {
       const { refreshDueStatuses } = await import("./lib/status");
-      const { getSetting } = await import("./lib/db");
-      const domain = (await getSetting("custom_domain"))?.trim();
-      await refreshDueStatuses(domain ? `https://${domain}` : "");
+      await refreshDueStatuses(await backgroundOrigin());
     } catch (e) {
-      console.error("[status] scheduler error:", e);
+      jobError("[status] scheduler error:", e);
     }
     // Helpdesk (Enterprise, helpdesk; gated inside): SLA breaches and
     // warnings, workflow waits and approval reminders, upload cleanup. Each
@@ -163,7 +231,7 @@ export async function register() {
       const { runHelpdeskSweeps } = await import("./lib/periodic");
       await runHelpdeskSweeps();
     } catch (e) {
-      console.error("[helpdesk] sweep error:", e);
+      jobError("[helpdesk] sweep error:", e);
     }
     // Read-confirmation notices (Enterprise, policy_ack): drain the outbox.
     // The claim is one UPDATE with FOR UPDATE SKIP LOCKED, so every instance
@@ -175,12 +243,10 @@ export async function register() {
       const { featureEnabled } = await import("./lib/ee");
       if (await featureEnabled("policy_ack")) {
         const { deliverAckNotices } = await import("./lib/compliance");
-        const { getSetting } = await import("./lib/db");
-        const domain = (await getSetting("custom_domain"))?.trim();
-        await deliverAckNotices({ origin: domain ? `https://${domain}` : "" });
+        await deliverAckNotices({ origin: await backgroundOrigin() });
       }
     } catch (e) {
-      console.error("[ack] notice outbox error:", e);
+      jobError("[ack] notice outbox error:", e);
     }
   };
   // A custom domain waiting for its DNS (1.20.29, lib/domain-flow): checked
@@ -193,21 +259,63 @@ export async function register() {
       const r = await recheckPendingDomain();
       if (r.status === "applied") console.log(`[domain] ${r.check?.domain} passed its check and is live`);
     } catch (e) {
-      console.error("[domain] re-check error:", e);
+      jobError("[domain] re-check error:", e);
     }
   };
-  setInterval(domainTick, 60_000);
-  setTimeout(newsletterTick, 30_000);
-  setInterval(newsletterTick, 60_000);
+  after(30_000, () => runJob("minutely", newsletterTick));
+  every(60_000, () => runJob("minutely", newsletterTick));
+
+  // 1.21.3: the license from the CompassDocs console (cloud mode with
+  // COMPASSDOCS_LICENSE_URL, lib/license-pull): shortly after start, then about
+  // every 6 hours; a console that can't be reached keeps the license in force.
+  if (isCloud()) (await import("./lib/license-pull")).startLicensePull();
+
+  // 1.22.0: the CompassDocs Cloud plan's daily count (lib/plan-usage): cloud
+  // mode only, and each run does nothing without a plan in the licence. Counts
+  // today every 6 hours and yesterday's final count after midnight UTC, checks
+  // the thresholds, and reports to the console (lib/plan-report).
+  if (isCloud()) (await import("./lib/plan-usage")).startPlanUsage();
+
+  // 1.21.4: support access (lib/support) and workspace exports
+  // (lib/workspace-export), cloud mode only. Each minute: support requests
+  // nobody decided lapse and sessions past their end end (in the audit log);
+  // exports past their time are removed and one a restart cut short fails.
+  // A drain stops an export being made (it is marked failed, its pieces removed).
+  if (isCloud()) {
+    onDrain("workspace-export", async () => {
+      await (await import("./lib/workspace-export")).abortWorkspaceExports();
+    });
+    const cloudTick = async () => {
+      try {
+        await (await import("./lib/support")).sweepSupport();
+      } catch (e) {
+        jobError("[support] sweep error:", e);
+      }
+      try {
+        await (await import("./lib/workspace-export")).sweepWorkspaceExports();
+      } catch (e) {
+        jobError("[workspace-export] sweep error:", e);
+      }
+    };
+    after(20_000, () => runJob("cloud-minutely", cloudTick));
+    every(60_000, () => runJob("cloud-minutely", cloudTick));
+  }
+
+  // The domain and the reverse proxy are CompassDocs Cloud's in cloud mode
+  // (lib/cloud): no domain re-checks, nothing pushed to a proxy.
+  if (isCloud()) return;
+  every(60_000, () => runJob("domain", domainTick));
 
   // Re-apply the saved domain/TLS config to the reverse proxy so the database
   // stays the source of truth across restarts. No-op if no proxy is attached.
-  setTimeout(async () => {
-    try {
-      const { applyProxyConfigOnBoot } = await import("./lib/caddy");
-      await applyProxyConfigOnBoot();
-    } catch (e) {
-      console.error("[proxy] boot apply error:", e);
-    }
-  }, 15_000);
+  after(15_000, () =>
+    runJob("proxy", async () => {
+      try {
+        const { applyProxyConfigOnBoot } = await import("./lib/caddy");
+        await applyProxyConfigOnBoot();
+      } catch (e) {
+        jobError("[proxy] boot apply error:", e);
+      }
+    })
+  );
 }

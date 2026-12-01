@@ -2,7 +2,9 @@
 // 1.14.0 (H3) the read-confirmation programme's channel notices
 // (lib/compliance-webhooks builds those), to chat platforms. Formats: Webex
 // incoming webhooks, Microsoft Teams (Workflows / Adaptive Cards), Slack
-// incoming webhooks, and a generic JSON envelope for anything else.
+// incoming webhooks, Google Chat incoming webhooks (1.24.0), and a generic
+// JSON envelope for anything else (with a `text` line since 1.24.0, so a
+// chat tool that reads only `text` shows the message).
 // Deliveries are fire-and-forget with a short timeout — a slow or dead
 // endpoint never blocks a save — and per-hook delivery status is recorded
 // for the admin UI. Server-only.
@@ -37,7 +39,7 @@ export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
  */
 const WORKSPACE_EVENTS: ReadonlySet<WebhookEvent> = new Set<WebhookEvent>(["policy.weekly_summary"]);
 
-export const WEBHOOK_FORMATS = ["webex", "teams", "slack", "generic", "email"] as const;
+export const WEBHOOK_FORMATS = ["webex", "teams", "slack", "google_chat", "generic", "email"] as const;
 export type WebhookFormat = (typeof WEBHOOK_FORMATS)[number];
 
 /**
@@ -183,6 +185,25 @@ function describe(event: WebhookEvent, info: WebhookInfo): string {
   }
 }
 
+/**
+ * Google Chat's text formatting (1.24.0): *bold* with single asterisks,
+ * and links as <url|label>. A `<`, `>` or `&` in the message itself is
+ * escaped as Chat asks, so a title can't open a link of its own.
+ */
+export function googleChatText(event: WebhookEvent, info: WebhookInfo): string {
+  const label = EVENT_LABEL[event];
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const body = esc(describe(event, info)).replace(/\*\*/g, "*");
+  const link = info.url && /^https?:\/\//.test(info.url) ? `\n\n<${info.url.replace(/[|<> ]/g, encodeURIComponent)}|Open in CompassDocs>` : "";
+  return `${label.emoji} *CompassDocs — ${esc(label.title)}*\n\n${body}${link}`;
+}
+
+/** The message as one plain line block: what a chat tool that reads only `text` shows (the generic envelope, 1.24.0). */
+export function plainText(event: WebhookEvent, info: WebhookInfo): string {
+  const label = EVENT_LABEL[event];
+  return `CompassDocs — ${label.title}: ${describe(event, info).replace(/\*\*/g, "")}${info.url ? `\n${info.url}` : ""}`;
+}
+
 /** Render the platform-specific request body for one delivery. */
 export function buildPayload(format: string, event: WebhookEvent, info: WebhookInfo): unknown {
   const label = EVENT_LABEL[event];
@@ -193,6 +214,9 @@ export function buildPayload(format: string, event: WebhookEvent, info: WebhookI
       return { markdown: md };
     case "slack":
       return { text: md.replace(/\*\*/g, "*") };
+    case "google_chat":
+      // A Google Chat incoming webhook takes { text } in Chat's own formatting.
+      return { text: googleChatText(event, info) };
     case "teams": {
       // Adaptive Card via a Teams Workflows incoming webhook.
       const body: unknown[] = [
@@ -225,10 +249,13 @@ export function buildPayload(format: string, event: WebhookEvent, info: WebhookI
     default:
       // Generic JSON envelope for custom receivers. A policy event (H3)
       // carries its `policy` (and the weekly summary its `summary`) as the
-      // emitter built it; the six older events' envelopes are unchanged.
+      // emitter built it; the six older events' envelopes are unchanged but
+      // for `text` (1.24.0), which is added beside the fields, never instead.
       return {
         source: "compassdocs",
         event,
+        // 1.24.0: the message in words, for receivers (chat tools among them) that read only `text`.
+        text: plainText(event, info),
         title: info.title,
         kind: info.kind ?? null,
         actor: info.actor,

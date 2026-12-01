@@ -10,6 +10,13 @@ import { ADMIN, api, login } from "./helpers";
 // Desk settings → Customer portal → Help Center disappears; the words are
 // US English ("Help Center").
 //
+// 1.23.0 (the front door): the band is the hero (the heading on the accent;
+// the logo stays in the header), and this spec's three public articles are
+// a small library, so the home is one Start here list (Popular, Recently
+// updated and the one space's card give way: help-front-shared's
+// empty-state rules); the space keeps its page, and the request tiles show
+// only while there are no articles.
+//
 // The portal and Help Center settings are workspace keys: written under
 // advisory lock 728661 (shared with the portal's unit tests and specs) and
 // restored afterwards. Every document, space, team, request type and view
@@ -122,35 +129,28 @@ test.describe("portal Help Center home (licensed)", () => {
     await cust.goto("/support");
     await expect(cust).toHaveTitle(/Help Center/);
 
-    // The header band: the portal's own logo (or its initials), its name, the greeting, the big search.
+    // The hero: the heading (the greeting) and the big search; the portal's own logo is the header's.
     const band = cust.locator('[data-help-section="band"]');
     await expect(band.getByRole("heading", { level: 1, name: `Hi there, how can we help ${W}?` })).toBeVisible();
-    await expect(band.getByTestId("hc-band-name")).toHaveText(`Acme Support ${W}`);
-    // The custom logo still shows, in the header and in the band, from the one source.
     const logoSrc = await cust.locator("header img").getAttribute("src");
     expect(logoSrc).toMatch(/^\/support\/api\/logo\?v=/);
-    await expect(band.getByTestId("portal-logo")).toHaveAttribute("src", logoSrc!);
     expect((await cust.request.get(logoSrc!)).status()).toBe(200);
     await expect(cust.getByRole("navigation", { name: "Portal" }).getByRole("link", { name: "Help Center" })).toBeVisible();
 
-    // Popular: opened articles only, never the draft (however often opened).
-    const popular = cust.locator('[data-help-section="popular"]');
-    await expect(popular.getByRole("heading", { name: "Popular articles" })).toBeVisible();
-    await expect(popular.getByRole("link", { name: new RegExp(`Connecting to the VPN ${W}`) })).toBeVisible();
-    await expect(popular.getByText(`Secret draft ${W}`)).toHaveCount(0);
+    // A small library: one Start here list, the most opened first, never the draft (however often opened).
+    const start = cust.locator('[data-help-section="start"]');
+    await expect(start).toHaveAttribute("data-mode", "list");
+    await expect(start.getByRole("link").first()).toContainText(`Connecting to the VPN ${W}`);
+    await expect(start.getByRole("link", { name: new RegExp(`What changed in 4.2 ${W}`) })).toBeVisible();
+    await expect(start.getByText(`Secret draft ${W}`)).toHaveCount(0);
+    await expect(cust.locator('[data-help-section="popular"]')).toHaveCount(0);
+    await expect(cust.locator('[data-help-section="spaces"]')).toHaveCount(0);
 
-    // Recently updated: newest first, never the draft.
-    const recent = cust.locator('[data-help-section="recent"]');
-    await expect(recent.getByRole("link").first()).toContainText(`What changed in 4.2 ${W}`);
-    await expect(recent.getByText(`Secret draft ${W}`)).toHaveCount(0);
-
-    // A card per space: description, true count, top articles and See all.
-    const card = cust.locator(`[data-help-space="${ids.space}"]`);
-    await expect(card).toContainText("How to use the product, step by step.");
-    await expect(card).toContainText("3 articles");
-    await expect(card.getByRole("link", { name: new RegExp(`Connecting to the VPN ${W}`) })).toBeVisible();
-    await card.getByRole("link", { name: /See all/ }).click();
+    // The space keeps its page: description, true count, articles.
+    await cust.goto(`/support/spaces/${ids.space}`);
     await expect(cust.getByRole("heading", { level: 1, name: `Customer guides ${W}` })).toBeVisible({ timeout: 60_000 });
+    await expect(cust.getByText("How to use the product, step by step.")).toBeVisible();
+    await expect(cust.getByText("3 articles")).toBeVisible();
     await expect(cust.getByText(`Secret draft ${W}`)).toHaveCount(0);
 
     // Suggestions by keyboard: arrows move the active option, Enter opens it, Escape closes.
@@ -177,11 +177,12 @@ test.describe("portal Help Center home (licensed)", () => {
     await box.press("Enter");
     await expect(cust).toHaveURL(/\/support\/search\?q=/, { timeout: 60_000 });
 
-    // A tile opens its form (signed out: sign in first, then straight back to the chosen form).
+    // With articles to read, the request tiles give way (1.23.0: they show only while the library is empty;
+    // Talk to us → Raise a request opens New request). A chosen type still survives signing in.
     await cust.goto("/support");
-    const tiles = cust.locator('[data-help-section="tiles"]');
-    await expect(tiles.getByRole("heading", { name: "What do you need?" })).toBeVisible();
-    await tiles.getByRole("link", { name: new RegExp(`Reset a password ${W}`) }).click();
+    await expect(cust.locator('[data-help-section="tiles"]')).toHaveCount(0);
+    await expect(cust.locator('[data-help-section="talk"]').getByRole("link", { name: /New request|Raise a request/ }).filter({ visible: true }).first()).toHaveAttribute("href", "/support/new");
+    await cust.goto(`/support/new?type=${ids.typeB}`);
     await expect(cust).toHaveURL(new RegExp(`next=${encodeURIComponent(`/support/new?type=${ids.typeB}`).replace(/[?]/g, "\\?")}`), { timeout: 60_000 });
 
     // A phone: nothing scrolls sideways.
@@ -190,21 +191,21 @@ test.describe("portal Help Center home (licensed)", () => {
     await expect(band.getByRole("heading", { level: 1 })).toBeVisible();
     expect(await cust.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-    // The admin switches Popular off and sets the greeting back: Popular is gone, the rest stays.
+    // The admin switches the request tiles off and sets the heading back: the tiles are gone, the rest stays.
     await page.goto("/desk/settings/portal/help-centre");
     const home = page.locator("#help-center-home");
     await expect(home.getByRole("heading", { name: "Home page" })).toBeVisible({ timeout: 60_000 });
-    await home.getByRole("switch", { name: "Popular articles" }).or(home.getByRole("checkbox", { name: "Popular articles" })).click();
-    await home.getByLabel("Greeting").fill("");
+    await home.getByRole("switch", { name: "Request tiles" }).or(home.getByRole("checkbox", { name: "Request tiles" })).click();
+    await page.locator("#help-center-hero").getByLabel("Heading").fill("");
     await page.getByRole("button", { name: "Save Help Center" }).click();
     await expect(page.getByText("Help Center saved.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await cust.setViewportSize({ width: 1280, height: 900 });
     await cust.goto("/support");
-    await expect(cust.locator('[data-help-section="popular"]')).toHaveCount(0);
-    await expect(cust.locator('[data-help-section="recent"]')).toBeVisible();
+    await expect(cust.locator('[data-help-section="tiles"]')).toHaveCount(0);
+    await expect(cust.locator('[data-help-section="start"]')).toBeVisible();
     await expect(band.getByRole("heading", { level: 1, name: "How can we help?" })).toBeVisible();
     const audit = await db.query("SELECT details FROM audit_log WHERE action = 'helpdesk.portal.help_centre_updated' ORDER BY id DESC LIMIT 1");
-    expect(audit.rows[0].details.show_popular).toBe(false);
+    expect(audit.rows[0].details.show_tiles).toBe(false);
     await ctx.close();
     // The uploaded logo goes again (the settings are restored after all).
     await page.request.delete("/api/helpdesk/admin/portal/logo", { headers: { origin: new URL(page.url()).origin } });

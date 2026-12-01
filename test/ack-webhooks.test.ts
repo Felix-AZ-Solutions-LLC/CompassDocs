@@ -391,7 +391,9 @@ describe("lib/webhooks: the five policy events and their sentences", () => {
     assert.deepEqual(generic.policy, base().policy);
     assert.ok(!("summary" in generic));
     const old = buildPayload("generic", "document.published", { title: "Handbook", actor: "Ana", spaceName: "HR" }) as Record<string, unknown>;
-    assert.deepEqual(Object.keys(old).sort(), ["actor", "at", "event", "kind", "note", "source", "title", "url"]);
+    // 1.24.0: `text` is added beside the older fields (never instead of them).
+    assert.deepEqual(Object.keys(old).sort(), ["actor", "at", "event", "kind", "note", "source", "text", "title", "url"]);
+    assert.equal(old.text, "CompassDocs — Document published: Ana published “Handbook” in HR.");
     const slack = buildPayload("slack", "policy.escalated", base({ people: 7, days: 7 })) as { text: string };
     assert.ok(slack.text.includes("7 people are more than a week overdue on *“Acceptable Use Policy”*."), slack.text);
     const teams = buildPayload("teams", "policy.retired", base({ superseded_by: null })) as { attachments: { content: { body: { text: string }[] } }[] };

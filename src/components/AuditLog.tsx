@@ -6,7 +6,7 @@ import { buttonClass } from "@/components/Button";
 import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
 import { busyClass } from "@/components/Spinner";
 import { Pager } from "@/components/Pager";
-import { controlClass, SectionEmpty } from "@/components/form";
+import { controlClass, SectionEmpty, SELECT_EXTRA } from "@/components/form";
 import { toast } from "@/components/Toasts";
 import { actionLabel, humanise } from "@/lib/audit-labels";
 import { useFormatDate } from "./SettingsProvider";
@@ -30,6 +30,8 @@ interface Initial {
   total: number;
   categories: string[];
   limit: number;
+  /** 1.21.4: the category the page opened on (`?category=support`, Support access's link); "" for all. */
+  category?: string;
 }
 
 // Action labels live in lib/audit-labels (shared with the export); the
@@ -67,7 +69,7 @@ export function AuditLog({
   const [rows, setRows] = useState<AuditRow[]>(initial.rows);
   const [total, setTotal] = useState(initial.total);
   const [page, setPage] = useState(0);
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState(initial.category ?? "");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [loading, setLoading] = useState(false);
@@ -146,7 +148,7 @@ export function AuditLog({
               setCategory(e.target.value);
               load(0, e.target.value);
             }}
-            className={controlClass(false, "w-auto")}
+            className={`${controlClass(false, "w-auto")} ${SELECT_EXTRA}`}
           >
             <option value="">All categories</option>
             {initial.categories.map((c) => (

@@ -7,6 +7,7 @@
 import type { LucideIcon } from "lucide-react";
 import type { PermissionKey } from "./permissions";
 import {
+  Cable,
   BellRing,
   BookUser,
   Building2,
@@ -41,6 +42,9 @@ import {
   SquareArrowOutUpRight,
   Users,
   UsersRound,
+  LifeBuoy,
+  Gauge,
+  HardDrive,
 } from "lucide-react";
 
 /** A routed page inside a section (/admin/directory/fields). */
@@ -126,6 +130,16 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
           { href: "/admin/domain#cookies", label: "Session cookie security", keywords: "secure cookie https http login loop" },
         ] },
       { href: "/admin/license", label: "License", icon: KeyRound, description: "Enterprise license and entitlements.", keywords: "enterprise entitlements sso scim policy audit export training", permission: "workspace.settings_read", docs: "https://docs.compassdocs.io/admin/license/" },
+      // 1.22.0: only in a CompassDocs Cloud workspace whose licence carries a plan (lib/plan; lib/cloud sectionHiddenInMode, lib/auth reachableSettingsSections).
+      { href: "/admin/plan", label: "Plan & usage", icon: Gauge, description: "Your CompassDocs Cloud plan, what this workspace used this month, and what's billed beyond it.", keywords: "plan billing usage limits agents active users storage ai allowance spending cap upgrade starter shared dedicated meters", permission: "workspace.settings_manage", pages: [
+          { href: "/admin/plan", label: "Overview", icon: Gauge, keywords: "plan meters renewal" },
+          { href: "/admin/plan/people", label: "Active users", icon: UsersRound, keywords: "active users who counted sign-ins requesters csv" },
+          { href: "/admin/plan/storage", label: "Storage", icon: HardDrive, keywords: "storage attachments documents trash helpdesk gb" },
+          { href: "/admin/plan/ai", label: "AI", icon: Sparkles, keywords: "ai allowance spending cap pause cost feature" },
+        ], topics: [
+          { href: "/admin/plan/ai#ai-spending", label: "Monthly AI spending", keywords: "cap stop allowance keep ai on pause" },
+          { href: "/admin/plan#billing-contact", label: "Billing contact", keywords: "billing contact warning emails" },
+        ] },
     ],
   },
   {
@@ -156,12 +170,23 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
           { href: "/admin/security#sessions", label: "Session lifetime", keywords: "absolute maximum days sign in again" },
           { href: "/admin/security#credentials", label: "API tokens and app connections", keywords: "tokens personal access connector oauth claude revoke expiry" },
         ] },
-      { href: "/admin/sso", label: "Single sign-on", icon: Fingerprint, description: "OIDC and SAML sign-in, plus SCIM provisioning.", keywords: "oidc entra azure microsoft login saml identity scim provisioning", permission: "identity.sso_read", docs: "https://docs.compassdocs.io/admin/sso/", topics: [
-          { href: "/admin/sso#oidc", label: "Microsoft Entra ID (OIDC)", keywords: "entra azure oidc tenant client secret" },
-          { href: "/admin/sso#saml", label: "SAML 2.0", keywords: "saml idp metadata certificate okta" },
+      { href: "/admin/sso", label: "Single sign-on", icon: Fingerprint, description: "OIDC and SAML sign-in, plus SCIM provisioning.", keywords: "oidc entra azure microsoft google workspace login saml identity scim provisioning", permission: "identity.sso_read", docs: "https://docs.compassdocs.io/admin/sso/", topics: [
+          { href: "/admin/sso#oidc", label: "OpenID Connect sign-in", keywords: "entra azure microsoft google workspace okta oidc tenant client secret hd vendor provider" },
+          { href: "/admin/sso#saml", label: "SAML 2.0", keywords: "saml idp metadata certificate okta google workspace custom saml app" },
           { href: "/admin/sso#scim", label: "SCIM provisioning", keywords: "scim provisioning token entra users groups" },
           { href: "/admin/sso#duo", label: "Duo sign-in check", keywords: "duo mfa 2fa two-factor multi-factor push universal prompt bypass break-glass desk" },
           { href: "/admin/sso#break-glass", label: "SSO only and break-glass accounts", keywords: "sso only password break-glass emergency remove local passwords" },
+        ] },
+      // 1.21.4: only in a CompassDocs Cloud workspace with support access configured (lib/cloud sectionHiddenInMode).
+      { href: "/admin/connections", label: "Connections", icon: Cable, description: "Every connection to Microsoft and Google, and when each one's secret expires.", keywords: "connections microsoft 365 entra azure google workspace apps secret expiry expires renew certificate client secret app registration intune teams bot gmail smtp cloud storage chat webhooks", permission: "workspace.settings_manage", topics: [
+          { href: "/admin/connections#microsoft", label: "Microsoft 365 apps", keywords: "entra app registration client secret expiry renew sso directory intune teams mailboxes" },
+          { href: "/admin/connections#google", label: "Google Workspace connections", keywords: "google oauth client saml certificate service account chat webhooks smtp relay cloud storage" },
+        ] },
+      { href: "/admin/support-access", label: "Support access", icon: LifeBuoy, description: "Let CompassDocs support in for a limited time, only when you approve, with every step in the audit log.", keywords: "compassdocs support staff help access grant request approve deny revoke emergency session audit troubleshoot", permission: "user.update_role", topics: [
+          { href: "/admin/support-access#waiting", label: "Requests waiting", keywords: "approve deny pending request" },
+          { href: "/admin/support-access#active", label: "Active access", keywords: "revoke end session now" },
+          { href: "/admin/support-access#settings", label: "Support access settings", keywords: "allow requests emergency access off read-only administrator" },
+          { href: "/admin/support-access#history", label: "Past access", keywords: "history sessions pages viewed changes" },
         ] },
       { href: "/admin/directory", label: "Directory", icon: BookUser, description: "People sync from Microsoft 365, attributes, and profiles.", keywords: "people microsoft 365 sync attributes profiles photos", permission: "directory.sync_manage", docs: "https://docs.compassdocs.io/guides/directory/", pages: [
           { href: "/admin/directory", label: "People", icon: Users, keywords: "people entries import csv" },

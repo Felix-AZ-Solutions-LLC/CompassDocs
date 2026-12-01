@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Settings } from "lucide-react";
+import { Settings, ShieldAlert } from "lucide-react";
 import { requireUser, reachableSettingsSections } from "@/lib/auth";
 import { SettingsNav } from "@/components/SettingsNav";
 import { SettingsJumpHighlight } from "@/components/SettingsJumpHighlight";
@@ -7,10 +7,12 @@ import { PageContainer } from "@/components/PageWidth";
 import { RAIL_GROUP_TEXT } from "@/components/RailLink";
 import { getAllSettings } from "@/lib/db";
 import { duoSwitchedOn } from "@/lib/duo-policy";
-import { licenseState } from "@/lib/license";
+import { licenseGraceDays, licenseState } from "@/lib/license";
 import { licenceDaysLeft } from "@/lib/license-enforcement";
 import { eePresent } from "@/lib/ee";
 import { ssoOnlyDisabledByEnv } from "@/lib/sign-in-security-shared";
+import { SUPPORT_SECTION } from "@/lib/cloud";
+import { PlanBannerSlot } from "@/components/plan/PlanBannerSlot";
 
 /** Days before expiry the settings pages start saying so (1.20.27, security review M4). */
 const LICENCE_WARN_DAYS = 30;
@@ -38,8 +40,17 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (eePresent() && reachable.includes("/admin/license")) {
     const state = await licenseState();
     const days = licenceDaysLeft(state);
-    if (days !== null && days <= LICENCE_WARN_DAYS && "license" in state) licenceNote = { days, expires: state.license.expires };
+    // 1.24.0: a CompassDocs Cloud trial's licence ends with the trial, so
+    // while it runs the plan's banner says "Trial: N days left" instead.
+    const trialRunning = "license" in state && days !== null && days >= 0 && licenseGraceDays(state.license) === 0;
+    if (days !== null && days <= LICENCE_WARN_DAYS && "license" in state && !trialRunning) licenceNote = { days, expires: state.license.expires };
   }
+
+  // 1.21.4: CompassDocs support used emergency access (lib/support): said on
+  // every settings page, to whoever can open Support access, until one of
+  // them marks it reviewed.
+  const emergencies =
+    reachable.includes(SUPPORT_SECTION) && !user.support ? await (await import("@/lib/support")).unreviewedEmergencies() : 0;
 
   return (
     <PageContainer>
@@ -61,6 +72,17 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           with a password can sign in with it. Remove it and restart to enforce SSO only again.
         </div>
       )}
+      {emergencies > 0 && (
+        <div className="notice-warn mb-4 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm" role="note" data-testid="support-emergency-note">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <p>
+            CompassDocs support used emergency access {emergencies === 1 ? "once" : `${emergencies} times`} without waiting for approval.{" "}
+            <a href="/admin/support-access" className="link font-medium">
+              Review it in Support access
+            </a>
+          </p>
+        </div>
+      )}
       {licenceNote && (
         <div className={`${licenceNote.days < 0 ? "notice-error" : "notice-warn"} mb-4 rounded-lg border px-3 py-2 text-sm`}>
           {licenceNote.days > 0
@@ -76,6 +98,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           </a>
         </div>
       )}
+      {/* 1.22.0: the CompassDocs Cloud plan's warnings and a licence for the wrong workspace (design B1, F), admins only. */}
+      <PlanBannerSlot user={user} place="settings" />
       <div className="flex flex-col gap-6 sm:flex-row sm:gap-8">
         {/* Sticky and self-scrolling: the 20-entry rail stays put while a long
             page (Workspace, Notifications, Backups) scrolls, and fits a

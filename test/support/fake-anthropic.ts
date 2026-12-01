@@ -98,8 +98,41 @@ function allPrompt(body: any): string {
   return JSON.stringify(body?.messages ?? []);
 }
 
+/**
+ * 1.23.0: the Help Center assistant (lib/helpdesk/help-front). An answer
+ * cites the first two articles it was given by number; triage picks the
+ * first request type whose title shares a word with the request (else the
+ * first) and a subject from the request's first words. Stub data only: the
+ * e2e rig and screenshots use it.
+ */
+export const portalScenario: Responder = (body) => {
+  const system = typeof body?.system === "string" ? body.system : JSON.stringify(body?.system ?? "");
+  const { text } = lastUserText(body);
+  if (/You sort requests/.test(system)) {
+    const types = [...text.matchAll(/^(\d+)\. ([^:\n]+)/gm)].map((m) => ({ n: Number(m[1]), title: m[2].toLowerCase() }));
+    const req = (/<request>\n([\s\S]*?)\n<\/request>/.exec(text)?.[1] ?? "").trim();
+    const words = new Set((req.toLowerCase().match(/[a-z]{4,}/g) ?? []));
+    const hit = types.find((t) => (t.title.match(/[a-z]{4,}/g) ?? []).some((w) => words.has(w))) ?? types[0];
+    const subject = req.split(/[.!?\n]/)[0].slice(0, 70);
+    return { content: [{ type: "text", text: JSON.stringify({ type: hit?.n ?? 0, subject }) }] };
+  }
+  const titles = [...text.matchAll(/<article number="(\d+)" title="([^"]*)">/g)].map((m) => m[2]);
+  if (!titles.length) return { content: [{ type: "text", text: "NO_ANSWER" }] };
+  const two = titles.length > 1;
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Start with “${titles[0]}”, which walks through the steps in order.[1]${two ? ` Then check “${titles[1]}” for what to do once it's done.[2]` : ""} If something still doesn't work, raise a request and we'll take a look.`,
+      },
+    ],
+  };
+};
+
 /** The c1 scenario: what the desk's quick prompts get from "Claude". */
-export const deskScenario: Responder = (body) => {
+export const deskScenario: Responder = (body, n) => {
+  // 1.23.0: the Help Center assistant's prompts get its own scenario.
+  if (/public Help Center|You sort requests/.test(typeof body?.system === "string" ? body.system : JSON.stringify(body?.system ?? ""))) return portalScenario(body, n);
   const tools: string[] = (body?.tools ?? []).map((t: any) => t.name);
   const { text, toolResults } = lastUserText(body);
   const prompt = allPrompt(body);

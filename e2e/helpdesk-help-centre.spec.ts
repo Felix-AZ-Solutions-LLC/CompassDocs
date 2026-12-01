@@ -116,9 +116,11 @@ test.describe("portal Help Center (licensed)", () => {
     await expect(cust.getByRole("heading", { level: 1, name: "How can we help?" })).toBeVisible();
     await expect(cust.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
     await expect(cust.getByRole("navigation", { name: "Portal" }).getByRole("link", { name: "Your requests" })).toBeVisible();
-    // 1.20.37: the home shows a card per space (Spaces is on by default); its count is the true one.
-    const card = cust.locator(`[data-help-space="${ids.space}"]`);
-    await expect(card).toContainText("2 articles");
+    // 1.23.0: two public articles are a small library: one Start here list (no near-empty space card), never the draft.
+    const start = cust.locator('[data-help-section="start"]');
+    await expect(start).toContainText(`Exporting reports to CSV ${W}`);
+    await expect(start.getByText(`Exporting secrets draft ${W}`)).toHaveCount(0);
+    await expect(cust.locator(`[data-help-space="${ids.space}"]`)).toHaveCount(0);
     await expect(cust.getByRole("link", { name: "New request" })).toBeVisible();
 
     // Suggestions as you type: the published article, never the draft.

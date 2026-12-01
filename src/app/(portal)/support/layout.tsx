@@ -12,6 +12,7 @@
 import type { Metadata } from "next";
 import { currentPortalContact, getPortalSettings, portalBrand, portalOpen } from "@/lib/helpdesk/portal";
 import { helpCentreOpen } from "@/lib/helpdesk/help-centre";
+import { getFrontDoor } from "@/lib/helpdesk/help-front";
 import { PortalHeader } from "@/components/helpdesk/portal/PortalHeader";
 import { WorkspaceDarkStyle } from "@/components/WorkspaceDarkStyle";
 
@@ -42,11 +43,14 @@ export default async function PortalLayout({ children }: { children: React.React
   const contact = open ? await currentPortalContact(settings) : null;
   // The help centre (1.19.4, C3) adds "Help centre · Your requests" to the header.
   const helpCentre = open ? await helpCentreOpen({ portal: settings }).catch(() => false) : false;
+  // 1.23.0: the status page, when the Help Center's status line links one.
+  const front = helpCentre ? await getFrontDoor().catch(() => null) : null;
+  const statusUrl = front && front.status.mode !== "off" ? front.status.page_url : "";
   return (
     <div className="min-h-screen bg-canvas text-slate-700">
       {/* 1.20.35: the portal and its help centre wear the workspace's default dark style. */}
       <WorkspaceDarkStyle />
-      {brand && <PortalHeader name={brand.name} logoUrl={brand.logo_url} email={contact?.email ?? null} helpCentre={helpCentre} />}
+      {brand && <PortalHeader name={brand.name} logoUrl={brand.logo_url} email={contact?.email ?? null} helpCentre={helpCentre} statusUrl={statusUrl} />}
       <main id="main" className="px-4 pb-16 sm:px-6">
         {children}
       </main>
