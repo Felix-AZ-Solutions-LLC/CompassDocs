@@ -132,7 +132,7 @@ export function MailStateLine({ ticketNumber, messageId, state }: { ticketNumber
   const iconTone = st === "failed" ? "text-red-600" : st === "uncertain" || st === "held" ? "ink-warn" : "text-slate-400";
 
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-9 print:hidden" data-testid="message-mail-state" data-state={st}>
+    <div className={`mt-1.5 flex gap-x-3 gap-y-1 pl-9 print:hidden ${st === "sent" ? "items-start" : "flex-wrap items-center"}`} data-testid="message-mail-state" data-state={st}>
       <p className="flex min-w-0 items-start gap-1.5 text-xs text-slate-500 [overflow-wrap:anywhere]" role={st === "failed" || st === "uncertain" ? "alert" : undefined}>
         <Icon className={`mt-px h-3.5 w-3.5 shrink-0 ${iconTone}`} aria-hidden />
         {line}
@@ -142,10 +142,11 @@ export function MailStateLine({ ticketNumber, messageId, state }: { ticketNumber
           Send again
         </Button>
       )}
+      {/* On a sent line the quiet icon sits beside the words, never wrapped under them. */}
       {state.can_resend && st === "sent" && (
         <button
           type="button"
-          className={iconButtonClass("quiet", "sm", "-my-1")}
+          className={iconButtonClass("quiet", "sm", "-my-1 shrink-0")}
           disabled={busy}
           onClick={() => void sendAgain()}
           data-tt="Send again"
