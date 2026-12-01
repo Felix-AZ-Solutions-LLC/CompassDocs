@@ -1,38 +1,66 @@
 "use client";
 
-// 1.20.32: where an agent's reply's email stands, when it is not simply sent
-// (STYLEGUIDE §Helpdesk: the desk, "A reply's email that didn't go out").
-// Through Microsoft 365 a reply is accepted into the workspace's outbox
-// (lib/mail-outbox) and sent moments later; if that copy then fails, may not
-// have gone out (Microsoft didn't answer), was discarded by an admin, or is
-// still waiting after two minutes, the message says so in one small line
-// under its meta, with Send again where the body is still kept. Send again on
-// an uncertain one asks first: it may arrive twice.
+// 1.20.32: where an agent's reply's email stands (STYLEGUIDE §Helpdesk: the
+// desk, "A reply's email"). A reply is accepted at once and its email sent
+// moments later from the outbox (lib/mail-outbox). 1.25.0: every email goes
+// through the outbox, so every agent reply has this line, whatever it went
+// through:
+//
+//   sending    in the outbox, under two minutes                (Clock)
+//   queued     still waiting after two minutes, and why        (Clock)
+//   held       the desk's Microsoft 365 refused every reply    (CirclePause, ink-warn)
+//   sent       to whom, through what, when                     (MailCheck)
+//   failed     why                                             (TriangleAlert, red)
+//   uncertain  Microsoft didn't answer: it may have gone       (CircleHelp, ink-warn)
+//   discarded  an administrator discarded it                   (Ban)
+//
+// Send again: on a failed or uncertain copy a secondary button (an uncertain
+// one asks first: it may arrive twice); on a sent one a quiet icon button
+// that always asks first (it arrives twice). Agents only; never printed.
 
 import { useState } from "react";
-import { Ban, Clock, RotateCw, TriangleAlert, CircleHelp } from "lucide-react";
-import { Button } from "@/components/Button";
+import { Ban, CircleHelp, CirclePause, Clock, MailCheck, RotateCw, TriangleAlert } from "lucide-react";
+import { Button, iconButtonClass } from "@/components/Button";
 import { confirmDialog } from "@/components/Dialog";
+import { RelativeTime } from "@/components/RelativeTime";
 import { toast } from "@/components/Toasts";
 import type { MessageMailState } from "@/lib/mail-outbox-shared";
+
+/** How the email went, in words: "by SMTP", "through Microsoft 365", "through Microsoft 365 as the help mailbox". */
+function via(s: MessageMailState): string {
+  if (s.route === "desk" || s.transport === "graph") return "through Microsoft 365 as the help mailbox";
+  if (s.transport === "m365") return "through Microsoft 365";
+  if (s.transport === "acs") return "through Azure Communication Services";
+  if (s.transport === "smtp") return "by SMTP";
+  return "";
+}
 
 export function MailStateLine({ ticketNumber, messageId, state }: { ticketNumber: number; messageId: number; state: MessageMailState }) {
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(false);
-  const to = state.to.split(",")[0]?.trim() || "the requester";
-  const more = state.to.split(",").length > 1 ? ` and ${state.to.split(",").length - 1} more` : "";
+  const all = state.to.split(",").map((x) => x.trim()).filter(Boolean);
+  const to = all[0] || "the requester";
+  const more = all.length > 1 ? ` and ${all.length - 1} more` : "";
+  const how = via(state);
 
   async function sendAgain() {
-    if (state.state === "uncertain") {
+    if (state.state === "uncertain" || state.state === "sent") {
       const ok = await confirmDialog({
         title: "Send the email again?",
-        body: `Microsoft didn't answer when it was sent, so ${to} may have it already. Sending again may deliver a second copy.`,
+        body:
+          state.state === "sent"
+            ? `It was sent to ${to}${more}${how ? ` ${how}` : ""}. Sending it again delivers a second copy.`
+            : `Microsoft didn't answer when it was sent, so ${to} may have it already. Sending again may deliver a second copy.`,
         confirmLabel: "Send again",
       });
       if (ok !== true) return;
     }
     setBusy(true);
-    const res = await fetch(`/api/helpdesk/tickets/${ticketNumber}/messages/${messageId}/resend`, { method: "POST" }).catch(() => null);
+    const res = await fetch(`/api/helpdesk/tickets/${ticketNumber}/messages/${messageId}/resend`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sent: state.state === "sent" }),
+    }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     setBusy(false);
     if (!res?.ok) {
@@ -53,41 +81,78 @@ export function MailStateLine({ ticketNumber, messageId, state }: { ticketNumber
     );
   }
 
+  const st = state.state;
   const line =
-    state.state === "failed" ? (
+    st === "failed" ? (
       <span className="text-red-600">
         Not sent to {to}
-        {more}: {state.reason || "Microsoft 365 refused it."}
+        {more}: {state.reason || "the email service refused it."}
       </span>
-    ) : state.state === "uncertain" ? (
+    ) : st === "uncertain" ? (
       <span className="ink-warn">
         May not have reached {to}
         {more}: Microsoft didn&apos;t answer, so it may have gone out.
       </span>
-    ) : state.state === "discarded" ? (
+    ) : st === "discarded" ? (
       <span>
         Not sent to {to}
         {more}: an administrator discarded it.
       </span>
+    ) : st === "held" ? (
+      <span className="ink-warn">
+        Waiting to send to {to}
+        {more}: {state.reason || "Microsoft 365 is refusing replies."} It goes out once that is fixed.
+      </span>
+    ) : st === "sent" ? (
+      <span>
+        Sent to {to}
+        {more}
+        {how ? ` ${how}` : ""}
+        {state.sent_at ? (
+          <>
+            {" · "}
+            <RelativeTime value={state.sent_at} />
+          </>
+        ) : null}
+        {state.note ? <span className="block">{state.note}</span> : null}
+      </span>
+    ) : st === "sending" ? (
+      <span>
+        Sending to {to}
+        {more}
+        {how ? ` ${how}` : ""}…
+      </span>
     ) : (
       <span>
         Waiting to send to {to}
-        {more}. Email through Microsoft 365 is paced; it goes out shortly.
+        {more}. {state.reason || "It goes out shortly."}
       </span>
     );
-  const Icon = state.state === "failed" ? TriangleAlert : state.state === "uncertain" ? CircleHelp : state.state === "discarded" ? Ban : Clock;
-  const iconTone = state.state === "failed" ? "text-red-600" : state.state === "uncertain" ? "ink-warn" : "text-slate-400";
+  const Icon = st === "failed" ? TriangleAlert : st === "uncertain" ? CircleHelp : st === "discarded" ? Ban : st === "held" ? CirclePause : st === "sent" ? MailCheck : Clock;
+  const iconTone = st === "failed" ? "text-red-600" : st === "uncertain" || st === "held" ? "ink-warn" : "text-slate-400";
 
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-9 print:hidden" data-testid="message-mail-state" data-state={state.state}>
-      <p className="flex min-w-0 items-start gap-1.5 text-xs text-slate-500" role={state.state === "failed" || state.state === "uncertain" ? "alert" : undefined}>
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-9 print:hidden" data-testid="message-mail-state" data-state={st}>
+      <p className="flex min-w-0 items-start gap-1.5 text-xs text-slate-500 [overflow-wrap:anywhere]" role={st === "failed" || st === "uncertain" ? "alert" : undefined}>
         <Icon className={`mt-px h-3.5 w-3.5 shrink-0 ${iconTone}`} aria-hidden />
         {line}
       </p>
-      {state.can_resend && (state.state === "failed" || state.state === "uncertain") && (
+      {state.can_resend && (st === "failed" || st === "uncertain") && (
         <Button variant="secondary" size="sm" icon={<RotateCw />} busy={busy} onClick={() => void sendAgain()}>
           Send again
         </Button>
+      )}
+      {state.can_resend && st === "sent" && (
+        <button
+          type="button"
+          className={iconButtonClass("quiet", "sm", "-my-1")}
+          disabled={busy}
+          onClick={() => void sendAgain()}
+          data-tt="Send again"
+          aria-label={`Send this reply's email to ${to} again`}
+        >
+          <RotateCw aria-hidden />
+        </button>
       )}
     </div>
   );

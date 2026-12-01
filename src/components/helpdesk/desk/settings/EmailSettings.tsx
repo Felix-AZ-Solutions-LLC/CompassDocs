@@ -42,7 +42,7 @@ import { WorkspaceAddressNotice } from "../WorkspaceAddressNotice";
 import { SettingsLink } from "@/components/SettingsLink";
 import { forgetDeskMailboxes } from "../mailboxes";
 import { useCan } from "../me";
-import { M365AddressChip, M365AddressWarning, M365MailCard, M365MailboxField, m365MailboxAddress, saveM365AddressLink, useM365Mail } from "./M365MailSettings";
+import { M365AddressChip, M365AddressWarning, M365MailCard, M365MailboxField, ReplyRouteChip, m365MailboxAddress, saveM365AddressLink, useM365Mail } from "./M365MailSettings";
 
 type PublicSettings = Omit<HdSettings, "inbound_secret"> & { inbound_enabled: boolean; trust_unverified_senders: boolean; trusted_senders: string[]; per_sender_limit: number };
 interface MailboxData {
@@ -51,7 +51,7 @@ interface MailboxData {
   mail_ready: boolean;
   transport_from: string;
   /** 1.20.31: how the workspace's email is sent (Settings → Notifications → Email). */
-  transport_method?: "smtp" | "m365";
+  transport_method?: "smtp" | "m365" | "acs";
   /** 1.20.5: the send-from addresses (the second list, and the dialog's "Send replies from"). */
   send_addresses: HdSendAddressView[];
   send_address_limit: number;
@@ -283,6 +283,7 @@ export function EmailSettings() {
                       {m.is_default && <Chip tone="info" size="sm">Default</Chip>}
                       {m.send_from && <Chip tone="accent" size="sm">Sends from this address</Chip>}
                       <M365AddressChip id={m.id} />
+                      <ReplyRouteChip box={m} workspaceMethod={boxes.transport_method ?? "smtp"} workspaceFrom={boxes.transport_from} />
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]">
                       <span className="sr-only">Replies are from </span>
@@ -560,8 +561,12 @@ function AddressDialog({
   const typed = cleanMailboxAddress(address);
   const offerOwn = !!typed && !senders.some((x) => x.address === typed);
   // "m365" = through Microsoft 365 as the mailbox picked above (shown while the saved choice is that, until another is made).
+  // 1.25.0 (D1): with a mailbox picked and no send-from address, sending through it is the default (the address's own
+  // choice, on unless it was turned off; kept when its mailbox is disconnected and connected again).
   const [sendTouched, setSendTouched] = useState(false);
-  const viaM365 = !!m365Box && (sendFrom === "m365" || (!sendTouched && !!m365Link?.send_via));
+  const savedVia = m365Link ? m365Link.send_via : !box?.send_address_id && (box?.m365_send ?? true);
+  const viaM365 = !!m365Box && (sendFrom === "m365" || (!sendTouched && savedVia));
+  const [fallback, setFallback] = useState<boolean>(m365Link?.smtp_fallback ?? box?.m365_smtp_fallback ?? false);
   const pick = viaM365 ? "m365" : sendFrom === "m365" ? "" : sendFrom === "own" && !offerOwn ? (senders.find((x) => x.address === typed)?.id.toString() ?? "") : sendFrom;
   const picked = senders.find((x) => String(x.id) === pick);
 
@@ -583,7 +588,7 @@ function AddressDialog({
       if (box) await sendJson(`/api/helpdesk/admin/mailboxes/${box.id}`, "PATCH", body, "Couldn't save the address.");
       else id = (await sendJson<{ mailbox: { id: number } }>("/api/helpdesk/admin/mailboxes", "POST", body, "Couldn't add the address.")).mailbox.id;
       // 1.20.7: where the address lives, and whether its replies go out through Microsoft 365 (only when something is or was chosen).
-      if (id && (m365Box || m365Link)) await saveM365AddressLink(id, m365Box ? Number(m365Box) : null, pick === "m365");
+      if (id && (m365Box || m365Link)) await saveM365AddressLink(id, m365Box ? Number(m365Box) : null, pick === "m365", fallback);
       onSaved(box ? "Address saved." : m365Box ? "Address added. Its mail is read from Microsoft 365." : "Address added. Forward it to the webhook below.");
     } catch (err) {
       setError((err as Error).message);
@@ -625,7 +630,7 @@ function AddressDialog({
             label="Send replies from"
             help={
               pick === "m365" ? (
-                `Replies go out through Microsoft 365 as ${m365MailboxAddress(m365, m365Box)} and show in its Sent Items. Answers always come back to this help address. If Microsoft refuses a reply, it goes out through your workspace mail server from ${workspaceFrom} instead, and this page says so.${
+                `Replies go out through Microsoft 365 as ${m365MailboxAddress(m365, m365Box)} and show in its Sent Items. Answers always come back to this help address. If Microsoft refuses a reply, it waits in the outbox and the desk shows a red banner until it is fixed: nothing goes out another way unless you allow it below.${
                   typed && m365MailboxAddress(m365, m365Box) !== typed
                     ? ` This address is an alias of that mailbox, so people see the mailbox's main address as the sender unless your Microsoft 365 organization has turned on sending from aliases.`
                     : ""
@@ -657,6 +662,19 @@ function AddressDialog({
               {m365Box && <option value="m365">Microsoft 365, as {m365MailboxAddress(m365, m365Box)}</option>}
             </Select>
           </Field>
+          {pick === "m365" && (
+            <Toggle
+              size="full"
+              label="If Microsoft 365 fails, send by SMTP"
+              help={
+                fallback
+                  ? `On: a reply Microsoft 365 refuses (a sign-in that fails, an expired secret, no permission, too large) goes out through your workspace mail server from ${workspaceFrom} under this address's name, and the outbox says so. Answers still come back here.`
+                  : "Off: a reply Microsoft 365 refuses waits in the outbox, the desk shows a red banner with Retry all, and nothing is sent another way. Slow-downs and Microsoft's own errors are retried either way."
+              }
+              checked={fallback}
+              onChange={setFallback}
+            />
+          )}
           <Toggle
             size="full"
             label="Default address"

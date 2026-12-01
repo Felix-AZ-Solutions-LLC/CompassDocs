@@ -23,6 +23,7 @@ import { useQueueSortSync } from "./queue/queue-sort";
 import { DeskBell } from "./DeskBell";
 import { DeskSearch } from "./DeskSearch";
 import { WorkspaceAddressBanner } from "./WorkspaceAddressNotice";
+import { DeskMailHoldBanner, type DeskMailHoldView } from "./MailHoldBanner";
 import { AvailabilityMenu } from "./AvailabilityMenu";
 import { DeskCountsContext, useCountsPoll } from "./counts";
 import { DeskMeContext } from "./me";
@@ -133,6 +134,7 @@ export function DeskShell({
   lookMenu = false,
   claude = null,
   addressWarning = null,
+  mailHold = null,
   children,
 }: {
   user: { id: number; name: string };
@@ -158,6 +160,8 @@ export function DeskShell({
   /** 1.20.27: a desk admin on a workspace with no configured address (lib/workspace-origin): the
    *  dismissible strip under the top bar; `canSet` when they can open Domain & HTTPS. */
   addressWarning?: { canSet: boolean } | null;
+  /** 1.25.0: replies held for the desk's Microsoft 365 (lib/mail-outbox deskHold), for agents; null when nothing is held. */
+  mailHold?: DeskMailHoldView | null;
   children: ReactNode;
 }) {
   const pathname = usePathname() || "/desk";
@@ -307,6 +311,7 @@ export function DeskShell({
           </div>
         </header>
         {addressWarning && <WorkspaceAddressBanner userId={user.id} canSet={addressWarning.canSet} />}
+        {caps.agent && !bare && <DeskMailHoldBanner initial={mailHold} />}
         <div className="flex min-h-0 flex-1">
           <nav aria-label="Desk" className="hidden w-sidebar-rail shrink-0 flex-col items-center gap-1.5 border-r border-slate-200 bg-surface py-3 md:flex print:hidden">
             {dests.map((d) => {
