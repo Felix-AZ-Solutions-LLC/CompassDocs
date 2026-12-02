@@ -35,6 +35,7 @@ import os from "node:os";
 import path from "node:path";
 import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import { startFakeM365, type FakeApp, type FakeM365 } from "./helpers/fake-m365";
+import { escapeRe } from "./support/regexp";
 
 process.env.COMPASSDOCS_SECRET_KEY ||= "7c4f0d5e8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5";
 
@@ -1311,7 +1312,7 @@ describe("1.25.0: one outbox for every email, by SMTP too", () => {
     const b = captured.at(-1)!.raw;
     assert.equal(header(b, "References"), `<hd.${token}.root@${domain}>`);
     assert.equal(header(b, "In-Reply-To"), `<hd.${token}.root@${domain}>`);
-    assert.match(header(b, "Message-ID"), new RegExp(`^<hd\\.${token}\\.[0-9a-f]+@${domain.replace(/\./g, "\\.")}>$`));
+    assert.match(header(b, "Message-ID"), new RegExp(`^<hd\\.${token}\\.[0-9a-f]+@${escapeRe(domain)}>$`));
     assert.match(header(b, "From"), /docs@smtp\.example\.test/, "while the From is the new transport's");
   });
 });

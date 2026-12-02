@@ -36,6 +36,7 @@ import os from "node:os";
 import path from "node:path";
 import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import { GRAPH_SP_ID, MAIL_SEND_ROLE_ID, startFakeM365, type FakeApp, type FakeM365 } from "./helpers/fake-m365";
+import { escapeRe } from "./support/regexp";
 
 process.env.COMPASSDOCS_SECRET_KEY ||= "7c4f0d5e8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5";
 
@@ -334,7 +335,7 @@ describe("the configuration and the method", () => {
     // 1.25.0 (D3): every switch asks first, opening with what changes for everyone.
     const ask = await patch(manual({ tenant: "contoso.example", from_name: "Firm Docs", use: true }));
     assert.deepEqual([ask.status, ask.body.code], [409, "confirm"]);
-    assert.match(ask.body.warnings[0], new RegExp(`^All email from CompassDocs .* goes out through Microsoft 365 as ${MAILBOX.replace(/\./g, "\\.")} instead of by SMTP\\.$`));
+    assert.match(ask.body.warnings[0], new RegExp(`^All email from CompassDocs .* goes out through Microsoft 365 as ${escapeRe(MAILBOX)} instead of by SMTP\\.$`));
     assert.equal(await config.getMailMethod(), "smtp", "nothing switched by asking");
     const r = await patch(manual({ tenant: "contoso.example", from_name: "Firm Docs", use: true, confirm: true }));
     assert.equal(r.status, 200, JSON.stringify(r.body));

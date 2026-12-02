@@ -57,6 +57,7 @@ import { newToken } from "../src/lib/password";
 import { fixtureQuery } from "./support/retry";
 import { createHash } from "node:crypto";
 import { INBOX_ID, exchangeHeaders, failResults, passResults, startFakeM365, type FakeApp, type FakeM365, type FakeMessage } from "./helpers/fake-m365";
+import { escapeRe } from "./support/regexp";
 
 process.env.COMPASSDOCS_SECRET_KEY ||= "7c4f0d5e8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5";
 
@@ -768,7 +769,7 @@ describe("an install that never connects Microsoft 365", () => {
     await new Promise((r) => setTimeout(r, 400));
     const toReq = smtp.filter((m) => m.to === U.req.email);
     assert.ok(toReq.length >= 1);
-    for (const m of toReq) assert.match(m.replyTo!, new RegExp(`^help\\+hd-[a-z0-9]{16}@${DOMAIN.replace(/\./g, "\\.")}$`));
+    for (const m of toReq) assert.match(m.replyTo!, new RegExp(`^help\\+hd-[a-z0-9]{16}@${escapeRe(DOMAIN)}$`));
   });
 });
 
@@ -1800,7 +1801,7 @@ describe("send replies through Microsoft 365", () => {
     assert.equal(sentMime().length, sent);
     const m = toCara()[0];
     assert.ok(m, "the workspace transport carried it");
-    assert.match(m.replyTo!, new RegExp(`^help\\+hd-[a-z0-9]{16}@${DOMAIN.replace(/\./g, "\\.")}$`), "a help address read through Microsoft 365 takes replies");
+    assert.match(m.replyTo!, new RegExp(`^help\\+hd-[a-z0-9]{16}@${escapeRe(DOMAIN)}$`), "a help address read through Microsoft 365 takes replies");
     assert.match(m.from, /"Acme Help" </);
   });
 
@@ -1814,7 +1815,7 @@ describe("send replies through Microsoft 365", () => {
     const mime = (sentMime()[before] ?? "").replace(/\r\n[ \t]+/g, " "); // unfolded
     assert.ok(mime, "in the mailbox's Sent Items");
     const token = (await pool().query("SELECT reply_token FROM hd_tickets WHERE id = $1", [ticketId])).rows[0].reply_token;
-    assert.match(mime, new RegExp(`^From: Acme Help <${HELP.replace(/\./g, "\\.")}>\\r$`, "m"));
+    assert.match(mime, new RegExp(`^From: Acme Help <${escapeRe(HELP)}>\\r$`, "m"));
     assert.match(mime, new RegExp(`^To: cara-${STAMP}@customer\\.example\\r$`, "m"));
     assert.match(mime, new RegExp(`^Reply-To: help\\+hd-${token}@`, "m"));
     assert.match(mime, new RegExp(`^Subject: .*\\[#${number} ref:${token}\\]`, "m"));
@@ -1830,7 +1831,7 @@ describe("send replies through Microsoft 365", () => {
     ticketIds.push(t2.id);
     await new Promise((r) => setTimeout(r, 300));
     await settle();
-    for (const mm of sentMime().slice(before + 1)) assert.doesNotMatch(mm, new RegExp(`^To: ${U.agent.email.replace(/\./g, "\\.")}`, "m"), "agents' notices stay on the workspace transport");
+    for (const mm of sentMime().slice(before + 1)) assert.doesNotMatch(mm, new RegExp(`^To: ${escapeRe(U.agent.email)}`, "m"), "agents' notices stay on the workspace transport");
   });
 
   test("the reply that comes back threads: Exchange may replace our Message-ID, the reply address and subject still name the ticket", async () => {
@@ -1919,7 +1920,7 @@ describe("send replies through Microsoft 365", () => {
     const sent = sentMime().length;
     await reply("From the send-from address.");
     assert.equal(sentMime().length, sent);
-    assert.match(toCara()[0]!.from, new RegExp(`support@${DOMAIN.replace(/\./g, "\\.")}`));
+    assert.match(toCara()[0]!.from, new RegExp(`support@${escapeRe(DOMAIN)}`));
     await m365.setM365AddressLink(boxHelp.id, { m365_mailbox_id: helpId, send_via: true }, by());
     assert.equal((await mailboxes.getMailbox(boxHelp.id))!.send_address_id, null);
     await reply("Through Microsoft 365 again.");
@@ -1971,7 +1972,7 @@ describe("send replies through Microsoft 365", () => {
       assert.deepEqual([r2.status, r2.route, r2.transport], ["sent", "workspace", "smtp"]);
       assert.match(r2.note, /Sent the workspace's way instead, as this help address allows/);
       assert.equal(viaSmtp.length, 1);
-      assert.match(viaSmtp[0].raw, new RegExp(`^From: Acme Help <desk@${DOMAIN.replace(/\./g, "\\.")}>`, "m"), "from the workspace address under the help address's name");
+      assert.match(viaSmtp[0].raw, new RegExp(`^From: Acme Help <desk@${escapeRe(DOMAIN)}>`, "m"), "from the workspace address under the help address's name");
       assert.equal(viaSmtp[0].from, HELP, "bounces to the help address");
     } finally {
       outbox.setOutboxForTests({ autoDrain: true });
