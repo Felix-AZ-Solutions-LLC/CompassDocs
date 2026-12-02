@@ -65,7 +65,8 @@ test("publish, unpublish (confirmed) and schedule from the editor's actions", as
     await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeVisible();
     const when = new Date(Date.now() + 36e5 * 24 * 30);
     const pad = (n: number) => String(n).padStart(2, "0");
-    const local = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}T${pad(when.getHours())}:${pad(when.getMinutes())}`;
+    // The field is read in the browser's zone, pinned to UTC (playwright.config), never the machine's.
+    const local = `${when.getUTCFullYear()}-${pad(when.getUTCMonth() + 1)}-${pad(when.getUTCDate())}T${pad(when.getUTCHours())}:${pad(when.getUTCMinutes())}`;
     await page.getByLabel(/Publish automatically at/).fill(local);
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.waitForURL(`**/doc/${docId}`);

@@ -40,8 +40,18 @@ export interface AppSettings {
    * their own, and for the portal, the help centre and sign-in pages.
    */
   dark_style: DarkStyle;
-  /** IANA timezone used to render absolute timestamps (e.g. "America/New_York"). */
+  /**
+   * IANA timezone used to render absolute timestamps (e.g. "America/New_York").
+   * The workspace's in a stored value; the viewer's own once settingsForUser
+   * (lib/format) has resolved it for a person (lib/zone).
+   */
   timezone: string;
+  /**
+   * Set by settingsForUser only: the workspace's zone, for what is a
+   * workspace rule rather than a moment (a deadline's day, lib/format
+   * formatDue). Never stored.
+   */
+  workspace_timezone?: string;
   /** How calendar dates are formatted. */
   date_format: DateFormat;
   /** 12-hour (with AM/PM) or 24-hour clock. */
@@ -89,6 +99,9 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   logo_url: "",
   accent_color: "#2e75bd",
   dark_style: DEFAULT_DARK_STYLE,
+  // The fallback only: setup stores the zone of the browser the workspace
+  // was created in (api/setup), and a workspace set up before that keeps
+  // what it has.
   timezone: "UTC",
   date_format: "medium",
   time_format: "24h",

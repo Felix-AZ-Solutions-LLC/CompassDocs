@@ -10,7 +10,7 @@ import {
 import { canSend } from "@/lib/newsletter-access";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, settingsForUser } from "@/lib/format";
 import { getAppSettings } from "@/lib/settings-store";
 
 export const dynamic = "force-dynamic";
@@ -81,7 +81,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     newsletter_id: n.id,
     user_id: user.id,
     author_name: actorName,
-    body: `Scheduled to send ${formatDateTime(at.toISOString(), await getAppSettings())}.`,
+    // The scheduler's zone (where they picked the time), named, since everyone on the newsletter reads the line.
+    body: `Scheduled to send ${formatDateTime(at.toISOString(), settingsForUser(await getAppSettings(), user), { zone: true })}.`,
     kind: "scheduled",
   });
   await audit({

@@ -12,8 +12,10 @@ import { binDaysLeftLabel, binWhenLabel, type HdBinRow } from "@/lib/helpdesk/re
 import { getJson } from "../api";
 import { BIN_CHANGED } from "./actions";
 import { BinnedTicketPane } from "./BinnedTicketPane";
+import { useAppSettings } from "@/components/SettingsProvider";
 
 export function RecycleBinSplit({ number }: { number: number }) {
+  const { timezone } = useAppSettings();
   const [rows, setRows] = useState<HdBinRow[] | null>(null);
   const [total, setTotal] = useState(0);
 
@@ -61,7 +63,7 @@ export function RecycleBinSplit({ number }: { number: number }) {
                   </span>
                   <span className="mt-0.5 block truncate text-sm font-medium text-slate-800">{r.subject}</span>
                   <span className="mt-0.5 block truncate text-xs text-slate-500">
-                    Deleted by {r.deleted_by_name} · {binWhenLabel(r.deleted_at)}
+                    Deleted by {r.deleted_by_name} · {binWhenLabel(r.deleted_at, undefined, timezone)}
                   </span>
                 </Link>
               </li>

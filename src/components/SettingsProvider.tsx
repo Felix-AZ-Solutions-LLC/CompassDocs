@@ -1,7 +1,8 @@
 "use client";
 
-// Workspace date/time settings, resolved once per shell and read by every
-// component that renders a timestamp.
+// Date/time settings resolved for the viewer once per shell, and read by
+// every component that renders a timestamp: the workspace's format with the
+// viewer's own time zone (their choice, else their browser's: lib/zone).
 //
 // Why a provider: ~25 client components across nine routes render an absolute
 // date. They already had the right helpers available (`lib/format`) but no way
@@ -20,7 +21,8 @@
 
 import { createContext, useContext, useMemo } from "react";
 import { SETTINGS_DEFAULTS, type AppSettings } from "@/lib/settings";
-import { formatDate, formatDateTime, formatDay, formatDayShort } from "@/lib/format";
+import { formatDate, formatDateTime, formatDay, formatDayShort, formatDue } from "@/lib/format";
+import { zoneAbbr } from "@/lib/zone";
 
 const SettingsContext = createContext<AppSettings>(SETTINGS_DEFAULTS);
 
@@ -34,9 +36,10 @@ export function SettingsProvider({
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }
 
-/** The resolved workspace settings (with this user's time zone / date format
- * preference already applied). Use when you need to hand `settings` to a
- * `lib/format` helper directly, or need `timezone` itself. */
+/** The resolved settings: the workspace's, with this viewer's time zone
+ * (lib/zone) and date format applied; `workspace_timezone` keeps the
+ * workspace's. Use when you need to hand `settings` to a `lib/format` helper
+ * directly, or need `timezone` itself. */
 export function useAppSettings(): AppSettings {
   return useContext(SettingsContext);
 }
@@ -49,11 +52,15 @@ export function useAppSettings(): AppSettings {
  *   fmt.dateTime(iso)  → "2026-08-02, 01:08"     (date + time)
  *   fmt.day(ymd)       → "2026-08-02"            (calendar day: a `date` column or a chosen date, never shifted by the zone)
  *   fmt.dayShort(ymd)  → "08-02"                 (calendar bucket, no year)
+ *   fmt.due(iso)       → "2026-08-02"            (a deadline: its day in the workspace's zone, the same for everyone)
+ *   fmt.dateTimeZone(iso) → "2026-08-02, 01:08 MST" (date + time + the zone's short name, where a time could be read as another zone's)
+ *   fmt.zone(iso?)     → "MST"                   (the viewer's zone's short name at that instant)
  *
  * All four accept null/undefined and return "" — call sites keep their own
  * "never" / "—" fallbacks. An instant (when something happened) takes `date`
  * / `dateTime`; a calendar day (an effective date, a next re-confirmation
- * date) takes `day` (STYLEGUIDE §Forms).
+ * date) takes `day`; a deadline stored as an instant takes `due`
+ * (STYLEGUIDE §Forms).
  */
 export function useFormatDate() {
   const settings = useContext(SettingsContext);
@@ -64,6 +71,9 @@ export function useFormatDate() {
       dateTime: (iso: string | null | undefined) => formatDateTime(iso, settings),
       day: (value: string | null | undefined) => formatDay(value, settings),
       dayShort: (ymd: string | null | undefined) => formatDayShort(ymd, settings),
+      due: (iso: string | null | undefined) => formatDue(iso, settings),
+      dateTimeZone: (iso: string | null | undefined) => formatDateTime(iso, settings, { zone: true }),
+      zone: (iso?: string | null) => zoneAbbr(settings.timezone, iso ?? new Date()),
     }),
     [settings]
   );

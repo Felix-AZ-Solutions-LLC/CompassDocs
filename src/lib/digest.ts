@@ -14,6 +14,7 @@ import "server-only";
 import { pool, getSetting, readableSpaceIdsSql } from "./db";
 import { sendMail } from "./mailer";
 import { formatDate, settingsForUser } from "./format";
+import { personZone } from "./zone";
 import { mailConfigured } from "./mail-config";
 import { audit } from "./audit";
 import { findScopeFor, handbookFilterSql } from "./handbook-visibility";
@@ -118,10 +119,11 @@ export async function maybeSendWeeklyDigests(now = new Date()): Promise<void> {
     name: string;
     role: string;
     timezone: string;
+    browser_timezone: string;
     date_format: string;
     digest_last_week: string;
   }>(
-    `SELECT id, email, name, role, timezone, date_format, digest_last_week FROM users
+    `SELECT id, email, name, role, timezone, browser_timezone, date_format, digest_last_week FROM users
      WHERE status = 'active' AND email <> ''`
   );
   // 1.19.0: who gets the digest is lib/notify-policy's answer for
@@ -141,7 +143,8 @@ export async function maybeSendWeeklyDigests(now = new Date()): Promise<void> {
   // (In cloud mode COMPASSDOCS_BASE_URL, never a stale custom domain.)
   const origin = (await domainOrigin()) ?? "";
 
-  // Zone fallback chain: personal preference → workspace zone → server zone.
+  // Zone fallback chain (lib/zone personZone): the person's choice, their
+  // browser's for "Browser (automatic)", the workspace's, then UTC.
   const { getAppSettings } = await import("./settings-store");
   const workspaceSettings = await getAppSettings();
   const workspaceTz = workspaceSettings.timezone || "";
@@ -153,7 +156,7 @@ export async function maybeSendWeeklyDigests(now = new Date()): Promise<void> {
     // Send window: any tick from Monday 08:00 local time through Sunday of
     // the same ISO week may claim it — an instance down on Monday still
     // catches up instead of silently dropping the week.
-    const local = localParts(now, u.timezone || workspaceTz);
+    const local = localParts(now, personZone(u, workspaceTz));
     if (!local) continue;
     if (local.isoDay === 0 && local.hour < SEND_HOUR) continue;
     if (u.digest_last_week === "" && legacyWeek === local.week) {

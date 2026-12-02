@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PASSWORD_HELP, passwordProblem } from "@/lib/password-policy";
 import { buttonClass } from "@/components/Button";
 import { Field, FormError, Select, TextInput, Textarea } from "@/components/form";
 import { useRouter } from "next/navigation";
 import type { SecureCookieMode, TlsMode } from "@/lib/settings";
+import { browserZone } from "@/lib/zone";
 
 const optional = <span className="font-normal text-slate-500">(optional)</span>;
 
@@ -45,6 +46,10 @@ export function SetupForm({
   const [loading, setLoading] = useState(false);
 
   const [switching, setSwitching] = useState("");
+  // The workspace's time zone starts as this browser's (UTC when it won't
+  // say); Settings → Workspace changes it. Read after hydration.
+  const [zone, setZone] = useState("");
+  useEffect(() => setZone(browserZone()), []);
 
   /** Poll the domain's state until its HTTPS answered (true) or it went back (false); about 3 minutes at most. */
   async function waitForSwitch(name: string): Promise<boolean> {
@@ -84,6 +89,7 @@ export function SetupForm({
           email,
           password,
           company_name: companyName,
+          ...(zone ? { timezone: zone } : {}),
           ...(cloud ? {} : { secure_cookies: secureCookies }),
           ...(enterprise && !platformLicense && licenseKey.trim() ? { license_key: licenseKey.trim() } : {}),
           ...(!platformAiKey && anthropicKey.trim() ? { anthropic_api_key: anthropicKey.trim() } : {}),
@@ -153,7 +159,10 @@ export function SetupForm({
         />
       </Field>
 
-      <Field label={<>Company / workspace name {optional}</>}>
+      <Field
+        label={<>Company / workspace name {optional}</>}
+        help={zone ? `Times show in ${zone.replaceAll("_", " ")}, this browser's time zone. You can change it later in Settings → Workspace.` : undefined}
+      >
         <TextInput
           value={companyName}
           onChange={(e) => setCompanyName(e.target.value)}

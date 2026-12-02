@@ -196,8 +196,8 @@ export async function serveFeed(rawToken: string, ctx: { origin: string; ip: str
   const token = rawToken.endsWith(".ics") ? rawToken.slice(0, -4) : rawToken;
   if (!FEED_TOKEN_RE.test(token)) return miss();
   const hash = hashFeedToken(token);
-  const feed = await hqOne<{ id: number; owner_id: number; team_id: number | null; token_hash: string; role: Role; timezone: string; team_name: string | null }>(
-    `SELECT f.id, f.owner_id, f.team_id, f.token_hash, u.role, COALESCE(u.timezone, '') AS timezone, tm.name AS team_name
+  const feed = await hqOne<{ id: number; owner_id: number; team_id: number | null; token_hash: string; role: Role; timezone: string; browser_timezone: string | null; team_name: string | null }>(
+    `SELECT f.id, f.owner_id, f.team_id, f.token_hash, u.role, COALESCE(u.timezone, '') AS timezone, u.browser_timezone, tm.name AS team_name
        FROM hd_calendar_feeds f JOIN users u ON u.id = f.owner_id AND u.status = 'active' LEFT JOIN hd_teams tm ON tm.id = f.team_id
       WHERE f.token_hash = $1 AND f.revoked_at IS NULL`,
     [hash]
@@ -235,7 +235,7 @@ export async function serveFeed(rawToken: string, ctx: { origin: string; ip: str
   );
   void hq("UPDATE hd_calendar_feeds SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", [feed.id]).catch(() => {});
 
-  const tz = await viewerZone({ timezone: feed.timezone });
+  const tz = await viewerZone({ timezone: feed.timezone, browser_timezone: feed.browser_timezone });
   const host = hostOf(ctx.origin);
   const events: FeedEvent[] = rows.map((r) => {
     const e = toEvent(r);

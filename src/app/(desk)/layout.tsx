@@ -19,6 +19,7 @@ import { WidthProvider } from "@/components/PageWidth";
 import { ToastHost } from "@/components/Toasts";
 import { DialogHost } from "@/components/Dialog";
 import { UiScaleSync } from "@/components/UiScale";
+import { BrowserZoneSync } from "@/components/BrowserZoneSync";
 import { DarkStyleSync } from "@/components/DarkStyleSync";
 import { DARK_STYLE_COOKIE, resolveDarkStyle } from "@/lib/dark-style";
 import { DeskShell } from "@/components/helpdesk/desk/DeskShell";
@@ -159,6 +160,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
       <WidthProvider initial={user.page_width}>
         <DeskKeysProvider singleKey={user.single_key_shortcuts}>
           <UiScaleSync accountPref={user.ui_scale} />
+          <BrowserZoneSync known={user.browser_timezone ?? ""} rendered={settings.timezone} />
           <DarkStyleSync style={resolveDarkStyle(user.dark_style, workspaceSettings.dark_style)} pref={user.dark_style ?? "workspace"} />
           {body}
           {access.licensed && access.any && <PwaHead />}

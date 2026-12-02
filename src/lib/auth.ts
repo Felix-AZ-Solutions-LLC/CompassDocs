@@ -151,6 +151,7 @@ export function toSessionUser(u: User): SessionUser {
     theme: u.theme === "light" || u.theme === "dark" ? u.theme : "system",
     dark_style: sanitizeDarkStylePref(u.dark_style) ?? "workspace",
     timezone: u.timezone ?? "",
+    browser_timezone: u.browser_timezone ?? "",
     date_format: (["medium", "long", "iso", "us", "eu"] as const).includes(u.date_format as never)
       ? (u.date_format as "medium" | "long" | "iso" | "us" | "eu")
       : "auto",

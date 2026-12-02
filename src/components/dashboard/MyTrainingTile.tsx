@@ -16,8 +16,8 @@ export async function MyTrainingTile({ user }: { user: SessionUser }) {
   const data = await getMyOpenTraining(user);
   if (!data) return null;
   const settings = settingsForUser(await getAppSettings(), user);
-  // A deadline is an instant; the day it names is the viewer's.
-  const dueDay = (iso: string) => formatDayShort(ymdText(dayIn(new Date(iso), settings.timezone)), settings);
+  // A deadline is an instant ending a day the workspace set: the day it names is the workspace's (lib/format formatDue), the same for everyone.
+  const dueDay = (iso: string) => formatDayShort(ymdText(dayIn(new Date(iso), settings.workspace_timezone ?? settings.timezone)), settings);
 
   return (
     <DashboardTile

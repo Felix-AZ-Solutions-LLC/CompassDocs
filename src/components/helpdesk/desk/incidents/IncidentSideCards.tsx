@@ -24,6 +24,7 @@ import {
 import { sendJson } from "../api";
 import { PickMenu } from "../PickMenu";
 import { incidentsChanged, useTicketIncident } from "./data";
+import { useAppSettings } from "@/components/SettingsProvider";
 
 export function IncidentSideCards({
   number,
@@ -66,11 +67,13 @@ function audience(i: IncidentView, b: IncidentBanner): string {
 }
 
 function BannerCard({ i }: { i: IncidentView }) {
+  const { timezone } = useAppSettings();
   const latest = i.updates[0];
   const last = latest
     ? new Date(latest.created_at).toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
+        timeZone: timezone,
       })
     : null;
   const label = (b: IncidentBanner) =>

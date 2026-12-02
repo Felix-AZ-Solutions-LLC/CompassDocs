@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import { requirePermission } from "@/lib/auth";
 import { listTrashedDocuments, purgeExpiredTrash } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings-store";
+import { settingsForUser } from "@/lib/format";
 import { TrashClient } from "@/components/TrashClient";
 import { PageContainer } from "@/components/PageWidth";
 import { PageHeader } from "@/components/PageHeader";
@@ -68,7 +69,7 @@ export default async function TrashPage({
         pageSize={PAGE_SIZE}
         query={q}
         isAdmin={user.role === "admin"}
-        settings={settings}
+        settings={settingsForUser(settings, user)}
         retentionDays={retention}
       />
     </PageContainer>

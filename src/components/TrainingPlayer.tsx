@@ -217,7 +217,7 @@ export function TrainingPlayer({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs text-slate-500">
             <GraduationCap className="h-3.5 w-3.5" /> Training · {spaceName}
-            {dueAt && !done && <span>· due {fmt.date(dueAt)}</span>}
+            {dueAt && !done && <span>· due {fmt.due(dueAt)}</span>}
           </div>
           <h1 className="truncate text-lg font-bold tracking-tight text-slate-900">{title}</h1>
         </div>

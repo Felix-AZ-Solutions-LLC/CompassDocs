@@ -55,6 +55,7 @@ import { audit } from "../audit";
 import { logEvent } from "../log";
 import { hq, hqOne, withTx, type HdQueryable } from "./db-core";
 import { mdInline } from "./md-inline";
+import { personZone } from "../zone";
 import { HD_CHANGE_EVENT } from "./conversation-shared";
 import { bankPausedBusiness, hoursForTeam, slaPolicyForTeam } from "./calendars";
 import { resumedDues } from "./sla";
@@ -520,9 +521,12 @@ async function notifyWoke(t: ParkRow, event: HdTicketEvent | null, tz: string, w
     const url = hdLinks.ticket(t.number);
     const headline =
       why === "cancelled" ? "Back in the queue: the event was canceled" : why === "removed" ? "Back in the queue: the event was removed" : "Back in the queue for its event";
-    const when = event ? (event.all_day ? eventWhen(event, tz) : `${eventWhen(event, tz)} (${zoneLabel(tz)})`) : "No event";
-    const readyBy = event ? `${readyByLabel(event, tz)}${event.setup_minutes > 0 ? ` (${leadLabel(event.setup_minutes)} before)` : ""}` : "";
+    // Each agent reads the event's times in their own zone (lib/zone), named; a whole-day event is its days.
+    const { userTimeZone } = await import("./notify-prefs");
     for (const id of ids) {
+      const own = await userTimeZone(id).catch(() => tz);
+      const when = event ? (event.all_day ? eventWhen(event, own) : `${eventWhen(event, own)} (${zoneLabel(own)})`) : "No event";
+      const readyBy = event ? `${readyByLabel(event, own)}${event.setup_minutes > 0 ? ` (${leadLabel(event.setup_minutes)} before)` : ""}` : "";
       await deliverToAgent(
         id,
         "event_reminder",
@@ -833,6 +837,12 @@ export function setSweepWakeForTests(fn: typeof wakeTicket | null): void {
 
 // --- The requester's reminder ---------------------------------------------------------------
 
+/** A requester's zone (lib/zone personZone): theirs, their browser's, else the workspace's. */
+async function requesterZone(person: { timezone: string | null; browser_timezone: string | null }): Promise<string> {
+  const { getAppSettings } = await import("../settings-store");
+  return personZone(person, (await getAppSettings()).timezone);
+}
+
 /**
  * Desk settings → Event calendar → "Remind the requester before the event"
  * (off by default): one short email (hd_event_requester_reminder, through the
@@ -845,9 +855,10 @@ export function setSweepWakeForTests(fn: typeof wakeTicket | null): void {
 export async function requesterReminderSweep(now: Date = new Date(), opts: { only?: number[] | null } = {}): Promise<number[]> {
   const settings = await getCalendarSettings();
   if (!settings.remind_requester) return [];
-  const rows = await hq<{ ticket_id: number; starts_at: string; all_day: number; start_date: string | null; place: string; ends_at: string; team_id: number | null }>(
-    `SELECT e.ticket_id, e.starts_at, e.ends_at, e.all_day, to_char(e.start_date, 'YYYY-MM-DD') AS start_date, e.place, t.team_id
-       FROM hd_ticket_events e JOIN hd_tickets t ON t.id = e.ticket_id
+  const rows = await hq<{ ticket_id: number; starts_at: string; all_day: number; start_date: string | null; place: string; ends_at: string; team_id: number | null; req_timezone: string | null; req_browser_timezone: string | null }>(
+    `SELECT e.ticket_id, e.starts_at, e.ends_at, e.all_day, to_char(e.start_date, 'YYYY-MM-DD') AS start_date, e.place, t.team_id,
+            u.timezone AS req_timezone, u.browser_timezone AS req_browser_timezone
+       FROM hd_ticket_events e JOIN hd_tickets t ON t.id = e.ticket_id LEFT JOIN users u ON u.id = t.requester_id
       WHERE e.cancelled_at IS NULL AND t.deleted_at IS NULL AND t.merged_into IS NULL AND t.status IN ('new', 'open', 'pending', 'on_hold')
         AND COALESCE(t.automated, 0) = 0 AND (t.requester_id IS NOT NULL OR t.requester_email <> '')
         AND e.starts_at > $1 AND e.starts_at <= $1::timestamptz + make_interval(days => $2)
@@ -862,8 +873,10 @@ export async function requesterReminderSweep(now: Date = new Date(), opts: { onl
       const kind = `requester:${new Date(r.starts_at).toISOString().slice(0, 16)}`;
       const won = await hq("INSERT INTO hd_event_reminders (ticket_id, kind, time_rev, sent_at) VALUES ($1, $2, 0, $3) ON CONFLICT DO NOTHING RETURNING ticket_id", [r.ticket_id, kind, now]);
       if (!won.length) continue;
+      // A requester with an account reads it in their own zone (lib/zone); a
+      // portal contact, whose zone isn't known, in the team calendar's. Named either way.
       const hours = await calendarOf(r.team_id);
-      const tz = hours.timezone;
+      const tz = r.req_timezone !== null ? await requesterZone({ timezone: r.req_timezone, browser_timezone: r.req_browser_timezone }) : hours.timezone;
       const e = { starts_at: new Date(r.starts_at).toISOString(), ends_at: new Date(r.ends_at).toISOString(), all_day: r.all_day === 1, start_date: r.all_day === 1 ? r.start_date : null, end_date: null };
       const day = eventDay({ starts_at: e.starts_at, all_day: e.all_day, start_date: e.start_date }, tz, now.getTime());
       const time = e.all_day ? "All day" : `${timeLabel(e.starts_at, tz)} (${zoneLabel(tz)})`;

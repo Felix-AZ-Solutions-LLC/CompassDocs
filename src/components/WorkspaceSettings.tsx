@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { buttonClass } from "@/components/Button";
 import { useRouter } from "next/navigation";
 import { Brand } from "./Brand";
@@ -23,6 +23,7 @@ import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { contrastRatio, solidAccent } from "@/lib/theme";
 import { DarkStylePicker } from "@/components/DarkStylePicker";
 import { DARK_STYLES, DARK_STYLE_DESCRIPTION, DARK_STYLE_LABEL } from "@/lib/dark-style";
+import { browserZone } from "@/lib/zone";
 
 // IANA zones the runtime knows about, with a couple of common ones pinned first.
 function timeZones(): string[] {
@@ -54,6 +55,9 @@ const SCOPE_KEYS: Record<WorkspaceScope, (keyof AppSettings)[]> = {
 export function WorkspaceSettings({ initial, scope }: { initial: AppSettings; scope: WorkspaceScope }) {
   const router = useRouter();
   const [s, setS] = useState<AppSettings>(initial);
+  // This browser's zone, for the one-click "Use …" under Timezone. Read after hydration.
+  const [here, setHere] = useState("");
+  useEffect(() => setHere(browserZone()), []);
   const [saving, setSaving] = useState(false);
   const [siteUrl, setSiteUrl] = useState("");
   const [logoBusy, setLogoBusy] = useState(false);
@@ -330,7 +334,10 @@ export function WorkspaceSettings({ initial, scope }: { initial: AppSettings; sc
         <h3 className="mb-3 font-semibold text-slate-900">Date &amp; time</h3>
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="sm:col-span-1">
-            <Field label="Timezone">
+            <Field
+              label="Timezone"
+              help="Business hours, due dates and scheduled sends. People see times in their own browser's zone unless they choose another in Preferences."
+            >
               <Select value={s.timezone} onChange={(e) => set("timezone", e.target.value)}>
                 {zones.map((z) => (
                   <option key={z} value={z}>
@@ -339,6 +346,11 @@ export function WorkspaceSettings({ initial, scope }: { initial: AppSettings; sc
                 ))}
               </Select>
             </Field>
+            {here && here !== s.timezone && (
+              <button type="button" onClick={() => set("timezone", here)} className={buttonClass("ghost", "sm", "mt-1 print:hidden")}>
+                Use {here.replaceAll("_", " ")}
+              </button>
+            )}
           </div>
           <div className="sm:col-span-1">
             <Field label="Date format">

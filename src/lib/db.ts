@@ -670,7 +670,12 @@ const SCHEMA_SQL = `
   -- ({"mention":{"inapp":false}}); a missing kind/channel means "on", so an
   -- empty object preserves pre-0.73 behavior exactly.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS theme text NOT NULL DEFAULT 'system';
+  -- The time zone choice (lib/zone): '' Browser (automatic), 'workspace'
+  -- Workspace default, or an IANA zone.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone text NOT NULL DEFAULT '';
+  -- The zone the person's browser last reported (BrowserZoneSync), which
+  -- '' (Browser, automatic) reads, in the app and in emails to them.
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS browser_timezone text NOT NULL DEFAULT '';
   ALTER TABLE users ADD COLUMN IF NOT EXISTS date_format text NOT NULL DEFAULT 'auto';
   -- Small data: URL (client-resized to ~128px); empty = initials.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar text NOT NULL DEFAULT '';
@@ -4507,6 +4512,16 @@ export async function setUserPrefs(
 }
 
 /**
+ * The zone this person's browser reports (BrowserZoneSync): what "Browser
+ * (automatic)" reads, here and in emails to them. True when it changed, so
+ * the page re-renders only then. `tz` is a zone the caller has checked.
+ */
+export async function setBrowserZone(userId: number, tz: string): Promise<boolean> {
+  const rows = await q<{ id: number }>("UPDATE users SET browser_timezone = $1 WHERE id = $2 AND browser_timezone IS DISTINCT FROM $1 RETURNING id", [tz, userId]);
+  return rows.length > 0;
+}
+
+/**
  * Self-service profile edit (local accounts): display name and email. False,
  * and nothing saved, when a new email is another account's email or username
  * (1.16.0: an email signs in, so it must name one account). A new email is
@@ -5553,7 +5568,7 @@ export async function getAllSettings(): Promise<Record<string, string>> {
 
 const USER_COLUMNS = `id, username, email, name, role, status, auth_provider, external_id,
   must_change_password, totp_enabled, directory_person_id, email_notifications,
-  notify_webhook_url, page_width, ui_scale, single_key_shortcuts, newsletter_role, theme, dark_style, timezone, date_format,
+  notify_webhook_url, page_width, ui_scale, single_key_shortcuts, newsletter_role, theme, dark_style, timezone, browser_timezone, date_format,
   avatar, notify_prefs, email_self_set, created_at, last_login_at`;
 
 export async function getUserById(id: number): Promise<User | undefined> {

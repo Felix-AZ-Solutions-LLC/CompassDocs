@@ -212,9 +212,9 @@ function bodyOf(d: Draft) {
 function nextLabel(iso: string | null, tz: string): string {
   if (!iso) return "";
   try {
-    return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: tz || undefined }).format(new Date(iso));
+    return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: tz || "UTC" }).format(new Date(iso));
   } catch {
-    return new Date(iso).toLocaleDateString();
+    return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   }
 }
 

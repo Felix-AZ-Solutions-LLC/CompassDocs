@@ -61,8 +61,10 @@ export interface User {
   theme: string;
   /** Dark style (1.20.35): workspace | slate | graphite | black. Optional: rows read before the column existed. */
   dark_style?: string;
-  /** IANA time zone for rendered timestamps; empty = browser/server default. */
+  /** Time zone choice (lib/zone): "" Browser (automatic), "workspace" Workspace default, or an IANA zone. */
   timezone: string;
+  /** The zone the person's browser last reported (components/BrowserZoneSync); "" until it has. */
+  browser_timezone?: string;
   /** Date rendering: auto | us | iso | eu. */
   date_format: string;
   /** Small data: URL avatar; empty = initials. */
@@ -98,8 +100,14 @@ export interface SessionUser {
    * read it as `user.dark_style ?? "workspace"`.
    */
   dark_style?: "workspace" | "slate" | "graphite" | "black";
-  /** IANA time zone for rendered timestamps; empty = workspace default. */
+  /**
+   * Time zone choice (lib/zone): "" Browser (automatic, the default),
+   * "workspace" Workspace default, or an IANA zone. Read the zone itself
+   * through settingsForUser / personZone, never this field alone.
+   */
   timezone: string;
+  /** The zone this person's browser last reported; "" until it has. Optional so a SessionUser built elsewhere needs no change. */
+  browser_timezone?: string;
   /** Date rendering; auto = workspace default. */
   date_format: "auto" | "medium" | "long" | "iso" | "us" | "eu";
   /** Small data: URL avatar; empty = initials. */

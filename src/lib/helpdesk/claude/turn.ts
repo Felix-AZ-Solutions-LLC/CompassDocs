@@ -198,9 +198,10 @@ async function teamNames(user: User): Promise<string> {
   return rows.map((r) => r.name).join(", ");
 }
 
-async function todayIn(): Promise<string> {
+/** Today's date where the agent is (their zone: lib/zone), for "today" and "tomorrow" in their question. */
+async function todayIn(user: User): Promise<string> {
   try {
-    const tz = (await (await import("../settings")).getHelpdeskSettings()).timezone || "UTC";
+    const tz = await (await import("../notify-prefs")).userTimeZone(user.id);
     return new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
   } catch {
     return new Date().toISOString().slice(0, 10);
@@ -278,7 +279,7 @@ async function turnBody(turn: PreparedTurn, emit: Emit, usage: ReturnType<typeof
       ticketSeenAt = ticket.updated_at;
     }
   }
-  const preface = turnPreface({ agent: user.name || user.username, teams: await teamNames(user), today: await todayIn(), ticketNumber: ticket?.number ?? null, ticket: ticketText });
+  const preface = turnPreface({ agent: user.name || user.username, teams: await teamNames(user), today: await todayIn(user), ticketNumber: ticket?.number ?? null, ticket: ticketText });
   const userContent: Anthropic.Beta.BetaTextBlockParam[] = [
     ...(replay.carry ? [{ type: "text" as const, text: replay.carry }] : []),
     { type: "text", text: preface },

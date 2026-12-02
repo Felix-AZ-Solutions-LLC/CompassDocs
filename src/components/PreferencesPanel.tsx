@@ -2,9 +2,11 @@
 
 // Account → Preferences: theme, dark style, page width, time zone, and date format.
 // Everything saves immediately; time zone and date format override the
-// workspace defaults just for this user.
+// workspace defaults just for this user. The time zone is one of three
+// choices (lib/zone): Browser (automatic), the default; Workspace default;
+// or a zone picked from the list.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { Field, FormError, Select, Toggle } from "./form";
@@ -16,6 +18,7 @@ import { UI_SCALES, applyUiScale, storeUiScale, type UiScale } from "./UiScale";
 import { DarkStylePicker, type DarkStyleOption } from "./DarkStylePicker";
 import { applyDarkStyle, rememberDarkStyle } from "./DarkStyleSync";
 import { toast } from "./Toasts";
+import { browserZone, resolveZone, zoneAbbr, ZONE_PREF_BROWSER, ZONE_PREF_WORKSPACE, zonePrefMode } from "@/lib/zone";
 import {
   DARK_STYLES,
   DARK_STYLE_DESCRIPTION,
@@ -57,6 +60,7 @@ export function PreferencesPanel({
   initialDateFormat,
   initialSingleKey = true,
   workspaceTimezone,
+  browserTimezone = "",
 }: {
   initialTheme: Pref;
   /** The person's dark style choice (1.20.35, lib/dark-style). */
@@ -64,7 +68,10 @@ export function PreferencesPanel({
   /** What "Workspace default" means today (Settings → Workspace). */
   workspaceDarkStyle?: DarkStyle;
   initialScale?: UiScale;
+  /** The stored choice (lib/zone): "" Browser (automatic), "workspace", or a zone. */
   initialTimezone: string;
+  /** The zone this person's browser last reported, until this browser says. */
+  browserTimezone?: string;
   initialDateFormat: Df;
   initialSingleKey?: boolean;
   workspaceTimezone: string;
@@ -74,7 +81,15 @@ export function PreferencesPanel({
   const [theme, setTheme] = useState<Pref>(initialTheme);
   const [darkStyle, setDarkStyle] = useState<DarkStylePref>(initialDarkStyle);
   const [scale, setScale] = useState<UiScale>(initialScale);
-  const [timezone, setTimezone] = useState(initialTimezone);
+  // "browser" is a spelling of "" (lib/zone); the select's value is the stored form.
+  const [timezone, setTimezone] = useState(zonePrefMode(initialTimezone) === "browser" ? ZONE_PREF_BROWSER : initialTimezone);
+  // Read after hydration: the server can't know it, and the first render must match.
+  const [detected, setDetected] = useState(browserTimezone);
+  useEffect(() => {
+    const tz = browserZone();
+    if (tz) setDetected(tz);
+  }, []);
+  const effectiveZone = resolveZone({ pref: timezone, browser: detected, workspace: workspaceTimezone });
   const [dateFormat, setDateFormat] = useState<Df>(initialDateFormat);
   const [error, setError] = useState("");
 
@@ -200,11 +215,15 @@ export function PreferencesPanel({
       <div className="rounded-xl border border-slate-200 bg-surface p-5 shadow-xs">
         <h3 className="mb-1 text-sm font-semibold text-slate-900">Dates &amp; times</h3>
         <p className="mb-3 text-sm text-slate-500">
-          Timestamps on documents, history, and the dashboard render in this zone and style.
-          The weekly digest arrives Monday morning in your zone.
+          Times across CompassDocs and the desk, and in emails to you, show in this zone and style.
+          Browser (automatic) follows the zone your device is set to. The weekly digest arrives
+          Monday morning in your zone. Due dates and all-day events show the same day wherever you are.
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Time zone">
+          <Field
+            label="Time zone"
+            help={`Times show in ${effectiveZone.replaceAll("_", " ")}${zoneAbbr(effectiveZone) && zoneAbbr(effectiveZone) !== effectiveZone ? ` (${zoneAbbr(effectiveZone)})` : ""}.`}
+          >
             <Select
               value={timezone}
               onChange={(e) => {
@@ -212,7 +231,8 @@ export function PreferencesPanel({
                 void patch({ timezone: e.target.value });
               }}
             >
-              <option value="">Workspace default ({workspaceTimezone || "UTC"})</option>
+              <option value={ZONE_PREF_BROWSER}>Browser (automatic){detected ? `: ${detected.replaceAll("_", " ")}` : ""}</option>
+              <option value={ZONE_PREF_WORKSPACE}>Workspace default ({(workspaceTimezone || "UTC").replaceAll("_", " ")})</option>
               {zones.map((z) => (
                 <option key={z} value={z}>
                   {z.replaceAll("_", " ")}

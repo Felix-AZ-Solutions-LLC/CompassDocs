@@ -146,15 +146,24 @@ async function send(r: DueRow, kind: string, settings: HdCalendarSettings, now: 
     /* UTC */
   }
   const headline = reminderHeadline(kind, r, now.getTime());
-  const when = event.all_day ? eventWhen(event, tz) : `${eventWhen(event, tz)} (${zoneLabel(tz)})`;
-  const readyBy = `${readyByLabel(event, tz)}${event.setup_minutes > 0 ? ` (${leadLabel(event.setup_minutes)} before)` : ""}`;
+  // When the reminder goes out is the team calendar's rule (above); the times
+  // in it are each agent's own (lib/zone), named, as an email is read where
+  // its reader is. A whole-day event is its days, in no zone. The chat
+  // message is one text for everyone, so it keeps the team's zone.
+  const whenIn = (z: string) => (event.all_day ? eventWhen(event, z) : `${eventWhen(event, z)} (${zoneLabel(z)})`);
+  const readyIn = (z: string) => `${readyByLabel(event, z)}${event.setup_minutes > 0 ? ` (${leadLabel(event.setup_minutes)} before)` : ""}`;
+  const when = whenIn(tz);
+  const readyBy = readyIn(tz);
   const { deliverToAgent } = await import("./notify");
+  const { userTimeZone } = await import("./notify-prefs");
   const { hdLinks, helpdeskOrigin } = await import("./email");
   const origin = await helpdeskOrigin(undefined).catch(() => "");
   const url = hdLinks.ticket(r.number);
-  const body = `${r.subject} · ${when}${event.place ? ` · ${event.place}` : ""}`;
   let n = 0;
   for (const id of ids) {
+    const own = await userTimeZone(id).catch(() => tz);
+    const ownWhen = whenIn(own);
+    const body = `${r.subject} · ${ownWhen}${event.place ? ` · ${event.place}` : ""}`;
     await deliverToAgent(
       id,
       "event_reminder",
@@ -167,7 +176,7 @@ async function send(r: DueRow, kind: string, settings: HdCalendarSettings, now: 
         teamId: r.team_id,
         email: {
           template: "hd_event_reminder",
-          vars: { ticket_number: String(r.number), subject: r.subject, headline, event_when: when, event_place: event.place || "No place given", ready_by: readyBy, ticket_url: url },
+          vars: { ticket_number: String(r.number), subject: r.subject, headline, event_when: ownWhen, event_place: event.place || "No place given", ready_by: readyIn(own), ticket_url: url },
         },
       },
       { origin }

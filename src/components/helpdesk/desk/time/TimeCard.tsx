@@ -22,16 +22,17 @@ import { formatClock, formatMinutes, TIME_LIMITS, type HdTicketTime, type HdTime
 import { getJson, sendJson } from "../api";
 import { checklistsHoldSolve } from "../checklists/TicketChecklists";
 import { useDeskMe } from "../me";
+import { useAppSettings } from "@/components/SettingsProvider";
+import { zonedDay } from "@/lib/zone";
 
-/** Today / yesterday / "Mon 3 Nov" for an entry without a note. */
-function dayWord(iso: string): string {
+/** Today / yesterday / "Mon 3 Nov" for an entry without a note, by the calendar in the viewer's zone (lib/zone). */
+function dayWord(iso: string, timeZone: string): string {
   const d = new Date(iso);
-  const now = new Date();
-  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((start(now) - start(d)) / 86_400_000);
+  const start = (x: Date) => Date.parse(`${zonedDay(x, timeZone)}T00:00:00Z`);
+  const days = Math.round((start(new Date()) - start(d)) / 86_400_000);
   if (days === 0) return "today";
   if (days === 1) return "yesterday";
-  return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone });
 }
 
 /** The Log time / Edit dialog: hours and minutes and a note → { minutes, note }, or null. */
@@ -65,6 +66,7 @@ export async function timeDialog(opts: { title: string; confirmLabel: string; mi
 }
 
 export function TimeCard({ ticketNumber, refreshKey }: { ticketNumber: number; refreshKey?: unknown }) {
+  const { timezone } = useAppSettings();
   const me = useDeskMe();
   const [data, setData] = useState<HdTicketTime | null>(null);
   const [error, setError] = useState("");
@@ -208,7 +210,7 @@ export function TimeCard({ ticketNumber, refreshKey }: { ticketNumber: number; r
           <ul aria-label="Time logged">
             {data.entries.map((e) => {
               const who = e.user_id === me.id ? "You" : e.user_name;
-              const what = e.note || dayWord(e.logged_at);
+              const what = e.note || dayWord(e.logged_at, timezone);
               return (
                 <li key={e.id} className="group flex min-h-9 items-center gap-1.5 border-b border-slate-100 py-1">
                   <span className="min-w-0 flex-1 truncate text-slate-700">

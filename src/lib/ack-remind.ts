@@ -78,14 +78,19 @@ export function reminderSubtitle(row: ReminderSubtitleRow, fmt: (iso: string) =>
 
 // --- The notices' words ----------------------------------------------------------
 
-/** "29 Oct": the in-app body's date (no year: the notice is about this month). */
-export function shortDay(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+/**
+ * "29 Oct": the in-app body's date (no year: the notice is about this
+ * month). The senders pass the workspace's formatter (lib/format
+ * formatDue); this default is read in `timeZone` (UTC unless given), never
+ * the server's own zone.
+ */
+export function shortDay(iso: string, timeZone = "UTC"): string {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone });
 }
 
-/** "29 Oct 2026": the email's {{due_date}}. */
-export function longDay(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+/** "29 Oct 2026": the email's {{due_date}}; read in `timeZone` as shortDay is. */
+export function longDay(iso: string, timeZone = "UTC"): string {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone });
 }
 
 /** The {{status_label}} tag: a reminder with no deadline reads "Reminder". */

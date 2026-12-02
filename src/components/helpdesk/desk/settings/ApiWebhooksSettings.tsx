@@ -57,6 +57,7 @@ import {
   type HdWebhookView,
 } from "@/lib/helpdesk/api-shared";
 import { getJson, sendJson } from "../api";
+import { useAppSettings } from "@/components/SettingsProvider";
 
 export const API_SUBTITLE = "Connect other tools to the helpdesk: they read and update tickets with a token, and hear about changes through webhooks.";
 
@@ -68,9 +69,9 @@ interface Data {
 
 const origin = () => (typeof window === "undefined" ? "" : window.location.origin);
 
-/** "Mar 1, 2027". */
-function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+/** "Mar 1, 2027" in the viewer's zone (lib/zone). */
+function shortDate(iso: string, timeZone: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone });
 }
 
 function actsAs(t: HdApiTokenView): string {
@@ -79,6 +80,7 @@ function actsAs(t: HdApiTokenView): string {
 }
 
 export function ApiWebhooksSettings() {
+  const { timezone } = useAppSettings();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [tokenOpen, setTokenOpen] = useState(false);
@@ -234,7 +236,7 @@ export function ApiWebhooksSettings() {
                     <td className={`${TD} text-slate-700`}>{actsAs(t)}</td>
                     <td className={`${TD} whitespace-nowrap text-slate-600`}>{t.last_used_at ? <RelativeTime value={t.last_used_at} /> : "Never"}</td>
                     <td className={`${TD} whitespace-nowrap text-slate-600`}>
-                      {t.expired ? <span className="text-red-600">Expired</span> : t.expires_at ? shortDate(t.expires_at) : "Never"}
+                      {t.expired ? <span className="text-red-600">Expired</span> : t.expires_at ? shortDate(t.expires_at, timezone) : "Never"}
                     </td>
                     <td className={TD}>
                       <button type="button" className={iconButtonClass("quiet", "sm")} onClick={() => revoke(t)} aria-label={`Revoke ${t.name}`} data-tt="Revoke">
