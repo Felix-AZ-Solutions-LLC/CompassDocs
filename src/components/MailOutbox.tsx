@@ -19,19 +19,43 @@
 // 1.21.5: email through Azure Communication Services waits here too
 // (`paced`): the third count is the hour's sends against the hourly limit
 // (ACS has no daily recipient cap), and the sentences name ACS.
+//
+// 1.25.0: every email goes through the outbox, SMTP and the desk's own
+// Microsoft 365 included, so the card shows on every method. A Segmented
+// switches between the Queue (the above) and Sent (OutboxSent): every email,
+// newest first, searchable by recipient, subject and ticket (#1047), with
+// its status, transport, From and error; Retry on one that failed or may not
+// have gone out, Resend (asks first: it arrives twice) on one that was sent.
+// Helpdesk replies held for the desk's Microsoft 365 are a notice-error with
+// Retry all.
 
 import { useEffect, useState } from "react";
-import { CircleHelp, Clock, Hourglass, Inbox, RefreshCw, RotateCw, Trash2, TriangleAlert } from "lucide-react";
-import { Button } from "@/components/Button";
+import { CircleHelp, Clock, Hourglass, Inbox, RefreshCw, RotateCw, Search, Send, Trash2, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { Button, buttonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Chip } from "@/components/Chip";
 import { confirmDialog } from "@/components/Dialog";
-import { SectionEmpty } from "@/components/form";
+import { SectionEmpty, Select, TextInput } from "@/components/form";
+import { Segmented } from "@/components/Segmented";
 import { SubHeading } from "@/components/Heading";
 import { RelativeTime } from "@/components/RelativeTime";
 import { useFormatDate } from "@/components/SettingsProvider";
 import { toast } from "@/components/Toasts";
-import { MAIL_OUTBOX_KEEP_DAYS, PRIORITY, PRIORITY_LABEL, kindLabel, untilWords, type OutboxProblem, type OutboxView, type OutboxWaiting } from "@/lib/mail-outbox-shared";
+import {
+  MAIL_OUTBOX_KEEP_DAYS,
+  PRIORITY,
+  PRIORITY_LABEL,
+  kindLabel,
+  transportLabel,
+  untilWords,
+  type OutboxList,
+  type OutboxListQuery,
+  type OutboxListRow,
+  type OutboxProblem,
+  type OutboxView,
+  type OutboxWaiting,
+} from "@/lib/mail-outbox-shared";
 
 const URL_ = "/api/admin/mail/outbox";
 const n = (x: number) => x.toLocaleString("en-US");
@@ -45,6 +69,7 @@ async function act(body: Record<string, unknown>): Promise<{ ok: boolean; data: 
 export function MailOutbox({ initial, paced }: { initial: OutboxView | null; paced: boolean }) {
   const [v, setV] = useState<OutboxView | null>(initial);
   const [busy, setBusy] = useState<string>("");
+  const [tab, setTab] = useState<"queue" | "sent">("queue");
   const [now, setNow] = useState(() => Date.now());
   const fmt = useFormatDate();
 
@@ -70,8 +95,10 @@ export function MailOutbox({ initial, paced }: { initial: OutboxView | null; pac
     };
   }, [initial, paced]);
 
-  if (!v || (!paced && !v.m365 && v.method !== "acs" && !v.queued && !v.problems_total)) return null;
+  // 1.25.0: on every method (SMTP goes through the outbox too).
+  if (!v) return null;
   const acs = v.method === "acs";
+  const smtp = v.method === "smtp";
 
   async function run(key: string, body: Record<string, unknown>, done: string) {
     setBusy(key);
@@ -156,10 +183,14 @@ export function MailOutbox({ initial, paced }: { initial: OutboxView | null; pac
           ? `Email waits here and goes out at about ${v.per_minute} a minute and ${v.per_hour ?? "?"} an hour, with sign-in links and helpdesk replies first. Nothing is dropped when the email service asks to slow down.`
           : v.m365
           ? `Email through Microsoft 365 waits here and goes out at about ${v.per_minute} a minute, spread over the minute, with sign-in links and helpdesk replies first. Nothing is dropped when Microsoft asks to slow down.`
-          : "Email that was waiting when you switched to SMTP goes out by SMTP from here."
+          : "Every email passes through here and goes out by SMTP within seconds. Sent lists what went out, and anything that didn't can be retried."
       }
       actions={
-        v.paused ? (
+        v.desk_hold ? (
+          <Chip tone="error" size="sm">
+            Replies waiting
+          </Chip>
+        ) : v.paused ? (
           <Chip tone={v.paused.kind === "refusal" ? "error" : "warn"} size="sm">
             Paused
           </Chip>
@@ -174,8 +205,45 @@ export function MailOutbox({ initial, paced }: { initial: OutboxView | null; pac
         )
       }
     >
-      <div data-testid="mail-outbox" aria-live="polite">
-        <dl className="grid gap-3 sm:grid-cols-3">
+      <div data-testid="mail-outbox" data-method={v.method}>
+        <div className="mb-4 print:hidden">
+          <Segmented<"queue" | "sent">
+            label="Outbox view"
+            options={[
+              { value: "queue", label: "Queue" },
+              { value: "sent", label: "Sent" },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        </div>
+        {v.desk_hold && (
+          <div className="notice-error mb-3 rounded-lg border px-3 py-2 text-sm" data-testid="outbox-desk-hold" role="alert">
+            <p className="flex items-start gap-2">
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <strong className="font-semibold">Helpdesk replies are waiting:</strong> {v.desk_hold.reason}
+              </span>
+            </p>
+            <p className="mt-1 pl-6 text-xs">
+              {v.desk_hold.waiting === 1 ? "1 reply waits" : `${n(v.desk_hold.waiting)} replies wait`} for the desk&apos;s Microsoft 365 connection; none was sent another way. They go once it is
+              fixed under Desk settings, Email, Microsoft 365, or now with Retry all.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2 pl-6">
+              <Link href="/desk/settings/email#microsoft-365" className={buttonClass("secondary", "sm")}>
+                Fix
+              </Link>
+              <Button variant="secondary" size="sm" icon={<RotateCw />} busy={busy === "desk-retry"} onClick={() => void run("desk-retry", { action: "desk_retry" }, "Sending the waiting replies now.")}>
+                Retry all
+              </Button>
+            </div>
+          </div>
+        )}
+        {tab === "sent" ? (
+          <OutboxSent />
+        ) : (
+        <div aria-live="polite">
+        <dl className={`grid gap-3 ${smtp ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
           <div className="rounded-lg border border-slate-200 bg-canvas px-3 py-2">
             <dt className="text-xs text-slate-500">Waiting</dt>
             <dd className="text-lg font-semibold tabular-nums text-slate-900" data-testid="outbox-queued">
@@ -189,7 +257,7 @@ export function MailOutbox({ initial, paced }: { initial: OutboxView | null; pac
               {n(v.sent_last_hour)}
             </dd>
           </div>
-          {acs ? (
+          {smtp ? null : acs ? (
             <div className="rounded-lg border border-slate-200 bg-canvas px-3 py-2">
               <dt className="text-xs text-slate-500">Hourly limit</dt>
               <dd className="text-lg font-semibold tabular-nums text-slate-900" data-testid="outbox-hour">
@@ -325,11 +393,197 @@ export function MailOutbox({ initial, paced }: { initial: OutboxView | null; pac
           )}
           {v.problems_total > v.problems.length && <p className="mt-2 text-xs text-slate-500">Showing the latest {v.problems.length}.</p>}
           <p className="mt-2 text-xs text-slate-500">
-            A sent email&apos;s content is deleted at once; what was sent, to whom and when is kept {MAIL_OUTBOX_KEEP_DAYS} days. One that didn&apos;t go out keeps its content until it is
-            retried or discarded.
+            A sent email&apos;s content is kept {MAIL_SENT_BODY_KEEP_DAYS} days so it can be sent again (a sign-in link&apos;s is deleted at once); what was sent, to whom and when is kept{" "}
+            {MAIL_OUTBOX_KEEP_DAYS} days. One that didn&apos;t go out keeps its content until it is retried or discarded.
           </p>
         </div>
+        </div>
+        )}
       </div>
     </Card>
   );
+}
+
+/** Kept in step with lib/mail-outbox MAIL_SENT_BODY_KEEP_DAYS (server-only there). */
+const MAIL_SENT_BODY_KEEP_DAYS = 7;
+
+const STATUS_CHIP: Record<OutboxListRow["status"], { tone: "ok" | "warn" | "error" | "neutral"; label: string }> = {
+  sent: { tone: "ok", label: "Sent" },
+  failed: { tone: "error", label: "Failed" },
+  uncertain: { tone: "warn", label: "May have gone out" },
+  held: { tone: "error", label: "Held" },
+  queued: { tone: "neutral", label: "Waiting" },
+  sending: { tone: "neutral", label: "Sending" },
+  accepted: { tone: "neutral", label: "Sending" },
+  discarded: { tone: "neutral", label: "Discarded" },
+};
+
+/**
+ * 1.25.0: the Outbox's Sent tab: every email, newest first, 50 at a time.
+ * The search box takes a recipient, a subject or a ticket ("#1047"); the
+ * status filter narrows it. Retry and Resend act at once and toast; Resend
+ * asks first (the recipient gets it twice), as Retry does on an email that
+ * may have gone out.
+ */
+function OutboxSent() {
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<NonNullable<OutboxListQuery["status"]>>("all");
+  const [list, setList] = useState<OutboxList | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  async function fetchPage(before?: number): Promise<OutboxList | null> {
+    const p = new URLSearchParams({ list: "1", q: q.trim(), status });
+    if (before) p.set("before", String(before));
+    const res = await fetch(`${URL_}?${p}`).catch(() => null);
+    if (!res?.ok) {
+      setError("Couldn't load the sent email.");
+      return null;
+    }
+    setError("");
+    return (await res.json().catch(() => null)) as OutboxList | null;
+  }
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    const t = setTimeout(async () => {
+      const page = await fetchPage();
+      if (!alive) return;
+      setList(page);
+      setLoading(false);
+    }, 250);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+    // fetchPage reads q and status, which are the dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, status]);
+
+  async function more() {
+    if (!list?.next_before) return;
+    setBusy("more");
+    const page = await fetchPage(list.next_before);
+    setBusy("");
+    if (page) setList({ rows: [...list.rows, ...page.rows], more: page.more, next_before: page.next_before });
+  }
+
+  async function onAction(row: OutboxListRow, action: "retry" | "resend") {
+    if (action === "resend" || row.status === "uncertain") {
+      const ok = await confirmDialog({
+        title: action === "resend" ? "Send this email again?" : "Send it again?",
+        body:
+          action === "resend"
+            ? `"${row.subject || "(no subject)"}" went out to ${row.recipients}. Sending it again delivers a second copy, as a new email in this list.`
+            : "It may have gone out already, so sending it again may deliver a second copy.",
+        confirmLabel: "Send again",
+      });
+      if (ok !== true) return;
+    }
+    setBusy(`${action}-${row.id}`);
+    const r = await act({ action, id: row.id });
+    setBusy("");
+    if (!r.ok) {
+      toast("error", r.data?.error || "That didn't work.");
+      return;
+    }
+    toast("ok", action === "resend" ? "Queued to send again as a new email." : "Queued to send again.");
+    const page = await fetchPage();
+    if (page) setList(page);
+  }
+
+  return (
+    <div data-testid="outbox-sent">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="relative min-w-0 flex-1 basis-64">
+          <span className="sr-only">Search sent email</span>
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+          <TextInput type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Recipient, subject or #ticket" className="pl-8" data-testid="outbox-search" />
+        </label>
+        <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Show" className="w-auto" data-testid="outbox-status">
+          <option value="all">Every email</option>
+          <option value="sent">Sent</option>
+          <option value="problems">Didn&apos;t go out</option>
+          <option value="waiting">Waiting</option>
+        </Select>
+      </div>
+      <FormErrorLine error={error} />
+      {list === null ? (
+        <p className="mt-3 text-xs text-slate-500">{loading ? "Loading…" : ""}</p>
+      ) : list.rows.length === 0 ? (
+        <SectionEmpty className="mt-3">
+          {q.trim() || status !== "all" ? "No email matches. Try a recipient's address, a word of the subject, or a ticket number such as #1047." : "Nothing has been sent yet. Every email CompassDocs sends is listed here, with how it went."}
+        </SectionEmpty>
+      ) : (
+        <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200" aria-label="Sent email" data-testid="outbox-sent-list">
+          {list.rows.map((r) => {
+            const chip = STATUS_CHIP[r.status];
+            return (
+              <li key={r.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-2.5" data-testid="outbox-sent-row" data-status={r.status}>
+                <div className="min-w-0 flex-1 basis-64">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 truncate text-sm font-medium text-slate-900">{r.subject || "(no subject)"}</span>
+                    <Chip tone={chip.tone} size="sm">
+                      {r.status === "uncertain" ? <CircleHelp className="h-3 w-3" aria-hidden /> : null}
+                      {chip.label}
+                    </Chip>
+                    <Chip tone="neutral" size="sm">
+                      {transportLabel(r.transport, r.route)}
+                    </Chip>
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]">
+                    {kindLabel(r.kind)} to {r.recipients}
+                    {r.from ? <> · from {r.from}</> : null}
+                    {r.ticket_number ? (
+                      <>
+                        {" · "}
+                        <Link href={`/desk/tickets/${r.ticket_number}`} className="link">
+                          #{r.ticket_number}
+                        </Link>
+                      </>
+                    ) : null}
+                    {" · "}
+                    <RelativeTime value={r.sent_at ?? r.created_at} />
+                    {r.attempts > 1 ? <> · {r.attempts} tries</> : null}
+                  </p>
+                  {r.error && <p className={`mt-0.5 text-xs [overflow-wrap:anywhere] ${r.status === "failed" || r.status === "held" ? "text-red-600" : "ink-warn"}`}>{r.error}</p>}
+                  {r.note && <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]">{r.note}</p>}
+                  {r.message_id && <p className="mt-0.5 font-mono text-2xs text-slate-500 [overflow-wrap:anywhere]">{r.message_id}</p>}
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {r.can_retry && (
+                    <Button variant="secondary" size="sm" icon={<RotateCw />} busy={busy === `retry-${r.id}`} data-tt={r.status === "uncertain" ? "It may arrive twice" : "Send it again"} onClick={() => void onAction(r, "retry")}>
+                      Retry
+                    </Button>
+                  )}
+                  {r.can_resend && (
+                    <Button variant="secondary" size="sm" icon={<Send />} busy={busy === `resend-${r.id}`} data-tt="It arrives a second time" onClick={() => void onAction(r, "resend")}>
+                      Resend
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {list?.more && (
+        <div className="mt-2">
+          <Button variant="secondary" size="sm" busy={busy === "more"} onClick={() => void more()}>
+            Show older
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FormErrorLine({ error }: { error: string }) {
+  return error ? (
+    <p className="mt-2 text-xs text-red-600" role="alert">
+      {error}
+    </p>
+  ) : null;
 }

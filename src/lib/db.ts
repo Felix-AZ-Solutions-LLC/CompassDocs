@@ -340,6 +340,7 @@ async function initialize(): Promise<void> {
     await migrateWeightedSearch(client);
     await migrateDirectoryRegistry(client);
     await migratePolicyAssignments(client);
+    await migrateMailRoutes(client);
     await seedIfEmpty(client);
     await migrateBreakGlassSeed(client);
     await migrateTempPasswordExpiry(client);
@@ -1917,6 +1918,53 @@ const SCHEMA_SQL = `
   ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS provider_op text NOT NULL DEFAULT '';
   ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS provider_check_at timestamptz;
   CREATE INDEX IF NOT EXISTS idx_mail_outbox_accepted ON mail_outbox (provider_check_at) WHERE status = 'accepted';
+  -- 1.25.0: one outbox for every email (lib/mail-outbox). Every message goes
+  -- through here, SMTP included, so each one has a row the admin can see,
+  -- search and send again.
+  --   route          'workspace': the way chosen under Settings → Email
+  --                  (SMTP, Microsoft 365 or ACS, read when it is sent);
+  --                  'desk': through the desk's Microsoft 365 connection
+  --                  as the help mailbox (lib/helpdesk/m365/send).
+  --   transport      what it went (or goes) through: smtp, m365, acs,
+  --                  graph ('' on a row from before 1.25.0 until the
+  --                  migration fills it).
+  --   from_addr      the From's bare address; envelope_from the SMTP
+  --                  envelope sender (Return-Path) it was given ('' = the
+  --                  From's, only when nothing else is known).
+  --   ticket_id, hd_mailbox_id   the desk ticket and help address it is about.
+  --   smtp_fallback  a desk row whose help address allows SMTP when
+  --                  Microsoft 365 fails.
+  --   note           one sentence on how it went that is not an error ("Sent
+  --                  by SMTP: Microsoft 365 refused it").
+  --   resent_from    the row this one is a Resend of.
+  -- A sent message's body is kept (sealed) MAIL_SENT_BODY_KEEP_DAYS days for
+  -- Resend, except sign-in links and the like, wiped at once.
+  -- mail_outbox_control.desk_hold_*: the desk's Microsoft 365 refused every
+  -- reply (its sign-in, a 403, the connection removed): desk rows wait, with
+  -- the reason, until it is fixed or an agent presses Retry all.
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS route text NOT NULL DEFAULT 'workspace';
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS transport text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS from_addr text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS envelope_from text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS ticket_id integer;
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS hd_mailbox_id integer;
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS smtp_fallback boolean NOT NULL DEFAULT false;
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS resent_from bigint;
+  -- A desk reply From a send-from address (lib/helpdesk/send-addresses): the
+  -- address's id, and the From it goes out with when the provider refuses
+  -- that address (the workspace address under the same name).
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS send_address_id integer;
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS alt_from text NOT NULL DEFAULT '';
+  CREATE INDEX IF NOT EXISTS idx_mail_outbox_created ON mail_outbox (created_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_mail_outbox_ticket ON mail_outbox (ticket_id) WHERE ticket_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_mail_outbox_desk ON mail_outbox (status) WHERE route = 'desk';
+  ALTER TABLE mail_outbox_control ADD COLUMN IF NOT EXISTS desk_hold_reason text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox_control ADD COLUMN IF NOT EXISTS desk_hold_code text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox_control ADD COLUMN IF NOT EXISTS desk_hold_at timestamptz;
+  ALTER TABLE mail_outbox_control ADD COLUMN IF NOT EXISTS desk_retry_at timestamptz;
+  ALTER TABLE mail_outbox_control ADD COLUMN IF NOT EXISTS desk_noticed_reason text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox_control ADD COLUMN IF NOT EXISTS desk_noticed_at timestamptz;
 
   -- Document comments (0.38): a flat discussion under each document, with
   -- @mentions. Admin-deleted comments stay as rows (deleted_at set) so the
@@ -3141,6 +3189,25 @@ async function dropLegacySpaceGrantTables(client: import("pg").PoolClient) {
 
   for (const table of have) await client.query(`DROP TABLE IF EXISTS ${table}`);
   console.log(`[rbac] dropped ${have.size} legacy per-space grant table(s)`);
+}
+
+/**
+ * 1.25.0, once: the helpdesk's "send replies through Microsoft 365" moves
+ * from the link (hd_m365_links.send_via, deleted with a disconnected
+ * mailbox) to the help address (hd_mailboxes.m365_send), so a disconnect
+ * and reconnect keeps it. An address linked now keeps exactly the choice it
+ * had (on or off: nothing changes how a reply leaves on the upgrade); one
+ * not linked keeps the column's default, on, for when its mailbox is
+ * connected. And the outbox's rows from before 1.25.0 learn what they went
+ * through: an ACS operation id says ACS, anything else was Microsoft 365
+ * (the only two methods the outbox carried then).
+ */
+export async function migrateMailRoutes(client: import("pg").PoolClient) {
+  const done = await client.query("SELECT 1 FROM settings WHERE key = 'migrated_mail_routes'");
+  if (done.rowCount) return;
+  await client.query("UPDATE hd_mailboxes b SET m365_send = l.send_via FROM hd_m365_links l WHERE l.mailbox_id = b.id AND b.m365_send IS DISTINCT FROM l.send_via");
+  await client.query("UPDATE mail_outbox SET transport = CASE WHEN provider_op <> '' THEN 'acs' ELSE 'm365' END WHERE transport = ''");
+  await client.query("INSERT INTO settings (key, value) VALUES ('migrated_mail_routes','1') ON CONFLICT (key) DO NOTHING");
 }
 
 async function migrateVisibilityTiers(client: import("pg").PoolClient) {

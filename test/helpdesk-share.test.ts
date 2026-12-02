@@ -503,7 +503,8 @@ describe("review fixes", () => {
       await settle();
       const m = mail.find((x) => x.to === U.agent2.email);
       assert.ok(m, "the hd_shared mail went out");
-      assert.equal(m!.replyTo, undefined, "no Reply-To on the inbound address");
+      // 1.25.0 (D7): answered to the agent who shared, never to the inbound address (nor the relay's mailbox).
+      assert.equal(m!.replyTo, U.agent3.email, "Reply-To the agent who shared");
       assert.ok(!m!.subject.includes("ref:"), m!.subject);
       assert.ok(email.isNoteNoticeMessageId(m!.messageId!), m!.messageId);
       assert.match(m!.text, /Don't reply to this email/);

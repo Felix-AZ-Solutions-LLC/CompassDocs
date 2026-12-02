@@ -23,7 +23,18 @@
 //          { action: "reply_to", reply_to }
 //            → 1.21.5: the workspace's reply address (used through Azure
 //              Communication Services, whose sender takes no replies); ''
-//              clears it; audited (settings.mail_reply_to)
+//              clears it; audited (settings.mail_reply_to). 1.25.0: used
+//              by every method, for every email that names no Reply-To
+//          { action: "bounce", bounce }
+//            → 1.25.0: the bounce address (the SMTP envelope sender of
+//              every email; '' = each email's help address, else the reply
+//              address); audited (settings.mail_bounce_address)
+//
+// 1.25.0 (D3): "method" always asks first (409 code "confirm", the first
+// warning saying what changes for everyone). (D4) A "check" that passes
+// after Set up with Microsoft saved before Microsoft had activated the app
+// switches to Microsoft 365, as the admin asked when the setup started; the
+// answer says so (`method_changed`).
 //
 // 1.21.5: while email goes through Azure Communication Services (the
 // operator's COMPASSDOCS_MAIL_TRANSPORT=acs), "method" and saving with `use`
@@ -38,7 +49,18 @@
 import { NextResponse } from "next/server";
 import { apiGuard, credentialSaveError } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
-import { MailConfigError, getMailMethod, mailView, methodConfigured, methodSwitchWarnings, saveM365SendConfig, saveWorkspaceReplyTo, setMailMethod } from "@/lib/mail-config";
+import {
+  MailConfigError,
+  completePendingM365Switch,
+  getMailMethod,
+  mailView,
+  methodConfigured,
+  methodSwitchWarnings,
+  saveBounceAddress,
+  saveM365SendConfig,
+  saveWorkspaceReplyTo,
+  setMailMethod,
+} from "@/lib/mail-config";
 import { sendMailWith } from "@/lib/mailer";
 import { probeM365Send } from "@/lib/mail-m365";
 import { methodLabel, type ChosenMailMethod } from "@/lib/mail-m365-shared";
@@ -98,6 +120,11 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ ok: true, verified: r.verified, changed: r.changed, method_changed: r.method_changed, view: await mailView() });
     }
 
+    if (action === "bounce") {
+      const changed = await saveBounceAddress(body?.bounce, by);
+      return NextResponse.json({ ok: true, changed, view: await mailView() });
+    }
+
     if (action === "reply_to") {
       const changed = await saveWorkspaceReplyTo(body?.reply_to, by);
       // New settings may be what a paused outbox was waiting for.
@@ -144,7 +171,9 @@ export async function PATCH(req: Request) {
       // 1.20.32: a check that passes lifts a pause for a refusal (lib/mail-outbox): what waited goes now.
       if (check.ok) await (await import("@/lib/mail-outbox")).resumeOutbox({ onlyRefusal: true }).catch(() => {});
       await audit({ ...auditBase(by), action: "settings.mail_check", details: { ok: check.ok, limited: check.limited ?? null, other: check.other || null, error: check.ok ? null : check.message.slice(0, 300) } });
-      return NextResponse.json({ ok: check.ok, check, view: await mailView() });
+      // 1.25.0 (D4): the switch Set up with Microsoft was asked for, now that Microsoft has activated the app.
+      const method_changed = check.ok ? await completePendingM365Switch(by) : false;
+      return NextResponse.json({ ok: check.ok, check, method_changed, view: await mailView() });
     }
   } catch (e) {
     if (e instanceof MailConfigError) return NextResponse.json({ error: e.message, code: e.code || undefined, ...(e.warnings.length ? { warnings: e.warnings } : {}) }, { status: e.status });

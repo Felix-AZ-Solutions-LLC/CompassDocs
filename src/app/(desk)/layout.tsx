@@ -74,6 +74,16 @@ async function deskAddressWarning(user: Awaited<ReturnType<typeof requireUser>>)
   }
 }
 
+/** 1.25.0: the desk's held replies, for the strip (null when nothing is held, or it can't be read). */
+async function deskMailHold(can: (cap: string) => boolean): Promise<{ hold: NonNullable<Awaited<ReturnType<typeof import("@/lib/mail-outbox").deskHold>>>; can_fix: boolean } | null> {
+  try {
+    const hold = await (await import("@/lib/mail-outbox")).deskHold();
+    return hold ? { hold, can_fix: can("settings.manage") || can("channels.manage") } : null;
+  } catch {
+    return null;
+  }
+}
+
 export default async function DeskLayout({ children }: { children: React.ReactNode }) {
   // "desk" (1.20.5): the Duo desk rule is asked here whatever path the request claims to be for.
   const user = await requireUser("desk");
@@ -111,6 +121,8 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
     // portal sends no sign-in links; desk admins see a dismissible strip saying so, linking Domain & HTTPS
     // when they can open it.
     const addressWarning = access.admin ? await deskAddressWarning(user) : null;
+    // 1.25.0: replies held for the desk's Microsoft 365 (lib/mail-outbox deskHold): a red strip for every agent.
+    const mailHold = access.agent ? await deskMailHold((cap) => role.can(cap)) : null;
     body = (
       <DeskShell
         user={{ id: user.id, name: user.name || user.username }}
@@ -126,6 +138,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
         roleCaps={role.caps}
         claude={claude}
         addressWarning={addressWarning}
+        mailHold={mailHold}
         unread={unread}
         availability={availability}
         emailView={reading.emailView}

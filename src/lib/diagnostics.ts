@@ -140,7 +140,8 @@ const PROBE_BUDGET_MS = 15_000;
 
 /**
  * 1.20.32: the outbox of email through Microsoft 365 (lib/mail-outbox).
- * Shown while Microsoft 365 is chosen or anything is left in it: paused by a
+ * 1.25.0: helpdesk replies held for the desk's Microsoft 365 fail it, on
+ * any method. Shown while Microsoft 365 is chosen or anything is left in it: paused by a
  * refusal (fail), paused because Microsoft asked to slow down or messages
  * that failed or may not have gone out (warn), else how much waits.
  */
@@ -148,6 +149,16 @@ export async function checkOutbox(): Promise<DiagnosticCheck | null> {
   try {
     const { outboxView } = await import("./mail-outbox");
     const v = await outboxView();
+    // 1.25.0: helpdesk replies held for the desk's Microsoft 365 (lib/mail-outbox deskHold), on any method.
+    if (v.desk_hold) {
+      return {
+        key: "mail_outbox",
+        label: "Email outbox",
+        status: "fail",
+        detail: `Helpdesk replies are waiting: ${v.desk_hold.reason} ${v.desk_hold.waiting} waiting; none was sent another way.`,
+        fix: { href: "/desk/settings/email#microsoft-365", label: "Fix the desk's Microsoft 365" },
+      };
+    }
     if (!v.m365 && v.method !== "acs" && !v.queued && !v.problems_total) return null;
     const fix = { href: "/admin/notifications/email#outbox", label: "Open the outbox" };
     const label = "Email outbox";

@@ -5,10 +5,11 @@ import { ADMIN, api, login } from "./helpers";
 
 // The workspace's outgoing email through Microsoft 365 (1.20.31), end to end
 // on Settings → Notifications → Email against a fake Microsoft on this
-// machine (test/helpers/fake-m365): choose Microsoft 365 (email keeps going
-// out the old way until it is saved), refusals in plain words (a wrong
-// secret, an expired one, an app that may not send), the manual save that
-// switches to it, Check connection (nothing sent), the commands that limit
+// machine (test/helpers/fake-m365): show the Microsoft 365 settings (1.25.0,
+// the email audit's D3: looking switches nothing, and writes no audit row),
+// refusals in plain words (a wrong secret, an expired one, an app that may
+// not send), the manual save (which never switches) and the explicit "Use
+// Microsoft 365 for all email", which asks first, Check connection (nothing sent), the commands that limit
 // the app to the sending mailbox with their copy button, Send test email,
 // the System diagnostics row, Set up with Microsoft where the enterprise
 // build has it (else the Enterprise note), and switching back to SMTP with
@@ -64,12 +65,16 @@ test.describe("Workspace email through Microsoft 365 (fake Microsoft)", () => {
   const ctl = async (op: string, body?: unknown) => (await fetch(`${base}/__fake/${op}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) })).json();
   const card = (page: Page) => page.getByTestId("mail-settings");
   const m365 = (page: Page) => page.getByTestId("mail-m365");
-  const method = (page: Page, name: "SMTP" | "Microsoft 365") => page.getByRole("radiogroup", { name: "Send email with" }).getByRole("radio", { name });
-  // The rig may hold helpdesk send-from addresses or export schedules from other specs: then the switch asks first.
-  const maybeConfirm = async (page: Page) => {
-    const d = page.getByRole("dialog");
-    if (await d.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false)) await d.getByRole("button", { name: "Switch" }).click();
+  // 1.25.0 (D3): the Segmented only shows a method's settings; "Use … for all email" switches, and always asks first.
+  const method = (page: Page, name: "SMTP" | "Microsoft 365") => page.getByRole("radiogroup", { name: "Show settings for" }).getByRole("radio", { name });
+  const switchTo = async (page: Page, name: "SMTP" | "Microsoft 365", says: string) => {
+    await page.getByRole("button", { name: `Use ${name} for all email` }).click();
+    const ask = page.getByRole("dialog");
+    await expect(ask.getByTestId("mail-switch-warnings")).toContainText(says, { timeout: 30_000 });
+    await ask.getByRole("button", { name: `Use ${name} for all email` }).click();
+    await expect(page.getByText(`Email now goes out ${name === "SMTP" ? "by SMTP" : "through Microsoft 365"}.`)).toBeVisible({ timeout: 30_000 });
   };
+  const methodAudits = async () => Number((await db.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'settings.mail_method' AND at >= $1", [runStart])).rows[0].n);
   const sentAs = async (address: string): Promise<string[]> => ((await ctl("state")).mailboxes as { address: string; sent: string[] }[]).find((m) => m.address === address)?.sent ?? [];
 
   test.beforeAll(async () => {
@@ -118,16 +123,18 @@ test.describe("Workspace email through Microsoft 365 (fake Microsoft)", () => {
     await ctl("mailbox", { address: MAILBOX, kind: "shared" });
     await ctl("mailbox", { address: OTHER, kind: "user" });
 
-    // --- Choose Microsoft 365: shown, not yet chosen ---------------------------------------------------
+    // --- Show Microsoft 365: shown, not chosen ---------------------------------------------------
     await page.goto(PAGE);
     await expect(card(page)).toBeVisible({ timeout: 60_000 });
     await expect(card(page)).toHaveAttribute("data-method", "smtp");
     await expect(page.locator("#email").getByText("Not set up", { exact: true })).toBeVisible();
     await method(page, "Microsoft 365").click();
     await expect(method(page, "Microsoft 365")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("mail-draft")).toContainText("Once the Microsoft 365 settings below are saved, email goes out through Microsoft 365 instead.");
+    await expect(page.getByTestId("mail-draft")).toContainText("These are the Microsoft 365 settings.");
+    await expect(page.getByTestId("mail-draft")).toContainText("Save the Microsoft 365 settings first.");
     await expect(card(page)).toHaveAttribute("data-method", "smtp");
-    await expect(m365(page).getByRole("button", { name: "Save and send through Microsoft 365" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use Microsoft 365 for all email" })).toBeDisabled();
+    await expect(m365(page).getByRole("button", { name: "Save", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Send test email" })).toBeDisabled();
 
     // --- An app made by hand, with Mail.Send granted in Entra --------------------------------------------
@@ -140,19 +147,20 @@ test.describe("Workspace email through Microsoft 365 (fake Microsoft)", () => {
 
     // A wrong secret: Microsoft's refusal, in plain words; nothing saved.
     await manual.getByLabel(/Client secret/).fill("fake~not-the-secret");
-    await m365(page).getByRole("button", { name: "Save and send through Microsoft 365" }).click();
-    await maybeConfirm(page);
+    await m365(page).getByRole("button", { name: "Save", exact: true }).click();
     await expect(m365(page).getByRole("alert")).toHaveText(
       "Microsoft 365 refused the app's sign-in: the client secret is wrong. Paste the secret's Value (not its Secret ID), or create a new one.",
       { timeout: 30_000 }
     );
     expect((await api(page, "/api/admin/mail")).body.m365.configured).toBe(false);
 
-    // The right one: saved, signed in, chosen.
+    // The right one: saved and signed in, but not chosen by saving (D3).
     await manual.getByLabel(/Client secret/).fill(made.secret);
-    await m365(page).getByRole("button", { name: "Save and send through Microsoft 365" }).click();
-    await maybeConfirm(page);
-    await expect(page.getByText("Saved. Email now goes out through Microsoft 365.")).toBeVisible({ timeout: 30_000 });
+    await m365(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Microsoft 365 settings saved.")).toBeVisible({ timeout: 30_000 });
+    await expect(card(page)).toHaveAttribute("data-method", "smtp");
+    // Chosen only with the explicit button, which says what changes first.
+    await switchTo(page, "Microsoft 365", `goes out through Microsoft 365 as ${MAILBOX}`);
     await expect(card(page)).toHaveAttribute("data-method", "m365");
     await expect(page.getByTestId("mail-draft")).toHaveCount(0);
     await expect(page.locator("#email").getByText("Set up", { exact: true })).toBeVisible();
@@ -274,30 +282,40 @@ test.describe("Workspace email through Microsoft 365 (fake Microsoft)", () => {
       await expect(page.getByText("Microsoft 365 settings saved.")).toBeVisible({ timeout: 30_000 });
     }
 
-    // --- Back to SMTP: shown first, chosen once saved; Microsoft 365 is kept ------------------------------------
+    // --- Back to SMTP: looking switches nothing (D3, the email audit's test 3); the explicit button does ---------------
+    const audited = await methodAudits();
     await method(page, "SMTP").click();
-    await expect(page.getByTestId("mail-draft")).toContainText("Email still goes out through Microsoft 365.");
+    await expect(method(page, "SMTP")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("mail-draft")).toContainText("Email goes out through Microsoft 365 until you use SMTP instead.");
+    await expect(card(page)).toHaveAttribute("data-method", "m365");
+    expect(await methodAudits()).toBe(audited);
+    expect((await api(page, "/api/admin/mail")).body.method).toBe("m365");
     const smtp = page.getByTestId("mail-smtp");
     await smtp.getByLabel("SMTP host").fill("127.0.0.1");
     await smtp.getByLabel("Port").fill("2525");
     await smtp.getByLabel("From address").fill(`docs-${stamp}@acme.example`);
-    await smtp.getByRole("button", { name: "Save and send by SMTP" }).click();
-    // 1.20.32: mail still waiting in the Microsoft 365 outbox on this rig makes the switch ask first.
-    await maybeConfirm(page);
-    await expect(page.getByText("SMTP settings saved. Email now goes out by SMTP.")).toBeVisible({ timeout: 30_000 });
+    await smtp.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("SMTP settings saved.")).toBeVisible({ timeout: 30_000 });
+    await expect(card(page)).toHaveAttribute("data-method", "m365");
+    expect(await methodAudits()).toBe(audited);
+    await switchTo(page, "SMTP", `goes out by SMTP from docs-${stamp}@acme.example instead of through Microsoft 365 as ${MAILBOX}`);
     await expect(card(page)).toHaveAttribute("data-method", "smtp");
     const back = (await api(page, "/api/admin/mail")).body;
     expect([back.method, back.m365.configured, back.m365.mailbox]).toEqual(["smtp", true, MAILBOX]);
-    // Microsoft 365 is set up, so choosing it again switches, after saying what changes: the From is not the SMTP one.
+    // Microsoft 365 is set up, so it can be used again, after saying what changes: the From is not the SMTP one.
     await method(page, "Microsoft 365").click();
-    const ask = page.getByRole("dialog");
-    await expect(ask.getByTestId("mail-switch-warnings")).toContainText(`Email now comes from docs-${stamp}@acme.example. Through Microsoft 365 it comes from ${MAILBOX} instead.`, { timeout: 30_000 });
-    await ask.getByRole("button", { name: "Switch" }).click();
-    await expect(page.getByText("Email now goes out through Microsoft 365.")).toBeVisible({ timeout: 30_000 });
+    await expect(card(page)).toHaveAttribute("data-method", "smtp");
+    await switchTo(page, "Microsoft 365", `goes out through Microsoft 365 as ${MAILBOX} instead of by SMTP from docs-${stamp}@acme.example`);
     await expect(card(page)).toHaveAttribute("data-method", "m365");
     await expect(m365(page).getByLabel("Sending mailbox")).toHaveValue(MAILBOX);
     await method(page, "SMTP").click();
+    await expect(card(page)).toHaveAttribute("data-method", "m365");
+    await switchTo(page, "SMTP", "goes out by SMTP");
     await expect(card(page)).toHaveAttribute("data-method", "smtp");
+    // 1.25.0: the Outbox is on the page whatever the method, with its Sent tab.
+    await expect(page.getByTestId("mail-outbox")).toBeVisible();
+    await page.getByRole("radiogroup", { name: "Outbox view" }).getByRole("radio", { name: "Sent" }).click();
+    await expect(page.getByTestId("outbox-sent")).toBeVisible();
     await page.goto("/admin");
     await expect(page.locator("li", { hasText: "Email (SMTP)" }).first()).toContainText("Configured for 127.0.0.1:2525.", { timeout: 60_000 });
 

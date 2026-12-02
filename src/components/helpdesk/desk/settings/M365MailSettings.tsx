@@ -32,6 +32,12 @@
 // The help address dialog on the same page reads the same data
 // (useM365Mail): M365MailboxField is its "Microsoft 365 mailbox" pick, and
 // the address rows show M365AddressChip and M365AddressWarning.
+//
+// 1.25.0 (D1): an address row says how its replies really leave
+// (ReplyRouteChip: "Replies: Microsoft 365 (support@…)", "Replies: SMTP",
+// "Replies: send-from address …", from lib/helpdesk/mailboxes-shared
+// replyRoute, the same facts the sending code reads); the chip that says
+// the address is read from Microsoft 365 is "Reads from Microsoft 365".
 
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
@@ -64,6 +70,7 @@ import {
   type M365MailboxView,
   type M365MessageDiag,
 } from "@/lib/helpdesk/m365-mail-shared";
+import { replyRoute, replyRouteLabel } from "@/lib/helpdesk/mailboxes-shared";
 import { ApiError, getJson, sendJson } from "../api";
 import { useCan } from "../me";
 
@@ -113,22 +120,54 @@ export function useM365Mail(): M365MailView | null {
   return v;
 }
 
-/** Say which connected mailbox a help address lives on (null = none) and whether its replies go out through Microsoft 365. */
-export async function saveM365AddressLink(helpAddressId: number, m365MailboxId: number | null, sendVia: boolean): Promise<void> {
-  const r = await sendJson<{ view: M365MailView }>(`${URL_}/addresses/${helpAddressId}`, "PUT", { m365_mailbox_id: m365MailboxId, send_via: sendVia }, "Couldn't save the Microsoft 365 choice.");
+/**
+ * Say which connected mailbox a help address lives on (null = none), whether its replies go out through Microsoft 365,
+ * and (1.25.0) whether they may go by SMTP when Microsoft 365 fails.
+ */
+export async function saveM365AddressLink(helpAddressId: number, m365MailboxId: number | null, sendVia: boolean, smtpFallback?: boolean): Promise<void> {
+  const r = await sendJson<{ view: M365MailView }>(
+    `${URL_}/addresses/${helpAddressId}`,
+    "PUT",
+    { m365_mailbox_id: m365MailboxId, send_via: sendVia, ...(smtpFallback === undefined ? {} : { smtp_fallback: smtpFallback }) },
+    "Couldn't save the Microsoft 365 choice."
+  );
   setM365Mail(r.view);
 }
 
 // --- Pieces of the help address list and dialog ----------------------------------------
 
-/** On an address row: the chip that says the address is read from Microsoft 365. */
+/** On an address row: the chip that says the address is read from Microsoft 365 (1.25.0: "Reads from", so it never reads as how replies leave). */
 export function M365AddressChip({ id }: { id: number }) {
   const v = useM365Mail();
   const link = v?.connected ? v.links.find((l) => l.mailbox_id === id) : undefined;
   if (!link) return null;
   return (
     <Chip tone="info" size="sm" data-testid="hd-mailbox-m365">
-      Microsoft 365
+      Reads from Microsoft 365
+    </Chip>
+  );
+}
+
+/**
+ * 1.25.0 (D1): on an address row, how its replies really leave, as the sending code decides it (replyRoute). The
+ * address in it can be long: the chip may shrink, its text truncates, and the whole of it is the chip's data-tt.
+ * `warn` while the desk's Microsoft 365 connection is missing: those replies wait.
+ */
+export function ReplyRouteChip({ box, workspaceMethod, workspaceFrom }: { box: { id: number; send_address: string | null }; workspaceMethod: "smtp" | "m365" | "acs"; workspaceFrom: string }) {
+  const v = useM365Mail();
+  const link = v?.links.find((l) => l.mailbox_id === box.id);
+  const route = replyRoute({
+    m365Mailbox: link?.m365_address ?? null,
+    m365Send: Boolean(link?.send_via),
+    deskReady: v ? v.connected : undefined,
+    sendAddress: box.send_address,
+    workspaceMethod,
+    workspaceFrom,
+  });
+  const label = replyRouteLabel(route);
+  return (
+    <Chip tone={route.kind === "desk" && route.held ? "warn" : "neutral"} size="sm" className="min-w-0 max-w-full" data-tt={label} data-testid="hd-mailbox-route" data-route={route.kind}>
+      <span className="truncate">{label}</span>
     </Chip>
   );
 }
@@ -143,10 +182,14 @@ export function M365AddressWarning({ id, workspaceFrom }: { id: number; workspac
     <>
       <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]" data-testid="hd-mailbox-m365-send">
         Sends through Microsoft 365 as {link.m365_address}
+        {link.smtp_fallback ? `; if Microsoft 365 fails, by SMTP from ${workspaceFrom}` : ""}
       </p>
       {link.send_error && (
         <p className="ink-warn mt-1 text-xs [overflow-wrap:anywhere]" data-testid="hd-mailbox-m365-warning">
-          Microsoft 365 refused a reply{link.send_error_at ? ` on ${fmt.dateTime(link.send_error_at)}` : ""}: {link.send_error} Replies go out from {workspaceFrom} under this name until one goes through.
+          Microsoft 365 refused a reply{link.send_error_at ? ` on ${fmt.dateTime(link.send_error_at)}` : ""}: {link.send_error}{" "}
+          {link.smtp_fallback
+            ? `Replies go out by SMTP from ${workspaceFrom} under this name until one goes through.`
+            : "Replies wait in the outbox, and the desk shows a red banner, until one goes through."}
         </p>
       )}
     </>
@@ -1127,7 +1170,7 @@ function AppRegistration({ v, manage }: { v: M365MailView; manage: boolean }) {
   async function remove() {
     const ok = await confirmDialog({
       title: "Remove the Microsoft 365 connection?",
-      body: "The desk stops reading your mailboxes and sending through Microsoft 365 at once. The mailboxes stay listed, and nothing in them is changed. The app registration stays in Entra: delete it there if you no longer need it.",
+      body: "The desk stops reading your mailboxes and sending through Microsoft 365 at once. Replies for help addresses that send through it wait in the outbox until a connection is saved again (unless an address allows SMTP when Microsoft 365 fails); none goes out another way. The mailboxes stay listed, and nothing in them is changed. The app registration stays in Entra: delete it there if you no longer need it.",
       confirmLabel: "Remove connection",
       danger: true,
     });

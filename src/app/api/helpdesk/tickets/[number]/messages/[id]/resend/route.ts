@@ -7,6 +7,9 @@
 //   body is gone). Who may: an agent who works the ticket and may reply in
 //   public on it. Refused (409) on a merged ticket, as a new reply is.
 //   Audited against the ticket (helpdesk.reply_mail_resent).
+//   1.25.0: every reply's email is in the outbox, whatever it went through;
+//   with { sent: true } (the agent was asked first: it arrives twice) a reply
+//   whose email went out is sent again, as a new copy.
 
 import { NextResponse } from "next/server";
 import { helpdeskGate, messagePostLimited, tooMany } from "@/lib/helpdesk/access";
@@ -35,7 +38,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ number:
   const m = await getMessage(id);
   if (!m || m.ticket_id !== t.id || m.kind !== "public") return notFound();
   if (!(await hdCan(gate, "tickets.reply_public", { teamId: t.team_id }))) return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
-  const resent = await resendForRef({ type: "hd_message", id }, { actor: actorFrom(gate), ip: ipFrom(req) }, { id: t.id, number: t.number, subject: t.subject });
+  const body = (await req.json().catch(() => null)) as { sent?: unknown } | null;
+  const resent = await resendForRef({ type: "hd_message", id }, { actor: actorFrom(gate), ip: ipFrom(req) }, { id: t.id, number: t.number, subject: t.subject }, { sent: body?.sent === true });
   if (!resent) return NextResponse.json({ error: "There is nothing to send again: the email went out, was discarded, or can't be sent again." }, { status: 409 });
   return NextResponse.json({ ok: true, resent });
 }

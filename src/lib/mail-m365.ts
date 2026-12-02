@@ -195,11 +195,11 @@ export async function sendViaM365(
 
 /** sendMail's message as MIME for Microsoft 365: From the mailbox (a chosen sender becomes Reply-To), with its attachments. */
 export async function mimeForM365(
-  m: { to: string[]; subject: string; text: string; html?: string; fromOverride?: string; attachments?: MailAttachment[] },
+  m: { to: string[]; subject: string; text: string; html?: string; fromOverride?: string; attachments?: MailAttachment[]; replyTo?: string },
   c: M365SendConfig
 ): Promise<Buffer> {
   const who = m365FromFor(c.mailbox, c.fromName, m.fromOverride);
-  return buildMime({ from: who.from, replyTo: who.replyTo, to: m.to, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments });
+  return buildMime({ from: who.from, replyTo: who.replyTo ?? m.replyTo, to: m.to, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments });
 }
 
 /** One send with no recipients as `user`: the answer says whether the app may send as it. Sends nothing. */

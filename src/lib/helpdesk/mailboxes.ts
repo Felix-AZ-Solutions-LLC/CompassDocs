@@ -164,7 +164,7 @@ export async function getMailbox(id: number, client?: HdQueryable): Promise<HdMa
 export async function mailboxViews(): Promise<HdMailboxView[]> {
   await mailboxesReady();
   return hq<HdMailboxView>(
-    `SELECT ${COLS}, tm.name AS team_name,
+    `SELECT ${COLS}, tm.name AS team_name, m.m365_send, m.m365_smtp_fallback,
             (SELECT count(*)::int FROM hd_tickets t WHERE t.mailbox_id = m.id) AS tickets
        ${FROM} LEFT JOIN hd_teams tm ON tm.id = m.team_id
       ${ORDER}`

@@ -74,6 +74,7 @@ import { bytesLabel } from "../ui";
 import { OriginalEmailDialog } from "./OriginalEmail";
 import { useInlineEmail } from "./InlineEmail";
 import { MailStateLine } from "./MailStateLine";
+import { TicketMailHoldBanner } from "../MailHoldBanner";
 
 const VIA: Record<string, string> = { email: "by email", portal: "in Get help", desk: "", system: "", mcp: "via Claude", customer_portal: "in the customer portal", api: "via API" };
 
@@ -225,8 +226,12 @@ export function Conversation({
   // Newest first prints oldest first, like every printed conversation.
   const listClass = `flex gap-3 ${newest ? "flex-col print:flex-col-reverse" : "flex-col"}`;
 
+  // 1.25.0: replies of this ticket held for the desk's Microsoft 365 (lib/mail-outbox deskHold).
+  const held = ticketNumber ? messages.filter((m) => m.mail_delivery?.state === "held") : [];
+
   return (
     <>
+      {held.length > 0 && <TicketMailHoldBanner held={held.length} reason={held[0].mail_delivery?.reason ?? ""} />}
       <KeepPlace list={list} watch={newest ? `${messages.length}:${messages[messages.length - 1]?.id ?? 0}` : ""}>
         <ol ref={list} className={listClass} aria-label="Conversation" data-order={order}>
           {rows.map((m) => item(m))}

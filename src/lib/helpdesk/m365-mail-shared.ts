@@ -236,8 +236,10 @@ export interface M365LinkView {
   mailbox_id: number;
   m365_mailbox_id: number;
   m365_address: string;
-  /** "Send replies through Microsoft 365" is chosen and in force (no send-from address is picked instead). */
+  /** "Send replies through Microsoft 365" is chosen and in force (no send-from address is picked instead). 1.25.0: the help address's own choice, on by default. */
   send_via: boolean;
+  /** 1.25.0: "If Microsoft 365 fails, send by SMTP" (off by default: a refused reply is held, never sent another way). */
+  smtp_fallback: boolean;
   send_error: string;
   send_error_at: string | null;
 }

@@ -4,11 +4,17 @@
 // email is sent. One card: a Segmented "Send email with" (SMTP or
 // Microsoft 365) over the chosen method's settings.
 //
-//   choosing   picking a method that is set up switches to it at once
-//              (toast). Picking one that is not shows its settings with a
-//              notice: email keeps going out the old way until they are
-//              saved, and saving them switches (`use`). Both configurations
-//              stay stored either way.
+//   choosing   1.25.0 (D3): the Segmented only SHOWS a method's settings;
+//              nothing switches by looking. Switching is one explicit
+//              button under the other method's settings, "Use SMTP for all
+//              email" or "Use Microsoft 365 for all email", which always
+//              asks first with what changes (the server's 409 "confirm"
+//              sentences) and is offered once that method is set up. Saving
+//              a method's settings never switches. Both configurations stay
+//              stored either way. Set up with Microsoft still carries the
+//              admin's wish to use it (asked first, before it starts); when
+//              Microsoft is still activating the new app, the next Check
+//              connection that passes switches, and a toast says so (D4).
 //   SMTP       the fields as before (the SMTP panel moved here from
 //              WebhooksPanel), saved through /api/admin/smtp.
 //   Microsoft 365   the sending mailbox and an optional display name, then
@@ -34,6 +40,10 @@
 // waiting asks first (the server's 409 "confirm" sentences, as switching to
 // Microsoft 365 does), from the method picker and from the SMTP save.
 //
+// 1.25.0 (D7): "Replies go to" (every email that names no reply address of
+// its own) and, by SMTP, "Bounces go to" (the envelope sender), on every
+// method, under the test row (RepliesRow).
+//
 // 1.21.5: email through Azure Communication Services (the operator's
 // COMPASSDOCS_MAIL_TRANSPORT=acs; CompassDocs Cloud's way) is not a choice
 // here: the card keeps its title and chip, the Segmented and both forms give
@@ -43,7 +53,7 @@
 // test email and the Outbox stay.
 
 import { useState } from "react";
-import { Check, KeyRound, Send, ShieldCheck } from "lucide-react";
+import { Check, Clock, KeyRound, Send, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Chip, EnterpriseBadge } from "@/components/Chip";
@@ -104,11 +114,11 @@ async function withConfirm(body: Record<string, unknown>, url = URL_): Promise<{
   return ok ? patch({ ...body, confirm: true }, url) : null;
 }
 
-export async function confirmSwitch(warnings: string[], target: MailMethod = "m365"): Promise<boolean> {
+export async function confirmSwitch(warnings: string[], target: MailMethod = "m365", setup = false): Promise<boolean> {
   if (!warnings.length) return true;
   return (
     (await confirmDialog({
-      title: target === "smtp" ? "Send email by SMTP?" : "Send email through Microsoft 365?",
+      title: target === "smtp" ? "Use SMTP for all email?" : "Use Microsoft 365 for all email?",
       body: (
         <ul className="list-disc space-y-1 pl-5" data-testid="mail-switch-warnings">
           {warnings.map((w) => (
@@ -116,7 +126,7 @@ export async function confirmSwitch(warnings: string[], target: MailMethod = "m3
           ))}
         </ul>
       ),
-      confirmLabel: "Switch",
+      confirmLabel: setup ? "Set up and use it" : target === "smtp" ? "Use SMTP for all email" : "Use Microsoft 365 for all email",
     })) === true
   );
 }
@@ -127,30 +137,31 @@ export function MailSettings({ initial, outbox = null }: { initial: MailView; ou
   return <ChosenMail v={v} setV={setV} outbox={outbox} />;
 }
 
+/** The From of the method in use, as a bare address. */
+function fromOf(v: MailView, m: MailMethod): string {
+  if (m === "m365") return v.m365.mailbox;
+  if (m === "smtp") return (v.smtp.from.match(/<([^>]+)>/)?.[1] ?? v.smtp.from).trim();
+  return v.acs?.sender ?? "";
+}
+
 function ChosenMail({ v, setV, outbox }: { v: MailView; setV: (v: MailView) => void; outbox: OutboxView | null }) {
   const [shown, setShown] = useState<ChosenMailMethod>(v.method === "acs" ? "smtp" : v.method);
   const [switching, setSwitching] = useState(false);
   const shownConfigured = shown === "m365" ? v.m365.configured : v.smtp.configured;
+  const from = fromOf(v, v.method);
 
-  async function choose(target: ChosenMailMethod) {
-    if (target === shown) return;
-    const ready = target === "m365" ? v.m365.configured : v.smtp.configured;
-    if (target === v.method || !ready) {
-      setShown(target);
-      return;
-    }
+  /** 1.25.0 (D3): the one way to switch: this button, which always asks first. */
+  async function useShown() {
     setSwitching(true);
-    const r = await withConfirm({ action: "method", method: target });
+    const r = await withConfirm({ action: "method", method: shown });
     setSwitching(false);
     if (!r) return;
     if (!r.ok) {
       toast("error", r.data?.error || "Could not change how email is sent.");
-      setShown(target);
       return;
     }
     setV(r.data.view);
-    setShown(target);
-    toast("ok", `Email now goes out ${goesOut(target)}.`);
+    toast("ok", `Email now goes out ${goesOut(shown)}.`);
   }
 
   return (
@@ -177,27 +188,44 @@ function ChosenMail({ v, setV, outbox }: { v: MailView; setV: (v: MailView) => v
         }
       >
         <div data-testid="mail-settings" data-method={v.method}>
-          <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-slate-700" data-testid="mail-in-use">
+            {v.configured ? (
+              <>
+                Email goes out <b className="font-semibold">{goesOut(v.method)}</b>
+                {from ? (
+                  <>
+                    {" "}
+                    from <span className="font-medium [overflow-wrap:anywhere]">{from}</span>
+                  </>
+                ) : null}
+                .
+              </>
+            ) : (
+              "Email isn't set up yet, so nothing goes out. Set up one of the two below, then use it."
+            )}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
             <span className="text-sm font-medium text-slate-700" aria-hidden>
-              Send email with
+              Show settings for
             </span>
-            <Segmented<ChosenMailMethod> label="Send email with" options={MAIL_METHODS} value={shown} onChange={(m) => void choose(m)} />
-            {switching && <span className="text-xs text-slate-500">Switching…</span>}
+            <Segmented<ChosenMailMethod> label="Show settings for" options={MAIL_METHODS} value={shown} onChange={setShown} />
           </div>
           {shown !== v.method && (
-            <p className="notice-info mt-3 rounded-lg border px-3 py-2 text-sm" data-testid="mail-draft">
-              {v.configured ? `Email still goes out ${goesOut(v.method)}.` : "Email isn't set up yet, so nothing goes out."} Once the {methodLabel(shown)} settings below are saved, email goes out{" "}
-              {goesOut(shown)} instead. Both settings are kept.
-            </p>
+            <div className="notice-info mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2 text-sm" data-testid="mail-draft">
+              <p className="min-w-0 flex-1 basis-64">
+                These are the {methodLabel(shown)} settings.{" "}
+                {v.configured ? `Email goes out ${goesOut(v.method)} until you use ${methodLabel(shown)} instead.` : "Nothing goes out until a way to send is in use."} Both settings
+                are kept.
+                {!shownConfigured && ` Save the ${methodLabel(shown)} settings first.`}
+              </p>
+              <Button busy={switching} disabled={!shownConfigured} onClick={() => void useShown()} data-testid="mail-use">
+                Use {methodLabel(shown)} for all email
+              </Button>
+            </div>
           )}
-          <div className="mt-4">
-            {shown === "smtp" ? (
-              <SmtpForm v={v} use={v.method !== "smtp"} onSaved={setV} />
-            ) : (
-              <M365Form v={v} use={v.method !== "m365"} onSaved={setV} />
-            )}
-          </div>
+          <div className="mt-4">{shown === "smtp" ? <SmtpForm v={v} onSaved={setV} /> : <M365Form v={v} use={v.method !== "m365"} onSaved={setV} />}</div>
           <TestRow method={shown} enabled={shownConfigured} platform={shown === "smtp" && v.smtp.platform} />
+          <RepliesRow v={v} onSaved={setV} />
         </div>
       </Card>
       <MailOutbox initial={outbox} paced={v.method !== "smtp"} />
@@ -235,8 +263,8 @@ function AcsMail({ v, onSaved, outbox }: { v: MailView; onSaved: (v: MailView) =
               .
             </SetByPlatform>
           </div>
-          <ReplyToRow v={v} onSaved={onSaved} />
           <TestRow method="acs" enabled={v.configured} platform={a.cloud} />
+          <RepliesRow v={v} onSaved={onSaved} />
         </div>
       </Card>
       <MailOutbox initial={outbox} paced />
@@ -244,41 +272,106 @@ function AcsMail({ v, onSaved, outbox }: { v: MailView; onSaved: (v: MailView) =
   );
 }
 
-/** Where replies go: the sender takes none, so a message that names no Reply-To of its own gets this address. */
-function ReplyToRow({ v, onSaved }: { v: MailView; onSaved: (v: MailView) => void }) {
-  const a = v.acs!;
-  const [reply, setReply] = useState(a.reply_to);
+/**
+ * 1.25.0 (D7): where answers and bounces go, on every method. "Replies go
+ * to" is the Reply-To of every email that names none of its own
+ * (notifications, digests, sign-in links); helpdesk mail always names its
+ * help address. "Bounces go to" is the SMTP envelope sender (Return-Path)
+ * of every email: empty, each email's help address, else the reply address,
+ * never the SMTP From. Each saves on its own.
+ */
+function RepliesRow({ v, onSaved }: { v: MailView; onSaved: (v: MailView) => void }) {
+  const r = v.replies;
+  const acs = v.method === "acs" ? v.acs : null;
+  const fmt = useFormatDate();
+  const used = r.reply_to_used;
+  const replyHelp = acs
+    ? acs.reply_to_default
+      ? `Used when an email names no reply address of its own (helpdesk replies and newsletters do). Empty: ${acs.reply_to_default}.`
+      : "Used when an email names no reply address of its own (helpdesk replies and newsletters do). Empty: replies to the sender aren’t read."
+    : `Answers to notifications, digests and sign-in links go here (helpdesk mail always names its help address). Empty: ${used && used !== r.reply_to ? used : "the desk's default help address, once there is one"}.`;
+  return (
+    <div className="mt-5 border-t border-slate-100 pt-4" data-testid="mail-replies">
+      <AddressRow
+        testId="mail-reply-to"
+        label="Replies go to"
+        saved={r.reply_to}
+        placeholder={used && used !== r.reply_to ? used : "help@acme.com"}
+        help={replyHelp}
+        body={(value) => ({ action: "reply_to", reply_to: value })}
+        done={(value) => (value ? `Replies now go to ${value}.` : "Reply address removed.")}
+        onSaved={onSaved}
+      />
+      {!acs && (
+        <div className="mt-3">
+          <AddressRow
+            testId="mail-bounce"
+            label="Bounces go to"
+            saved={r.bounce}
+            placeholder="bounces@acme.com"
+            help="Delivery failures and out-of-office answers to email sent by SMTP go here (the envelope sender). Empty: each email's help address, else the reply address above; never the SMTP From address."
+            body={(value) => ({ action: "bounce", bounce: value })}
+            done={(value) => (value ? `Bounces now go to ${value}.` : "Bounce address removed.")}
+            onSaved={onSaved}
+          />
+          {r.envelope_refused && (
+            <p className="ink-warn mt-1 text-xs [overflow-wrap:anywhere]" data-testid="mail-bounce-refused" role="status">
+              Your SMTP server refused {r.envelope_refused.address} as the bounce address{r.envelope_refused.at ? ` on ${fmt.dateTime(r.envelope_refused.at)}` : ""}:{" "}
+              {r.envelope_refused.error} Email goes out with its From address as the bounce address until you change this or the SMTP settings.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One address and its own Save (enabled once it changed). */
+function AddressRow({
+  testId,
+  label,
+  saved,
+  placeholder,
+  help,
+  body,
+  done,
+  onSaved,
+}: {
+  testId: string;
+  label: string;
+  saved: string;
+  placeholder: string;
+  help: string;
+  body: (value: string) => Record<string, unknown>;
+  done: (value: string) => string;
+  onSaved: (v: MailView) => void;
+}) {
+  const [value, setValue] = useState(saved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const changed = reply.trim() !== a.reply_to;
+  const changed = value.trim() !== saved;
 
   async function save() {
     setBusy(true);
     setError("");
-    const r = await patch({ action: "reply_to", reply_to: reply.trim() });
+    const r = await patch(body(value.trim()));
     setBusy(false);
     if (!r.ok) {
-      setError(r.data?.error || "Could not save the reply address.");
+      setError(r.data?.error || "Could not save the address.");
       return;
     }
     onSaved(r.data.view);
-    setReply(r.data.view?.acs?.reply_to ?? reply.trim());
-    toast("ok", reply.trim() ? `Replies now go to ${reply.trim()}.` : "Reply address removed.");
+    toast("ok", done(value.trim()));
   }
 
-  const help = a.reply_to_default
-    ? `Used when an email names no reply address of its own (helpdesk replies and newsletters do). Empty: ${a.reply_to_default}.`
-    : "Used when an email names no reply address of its own (helpdesk replies and newsletters do). Empty: replies to the sender aren\u2019t read.";
   return (
-    <div className="mt-5 border-t border-slate-100 pt-4" data-testid="mail-reply-to">
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Replies go to" size="md" className="min-w-0 flex-1 basis-56" help={help} error={error || undefined}>
-          <TextInput type="email" value={reply} onChange={(e) => setReply(e.target.value)} placeholder="help@acme.com" spellCheck={false} autoComplete="off" />
-        </Field>
-        <Button variant="secondary" busy={busy} disabled={!changed} onClick={() => void save()}>
-          Save
-        </Button>
-      </div>
+    <div className="flex flex-wrap items-end gap-3" data-testid={testId}>
+      <Field label={label} size="md" className="min-w-0 flex-1 basis-56" help={help} error={error || undefined}>
+        <TextInput type="email" value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} spellCheck={false} autoComplete="off" />
+      </Field>
+      <Button variant="secondary" busy={busy} disabled={!changed} onClick={() => void save()}>
+        Save
+      </Button>
     </div>
   );
 }
@@ -333,29 +426,15 @@ function TestRow({ method, enabled, platform = false }: { method: MailMethod; en
 
 // --- SMTP --------------------------------------------------------------------------------
 
-function SmtpForm({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v: MailView) => void }) {
+function SmtpForm({ v, onSaved }: { v: MailView; onSaved: (v: MailView) => void }) {
   const [s, setS] = useState(v.smtp);
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
 
-  /** The platform's SMTP (1.21.0): only `use`, nothing about the relay. */
-  async function switchToPlatform() {
-    setBusy(true);
-    const r = await withConfirm({ use: true }, "/api/admin/smtp");
-    setBusy(false);
-    if (!r) return;
-    if (!r.ok || r.data?.error) {
-      toast("error", r.data?.error || "Could not switch.");
-      return;
-    }
-    const fresh = await fetch(URL_).then((x) => (x.ok ? x.json() : null), () => null);
-    if (fresh) onSaved(fresh);
-    toast("ok", "Email now goes out by SMTP.");
-  }
-
   async function save() {
     setBusy(true);
-    const r = await withConfirm({ host: s.host, port: s.port, secure: s.secure, user: s.user, ...(pass ? { pass } : {}), from: s.from, use }, "/api/admin/smtp");
+    // 1.25.0 (D3): saving never switches; "Use SMTP for all email" does, and asks first.
+    const r = await withConfirm({ host: s.host, port: s.port, secure: s.secure, user: s.user, ...(pass ? { pass } : {}), from: s.from }, "/api/admin/smtp");
     if (!r) {
       setBusy(false);
       return;
@@ -371,7 +450,7 @@ function SmtpForm({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
     if (fresh) onSaved(fresh);
     setPass("");
     if (r.data?.error) toast("error", r.data.error);
-    else toast("ok", r.data?.method_changed ? "SMTP settings saved. Email now goes out by SMTP." : "SMTP settings saved.");
+    else toast("ok", "SMTP settings saved.");
   }
 
   // 1.21.0: SMTP set by the platform (cloud mode, COMPASSDOCS_SMTP_*): the
@@ -383,13 +462,6 @@ function SmtpForm({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
         <SetByPlatform>
           Email goes out through CompassDocs Cloud&rsquo;s relay{v.smtp.from ? <> from <span className="font-medium text-slate-700">{v.smtp.from}</span></> : null}.
         </SetByPlatform>
-        {use && (
-          <div className="mt-4 flex items-center gap-3">
-            <Button busy={busy} onClick={() => void switchToPlatform()}>
-              Send by SMTP
-            </Button>
-          </div>
-        )}
       </div>
     );
   }
@@ -455,7 +527,7 @@ function SmtpForm({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
       </div>
       <div className="mt-4 flex items-center gap-3">
         <Button busy={busy} onClick={() => void save()}>
-          {use ? "Save and send by SMTP" : "Save"}
+          Save
         </Button>
       </div>
     </div>
@@ -498,7 +570,8 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
     }
     setBusy(true);
     setError("");
-    const r = await withConfirm({ action: "m365", ...f, ...(secret ? { secret } : {}), use });
+    // 1.25.0 (D3): saving never switches; "Use Microsoft 365 for all email" does, and asks first.
+    const r = await withConfirm({ action: "m365", ...f, ...(secret ? { secret } : {}) });
     setBusy(false);
     if (!r) return;
     if (!r.ok) {
@@ -508,7 +581,7 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
     onSaved(r.data.view);
     setSecret("");
     setF({ tenant: r.data.view.m365.tenant, client_id: r.data.view.m365.client_id, mailbox: r.data.view.m365.mailbox, graph_user: r.data.view.m365.graph_user, from_name: r.data.view.m365.from_name });
-    toast("ok", r.data.method_changed ? "Saved. Email now goes out through Microsoft 365." : "Microsoft 365 settings saved.");
+    toast("ok", "Microsoft 365 settings saved.");
   }
 
   async function check() {
@@ -518,6 +591,8 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
     setChecking(false);
     if (r.data?.view) onSaved(r.data.view);
     if (!r.data?.check?.ok) setError(r.data?.check?.message || r.data?.error || "The check failed.");
+    // 1.25.0 (D4): the switch Set up with Microsoft was waiting for.
+    else if (r.data?.method_changed) toast("ok", "The connection works. Email now goes out through Microsoft 365.");
   }
 
   return (
@@ -579,13 +654,16 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
                 return false;
               }
               if (!use) return true;
+              // 1.25.0 (D3): setting it up is asked to switch too, so it asks first, as Use Microsoft 365 for all email does.
               const w = await patch({ action: "warnings", method: "m365", mailbox: f.mailbox.trim() });
-              return confirmSwitch(w.data?.warnings ?? []);
+              return confirmSwitch(w.data?.warnings ?? [], "m365", true);
             }}
             startBody={() => ({ mailbox: f.mailbox.trim(), graph_user: f.graph_user.trim(), from_name: f.from_name, use })}
             doneMessage={(r) =>
               r?.verified === false
-                ? "The app was set up in Entra and saved here. Microsoft is still activating it: press Check connection in a minute, then limit it to the sending mailbox below."
+                ? use
+                  ? "The app was set up in Entra and saved here. Microsoft is still activating it: press Check connection in a minute. Once the check passes, email switches to Microsoft 365."
+                  : "The app was set up in Entra and saved here. Microsoft is still activating it: press Check connection in a minute, then limit it to the sending mailbox below."
                 : r?.reused
                   ? `Done. The app you already send with was given a new secret, and nothing else about it changed.${r?.secret_expires ? ` The secret is good until ${fmt.day(r.secret_expires)}.` : ""}${r?.old_secret_removed ? " Its previous secret from this setup was removed." : ""}`
                   : `Done. The app was created in Entra, Mail.Send was granted and the details were filled in.${r?.secret_expires ? ` The client secret is good until ${fmt.day(r.secret_expires)}.` : ""} Next, limit the app to ${r?.mailbox ?? "the sending mailbox"} with the commands below.`
@@ -658,7 +736,7 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button busy={busy} onClick={() => void save()}>
-          {use ? "Save and send through Microsoft 365" : "Save"}
+          Save
         </Button>
         {m.configured && (
           <Button variant="secondary" icon={<ShieldCheck />} busy={checking} onClick={() => void check()}>
@@ -666,6 +744,15 @@ function M365Form({ v, use, onSaved }: { v: MailView; use: boolean; onSaved: (v:
           </Button>
         )}
       </div>
+      {v.switch_pending && (
+        <p className="notice-info mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm" data-testid="mail-switch-pending" role="status">
+          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-compass-600" aria-hidden />
+          <span>
+            Set up with Microsoft finished, but Microsoft is still activating the app. Press Check connection in a minute: once it passes, email goes out through
+            Microsoft 365 as {m.mailbox}, as you asked.
+          </span>
+        </p>
+      )}
       {m.configured && (
         <p className={`mt-2 text-xs ${m.last_check?.ok === false || m.last_check?.limited === false ? "ink-warn" : "text-slate-500"}`} data-testid="mail-check" aria-live="polite">
           {m.last_check
