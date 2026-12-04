@@ -108,22 +108,36 @@ async function policy(title: string): Promise<{ id: number; v1: number }> {
   return { id: doc.id, v1 };
 }
 
-/** A period no real tick ever claims: a month in the 1970s, unique to this run. */
-function pastPeriod(): { period: string; at: Date } {
-  const y = 1971 + Math.floor(Math.random() * 20);
-  const m = Math.floor(Math.random() * 12);
-  const at = new Date(Date.UTC(y, m, 10));
-  const period = at.toISOString().slice(0, 7);
-  periods.push(period);
-  return { period, at };
+/**
+ * The 10th of a random month in 1971–1990, picked again until its period
+ * (`idOf`) is one this file has not handed out yet, and recorded in `periods`.
+ *
+ * The pick-again matters: a test that asks for two periods and gets the same
+ * one twice finds the second already claimed by its own first half, so the
+ * orchestrator returns before it writes anything (1 run in 240 without it).
+ */
+function unclaimedPast(idOf: (at: Date) => string, hour = 0): { id: string; at: Date } {
+  // 240 months to choose from and a handful of calls a run; the cap only turns a mistake into a failure instead of a hang.
+  for (let tries = 0; tries < 10_000; tries++) {
+    const at = new Date(Date.UTC(1971 + Math.floor(Math.random() * 20), Math.floor(Math.random() * 12), 10, hour));
+    const id = idOf(at);
+    if (periods.includes(id)) continue;
+    periods.push(id);
+    return { id, at };
+  }
+  throw new Error("no past period left that this file has not already handed out");
 }
 
-/** An ISO week no real tick ever claims, unique to this run (the weekly report's period). */
+/** A period no real tick ever claims: a month in 1971–1990, never one this file already handed out. */
+function pastPeriod(): { period: string; at: Date } {
+  const { id, at } = unclaimedPast((d) => d.toISOString().slice(0, 7));
+  return { period: id, at };
+}
+
+/** An ISO week no real tick ever claims, never one this file already handed out (the weekly report's period). */
 function pastWeek(): { week: string; at: Date } {
-  const at = new Date(Date.UTC(1971 + Math.floor(Math.random() * 20), Math.floor(Math.random() * 12), 10, 9));
-  const week = isoWeekId(at);
-  periods.push(week);
-  return { week, at };
+  const { id, at } = unclaimedPast(isoWeekId, 9);
+  return { week: id, at };
 }
 
 /** A person of this file's own, active, with an address. */
