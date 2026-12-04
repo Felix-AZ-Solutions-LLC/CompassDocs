@@ -4,7 +4,7 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [1.25.0] - 2026-12-02
+## [1.25.0] - 2026-12-04
 
 Email you can trust: no surprises, one outbox for every email, and no
 silent fallback. Replies to a helpdesk email go back to the help address,
@@ -18,6 +18,9 @@ anyone who never picked a zone, beside Workspace default and a zone from
 the list. A new workspace starts in the zone of the browser it was set up
 in. Due dates, all-day events and date-only fields show the same day
 wherever they are read. Existing workspaces keep their time zone.
+
+Replies from Outlook on the web no longer bring the earlier message with
+them.
 
 ### Added
 - **One outbox for every email**, SMTP and the desk's own Microsoft 365
@@ -99,6 +102,15 @@ wherever they are read. Existing workspaces keep their time zone.
   their zone, so the server's render and the browser's agree.
 - An asset's ticket list named the UTC day a ticket was opened; it is the
   viewer's day now.
+- **An Outlook on the web reply keeps only what was typed.** When a reply
+  arrived with only an HTML part, the desk left out Outlook's
+  From/Sent/To/Subject block but kept the earlier message below it, so
+  the stored reply read "Works now, thank you. --- Please restart the
+  projector." The desk now stops at the point where Outlook starts the
+  quoted history, the same place the conversation view folds it, and
+  leaves out everything after it, along with the line Outlook draws above
+  it. A reply typed below the quote is kept whole, and the email that
+  opens a ticket is never cut. Replies already stored are unchanged.
 
 ### Upgrade notes
 - Schema changes are added on start: columns on `mail_outbox`,
