@@ -1,5 +1,10 @@
 # --- Build stage ---------------------------------------------------------------
-FROM node:24-alpine AS builder
+# The Alpine release is named, not left to node:24-alpine: that tag moved to
+# Alpine 3.25 on 2026-12-04, which no longer packages postgresql16-client
+# (the runner stage below), and the image stopped building. Move both stages
+# together, and only with a PostgreSQL client that restores into the
+# Postgres 16 server the compose files run.
+FROM node:24-alpine3.24 AS builder
 WORKDIR /app
 
 # Install dependencies against the lockfile for reproducible builds.
@@ -20,7 +25,7 @@ ENV COMPASSDOCS_BUILD_SKIP_TYPECHECK=$COMPASSDOCS_BUILD_SKIP_TYPECHECK
 RUN npm run build
 
 # --- Runtime stage -------------------------------------------------------------
-FROM node:24-alpine AS runner
+FROM node:24-alpine3.24 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000

@@ -29,7 +29,7 @@ updates:
       # useTypeScriptCli flag). Revisit when that path is stable.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # Types track the runtime: the image is node:24-alpine.
+      # Types track the runtime: the image is node:24-alpine3.24.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
