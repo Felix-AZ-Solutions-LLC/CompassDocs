@@ -43,6 +43,56 @@ export interface HdMailboxView extends HdMailbox {
   team_name: string | null;
   /** Tickets that carry this address (live and binned). */
   tickets: number;
+  /** 1.25.0: "Send replies through Microsoft 365" while it lives on a connected mailbox (on unless turned off; kept across a reconnect). */
+  m365_send: boolean;
+  /** 1.25.0: "If Microsoft 365 fails, send by SMTP" (off). */
+  m365_smtp_fallback: boolean;
+}
+
+/**
+ * 1.25.0 (D1): the way a help address's replies actually leave, worked out
+ * from the same facts the sending code reads (lib/helpdesk/email
+ * sendAsMailbox), so the page's chip can never say one thing while replies
+ * do another.
+ *
+ *   desk        through the desk's Microsoft 365 connection as the mailbox
+ *               the address lives on (it is linked, sending through
+ *               Microsoft 365 is on, no send-from address is picked);
+ *               `held` while that connection is missing or refusing.
+ *   send_from   From the picked send-from address, by SMTP (only while the
+ *               workspace sends by SMTP: through its Microsoft 365 or ACS a
+ *               send-from address is not used).
+ *   workspace   the workspace's way (Settings → Email): SMTP, its Microsoft
+ *               365 mailbox, or ACS.
+ */
+export type ReplyRoute =
+  | { kind: "desk"; mailbox: string; held: boolean }
+  | { kind: "send_from"; address: string }
+  | { kind: "workspace"; method: "smtp" | "m365" | "acs"; from: string };
+
+export function replyRoute(f: {
+  /** The connected mailbox the address lives on ('' / null = none). */
+  m365Mailbox?: string | null;
+  /** "Send replies through Microsoft 365" on, and no send-from address picked. */
+  m365Send: boolean;
+  /** The desk's Microsoft 365 connection is there and not refusing. */
+  deskReady?: boolean;
+  sendAddress?: string | null;
+  workspaceMethod: "smtp" | "m365" | "acs";
+  workspaceFrom: string;
+}): ReplyRoute {
+  if (f.m365Mailbox && f.m365Send && !f.sendAddress) return { kind: "desk", mailbox: f.m365Mailbox, held: f.deskReady === false };
+  if (f.sendAddress && f.workspaceMethod === "smtp") return { kind: "send_from", address: f.sendAddress };
+  return { kind: "workspace", method: f.workspaceMethod, from: f.workspaceFrom };
+}
+
+/** The chip's words: "Replies: Microsoft 365 (support@acme.com)", "Replies: SMTP", "Replies: send-from address billing@acme.com". */
+export function replyRouteLabel(r: ReplyRoute): string {
+  if (r.kind === "desk") return `Replies: Microsoft 365 (${r.mailbox})${r.held ? ", waiting" : ""}`;
+  if (r.kind === "send_from") return `Replies: send-from address ${r.address}`;
+  if (r.method === "m365") return `Replies: Microsoft 365 (${r.from || "the workspace mailbox"})`;
+  if (r.method === "acs") return "Replies: Azure Communication Services";
+  return "Replies: SMTP";
 }
 
 /** What a ticket shows and the API returns: the address it came in on / is answered from. */

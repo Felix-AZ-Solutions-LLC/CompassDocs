@@ -26,7 +26,7 @@ import type { WebhookEvent, WebhookInfo, WebhookPolicyInfo, WebhookSummaryInfo }
 import { featureEnabled } from "./ee";
 import { getAppSettings } from "./settings-store";
 import { getComplianceSettings } from "./compliance-settings";
-import { formatDate } from "./format";
+import { formatDue } from "./format";
 import { DUE_NUMBER_KEYS, daysLeft, resolveDefaults } from "./ack-due";
 import type { PolicyDefaultsLayer } from "./ack-due";
 import { isoWeekId, monthId } from "./periodic";
@@ -141,7 +141,7 @@ function policyInfo(
     id: s.id,
     title: s.title,
     due_at: fields.due_at,
-    due_label: fields.due_at ? formatDate(fields.due_at, settings) || null : null,
+    due_label: fields.due_at ? formatDue(fields.due_at, settings) || null : null,
     counts,
     people: fields.people,
   };

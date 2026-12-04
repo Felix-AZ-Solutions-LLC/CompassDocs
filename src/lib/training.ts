@@ -21,7 +21,7 @@ import { sendMail } from "@/lib/mailer";
 import { mailConfigured } from "@/lib/mail-config";
 import { getAppSettings } from "@/lib/settings-store";
 import { featureEnabled } from "@/lib/ee";
-import { formatDate } from "@/lib/format";
+import { formatDue } from "@/lib/format";
 
 export interface DeckSlides {
   slides: string[];
@@ -222,7 +222,7 @@ export async function notifyTrainingAssigned(input: {
   void notify(input.userIds, {
     kind: "training_assigned",
     title: `Training assigned: ${input.deckTitle}`,
-    body: input.dueAt ? `Due by ${formatDate(input.dueAt, settings)}.` : "",
+    body: input.dueAt ? `Due by ${formatDue(input.dueAt, settings)}.` : "",
     link: "/training",
     actorName: input.assignerName,
   });
@@ -240,14 +240,14 @@ export async function notifyTrainingAssigned(input: {
     {
       assigner_name: input.assignerName,
       deck_title: input.deckTitle,
-      due_line: input.dueAt ? ` It's due by ${formatDate(input.dueAt, settings)}.` : "",
+      due_line: input.dueAt ? ` It's due by ${formatDue(input.dueAt, settings)}.` : "",
       training_url: `${origin}/training`,
     },
     origin
   );
   for (const u of users) {
     await gate
-      .route(u.id, { title: `Training assigned: ${input.deckTitle}`, body: input.dueAt ? `Due by ${formatDate(input.dueAt, settings)}.` : "", link: "/training" }, () =>
+      .route(u.id, { title: `Training assigned: ${input.deckTitle}`, body: input.dueAt ? `Due by ${formatDue(input.dueAt, settings)}.` : "", link: "/training" }, () =>
         sendMail([u.email], subject, text, html, undefined, undefined, { kind: "training" })
       )
       .catch(() => {});
@@ -271,7 +271,7 @@ export async function remindDueTraining(): Promise<void> {
     void notify([r.user_id], {
       kind: "training_due",
       title: `Training due: ${r.title}`,
-      body: `Due by ${formatDate(r.due_at, settings)}.`,
+      body: `Due by ${formatDue(r.due_at, settings)}.`,
       link: "/training",
     });
   }
@@ -286,14 +286,14 @@ export async function remindDueTraining(): Promise<void> {
       "training_due",
       {
         deck_title: r.title,
-        due_date: formatDate(r.due_at, settings),
+        due_date: formatDue(r.due_at, settings),
         training_url: `${origin}/training`,
       },
       origin,
       { recipientUserId: r.user_id }
     );
     await gate
-      .route(r.user_id, { title: `Training due: ${r.title}`, body: `Due by ${formatDate(r.due_at, settings)}.`, link: "/training" }, () =>
+      .route(r.user_id, { title: `Training due: ${r.title}`, body: `Due by ${formatDue(r.due_at, settings)}.`, link: "/training" }, () =>
         sendMail([r.email], subject, text, html, undefined, undefined, { kind: "training" })
       )
       .catch(() => {});
@@ -323,7 +323,7 @@ export async function remindAssignmentsNow(
     void notify([r.user_id], {
       kind: "training_due",
       title: `Reminder: ${deck.title}`,
-      body: r.due_at ? `Due ${formatDate(r.due_at, settings)}.` : "Please complete this training.",
+      body: r.due_at ? `Due ${formatDue(r.due_at, settings)}.` : "Please complete this training.",
       link: "/training",
       actorName,
     });
@@ -340,14 +340,14 @@ export async function remindAssignmentsNow(
         "training_due",
         {
           deck_title: deck.title,
-          due_date: r.due_at ? formatDate(r.due_at, settings) : "soon",
+          due_date: r.due_at ? formatDue(r.due_at, settings) : "soon",
           training_url: `${origin}/training`,
         },
         origin,
         { recipientUserId: r.user_id }
       );
       await gate
-        .route(r.user_id, { title: `Reminder: ${deck.title}`, body: r.due_at ? `Due ${formatDate(r.due_at, settings)}.` : "", link: "/training" }, () =>
+        .route(r.user_id, { title: `Reminder: ${deck.title}`, body: r.due_at ? `Due ${formatDue(r.due_at, settings)}.` : "", link: "/training" }, () =>
           sendMail([r.email], subject, text, html, undefined, undefined, { kind: "training" })
         )
         .catch(() => {});
@@ -394,7 +394,7 @@ export async function recertifyDueTraining(): Promise<void> {
     void notify([r.user_id], {
       kind: "training_assigned",
       title: `Recertification due: ${r.title}`,
-      body: r.due_at ? `Complete it again by ${formatDate(r.due_at, settings)}.` : "Time to take this training again.",
+      body: r.due_at ? `Complete it again by ${formatDue(r.due_at, settings)}.` : "Time to take this training again.",
       link: "/training",
     });
   }

@@ -75,6 +75,8 @@ export async function PATCH(req: Request) {
     ...(body?.from !== undefined ? { from: String(body.from) } : {}),
   }));
   if (keyErr) return keyErr;
+  // 1.25.0: new SMTP settings are worth trying the bounce address with again.
+  await (await import("@/lib/mail-config")).clearEnvelopeRefusal().catch(() => {});
   await audit({
     actor: actorFrom(user),
     action: "settings.smtp",

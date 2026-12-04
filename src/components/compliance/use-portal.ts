@@ -650,7 +650,7 @@ export function usePortal(licensed: boolean) {
     const id = row.assignment_id;
     const r = await assignment(`snooze-${id}`, { action: "snooze", assignment_ids: [id], days: SNOOZE_DAYS_DEFAULT }, "Couldn't snooze this row.");
     if (!r) return false;
-    const until = r.until ? fmt.date(r.until) : `${SNOOZE_DAYS_DEFAULT} days from now`;
+    const until = r.until ? fmt.due(r.until) : `${SNOOZE_DAYS_DEFAULT} days from now`;
     toast("ok", `Snoozed ${nameOf(row)} until ${until}: out of this queue, automatic reminders paused.`, {
       action: { label: "Undo", onClick: () => void unsnoozeFor(row, r.changed!) },
     });

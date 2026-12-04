@@ -11,7 +11,7 @@ import { canPublishDirectly, editableScopeFor } from "@/lib/access";
 import { DOC_TYPE_LABEL } from "@/lib/types";
 import { listTemplates, renderTemplate, type DocTemplate } from "@/lib/doc-templates";
 import { getAppSettings } from "@/lib/settings-store";
-import { formatDate } from "@/lib/format";
+import { formatDate, settingsForUser } from "@/lib/format";
 import { DocEditor } from "@/components/DocEditor";
 
 export const dynamic = "force-dynamic";
@@ -130,7 +130,8 @@ export default async function NewDocPage({
     ? renderTemplate(chosen, {
         author: user.name || user.username,
         space: targetSpace.name,
-        date: formatDate(new Date().toISOString(), settings),
+        // Today where the author is (their zone: lib/zone).
+        date: formatDate(new Date().toISOString(), settingsForUser(settings, user)),
       })
     : undefined;
 

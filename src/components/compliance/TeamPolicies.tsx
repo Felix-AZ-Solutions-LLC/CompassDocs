@@ -203,6 +203,8 @@ function GroupCard({
   onRemind: (r: TeamPolicyRow) => void;
 }) {
   const shown = rows.filter((r) => shows(r, show));
+  // A deadline is a day the workspace set: its day there, wherever the reader is (lib/format formatDue).
+  const due = useFormatDate().due;
   // The hidden count repeats on every row of a member: the first shown row
   // of each member carries the line once.
   const seen = new Set<number>();
@@ -278,7 +280,7 @@ function GroupCard({
                       {/* The deadline is an instant (policy_assignments.due_at): the
                           instant formatter; blank without one and on an exempt row. */}
                       <Td fit className="text-slate-500">
-                        {r.due_at && r.status !== "exempt" ? date(r.due_at) : ""}
+                        {r.due_at && r.status !== "exempt" ? due(r.due_at) : ""}
                       </Td>
                       <Td fit align="right" className="print:hidden">
                         {canRemind && r.may_remind && (

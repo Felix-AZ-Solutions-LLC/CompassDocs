@@ -64,7 +64,7 @@ import { featureEnabled } from "@/lib/ee";
 import { mailConfigured } from "@/lib/mail-config";
 import { sendMail } from "@/lib/mailer";
 import { renderEmail } from "@/lib/email-templates";
-import { formatDate } from "@/lib/format";
+import { formatDue } from "@/lib/format";
 
 export const SNAPSHOT_FORMAT = "compassdocs-compliance-snapshot/1";
 
@@ -912,7 +912,7 @@ export async function complianceReportSummary(period: string, opts: { now?: Date
   }
   if (counts.deadlines.length) {
     lines.push("", "Deadlines in the next 14 days:");
-    for (const d of counts.deadlines) lines.push(`- ${d.title}: ${people(d.people)} due by ${formatDate(d.due_at, ds.app)}`);
+    for (const d of counts.deadlines) lines.push(`- ${d.title}: ${people(d.people)} due by ${formatDue(d.due_at, ds.app)}`);
   }
   return { markdown: lines.join("\n"), counts };
 }

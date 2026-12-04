@@ -91,10 +91,11 @@ test("reach people: contact card, photo upload, date fields and the month's stri
   await login(page, ADMIN);
   const stamp = Date.now();
   const key = `e2e_pos_start_${stamp}`;
+  // Days built in UTC, the browser's pinned zone (playwright.config), never the machine's.
   const now = new Date();
   const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const thisMonth = iso(new Date(now.getFullYear(), now.getMonth(), Math.min(now.getDate(), 28)));
-  const fiveYears = iso(new Date(now.getFullYear() - 5, now.getMonth(), Math.min(now.getDate(), 28)));
+  const thisMonth = iso(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), Math.min(now.getUTCDate(), 28))));
+  const fiveYears = iso(new Date(Date.UTC(now.getUTCFullYear() - 5, now.getUTCMonth(), Math.min(now.getUTCDate(), 28))));
 
   const field = (await api(page, "/api/admin/directory/fields", { method: "POST", body: { label: `E2E Start ${stamp}`, key, kind: "date", date_role: "start" } })).body.field;
   expect(field.kind).toBe("date");

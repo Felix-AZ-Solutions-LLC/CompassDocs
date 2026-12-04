@@ -12,15 +12,19 @@ import { Check, Siren, Users } from "lucide-react";
 import { Button } from "@/components/Button";
 import { toast } from "@/components/Toasts";
 import type { IncidentBannerView } from "@/lib/helpdesk/incidents-shared";
+import { useAppSettings } from "@/components/SettingsProvider";
+import { zonedDay } from "@/lib/zone";
 
-function lastUpdate(iso: string): string {
+/** "10:42" today, "3 Dec 10:42" before; in the reader's zone (lib/zone), so the server's render and the browser's agree. */
+function lastUpdate(iso: string, timeZone: string): string {
   const d = new Date(iso);
-  const sameDay = d.toDateString() === new Date().toDateString();
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return sameDay ? time : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+  const sameDay = zonedDay(d, timeZone) === zonedDay(new Date(), timeZone);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone });
+  return sameDay ? time : `${d.toLocaleDateString([], { day: "numeric", month: "short", timeZone })} ${time}`;
 }
 
 export function IncidentBanners({ initial }: { initial: IncidentBannerView[] }) {
+  const { timezone } = useAppSettings();
   const [list, setList] = useState(initial);
   const [busy, setBusy] = useState<number | null>(null);
   if (!list.length) return null;
@@ -59,7 +63,7 @@ export function IncidentBanners({ initial }: { initial: IncidentBannerView[] }) 
             </h2>
             <p className="mt-0.5 whitespace-pre-wrap break-words">{b.message}</p>
             <p className="mt-1 text-xs opacity-80">
-              {[b.team_name, `last update ${lastUpdate(b.last_update_at)}`, `${b.affected} ${b.affected === 1 ? "person" : "people"} affected`]
+              {[b.team_name, `last update ${lastUpdate(b.last_update_at, timezone)}`, `${b.affected} ${b.affected === 1 ? "person" : "people"} affected`]
                 .filter(Boolean)
                 .join(" · ")}
               {b.me_too && " · including you"}

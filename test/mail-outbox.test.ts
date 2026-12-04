@@ -35,6 +35,7 @@ import os from "node:os";
 import path from "node:path";
 import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import { startFakeM365, type FakeApp, type FakeM365 } from "./helpers/fake-m365";
+import { escapeRe } from "./support/regexp";
 
 process.env.COMPASSDOCS_SECRET_KEY ||= "7c4f0d5e8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5";
 
@@ -106,6 +107,8 @@ const labels = require("../src/lib/audit-labels") as typeof import("../src/lib/a
 const outboxRoute = require("../src/app/api/admin/mail/outbox/route") as typeof import("../src/app/api/admin/mail/outbox/route");
 const resendRoute = require("../src/app/api/helpdesk/tickets/[number]/messages/[id]/resend/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/messages/[id]/resend/route");
 const newsletterLib = require("../src/lib/newsletter") as typeof import("../src/lib/newsletter");
+const mailboxes = require("../src/lib/helpdesk/mailboxes") as typeof import("../src/lib/helpdesk/mailboxes");
+const mailboxesShared = require("../src/lib/helpdesk/mailboxes-shared") as typeof import("../src/lib/helpdesk/mailboxes-shared");
 const { fixtureQuery } = require("./support/retry") as typeof import("./support/retry");
 const { newToken } = require("../src/lib/password") as typeof import("../src/lib/password");
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -134,7 +137,8 @@ const drain = () => outbox.drainOutboxForTests();
 const sent = () => fake.mailboxes.get(MAILBOX)!.sent;
 const subjects = () => sent().map((m) => m.toString("utf8").match(/^Subject: (.*)$/m)?.[1] ?? "");
 const row = async (id: number) => (await pool().query("SELECT * FROM mail_outbox WHERE id = $1", [id])).rows[0];
-const ours = async () => (await pool().query("SELECT * FROM mail_outbox WHERE id > $1 ORDER BY id", [outboxFrom])).rows;
+// 1.25.0: this file's own rows (other test files may queue mail while this one has email set up).
+const ours = async () => (await pool().query("SELECT * FROM mail_outbox WHERE id > $1 AND id = ANY($2::bigint[]) ORDER BY id", [outboxFrom, outbox.ownOutboxRowsForTests()])).rows;
 const control = async () => (await pool().query("SELECT * FROM mail_outbox_control WHERE id = 1")).rows[0];
 const queue = (subject: string, kind?: string, to = ["reader@example.test"]) => mailer.sendMail(to, subject, "Body", undefined, undefined, undefined, { kind });
 const lastId = async () => Number((await pool().query("SELECT max(id) AS n FROM mail_outbox")).rows[0].n);
@@ -524,7 +528,9 @@ describe("Microsoft's answers", () => {
     await pool().query("UPDATE mail_outbox SET updated_at = now() - interval '2 minutes' WHERE id = $1", [r.id]);
     assert.equal(await outbox.settleUncertain(), 1);
     const done = await row(Number(r.id));
-    assert.deepEqual([done.status, done.mime], ["sent", null]);
+    // 1.25.0: a sent email's body is kept (sealed) for Resend, MAIL_SENT_BODY_KEEP_DAYS days; a sign-in link's is not.
+    assert.equal(done.status, "sent");
+    assert.ok(secretbox.isSealed(done.mime), "kept, sealed, for Resend");
   });
 
   test("no answer at sign-in: nothing left, so it is tried again (not uncertain)", async () => {
@@ -629,19 +635,25 @@ describe("SMTP: unchanged, and the switch away from Microsoft 365", () => {
     await config.setMailMethod("m365", by(), { force: true });
   });
 
-  test("by SMTP, sendMail sends on the spot and queues nothing", async () => {
+  test("1.25.0: by SMTP, sendMail queues a row and the worker hands it to the server within seconds; a refused connection is tried again", async () => {
     await config.setMailMethod("smtp", by(), { force: true });
     try {
       const n = (await ours()).length;
       // Not set up: refused at once, as before.
       await assert.rejects(() => mailer.sendMail(["r@example.test"], "x", "y"), /isn't set up yet/);
-      // Set up against a port nothing listens on: the error comes from the attempt itself, in the call.
-      for (const [k, v] of [["smtp_host", "127.0.0.1"], ["smtp_port", "1"], ["smtp_secure", "none"], ["smtp_from", "Docs <docs@smtp.example.test>"]]) await db.setSetting(k, v);
-      await assert.rejects(() => mailer.sendMail(["r@example.test"], "x", "y"), (e: Error & { code?: string }) => /ECONNREFUSED|connect/i.test(`${e.code} ${e.message}`));
       assert.equal((await ours()).length, n, "nothing queued");
+      // Set up against a port nothing listens on: queued, tried, and kept for another try (with the reason), not lost.
+      for (const [k, v] of [["smtp_host", "127.0.0.1"], ["smtp_port", "1"], ["smtp_secure", "none"], ["smtp_from", "Docs <docs@smtp.example.test>"]]) await db.setSetting(k, v);
+      await mailer.sendMail(["r@example.test"], `${STAMP} smtp queued`, "y", undefined, undefined, undefined, { kind: "mention" });
+      const [q] = await ours();
+      assert.deepEqual([q.status, q.transport, q.route, q.from_addr], ["queued", "smtp", "workspace", "docs@smtp.example.test"]);
+      await drain();
+      const after = await row(Number(q.id));
+      assert.deepEqual([after.status, after.transient_attempts], ["queued", 1]);
+      assert.match(after.last_error, /ECONNREFUSED|connect/i);
       const t = (await mailer.workspaceTransport())!;
       assert.equal(t.method, "smtp");
-      assert.equal(t.send, t.sendNow, "the desk's transport sends on the spot");
+      assert.notEqual(t.send, t.sendNow, "the desk's transport queues; its test mails still go at once");
     } finally {
       await config.setMailMethod("m365", by(), { force: true });
     }
@@ -652,7 +664,8 @@ describe("SMTP: unchanged, and the switch away from Microsoft 365", () => {
     await queue(`${STAMP} waiting 1`, "mention", ["one@example.test", "two@example.test"]);
     await queue(`${STAMP} waiting 2`, "digest");
     const w = await config.methodSwitchWarnings("smtp");
-    assert.deepEqual(w, ["2 emails are still waiting in the Microsoft 365 outbox. After the switch they go out by SMTP from docs@smtp.example.test. To drop them instead, discard them under Outbox first."]);
+    assert.deepEqual(w.slice(1), ["2 emails are still waiting in the Microsoft 365 outbox. After the switch they go out by SMTP from docs@smtp.example.test. To drop them instead, discard them under Outbox first."]);
+    assert.match(w[0], /^All email from CompassDocs .* goes out by SMTP from docs@smtp\.example\.test instead of through Microsoft 365/);
     await assert.rejects(() => config.setMailMethod("smtp", by()), (e: Error & { code?: string }) => e.code === "confirm");
     const smtp: { raw: string; to: string[]; from: string }[] = [];
     outbox.setOutboxForTests({ autoDrain: false, limits: UNPACED, smtp: async (raw, env) => void smtp.push({ raw: raw.toString("utf8"), to: env.to, from: env.from }) });
@@ -734,7 +747,16 @@ describe("the desk: a reply's email that didn't go out shows on the message", ()
     await drain();
     let list = await messages.listMessages(t.id, { mailState: true });
     let m = list.find((x) => x.id === mid)!;
-    assert.deepEqual(m.mail_delivery, { state: "failed", to: outside, reason: "Microsoft 365 refused the email (error 400, ErrorInvalidRecipients).", can_resend: true });
+    assert.deepEqual(m.mail_delivery, {
+      state: "failed",
+      to: outside,
+      reason: "Microsoft 365 refused the email (error 400, ErrorInvalidRecipients).",
+      can_resend: true,
+      transport: "m365",
+      route: "workspace",
+      sent_at: null,
+      note: "",
+    });
     assert.equal((await messages.listMessages(t.id)).find((x) => x.id === mid)!.mail_delivery, undefined, "only the agent's view asks");
     assert.equal((access.requesterMessages(list).find((x) => x.id === mid) as { mail_delivery?: unknown }).mail_delivery, undefined, "never the requester's");
 
@@ -746,7 +768,10 @@ describe("the desk: a reply's email that didn't go out shows on the message", ()
     assert.equal(sent().length, before + 1);
     list = await messages.listMessages(t.id, { mailState: true });
     m = list.find((x) => x.id === mid)!;
-    assert.equal(m.mail_delivery, null, "sent: no line");
+    // 1.25.0: every reply has a delivery line: now it says it was sent, through what and when.
+    assert.equal(m.mail_delivery?.state, "sent");
+    assert.equal(m.mail_delivery?.transport, "m365");
+    assert.ok(m.mail_delivery?.sent_at);
     assert.equal((await audits("helpdesk.reply_mail_resent")).length, 1);
   });
 
@@ -1054,5 +1079,240 @@ describe("review fixes: a changed mailbox, claims, the budget, the waiting list,
     await outbox.retryOutboxMessage(Number(r.id), by());
     const fresh = await row(Number(r.id));
     assert.ok(new Date(fresh.queued_at).getTime() > Date.now() - 60_000);
+  });
+});
+
+// --- 1.25.0: one outbox for every email (the email audit's D7, D8, D10) -------------------------------
+
+describe("1.25.0: one outbox for every email, by SMTP too", () => {
+  const SMTP_FROM = "Docs <docs@smtp.example.test>";
+  const captured: { raw: string; to: string[]; from: string }[] = [];
+  const smtpHook = (refuse?: (raw: string, env: { from: string; to: string[] }) => unknown) => async (raw: Buffer, env: { from: string; to: string[] }) => {
+    const why = refuse?.(raw.toString("utf8"), env);
+    if (why) throw why;
+    captured.push({ raw: raw.toString("utf8"), to: env.to, from: env.from });
+  };
+  const header = (raw: string, name: string) => raw.replace(/\r\n[ \t]+/g, " ").match(new RegExp(`^${name}: (.*)$`, "mi"))?.[1]?.trim() ?? "";
+  const useSmtp = async () => {
+    for (const [k, v] of [["smtp_host", "127.0.0.1"], ["smtp_port", "2525"], ["smtp_secure", "none"], ["smtp_from", SMTP_FROM]]) await db.setSetting(k, v);
+    await config.setMailMethod("smtp", by(), { force: true });
+  };
+  beforeEach(async () => {
+    await clean();
+    captured.length = 0;
+    outbox.setOutboxForTests({ autoDrain: false, limits: UNPACED, smtp: smtpHook() });
+    await useSmtp();
+    await pool().query("DELETE FROM settings WHERE key = ANY($1)", [["mail_reply_to", "mail_bounce_address", "smtp_envelope_refused"]]);
+  });
+  after(async () => {
+    await pool().query("DELETE FROM settings WHERE key = ANY($1)", [[...SMTP_KEYS, "mail_reply_to", "mail_bounce_address", "smtp_envelope_refused"]]);
+    await config.setMailMethod("m365", by(), { force: true });
+  });
+
+  const reply = async (subject: string, body: string) => {
+    const outside = `${STAMP}-${Math.random().toString(36).slice(2, 7)}@outside.example.test`;
+    const t = await tickets.createTicket({ subject: `${STAMP} ${subject}`, body: "x", requester: { id: null, name: "Customer", email: outside }, via: "email", source: "email" } as never, { silent: true });
+    ticketIds.push(t.id);
+    const added = await messages.addMessage(t.id, { kind: "public", body, author: { id: U.admin.id, name: U.admin.name, email: U.admin.email }, via: "desk" }, { silent: true });
+    const mid = added!.message.id;
+    await notifyMod.notifyReply(t.id, mid, { actorId: U.admin.id, actorName: U.admin.name });
+    return { t, mid, outside };
+  };
+
+  test("audit test 2: the address chip says the route the sending code takes, case by case", () => {
+    const { replyRoute, replyRouteLabel } = mailboxesShared;
+    const cases: [Parameters<typeof replyRoute>[0], string, string][] = [
+      // Linked, sending through Microsoft 365 on, nothing picked: the desk's mailbox, whatever the workspace does.
+      [{ m365Mailbox: "support@acme.test", m365Send: true, deskReady: true, workspaceMethod: "smtp", workspaceFrom: "docs@acme.test" }, "desk", "Replies: Microsoft 365 (support@acme.test)"],
+      [{ m365Mailbox: "support@acme.test", m365Send: true, deskReady: true, workspaceMethod: "m365", workspaceFrom: "docs@acme.test" }, "desk", "Replies: Microsoft 365 (support@acme.test)"],
+      // The connection is gone: still the desk's route (held, never SMTP), and the chip says it waits.
+      [{ m365Mailbox: "support@acme.test", m365Send: true, deskReady: false, workspaceMethod: "smtp", workspaceFrom: "docs@acme.test" }, "desk", "Replies: Microsoft 365 (support@acme.test), waiting"],
+      // Linked but turned off (this was the "Microsoft 365" chip over SMTP replies): the workspace's way.
+      [{ m365Mailbox: "support@acme.test", m365Send: false, workspaceMethod: "smtp", workspaceFrom: "docs@acme.test" }, "workspace", "Replies: SMTP"],
+      // A send-from address picked wins, by SMTP; through the workspace's Microsoft 365 it is not used.
+      [{ m365Mailbox: "support@acme.test", m365Send: true, sendAddress: "billing@acme.test", workspaceMethod: "smtp", workspaceFrom: "docs@acme.test" }, "send_from", "Replies: send-from address billing@acme.test"],
+      [{ m365Mailbox: null, m365Send: false, sendAddress: "billing@acme.test", workspaceMethod: "m365", workspaceFrom: "docs@acme.test" }, "workspace", "Replies: Microsoft 365 (docs@acme.test)"],
+      // Not on Microsoft 365 at all.
+      [{ m365Mailbox: null, m365Send: true, workspaceMethod: "smtp", workspaceFrom: "docs@acme.test" }, "workspace", "Replies: SMTP"],
+      [{ m365Mailbox: null, m365Send: true, workspaceMethod: "acs", workspaceFrom: "noreply@acme.test" }, "workspace", "Replies: Azure Communication Services"],
+    ];
+    for (const [f, kind, label] of cases) {
+      const r = replyRoute(f);
+      assert.equal(r.kind, kind, JSON.stringify(f));
+      assert.equal(replyRouteLabel(r), label, JSON.stringify(f));
+    }
+  });
+
+  test("audit test 8: an SMTP reply has an outbox row and a delivery line; a failed one says why, Retry sends it once; usage counts SMTP", async () => {
+    const plan = require("../src/lib/plan-usage") as typeof import("../src/lib/plan-usage"); // eslint-disable-line @typescript-eslint/no-require-imports
+    const counted = await plan.countEmail(new Date(Date.now() + 60_000));
+    const { t, mid, outside } = await reply("SMTP reply", "Sent by SMTP.");
+    const [r] = (await ours()).filter((x) => Number(x.ref_id) === mid);
+    assert.deepEqual([r.status, r.transport, r.route, r.ticket_id, r.kind], ["queued", "smtp", "workspace", t.id, "helpdesk_reply"]);
+    assert.equal(r.from_addr, "docs@smtp.example.test");
+    assert.match(r.message_id, /^<hd\.[a-z0-9]{16}\./);
+    await drain();
+    assert.equal(captured.length, 1, "handed to the SMTP server once");
+    assert.deepEqual(captured[0].to, [outside]);
+    let m = (await messages.listMessages(t.id, { mailState: true })).find((x) => x.id === mid)!;
+    assert.deepEqual([m.mail_delivery?.state, m.mail_delivery?.transport, m.mail_delivery?.can_resend], ["sent", "smtp", true]);
+    assert.equal(await plan.countEmail(new Date(Date.now() + 60_000)), counted + 1, "usage counts include SMTP sends");
+
+    // The server refuses the recipient: failed, the reason on the reply, and Retry (Send again) sends it once.
+    outbox.setOutboxForTests({ autoDrain: false, limits: UNPACED, smtp: smtpHook(() => Object.assign(new Error("Can't send mail - all recipients were rejected: 550 5.1.1 User unknown"), { responseCode: 550, command: "RCPT TO" })) });
+    const second = await reply("SMTP refused", "Refused by the server.");
+    await drain();
+    m = (await messages.listMessages(second.t.id, { mailState: true })).find((x) => x.id === second.mid)!;
+    assert.equal(m.mail_delivery?.state, "failed");
+    assert.match(m.mail_delivery!.reason, /550 5\.1\.1/);
+    assert.equal(m.mail_delivery?.can_resend, true);
+    outbox.setOutboxForTests({ autoDrain: false, limits: UNPACED, smtp: smtpHook() });
+    captured.length = 0;
+    assert.equal(await outbox.resendForRef({ type: "hd_message", id: second.mid }, by()), 1);
+    await drain();
+    await drain();
+    assert.equal(captured.length, 1, "once");
+    m = (await messages.listMessages(second.t.id, { mailState: true })).find((x) => x.id === second.mid)!;
+    assert.equal(m.mail_delivery?.state, "sent");
+  });
+
+  test("audit test 7: by SMTP the envelope sender is the bounce address, else the help or reply address, never the relay's From; a refused one is noted and not tried again", async () => {
+    // A notification with the workspace's reply address and no bounce address: bounces go to the reply address.
+    await config.saveWorkspaceReplyTo("replies@firm.example.test", by());
+    await mailer.sendMail(["reader@example.test"], `${STAMP} env 1`, "Body");
+    await drain();
+    assert.equal(captured.at(-1)!.from, "replies@firm.example.test");
+    assert.equal(header(captured.at(-1)!.raw, "Reply-To"), "replies@firm.example.test");
+    assert.equal(header(captured.at(-1)!.raw, "From"), SMTP_FROM, "From is still the relay's");
+    // A bounce address wins.
+    await config.saveBounceAddress("bounces@firm.example.test", by());
+    await mailer.sendMail(["reader@example.test"], `${STAMP} env 2`, "Body");
+    await drain();
+    assert.equal(captured.at(-1)!.from, "bounces@firm.example.test");
+    assert.deepEqual((await audits("settings.mail_bounce_address")).map((a) => a.details.to), ["bounces@firm.example.test"]);
+    // Ticket mail without a bounce address: the ticket's help address.
+    await pool().query("DELETE FROM settings WHERE key = 'mail_bounce_address'");
+    const { t } = await reply("Envelope", "Hello.");
+    await drain();
+    const who = await mailboxes.outboundIdentity(t.id);
+    const help = (who.address || "").toLowerCase();
+    assert.equal(captured.at(-1)!.from, help || "replies@firm.example.test", "the help address (or, with none, the reply address)");
+    assert.notEqual(captured.at(-1)!.from, "docs@smtp.example.test");
+    // A server that won't take the bounce address as MAIL FROM: the same mail goes with the From's, once; the refusal is kept and shown.
+    await config.saveBounceAddress("bounces@firm.example.test", by());
+    let tries = 0;
+    outbox.setOutboxForTests({
+      autoDrain: false,
+      limits: UNPACED,
+      smtp: smtpHook((_raw, env) => {
+        tries++;
+        return env.from === "bounces@firm.example.test" ? Object.assign(new Error("553 5.7.1 Sender address rejected: not owned by user"), { responseCode: 553, command: "MAIL FROM" }) : null;
+      }),
+    });
+    captured.length = 0;
+    await mailer.sendMail(["reader@example.test"], `${STAMP} env 3`, "Body");
+    await drain();
+    assert.deepEqual([tries, captured.length, captured[0].from], [2, 1, "docs@smtp.example.test"]);
+    const [r] = (await ours()).slice(-1);
+    assert.match(r.note, /refused bounces@firm\.example\.test as the bounce address/);
+    assert.equal((await config.envelopeRefusal())!.address, "bounces@firm.example.test");
+    assert.equal((await config.mailView()).replies.envelope_refused?.address, "bounces@firm.example.test", "the page says so");
+    tries = 0;
+    await mailer.sendMail(["reader@example.test"], `${STAMP} env 4`, "Body");
+    await drain();
+    assert.equal(tries, 1, "not offered again until the settings change");
+  });
+
+  test("audit test 6: every email names a Reply-To: notifications by every method, and desk mail for every audience and inbound setting", async () => {
+    await config.saveWorkspaceReplyTo("replies@firm.example.test", by());
+    // sendMail by SMTP and through Microsoft 365.
+    await mailer.sendMail(["reader@example.test"], `${STAMP} rt smtp`, "Body", undefined, undefined, undefined, { kind: "digest" });
+    await drain();
+    assert.equal(header(captured.at(-1)!.raw, "Reply-To"), "replies@firm.example.test");
+    await config.setMailMethod("m365", by(), { force: true });
+    await mailer.sendMail(["reader@example.test"], `${STAMP} rt m365`, "Body", undefined, undefined, undefined, { kind: "digest" });
+    const [q] = (await ours()).slice(-1);
+    assert.equal(header(Buffer.from(secretbox.openSecret(q.mime), "base64").toString("utf8"), "Reply-To"), "replies@firm.example.test");
+    await useSmtp();
+    // Desk mail: a reply to the requester, an agent's notice, an internal-note notice and a sign-in link, with inbound mail on and off,
+    // and with the Microsoft 365 state forgotten (it once decided whether a Reply-To was set).
+    const settingsLib = require("../src/lib/helpdesk/settings") as typeof import("../src/lib/helpdesk/settings"); // eslint-disable-line @typescript-eslint/no-require-imports
+    const stateLib = require("../src/lib/helpdesk/m365/state") as typeof import("../src/lib/helpdesk/m365/state"); // eslint-disable-line @typescript-eslint/no-require-imports
+    const was = (await settingsLib.getHelpdeskSettings()).inbound_secret;
+    const { t } = await reply("Reply-To", "Hi.");
+    await email.helpdeskMailSettledForTests();
+    await drain();
+    const thread = { ticketId: t.id, number: t.number };
+    try {
+      for (const secret of ["", "on-for-this-test"]) {
+        await settingsLib.saveHelpdeskSettings({ inbound_secret: secret }, { syncMailboxes: false });
+        stateLib.resetM365StateForTests();
+        captured.length = 0;
+        await email.sendHelpdeskTemplate("someone@outside.example.test", "hd_reply", { ticket_number: String(t.number), message: "x" }, thread, undefined, { audience: "requester" });
+        await email.sendHelpdeskTemplate(U.admin.email, "hd_assigned", { ticket_number: String(t.number) }, thread, undefined, { audience: "agent" });
+        await email.sendHelpdeskTemplate(U.admin.email, "hd_internal_note", { ticket_number: String(t.number), message: "x" }, thread, undefined, { audience: "agent" });
+        await email.sendHelpdeskTemplate("someone@outside.example.test", "hd_portal_link", { portal_name: "x", signin_url: "https://x.test/", minutes: "15", org_name: "x" }, null);
+        await drain();
+        assert.equal(captured.length, 4, `inbound ${secret ? "on" : "off"}`);
+        for (const c of captured) assert.ok(header(c.raw, "Reply-To"), `a Reply-To on ${header(c.raw, "Subject")}`);
+        // The requester's names the ticket through its help address; with no help address at all, the workspace's reply address.
+        if ((await mailboxes.outboundIdentity(t.id)).address) assert.match(header(captured[0].raw, "Reply-To"), /\+hd-[a-z0-9]{16}@/, "the requester's names the ticket");
+        else assert.equal(header(captured[0].raw, "Reply-To"), "replies@firm.example.test");
+        assert.doesNotMatch(header(captured[2].raw, "Reply-To"), /\+hd-/, "an internal note's never names the public thread");
+        for (const c of captured) assert.notEqual(header(c.raw, "Reply-To"), "docs@smtp.example.test");
+      }
+    } finally {
+      await settingsLib.saveHelpdeskSettings({ inbound_secret: was }, { syncMailboxes: false });
+    }
+  });
+
+  test("audit test 9: Resend sends a sent email again as a new email (asked first on the page); the Sent list finds it; a sign-in link can't be resent", async () => {
+    await mailer.sendMail(["reader@example.test"], `${STAMP} resend me`, "Body", undefined, undefined, undefined, { kind: "mention" });
+    await drain();
+    const [first] = (await ours()).slice(-1);
+    assert.equal(first.status, "sent");
+    const res = await call(outboxRoute.PATCH, req(API, U.admin, { action: "resend", id: Number(first.id) }));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const [again] = (await ours()).slice(-1);
+    assert.deepEqual([again.status, Number(again.resent_from), again.subject], ["queued", Number(first.id), first.subject]);
+    assert.notEqual(again.message_id, first.message_id, "a new Message-ID");
+    await drain();
+    assert.equal(captured.length, 2);
+    assert.equal((await row(Number(first.id))).status, "sent", "the first row is left as it was");
+    assert.deepEqual((await audits("settings.mail_outbox_resend")).map((a) => a.details.id), [Number(first.id)]);
+    // The Sent tab: by subject, by recipient, by status; never a body.
+    const list = await call((r) => outboxRoute.GET(r), req(`${API}?list=1&q=${encodeURIComponent(`${STAMP} resend`)}`, U.admin, undefined, "GET"));
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.rows.map((x: { id: number }) => x.id), [Number(again.id), Number(first.id)]);
+    assert.deepEqual([list.body.rows[0].transport, list.body.rows[0].status, list.body.rows[0].can_resend], ["smtp", "sent", true]);
+    assert.ok(!JSON.stringify(list.body).includes("Body"), "no body in the list");
+    assert.equal((await call((r) => outboxRoute.GET(r), req(`${API}?list=1&status=problems&q=${encodeURIComponent(`${STAMP} resend`)}`, U.admin, undefined, "GET"))).body.rows.length, 0);
+    assert.equal((await call((r) => outboxRoute.GET(r), req(`${API}?list=1`, U.viewer, undefined, "GET"))).status, 403);
+    // A sign-in link's body is wiped once sent: it can't be sent again (ask for a new link instead).
+    await mailer.sendMail(["reader@example.test"], `${STAMP} link`, "Open https://x.test/?t=secret", undefined, undefined, undefined, { kind: "sign_in_link" });
+    await drain();
+    const [link] = (await ours()).slice(-1);
+    assert.deepEqual([link.status, link.mime], ["sent", null]);
+    assert.equal((await call(outboxRoute.PATCH, req(API, U.admin, { action: "resend", id: Number(link.id) }))).status, 409);
+  });
+
+  test("audit test 11: a ticket's threading root stays the same when the way mail is sent changes", async () => {
+    await pool().query("DELETE FROM settings WHERE key = 'mail_thread_domain'");
+    await config.setMailMethod("m365", by(), { force: true });
+    const { t } = await reply("Threading", "First, through Microsoft 365.");
+    const token = (await pool().query("SELECT reply_token FROM hd_tickets WHERE id = $1", [t.id])).rows[0].reply_token as string;
+    const domain = MAILBOX.split("@")[1];
+    const [a] = (await ours()).filter((x) => x.ticket_id === t.id).slice(-1);
+    const mimeA = Buffer.from(secretbox.openSecret(a.mime), "base64").toString("utf8");
+    assert.equal(header(mimeA, "References"), `<hd.${token}.root@${domain}>`);
+    // Switch to SMTP, From another domain: the root, and the domain of new ids, do not move.
+    await useSmtp();
+    await email.sendHelpdeskTemplate("someone@outside.example.test", "hd_reply", { ticket_number: String(t.number), message: "x" }, { ticketId: t.id, number: t.number }, undefined, { audience: "requester" });
+    await drain();
+    const b = captured.at(-1)!.raw;
+    assert.equal(header(b, "References"), `<hd.${token}.root@${domain}>`);
+    assert.equal(header(b, "In-Reply-To"), `<hd.${token}.root@${domain}>`);
+    assert.match(header(b, "Message-ID"), new RegExp(`^<hd\\.${token}\\.[0-9a-f]+@${escapeRe(domain)}>$`));
+    assert.match(header(b, "From"), /docs@smtp\.example\.test/, "while the From is the new transport's");
   });
 });

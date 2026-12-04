@@ -42,7 +42,7 @@ import { AckCard } from "@/components/AckCard";
 import { AckStickyControl } from "@/components/AckStickyControl";
 import { RelativeTime } from "@/components/RelativeTime";
 import { getAppSettings } from "@/lib/settings-store";
-import { formatDate, formatDay, settingsForUser } from "@/lib/format";
+import { formatDate, formatDay, formatDue, settingsForUser } from "@/lib/format";
 import { MarkdownView } from "@/components/MarkdownView";
 import { DocToc } from "@/components/DocToc";
 import { DocLayout } from "@/components/DocLayout";
@@ -142,7 +142,8 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   const reviewDueAt = doc.review_due_at ?? null;
   const reviewOverdue =
     reviewDueAt !== null && new Date(reviewDueAt).getTime() <= Date.now() && doc.status === "published";
-  const reviewDueLabel = reviewDueAt ? formatDate(reviewDueAt, fmtSettings) : "";
+  // A review date is a day the workspace's schedule set: read in its zone (formatDue).
+  const reviewDueLabel = reviewDueAt ? formatDue(reviewDueAt, fmtSettings) : "";
   const lastReviewedLabel = doc.last_reviewed_at
     ? `Last reviewed ${formatDate(doc.last_reviewed_at, fmtSettings)}${doc.last_reviewed_by ? ` by ${doc.last_reviewed_by}` : ""}.`
     : "";
@@ -381,9 +382,11 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   // once a confirmation counts).
   const dueDefaults = showAckCard && myRow?.due_at ? (await resolvePolicyDefaults(doc.id)).values : null;
   const dueRow = { due_at: myRow?.due_at ?? null, acknowledged_at: myAck?.acknowledged_at ?? null };
-  const dueFmt = (iso: string) => formatDate(iso, fmtSettings);
+  // The deadline ends a day in the workspace's zone (lib/ack-due endOfDayIn): its day,
+  // and the days left to it, are counted there, the same for every reader (formatDue).
+  const dueFmt = (iso: string) => formatDue(iso, fmtSettings);
   const dueNow = new Date();
-  const dueZone = fmtSettings.timezone || "UTC";
+  const dueZone = fmtSettings.workspace_timezone || fmtSettings.timezone || "UTC";
   const dueChipFor = dueDefaults ? dueChip(dueRow, dueDefaults, dueFmt, dueNow, dueZone) : null;
   const dueCue =
     dueChipFor && myRow?.due_at

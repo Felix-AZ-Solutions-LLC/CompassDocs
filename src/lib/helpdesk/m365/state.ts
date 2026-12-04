@@ -20,7 +20,13 @@ export interface M365State {
   configured: boolean;
   /** Help addresses (hd_mailboxes.id) that live on a connected mailbox. */
   linked: ReadonlySet<number>;
-  /** Those whose replies go out through Microsoft Graph. */
+  /**
+   * Those whose replies go out through Microsoft Graph: linked, "send
+   * through Microsoft 365" on (hd_mailboxes.m365_send, 1.25.0) and no
+   * send-from address picked. 1.25.0 (D6): also while the connection itself
+   * is removed or being set up again: their replies are then held in the
+   * outbox, never sent another way (lib/mail-outbox deliverDesk).
+   */
   sendVia: ReadonlySet<number>;
 }
 
@@ -37,9 +43,12 @@ async function load(): Promise<M365State> {
   } catch {
     configured = false;
   }
-  if (!configured) return EMPTY;
-  const rows = await hq<{ mailbox_id: number; send_via: boolean }>("SELECT mailbox_id, send_via FROM hd_m365_links");
-  return { configured, linked: new Set(rows.map((r) => r.mailbox_id)), sendVia: new Set(rows.filter((r) => r.send_via).map((r) => r.mailbox_id)) };
+  // 1.25.0: the links are read with no connection too (D6): an address set to send through Microsoft 365 keeps that while it is redone.
+  const rows = await hq<{ mailbox_id: number; send: boolean }>(
+    "SELECT l.mailbox_id, (b.m365_send AND b.send_address_id IS NULL) AS send FROM hd_m365_links l JOIN hd_mailboxes b ON b.id = l.mailbox_id"
+  );
+  if (!configured && !rows.length) return EMPTY;
+  return { configured, linked: new Set(rows.map((r) => r.mailbox_id)), sendVia: new Set(rows.filter((r) => r.send).map((r) => r.mailbox_id)) };
 }
 
 /** Read the state again (after a write, and once a minute from the sweep). */

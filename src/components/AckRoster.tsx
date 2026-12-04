@@ -76,7 +76,7 @@ import { RECONFIRM_REASON_TOO_SHORT } from "@/components/ReconfirmButton";
 import { people } from "@/components/compliance/copy";
 import { ThroughHandbookTag } from "@/components/handbooks/ThroughHandbookTag";
 import { useAction } from "@/lib/use-action";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, formatDue } from "@/lib/format";
 import type { AppSettings } from "@/lib/settings";
 import { isShortRead, readTimeLabel, SHORT_READ_TOOLTIP } from "@/lib/read-evidence";
 import { isOverdue } from "@/lib/ack-due";
@@ -431,18 +431,21 @@ export async function reaskDialog(opts: {
  */
 function exemptionNote(r: AckRosterRow, fmt: AppSettings, now: Date): string {
   const f = (iso: string) => formatDate(iso, fmt);
+  // An exemption's end and a snooze's are days the workspace set (lib/format formatDue).
+  const due = (iso: string) => formatDue(iso, fmt);
   const parts: string[] = [];
   if (r.exempt) {
     parts.push(
       exemptionText(
         { exempt_reason: r.exempt_reason ?? "", exempt_until: r.exempt_until ?? null, exempt_by_name: r.exempt_by_name ?? "", exempt_at: r.exempt_at ?? null },
-        f
+        f,
+        due
       )
     );
   } else if (r.asked_again_at && !r.acknowledged_at && r.asked_again_reason) {
     parts.push([r.asked_again_reason, r.asked_again_by].filter(Boolean).join(" · "));
   }
-  if (!r.exempt && isSnoozed(r, now)) parts.push(snoozeText({ snoozed_until: r.snoozed_until! }, f));
+  if (!r.exempt && isSnoozed(r, now)) parts.push(snoozeText({ snoozed_until: r.snoozed_until! }, due));
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -767,7 +770,7 @@ export function AckRoster({
     const groups = new Map<string, { reason: string; until: string | null; ids: number[] }>();
     for (const row of before) {
       if (row.assignment_id == null) continue;
-      const day = row.exempt_until ? dayIn(row.exempt_until, fmt.timezone) : null;
+      const day = row.exempt_until ? dayIn(row.exempt_until, fmt.workspace_timezone ?? fmt.timezone) : null;
       const until = day && day > today() ? day : null;
       const reason = row.exempt_reason || "Exemption restored";
       const key = `${reason}\u0000${until ?? ""}`;
@@ -819,7 +822,7 @@ export function AckRoster({
     pendingFocus.current = ids[0];
     const r = await post(`snooze-${ids[0]}`, { action: "snooze", assignment_ids: ids, days }, "Couldn't snooze reminders.");
     if (!settled(r)) return;
-    const until = r.until ? formatDate(r.until, fmt) : `${days} days from now`;
+    const until = r.until ? formatDue(r.until, fmt) : `${days} days from now`;
     const text = `Snoozed reminders for ${whoOf(r.changed)} until ${until}${skippedNote(r.skipped.length)}`;
     if (opts.undo) {
       toast("ok", text);
@@ -1105,7 +1108,6 @@ function CurrentTable({
   actions: RowActions;
   recordLinks?: boolean;
 }) {
-  const f = (iso: string) => formatDate(iso, fmt);
   const selectable = rows.some((r) => r.assignment_id != null);
   return (
     <Table scroll minWidth={canAct ? "86rem" : "76rem"}>
@@ -1183,11 +1185,12 @@ function CurrentTable({
               <Td fit>
                 <StatusCell row={r} state={state} fmt={fmt} />
               </Td>
-              {/* The deadline is an instant (policy_assignments.due_at), so
-                  the instant formatter in the workspace zone; blank without
+              {/* The deadline is an instant (policy_assignments.due_at) that
+                  ends a day in the workspace zone, so its day there
+                  (formatDue), whatever the viewer's zone; blank without
                   one, and on an exempt row (no deadline applies). */}
               <Td fit className="text-slate-500">
-                {r.due_at && !r.exempt ? f(r.due_at) : ""}
+                {r.due_at && !r.exempt ? formatDue(r.due_at, fmt) : ""}
               </Td>
               <Td fit className="text-slate-500">
                 {r.acknowledged_at ? formatDateTime(r.acknowledged_at, fmt) : "—"}

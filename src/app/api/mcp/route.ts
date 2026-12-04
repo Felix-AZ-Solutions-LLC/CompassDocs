@@ -41,7 +41,7 @@ import { getComplianceSettings } from "@/lib/compliance-settings";
 import { currentVersion } from "@/lib/version";
 import { listTemplates, getTemplate, getTemplateByName, renderTemplate } from "@/lib/doc-templates";
 import { getAppSettings } from "@/lib/settings-store";
-import { formatDate } from "@/lib/format";
+import { formatDate, settingsForUser } from "@/lib/format";
 import { publicOrigin } from "@/lib/oauth";
 import { notifyWebhooks } from "@/lib/webhooks";
 import { findScopeFor } from "@/lib/handbook-visibility";
@@ -740,7 +740,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
           title,
           author: user.name || user.username,
           space: spaceObj?.name ?? "",
-          date: formatDate(new Date().toISOString(), await getAppSettings()),
+          date: formatDate(new Date().toISOString(), settingsForUser(await getAppSettings(), user)),
         });
       }
 

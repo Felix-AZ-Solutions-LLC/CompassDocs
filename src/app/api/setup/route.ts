@@ -13,6 +13,7 @@ import { actorFrom, ipFrom } from "@/lib/audit";
 import { cloudRefusal, credentialSaveError, platformSettingRefusal } from "@/lib/api-auth";
 import { isCloud, licenseManagedByCloud, platformValue } from "@/lib/cloud";
 import { printSetupToken, setupTokenMatches } from "@/lib/setup-token";
+import { validZone } from "@/lib/zone";
 
 export const dynamic = "force-dynamic";
 
@@ -127,6 +128,13 @@ export async function POST(req: Request) {
   }
 
   if (companyName) await setSetting("company_name", companyName.slice(0, 80));
+
+  // The workspace's time zone: the one the wizard's browser is set to
+  // (SetupForm), so a new workspace shows its creator's local time from the
+  // first page. Missing or unknown: the UTC default stays. Only a new
+  // workspace gets here; one set up before keeps its setting.
+  const zone = typeof body?.timezone === "string" ? body.timezone.trim() : "";
+  if (validZone(zone)) await setSetting("timezone", zone);
 
   // Cookie-security choice from the wizard (defaults to "auto", which matches
   // the request protocol — so plain-HTTP setups don't hit a login loop).

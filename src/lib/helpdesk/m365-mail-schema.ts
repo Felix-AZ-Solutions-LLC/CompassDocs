@@ -72,9 +72,28 @@
 //                                (hd_mailboxes) lives on. Several help
 //                                addresses may point at one mailbox (aliases).
 //     send_via                   replies about this address's tickets are
-//                                sent through Graph as the mailbox.
+//                                sent through Graph as the mailbox. 1.25.0:
+//                                a copy of hd_mailboxes.m365_send, kept in
+//                                step for an older binary; nothing reads it.
 //     send_error(_at)            Microsoft's refusal the last time one was
-//                                turned down and went out by SMTP instead.
+//                                turned down.
+//   hd_mailboxes (1.25.0)        the send choice lives on the help address,
+//                                so a disconnect and reconnect keeps it:
+//     m365_send                  "Send replies through Microsoft 365" while
+//                                the address lives on a connected mailbox;
+//                                on unless the admin turned it off (the
+//                                1.25.0 migration, lib/db
+//                                migrateHdM365SendChoice, copied send_via
+//                                over for the addresses linked then).
+//     m365_smtp_fallback         "If Microsoft 365 fails, send by SMTP":
+//                                off, so a refused reply waits (held) and
+//                                says so instead of leaving another way.
+//     m365_hold(_at), m365_retry_at   Microsoft refused this address's
+//                                mailbox (a 403, the mailbox gone): its
+//                                replies wait (lib/mail-outbox deskHold),
+//                                tried again by themselves at m365_retry_at.
+//                                A refusal of the app itself holds every
+//                                address (mail_outbox_control.desk_hold_*).
 
 export const HD_M365_MAIL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS hd_m365_mailboxes (
@@ -143,4 +162,9 @@ CREATE TABLE IF NOT EXISTS hd_m365_links (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_hd_m365_links_mailbox ON hd_m365_links (m365_mailbox_id);
+ALTER TABLE hd_mailboxes ADD COLUMN IF NOT EXISTS m365_send boolean NOT NULL DEFAULT true;
+ALTER TABLE hd_mailboxes ADD COLUMN IF NOT EXISTS m365_smtp_fallback boolean NOT NULL DEFAULT false;
+ALTER TABLE hd_mailboxes ADD COLUMN IF NOT EXISTS m365_hold text NOT NULL DEFAULT '';
+ALTER TABLE hd_mailboxes ADD COLUMN IF NOT EXISTS m365_hold_at timestamptz;
+ALTER TABLE hd_mailboxes ADD COLUMN IF NOT EXISTS m365_retry_at timestamptz;
 `;

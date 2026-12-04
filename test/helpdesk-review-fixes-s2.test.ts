@@ -653,7 +653,8 @@ describe("with the inbound address configured (global settings; the file holds t
     assert.equal(sent, true);
     const m = mail.find((x) => x.to === U.agent.email)!;
     assert.ok(m, "the notice went out");
-    assert.equal(m.replyTo, undefined);
+    // 1.25.0 (D7): it names a reply address too (so an answer never lands at the relay), but never the public thread's.
+    assert.doesNotMatch(m.replyTo ?? "", /\+hd-/);
     assert.ok(!m.subject.includes("ref:"), m.subject);
     assert.ok(email.isNoteNoticeMessageId(m.messageId!), m.messageId);
     // Control: an ordinary ticket mail still threads with a Reply-To.

@@ -206,14 +206,14 @@ function PolicyLink({ row, self }: { row: PolicyTranscriptRow; self: boolean }) 
 }
 
 /** The Exemption column, plain text (the roster's rule): the exemption, else a re-ask's reason and asker; a running snooze after either. */
-function exemptionNote(r: PolicyTranscriptRow, date: (iso: string) => string, now: Date): string {
+function exemptionNote(r: PolicyTranscriptRow, date: (iso: string) => string, now: Date, due: (iso: string) => string = date): string {
   const parts: string[] = [];
-  if (r.exempt) parts.push(exemptionText(r, date));
+  if (r.exempt) parts.push(exemptionText(r, date, due));
   else if (r.asked_again_at && !r.acknowledged_at && r.asked_again_reason) {
     parts.push([r.asked_again_reason, r.asked_again_by].filter(Boolean).join(" · "));
   }
   if (!r.exempt && r.snoozed_until && new Date(r.snoozed_until).getTime() > now.getTime()) {
-    parts.push(snoozeText(r, date));
+    parts.push(snoozeText(r, due));
   }
   return parts.filter(Boolean).join(" · ");
 }
@@ -427,7 +427,7 @@ export function PersonRecord({
     }
     // Undo exempts again with the same reason and end date, read in the
     // workspace zone (the roster's rule), never a UTC slice of the stamp.
-    const day = row.exempt_until ? dayIn(row.exempt_until, fmt.settings.timezone) : null;
+    const day = row.exempt_until ? dayIn(row.exempt_until, fmt.settings.workspace_timezone ?? fmt.settings.timezone) : null;
     const until = day && day > today() ? day : null;
     toast("ok", `Removed the exemption for ${name}: pending again with a fresh due date.`, {
       action: { label: "Undo", onClick: () => void exemptWith(row, row.exempt_reason || "Exemption restored", until, { undo: true }) },
@@ -593,10 +593,11 @@ export function PersonRecord({
                       {date(r.assigned_at)}
                       {sourceText(r) && <span className="ml-1.5 text-xs">{sourceText(r)}</span>}
                     </Td>
-                    {/* The deadline is an instant: the instant formatter in the
-                        viewer's zone; blank on an exempt row (none applies). */}
+                    {/* The deadline is an instant ending a day the workspace set:
+                        that day (formatDue), the same for every reader; blank
+                        on an exempt row (none applies). */}
                     <Td fit className="text-slate-500">
-                      {r.due_at && !r.exempt ? date(r.due_at) : ""}
+                      {r.due_at && !r.exempt ? fmt.due(r.due_at) : ""}
                     </Td>
                     <Td fit className="text-slate-500">
                       {dateTime(r.acknowledged_at)}
@@ -618,7 +619,7 @@ export function PersonRecord({
                         {r.ip ?? ""}
                       </Td>
                     )}
-                    <Td className="text-slate-500">{exemptionNote(r, (iso) => fmt.date(iso), now)}</Td>
+                    <Td className="text-slate-500">{exemptionNote(r, (iso) => fmt.date(iso), now, (iso) => fmt.due(iso))}</Td>
                   </tr>
                 ))}
               </tbody>

@@ -1076,7 +1076,8 @@ describe("outbound: every mail to the requester uses the ticket's mailbox", () =
     mail.length = 0;
     await email.sendHelpdeskTemplate(`${STAMP}-probe@customer.example.test`, "hd_portal_link", { portal_name: "x", signin_url: "https://x.test/", minutes: "15", org_name: "x" }, null);
     assert.equal(mail[0].from, `"Acme Help" <${transportFrom}>`);
-    assert.equal(mail[0].replyTo, undefined);
+    // 1.25.0 (D7): mail about no ticket names a reply address too (the default help address), never the relay's From.
+    assert.match(mail[0].replyTo!, /^help@hdmb[a-z0-9]+\.example\.test$/);
     // A requester with an account gets the ticket's address too.
     const own = await tickets.createTicket({ subject: `${STAMP} mine`, body: "x", requester: { id: U.req.id, name: U.req.name, email: U.req.email }, team_id: teamA, mailbox_id: box.b.id } as never, { silent: true });
     ticketIds.push(own.id);

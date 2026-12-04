@@ -24,6 +24,7 @@ import { getJson } from "../api";
 import { useDeskCounts } from "../counts";
 import { PickMenu } from "../PickMenu";
 import { BIN_CHANGED, binRequest } from "./actions";
+import { useAppSettings } from "@/components/SettingsProvider";
 
 interface BinList {
   rows: HdBinRow[];
@@ -32,6 +33,7 @@ interface BinList {
 }
 
 export function RecycleBinView() {
+  const { timezone } = useAppSettings();
   const { counts, refresh: refreshCounts } = useDeskCounts();
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
@@ -241,12 +243,12 @@ export function RecycleBinView() {
                             </Link>
                             <span className="block text-xs text-slate-500 md:hidden">
                               {[r.team_name, `Deleted by ${r.deleted_by_name}`].filter(Boolean).join(" · ")}
-                              <span className="sm:hidden"> · {binWhenLabel(r.deleted_at)}</span>
+                              <span className="sm:hidden"> · {binWhenLabel(r.deleted_at, undefined, timezone)}</span>
                             </span>
                           </Td>
                           <Td className="hidden md:table-cell">{r.team_name ?? "–"}</Td>
                           <Td className="hidden md:table-cell">{r.deleted_by_name}</Td>
-                          <Td className="hidden whitespace-nowrap sm:table-cell">{binWhenLabel(r.deleted_at)}</Td>
+                          <Td className="hidden whitespace-nowrap sm:table-cell">{binWhenLabel(r.deleted_at, undefined, timezone)}</Td>
                           <Td fit>
                             {r.legal_hold ? (
                               <span className="text-slate-600" data-tt="A legal hold was placed after it was deleted: it stays until the hold is lifted.">

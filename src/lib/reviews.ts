@@ -135,7 +135,7 @@ export async function remindDueReviews(): Promise<void> {
   const { renderEmail } = await import("./email-templates");
   const { sendMail } = await import("./mailer");
   const { getAppSettings } = await import("./settings-store");
-  const { formatDate } = await import("./format");
+  const { formatDue } = await import("./format");
   const settings = await getAppSettings();
   // No request context in the scheduler: the configured custom domain is the
   // best origin we have (links degrade to relative paths without one).
@@ -148,7 +148,7 @@ export async function remindDueReviews(): Promise<void> {
         {
           doc_title: doc.title,
           space_name: doc.space_name,
-          due_date: formatDate(doc.review_due_at, settings),
+          due_date: formatDue(doc.review_due_at, settings),
           doc_url: `${origin}/doc/${doc.id}`,
         },
         origin

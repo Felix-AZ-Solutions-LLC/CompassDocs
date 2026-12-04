@@ -26,7 +26,7 @@ import { DashboardGreeting } from "@/components/DashboardGreeting";
 import { PlanBannerSlot } from "@/components/plan/PlanBannerSlot";
 import { StatusBadge } from "@/components/Badges";
 import { listReviewsDue } from "@/lib/reviews";
-import { formatDate, settingsForUser } from "@/lib/format";
+import { formatDue, settingsForUser } from "@/lib/format";
 import { EditDashboardButton } from "@/components/dashboard/EditDashboardButton";
 import { StatusStrip } from "@/components/dashboard/StatusStrip";
 import { LatestTile } from "@/components/dashboard/LatestTile";
@@ -307,7 +307,7 @@ async function PinnedBlocks({
                 detail={pendingAcks
                   .slice(0, 3)
                   .map((d) => {
-                    const due = d.due_at ? `due ${formatDate(d.due_at, settingsForUser(appSettings, user))}` : "";
+                    const due = d.due_at ? `due ${formatDue(d.due_at, settingsForUser(appSettings, user))}` : "";
                     // "Whistleblowing (in Employee Handbook, due 20 Nov)": one bracket, never two.
                     if (d.via_handbook) return `${d.title} (in ${d.via_handbook.title}${due ? `, ${due}` : ""})`;
                     return `${d.space_icon} ${d.title}${due ? ` (${due})` : ""}`;
@@ -322,7 +322,7 @@ async function PinnedBlocks({
                 label={`${reviewsDue.length} document${reviewsDue.length === 1 ? "" : "s"} due for content review`}
                 detail={reviewsDue
                   .slice(0, 3)
-                  .map((d) => `${d.title} (due ${formatDate(d.review_due_at, settingsForUser(appSettings, user))})`)
+                  .map((d) => `${d.title} (due ${formatDue(d.review_due_at, settingsForUser(appSettings, user))})`)
                   .join(" · ")}
               />
             )}

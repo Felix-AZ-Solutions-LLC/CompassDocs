@@ -32,15 +32,19 @@ import type { HdStatus } from "@/lib/helpdesk/types";
 import { ApiError, getJson } from "../api";
 import { statusChip, ticketHref } from "../ui";
 import { AssetGlyph } from "./TicketAssets";
+import { useAppSettings } from "@/components/SettingsProvider";
+import { zonedDay } from "@/lib/zone";
 
-function opened(iso: string): string {
-  const d = new Date(iso);
-  const today = new Date();
-  if (d.toDateString() === today.toDateString()) return "Today";
-  return dayMonth(iso.slice(0, 10), today);
+/** "Today", or the day it was opened, by the calendar in the viewer's zone (lib/zone): never the UTC date. */
+function opened(iso: string, timeZone: string): string {
+  const day = zonedDay(iso, timeZone);
+  const today = zonedDay(new Date(), timeZone);
+  if (day === today) return "Today";
+  return dayMonth(day, new Date(`${today}T12:00:00Z`));
 }
 
 export function AssetPageView({ id }: { id: number }) {
+  const { timezone } = useAppSettings();
   const [page, setPage] = useState<HdAssetPage | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
 
@@ -148,7 +152,7 @@ export function AssetPageView({ id }: { id: number }) {
                         <span className={chipClass(chip.tone, "sm")}>{chip.label}</span>
                       </Td>
                       <Td fit>
-                        <span className="text-slate-600">{opened(t.created_at)}</span>
+                        <span className="text-slate-600">{opened(t.created_at, timezone)}</span>
                       </Td>
                       <Td fit align="right">
                         <span className="text-slate-600">{t.minutes ? formatMinutes(t.minutes) : "None"}</span>

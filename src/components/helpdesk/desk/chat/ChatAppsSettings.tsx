@@ -49,6 +49,8 @@ import {
   type HdChatSettingsView,
 } from "@/lib/helpdesk/chat-shared";
 import { getJson, sendJson } from "../api";
+import { useAppSettings } from "@/components/SettingsProvider";
+import { zonedDay } from "@/lib/zone";
 
 const URL_ = "/api/helpdesk/admin/chat";
 
@@ -59,7 +61,9 @@ interface Form {
 
 const formOf = (v: HdChatSettingsView): Form => ({ abilities: { teams: { ...v.teams.abilities }, slack: { ...v.slack.abilities } }, channels: v.channels.map((c) => ({ ...c })) });
 
-const shortDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" }) : "");
+/** "Mar 1" this year, "Mar 1, 2025" before; in the viewer's zone (lib/zone). */
+const shortDate = (iso: string | null, timeZone: string) =>
+  iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: zonedDay(iso, timeZone).slice(0, 4) === zonedDay(new Date(), timeZone).slice(0, 4) ? undefined : "numeric", timeZone }) : "";
 
 export function ChatAppsSettings() {
   const [view, setView] = useState<HdChatSettingsView | null>(null);
@@ -155,6 +159,7 @@ export function ChatAppsSettings() {
 // --- One app's card ---------------------------------------------------------------------
 
 function AppCard({ app, v, origin, onChanged }: { app: HdChatApp; v: HdChatAppView; origin: string; onChanged: (v: HdChatSettingsView) => void }) {
+  const { timezone } = useAppSettings();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<"" | "save" | "test" | "disconnect">("");
   const [appId, setAppId] = useState(v.app_id);
@@ -237,7 +242,7 @@ function AppCard({ app, v, origin, onChanged }: { app: HdChatApp; v: HdChatAppVi
       : `Connected · ${v.team_name || (v.team_id ? `workspace ${v.team_id}` : "workspace not checked yet")}`
     : "Not connected";
   const help = v.connected
-    ? `${v.connected_by ? `Connected by ${v.connected_by}` : "Connected"}${v.connected_at ? ` on ${shortDate(v.connected_at)}` : ""}.`
+    ? `${v.connected_by ? `Connected by ${v.connected_by}` : "Connected"}${v.connected_at ? ` on ${shortDate(v.connected_at, timezone)}` : ""}.`
     : app === "teams"
       ? "Connect your Azure Bot to install the CompassDocs app in Teams."
       : "Connect a Slack workspace to install the CompassDocs app.";
@@ -270,7 +275,7 @@ function AppCard({ app, v, origin, onChanged }: { app: HdChatApp; v: HdChatAppVi
       <p className="mt-3 text-sm text-slate-500">{help}</p>
       {v.connected && v.last_test && (
         <p className={`mt-1 text-xs ${v.last_test.ok ? "text-slate-500" : "ink-warn"}`} data-testid={`chat-test-${app}`}>
-          Last test {shortDate(v.last_test.at)}: {v.last_test.message}
+          Last test {shortDate(v.last_test.at, timezone)}: {v.last_test.message}
         </p>
       )}
 

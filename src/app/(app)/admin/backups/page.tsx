@@ -3,6 +3,7 @@ import { listBackups } from "@/lib/backup";
 import { destinationStatus } from "@/lib/backup-destinations";
 import { getBackupDestState } from "@/lib/backup-config";
 import { getAppSettings } from "@/lib/settings-store";
+import { settingsForUser } from "@/lib/format";
 import { isCloud } from "@/lib/cloud";
 import { BackupsClient } from "@/components/BackupsClient";
 import { BackupDestinations } from "@/components/BackupDestinations";
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
 export const metadata = settingsMetadata("/admin/backups");
 
 export default async function BackupsPage() {
-  await requireSettingsSection("/admin/backups");
+  const user = await requireSettingsSection("/admin/backups");
   // 1.21.0: CompassDocs Cloud backs the workspace up (lib/cloud); the section
   // is out of the rail, and an old link lands on this note.
   if (isCloud()) {
@@ -34,7 +35,7 @@ export default async function BackupsPage() {
   return (
     <SettingsPage href="/admin/backups">
     <div className="space-y-8">
-      <BackupsClient backups={backups} destinations={destinations} settings={settings} />
+      <BackupsClient backups={backups} destinations={destinations} settings={settingsForUser(settings, user)} />
       <BackupDestinations initial={destState} />
     </div>
     </SettingsPage>

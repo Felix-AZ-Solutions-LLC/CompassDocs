@@ -19,12 +19,20 @@
 // stay direct (a test email waits up to 30 seconds for ACS's result). From
 // is always the platform's MailFrom address; a chosen sender, or a help
 // address, becomes Reply-To (lib/mail-acs-mime).
+//
+// 1.25.0: SMTP goes through the outbox too, so every email has a row an
+// admin can see, search and send again (lib/mail-outbox). It is not paced:
+// the worker is kicked when the row is written and the message is handed to
+// the SMTP server within seconds. Every email names a Reply-To (the
+// workspace's reply address when the caller gives none, lib/mail-config
+// workspaceReplyTo), and by SMTP an envelope sender that is never the
+// relay's own From (envelopeSenderFor). The direct sends above stay direct.
 // Server-only.
 
 import "server-only";
 import nodemailer from "nodemailer";
 import { getSmtpConfig, smtpConfigured, type SmtpConfig } from "./smtp-config";
-import { getMailMethod, getM365SendConfig, m365SendConfigured, workspaceFrom, SECRET_UNREADABLE } from "./mail-config";
+import { envelopeSenderFor, getMailMethod, getM365SendConfig, m365SendConfigured, workspaceFrom, workspaceReplyTo, SECRET_UNREADABLE } from "./mail-config";
 import { MAIL_NOT_SET_UP, type MailMethod } from "./mail-m365-shared";
 import { MailSendError, buildMime, mimeForM365, sendMimeM365, sendViaM365, type OutgoingMail } from "./mail-m365";
 import type { OutboxMeta } from "./mail-outbox";
@@ -43,6 +51,8 @@ export interface SendMailInput {
   fromOverride?: string;
   /** Real MIME attachments (newsletter files). */
   attachments?: MailAttachment[];
+  /** 1.25.0: where answers go (sendMail fills in the workspace's reply address when the caller gives none). */
+  replyTo?: string;
 }
 
 export interface SendMailOptions extends OutboxMeta {
@@ -75,7 +85,12 @@ async function sendNowAcs(mime: Buffer, rcpt: string[], opts: { wait429?: boolea
 /** sendMail's message for Azure Communication Services: From the platform's sender (a chosen sender is kept as From's address, which lib/mail-acs-mime turns into Reply-To). */
 async function mimeForAcs(m: SendMailInput): Promise<Buffer> {
   const sender = acsConfig()?.sender ?? "";
-  return buildMime({ from: m.fromOverride || sender, to: m.to, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments });
+  return buildMime({ from: m.fromOverride || sender, replyTo: m.replyTo, to: m.to, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments });
+}
+
+/** 1.25.0: sendMail's message for SMTP: From the SMTP From (or the chosen sender), Reply-To as given. */
+async function mimeForSmtp(m: SendMailInput, from: string): Promise<Buffer> {
+  return buildMime({ from: m.fromOverride || from, replyTo: m.replyTo, to: m.to, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments });
 }
 
 /**
@@ -116,6 +131,7 @@ export async function sendMailWith(method: MailMethod, m: SendMailInput, opts: {
   await smtpTransportFor(cfg).sendMail({
     from: m.fromOverride || cfg.from,
     to: m.to.join(", "),
+    replyTo: m.replyTo,
     subject: m.subject,
     text: m.text,
     html: m.html,
@@ -124,9 +140,10 @@ export async function sendMailWith(method: MailMethod, m: SendMailInput, opts: {
 }
 
 /**
- * Send one email to a list of recipients, by the chosen method. Through
- * Microsoft 365 it is queued (lib/mail-outbox) unless `opts.direct`.
- * Throws with a useful message.
+ * Send one email to a list of recipients, by the chosen method. It is queued
+ * in the outbox (lib/mail-outbox) unless `opts.direct`; 1.25.0: by SMTP too,
+ * and the worker sends it within seconds. Throws with a useful message when
+ * it can't be queued (nothing set up, too large, no recipients).
  */
 export async function sendMail(
   to: string[],
@@ -140,28 +157,37 @@ export async function sendMail(
   opts: SendMailOptions = {}
 ): Promise<void> {
   const method = await getMailMethod();
-  const m = { to, subject, text, html, fromOverride, attachments };
-  if (method === "smtp" || opts.direct) {
+  // 1.25.0 (D7): answers to a notification, digest or link go to the workspace's reply address, never to the relay's mailbox.
+  // A chosen sender takes its own answers (it is the From, or Reply-To through Microsoft 365 and ACS).
+  const replyTo = fromOverride ? undefined : (await workspaceReplyTo()) || undefined;
+  const m: SendMailInput = { to, subject, text, html, fromOverride, attachments, replyTo };
+  if (opts.direct) {
     await sendMailWith(method, m, { wait429: !opts.noWait });
+    return;
+  }
+  const meta = { kind: opts.kind, priority: opts.priority, ref: opts.ref };
+  const { enqueueMime } = await import("./mail-outbox");
+  if (method === "smtp") {
+    const cfg = await getSmtpConfig();
+    if (!smtpConfigured(cfg)) throw new MailSendError(MAIL_NOT_SET_UP, 0, "not_set_up");
+    await enqueueMime(await mimeForSmtp(m, cfg.from), { recipients: to, subject }, { ...meta, transport: "smtp", envelopeFrom: await envelopeSenderFor(null) });
     return;
   }
   if (method === "acs") {
     if (!acsConfig()) throw new MailSendError(MAIL_NOT_SET_UP, 0, "not_set_up");
-    const { enqueueMime } = await import("./mail-outbox");
-    await enqueueMime(await mimeForAcs(m), { recipients: to, subject }, { kind: opts.kind, priority: opts.priority, ref: opts.ref });
+    await enqueueMime(await mimeForAcs(m), { recipients: to, subject }, { ...meta, transport: "acs" });
     return;
   }
   const cfg = await getM365SendConfig();
   if (!m365SendConfigured(cfg)) throw new MailSendError(MAIL_NOT_SET_UP, 0, "not_set_up");
   if (cfg.secretUnreadable) throw new MailSendError(SECRET_UNREADABLE, 0, "secret_unreadable", "auth");
-  const { enqueueMime } = await import("./mail-outbox");
-  await enqueueMime(await mimeForM365(m, cfg), { recipients: to, subject }, { kind: opts.kind, priority: opts.priority, ref: opts.ref });
+  await enqueueMime(await mimeForM365(m, cfg), { recipients: to, subject }, { ...meta, transport: "m365" });
 }
 
 export interface WorkspaceTransport {
   method: MailMethod;
   from: string;
-  /** Through Microsoft 365 or ACS: queued in the outbox (lib/mail-outbox) with `meta`. By SMTP: sent now. */
+  /** Queued in the outbox (lib/mail-outbox) with `meta`; 1.25.0: by SMTP too (sent within seconds). */
   send: (m: OutgoingMail, meta?: OutboxMeta) => Promise<void>;
   /** Sent now, whatever the method (the desk's test emails). */
   sendNow: (m: OutgoingMail) => Promise<void>;
@@ -182,7 +208,7 @@ export async function workspaceTransport(): Promise<WorkspaceTransport | null> {
       from: cfg.sender,
       send: async (m, meta) => {
         const { enqueueOutgoing } = await import("./mail-outbox");
-        await enqueueOutgoing(m, meta ?? {});
+        await enqueueOutgoing(m, { ...(meta ?? {}), transport: "acs" });
       },
       sendNow: async (m) => sendNowAcs(await buildMime(m), [...(Array.isArray(m.to) ? m.to : [m.to]), ...(m.cc ? [m.cc] : [])], { waitResult: true }),
     };
@@ -196,7 +222,7 @@ export async function workspaceTransport(): Promise<WorkspaceTransport | null> {
       send: async (m, meta) => {
         if (cfg.secretUnreadable) throw new MailSendError(SECRET_UNREADABLE, 0, "secret_unreadable", "auth");
         const { enqueueOutgoing } = await import("./mail-outbox");
-        await enqueueOutgoing(m, meta ?? {});
+        await enqueueOutgoing(m, { ...(meta ?? {}), transport: "m365" });
       },
       sendNow: async (m) => sendMimeM365(await buildMime(m), cfg),
     };
@@ -204,7 +230,12 @@ export async function workspaceTransport(): Promise<WorkspaceTransport | null> {
   const cfg = await getSmtpConfig();
   if (!smtpConfigured(cfg)) return null;
   const transport = smtpTransportFor(cfg);
-  const send = async (m: OutgoingMail) => {
+  // 1.25.0: queued like every other method (the caller names the envelope sender, else the workspace's), sent within seconds.
+  const send = async (m: OutgoingMail, meta?: OutboxMeta) => {
+    const { enqueueOutgoing } = await import("./mail-outbox");
+    await enqueueOutgoing(m, { ...(meta ?? {}), transport: "smtp", envelopeFrom: meta?.envelopeFrom ?? (await envelopeSenderFor(null)) });
+  };
+  const sendNow = async (m: OutgoingMail) => {
     await transport.sendMail({
       from: m.from,
       to: Array.isArray(m.to) ? m.to.join(", ") : m.to,
@@ -219,5 +250,5 @@ export async function workspaceTransport(): Promise<WorkspaceTransport | null> {
       attachments: await mailAttachmentsForSend(m.attachments),
     });
   };
-  return { method, from: cfg.from, send, sendNow: send };
+  return { method, from: cfg.from, send, sendNow };
 }

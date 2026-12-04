@@ -50,6 +50,7 @@ import { hoursForTeam } from "./calendars";
 import { HD_OPEN_STATUSES, HD_STATUS_LABEL } from "./types";
 import type { HdFormAnswers, HdFormField, HdStatus } from "./types";
 import type { Role } from "../types";
+import { personZone, type ZonePerson } from "../zone";
 import type { ParsedInvite } from "./desk-calendar-ics";
 import {
   addDays,
@@ -186,13 +187,14 @@ function timesOf(r: EventRow): HdEventTimes {
 
 // --- Zones and words -----------------------------------------------------------------
 
-/** The zone a signed-in person reads times in: their own, else the workspace's (as the desk's layout resolves it). */
-export async function viewerZone(user: { timezone?: string } | null | undefined): Promise<string> {
-  const own = (user?.timezone ?? "").trim();
-  if (own && validZone(own)) return own;
+/**
+ * The zone a signed-in person reads times in (lib/zone personZone, as the
+ * desk's layout resolves it): their chosen zone, their browser's for
+ * "Browser (automatic)", else the workspace's.
+ */
+export async function viewerZone(user: ZonePerson | null | undefined): Promise<string> {
   const { getAppSettings } = await import("../settings-store");
-  const tz = (await getAppSettings()).timezone;
-  return validZone(tz) ? tz : "UTC";
+  return personZone(user, (await getAppSettings()).timezone);
 }
 
 /** The zone a timeline line about this ticket's event is written in: its team's business calendar's. */
@@ -936,7 +938,7 @@ export async function eventFromRequestType(ticketId: number, ctx: { origin?: str
   );
   if (!t || !resolveRequestTypeCalendar(t.calendar).enabled) return false;
   if (await eventRow(ticketId)) return false;
-  const requester = t.requester_id ? await hqOne<{ timezone: string }>("SELECT COALESCE(timezone, '') AS timezone FROM users WHERE id = $1", [t.requester_id]) : undefined;
+  const requester = t.requester_id ? await hqOne<ZonePerson>("SELECT COALESCE(timezone, '') AS timezone, browser_timezone FROM users WHERE id = $1", [t.requester_id]) : undefined;
   const zone = await viewerZone(requester);
   const built = eventFromAnswers(t.calendar, Array.isArray(t.form) ? t.form : [], t.form_answers ?? {}, zone);
   if (!built) return false;

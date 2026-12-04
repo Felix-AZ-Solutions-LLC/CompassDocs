@@ -4,6 +4,7 @@ import { setPageWidth, setUserPrefs } from "@/lib/db";
 import type { SessionUser } from "@/lib/types";
 import { secureCookie, setDarkStyleCookie } from "@/lib/auth";
 import { sanitizeDarkStylePref } from "@/lib/dark-style";
+import { normalizeZonePref } from "@/lib/zone";
 
 export const dynamic = "force-dynamic";
 
@@ -11,16 +12,6 @@ const WIDTHS = ["normal", "wide", "full"] as const;
 const THEMES = ["light", "dark", "system"] as const;
 const SCALES = ["compact", "default", "large", "larger"] as const;
 const DATE_FORMATS = ["auto", "medium", "long", "iso", "us", "eu"] as const;
-
-function validTimezone(tz: string): boolean {
-  if (tz === "") return true; // auto — follow the browser
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 // Personal UI preferences: page width, interface scale, theme, dark style, time zone, date format.
 export async function PATCH(req: Request) {
@@ -61,8 +52,9 @@ export async function PATCH(req: Request) {
     prefs.dark_style = darkStyle;
   }
   if (body?.timezone !== undefined) {
-    const tz = typeof body.timezone === "string" ? body.timezone.trim().slice(0, 100) : null;
-    if (tz === null || !validTimezone(tz)) return bad("Unknown time zone.");
+    // lib/zone: "" (or "browser") Browser (automatic), "workspace" Workspace default, or a zone.
+    const tz = normalizeZonePref(body.timezone);
+    if (tz === null) return bad("Unknown time zone.");
     prefs.timezone = tz;
   }
   if (body?.single_key_shortcuts !== undefined) {

@@ -4,6 +4,137 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.25.0] - 2026-12-04
+
+Email you can trust: no surprises, one outbox for every email, and no
+silent fallback. Replies to a helpdesk email go back to the help address,
+not to the SMTP server; the way email is sent changes only when an admin
+presses a button that says so; and every email, by every route, is listed
+with how it went and can be sent again.
+
+Times in each person's own time zone. Everyone now sees times where they
+are: a new Preferences choice, Browser (automatic), is the default for
+anyone who never picked a zone, beside Workspace default and a zone from
+the list. A new workspace starts in the zone of the browser it was set up
+in. Due dates, all-day events and date-only fields show the same day
+wherever they are read. Existing workspaces keep their time zone.
+
+Replies from Outlook on the web no longer bring the earlier message with
+them.
+
+### Added
+- **One outbox for every email**, SMTP and the desk's own Microsoft 365
+  included. SMTP still goes out within seconds. Each email records how it
+  went out, its From, Message-ID, ticket and message, status, error and
+  tries.
+- **Outbox → Sent**: every email, searchable by recipient, subject or
+  ticket (#1047), with Retry on one that didn't go out and Resend (asked
+  first) on one that did. The Outbox shows on every method.
+- **A delivery line on every agent reply** (sending, sent, failed, held)
+  with Send again.
+- **"If Microsoft 365 fails, send by SMTP"**, a per-address option, off by
+  default.
+- **Browser (automatic)** under Account → Preferences → Time zone, the
+  default for everyone who never chose a zone: the app, the desk and the
+  emails written to them follow the zone their device is set to. The page
+  reports it (`/api/account/browser-zone`) and re-renders in place when it
+  moves. Workspace default and a picked zone are the other two choices,
+  and the help line names the zone in use ("Times show in
+  America/Phoenix (MST).").
+- **A new workspace's time zone is its creator's**: setup reads the
+  browser's zone (UTC when it won't say). Settings → Workspace offers
+  "Use {your zone}" when the workspace's differs from your browser's.
+- **Zone labels** ("2:05 PM MST") on the exact time behind every relative
+  time, on printed tickets, on SLA emails, on a newsletter's "Scheduled to
+  send" line and on the desk's on-call "until" and cover times.
+
+### Changed
+- **Looking at a method no longer switches to it.** On Settings →
+  Notifications → Email the SMTP and Microsoft 365 tabs only show each
+  method's settings, and Save only saves. Switching is one button, "Use
+  SMTP for all email" or "Use Microsoft 365 for all email", which always
+  asks first and says what changes.
+- **Each help address says how its replies leave**: "Replies: Microsoft
+  365 (support@…)", "Replies: SMTP" or "Replies: send-from address …". The
+  old "Microsoft 365" chip now reads "Reads from Microsoft 365". When a
+  mailbox is connected, the matching help address sends through it by
+  default, and that choice lives on the help address, so disconnecting and
+  reconnecting the mailbox keeps it (migrated from the old setting).
+- **Every email names where answers go.** Ticket mail carries the help
+  address with the ticket's reply token; everything else the workspace's
+  reply address (now on every method, under "Replies go to"). By SMTP the
+  bounce address (Return-Path) is the new "Bounces go to", else the help
+  address, never the relay's own From.
+- **A ticket's thread keeps one Message-ID domain** when the way mail is
+  sent changes, so mail clients don't split the conversation.
+- **Set up with Microsoft that finishes before Microsoft has activated the
+  new app** switches to Microsoft 365 on the next Check connection that
+  passes, as the admin asked, and says so.
+- Activity, history, comments, notifications, the desk's queue, incident,
+  recycle bin, time and asset panels, the dashboard greeting and the
+  "last updated" lines read the viewer's zone (it was the workspace's for
+  everyone who never chose one, and the browser's in a few panels that
+  formatted dates themselves).
+- Emails to a person use that person's zone (SLA warnings, event
+  reminders, the requester's event reminder for a requester with an
+  account; the workspace's otherwise). The weekly digest's Monday-morning
+  send, quiet hours and pauses follow the same choice.
+- Due dates (read confirmations, training, reviews, exemptions and
+  snoozes) are the day in the workspace's zone for every reader and in
+  every email, so they never move a day for someone east or west of it.
+- Business hours, SLA clocks, scheduled jobs, reminder send times, team
+  digests, reports, exports, saved views' "last N days" and the event
+  calendar's business days stay on the workspace's or the team calendar's
+  zone.
+
+### Fixed
+- **No silent fallback to SMTP for desk replies through Microsoft 365.**
+  When Microsoft is busy (429, 5xx, a slow sign-in) the reply waits and is
+  tried again through Microsoft 365. When it refuses (the sign-in, an
+  expired secret, a 403, the connection removed while it is redone) the
+  replies are held: a red banner in the desk and on the ticket says why,
+  admins get one notice, and Retry all sends each once. A reply too large
+  for Microsoft 365 fails with the reason.
+- Usage counts include email sent by SMTP.
+- The `toLocale*String` calls with no time zone (desk incidents, on-call,
+  chat apps, API tokens, recurring tickets, reply lock, time entries, Get
+  help's incident banners, read-confirmation reminders and notices) name
+  their zone, so the server's render and the browser's agree.
+- An asset's ticket list named the UTC day a ticket was opened; it is the
+  viewer's day now.
+- **An Outlook on the web reply keeps only what was typed.** When a reply
+  arrived with only an HTML part, the desk left out Outlook's
+  From/Sent/To/Subject block but kept the earlier message below it, so
+  the stored reply read "Works now, thank you. --- Please restart the
+  projector." The desk now stops at the point where Outlook starts the
+  quoted history, the same place the conversation view folds it, and
+  leaves out everything after it, along with the line Outlook draws above
+  it. A reply typed below the quote is kept whole, and the email that
+  opens a ticket is never cut. Replies already stored are unchanged.
+
+### Security
+- DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, a `SAFE_FOR_TEMPLATES` bypass;
+  CompassDocs doesn't use that option) and fast-xml-parser 5.12.1
+  (GHSA-474x-hrwr-fgx4, GHSA-7cfw-w2rf-f3jc).
+
+### Upgrade notes
+- Schema changes are added on start: columns on `mail_outbox`,
+  `mail_outbox_control` and `hd_mailboxes`, and `users.browser_timezone`.
+  One step runs once (`migrated_mail_routes`): each help address takes over
+  the "send replies through Microsoft 365" choice its mailbox connection
+  had, and the outbox's older rows record the method they went by. Nothing
+  to configure.
+- Nothing changes how a reply leaves on the upgrade. What changes is what
+  happens when Microsoft 365 refuses: the desk's replies are held with a
+  banner instead of going out by SMTP. Turn on "If Microsoft 365 fails,
+  send by SMTP" on a help address to keep the old behavior for it.
+- People who never chose a time zone now see times in their browser's
+  zone. The workspace's own time zone is unchanged, and business hours,
+  SLAs and schedules still follow it.
+- Enterprise: build the image from compassdocs-ee after its PR for 1.25.0
+  merges (the one-click Microsoft 365 email setup switches over once the
+  connection is verified, and renews the secret in place).
+
 ## [1.24.0] - 2026-11-29
 
 Google Workspace quick wins and the Connections page (Google Workspace

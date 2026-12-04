@@ -36,6 +36,7 @@ import os from "node:os";
 import path from "node:path";
 import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import { GRAPH_SP_ID, MAIL_SEND_ROLE_ID, startFakeM365, type FakeApp, type FakeM365 } from "./helpers/fake-m365";
+import { escapeRe } from "./support/regexp";
 
 process.env.COMPASSDOCS_SECRET_KEY ||= "7c4f0d5e8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5";
 
@@ -330,8 +331,13 @@ describe("the configuration and the method", () => {
     assert.equal((await audits("settings.mail_m365")).length, 0);
   });
 
-  test("a good save: signed in, the secret sealed and never shown, the token's facts kept, audited; `use` chooses Microsoft 365", async () => {
-    const r = await patch(manual({ tenant: "contoso.example", from_name: "Firm Docs", use: true }));
+  test("a good save: signed in, the secret sealed and never shown, the token's facts kept, audited; `use` chooses Microsoft 365, after asking", async () => {
+    // 1.25.0 (D3): every switch asks first, opening with what changes for everyone.
+    const ask = await patch(manual({ tenant: "contoso.example", from_name: "Firm Docs", use: true }));
+    assert.deepEqual([ask.status, ask.body.code], [409, "confirm"]);
+    assert.match(ask.body.warnings[0], new RegExp(`^All email from CompassDocs .* goes out through Microsoft 365 as ${escapeRe(MAILBOX)} instead of by SMTP\\.$`));
+    assert.equal(await config.getMailMethod(), "smtp", "nothing switched by asking");
+    const r = await patch(manual({ tenant: "contoso.example", from_name: "Firm Docs", use: true, confirm: true }));
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.verified, true);
     assert.equal(r.body.method_changed, true);
@@ -587,7 +593,12 @@ describe("the connection check, diagnostics, the test email", () => {
     assert.deepEqual([r.status, r.body.error], [409, "Set up SMTP first: nothing could be sent with it yet."]);
     await setSetting("smtp_host", "smtp.example.test");
     await setSetting("smtp_from", "docs@example.test");
+    // 1.25.0 (D3): every switch asks first and says what changes.
     r = await patch({ action: "method", method: "smtp" });
+    assert.deepEqual([r.status, r.body.code], [409, "confirm"]);
+    assert.equal(r.body.warnings[0], `All email from CompassDocs (notifications, reminders, digests, newsletters, sign-in links and helpdesk replies) goes out by SMTP from docs@example.test instead of through Microsoft 365 as ${MAILBOX}.`);
+    assert.equal(await config.getMailMethod(), "m365");
+    r = await patch({ action: "method", method: "smtp", confirm: true });
     assert.equal(r.status, 200);
     assert.equal(r.body.view.method, "smtp");
     assert.equal(r.body.view.m365.configured, true, "kept");
@@ -597,7 +608,7 @@ describe("the connection check, diagnostics, the test email", () => {
     r = await patch({ action: "method", method: "m365" });
     assert.equal(r.status, 409);
     assert.equal(r.body.code, "confirm");
-    assert.deepEqual(r.body.warnings, [`Email now comes from docs@example.test. Through Microsoft 365 it comes from ${MAILBOX} instead.`]);
+    assert.deepEqual(r.body.warnings, [`All email from CompassDocs (notifications, reminders, digests, newsletters, sign-in links and helpdesk replies) goes out through Microsoft 365 as ${MAILBOX} instead of by SMTP from docs@example.test.`]);
     assert.equal(await config.getMailMethod(), "smtp");
     assert.deepEqual((await patch({ action: "warnings", method: "m365" })).body.warnings, r.body.warnings);
     r = await patch({ action: "method", method: "m365", confirm: true });
@@ -803,6 +814,36 @@ describe("newsletters through Microsoft 365: in the background, paced", () => {
 // --- The enterprise overlay's one-click setup -------------------------------------------------
 
 const EE_SETUP = path.join(__dirname, "..", "ee", "workspace-mail-setup.ts");
+describe("1.25.0 (D4): Set up with Microsoft saved before Microsoft activated the app", () => {
+  test("the switch the admin asked for waits for the first passing Check connection, which makes it and says so; audited", async () => {
+    await setSetting("smtp_host", "smtp.example.test");
+    await setSetting("smtp_from", "docs@example.test");
+    await config.setMailMethod("smtp", by(), { force: true });
+    const c = await config.getM365SendConfig();
+    assert.ok(c.clientId && c.secret, "a Microsoft 365 configuration from the tests above");
+    // What the one-click setup does when Microsoft has not activated the new app within its wait (ee/workspace-mail-setup store).
+    await config.saveM365SendConfig(
+      { tenant: c.tenant, client_id: c.clientId, secret: c.secret, mailbox: c.mailbox, from_name: c.fromName },
+      by(),
+      { setup: "one_click", tenantId: c.tenant, verify: false, switchWhenVerified: true, confirm: true }
+    );
+    assert.equal(await config.getMailMethod(), "smtp", "not switched while it can't sign in");
+    let v = (await call(mailRoute.GET, req(API, U.admin, undefined, "GET"))).body;
+    assert.equal(v.switch_pending, true, "the page says a check will switch");
+    const r = await patch({ action: "check" });
+    assert.equal(r.body.ok, true, JSON.stringify(r.body));
+    assert.equal(r.body.method_changed, true);
+    assert.deepEqual([r.body.view.method, r.body.view.switch_pending], ["m365", false]);
+    assert.deepEqual((await audits("settings.mail_method")).at(-1)!.details, { from: "smtp", to: "m365" });
+    // Once: the next check changes nothing, and a switch back by hand is not undone by a later check.
+    await config.setMailMethod("smtp", by(), { force: true });
+    assert.equal((await patch({ action: "check" })).body.method_changed, false);
+    assert.equal(await config.getMailMethod(), "smtp");
+    v = (await call(mailRoute.GET, req(API, U.admin, undefined, "GET"))).body;
+    assert.equal(v.switch_pending, false);
+  });
+});
+
 describe("Set up with Microsoft (enterprise overlay)", { skip: !fs.existsSync(EE_SETUP) && "the enterprise overlay is not in this checkout" }, () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let setup: any;
@@ -929,6 +970,29 @@ describe("Set up with Microsoft (enterprise overlay)", { skip: !fs.existsSync(EE
     assert.equal(ours().length, 1);
     assert.equal(ours()[0].secrets.length, before);
     assert.equal((await config.getM365SendConfig()).secret, keep.secret);
+  });
+
+  test("audit test 10 (D4): a run that saves before Microsoft activated the app switches on the next passing Check connection", async () => {
+    // A new workspace (no saved app), so the run makes a new app, which Microsoft is slow to activate.
+    await pool().query("DELETE FROM settings WHERE key = ANY($1)", [config.MAIL_CONFIG_KEYS]);
+    await setSetting("mail_method", "smtp");
+    fake.signInDelayMs = 120_000;
+    let r;
+    try {
+      r = await run({ mailbox: MAILBOX, use: true });
+    } finally {
+      fake.signInDelayMs = 0;
+    }
+    const made = ours().find((a) => a.appId === r.body.client_id)!;
+    assert.ok(made, "the new app");
+    made.activeAt = Date.now();
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.verified, false);
+    assert.equal(await config.getMailMethod(), "smtp", "saved, not switched");
+    assert.equal(await config.m365SwitchPending(), true);
+    graphLib.clearM365TokensForTests();
+    const check = await patch({ action: "check" });
+    assert.deepEqual([check.body.ok, check.body.method_changed, check.body.view.method], [true, true, "m365"]);
   });
 
   test("unlicensed: the page offers it as Enterprise", async () => {

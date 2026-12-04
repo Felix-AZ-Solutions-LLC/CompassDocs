@@ -304,6 +304,67 @@ export interface OutboxView {
   problems_total: number;
   /** The first messages still waiting (queued or being sent), oldest first by priority; `queued` is how many in all. */
   waiting: OutboxWaiting[];
+  /** 1.25.0: the desk's Microsoft 365 refused every reply: its replies wait (lib/mail-outbox deskHold). */
+  desk_hold: {
+    reason: string;
+    code: string;
+    since: string;
+    retry_at: string | null;
+    waiting: number;
+  } | null;
+}
+
+/** 1.25.0: what an email went (or goes) through ('' on a row from before 1.25.0). */
+export type OutboxTransportName = "smtp" | "m365" | "acs" | "graph" | "";
+
+/** 1.25.0: the transport as the Sent list says it. */
+export function transportLabel(t: OutboxTransportName | string, route: "workspace" | "desk" = "workspace"): string {
+  if (t === "graph" || route === "desk") return "Desk's Microsoft 365";
+  if (t === "m365") return "Microsoft 365";
+  if (t === "acs") return "Azure Communication Services";
+  if (t === "smtp") return "SMTP";
+  return "Unknown";
+}
+
+/** 1.25.0: one email on the Outbox's Sent tab (GET /api/admin/mail/outbox?list=1). Never its body. */
+export interface OutboxListRow {
+  id: number;
+  /** "held": a desk reply waiting while the desk's Microsoft 365 is on hold. */
+  status: OutboxStatus | "held";
+  kind: string;
+  subject: string;
+  recipients: string;
+  recipient_count: number;
+  transport: OutboxTransportName;
+  route: "workspace" | "desk";
+  /** The From's address. */
+  from: string;
+  message_id: string;
+  ticket_number: number | null;
+  created_at: string;
+  sent_at: string | null;
+  attempts: number;
+  /** Why it did not go out (or its last try did not), '' when sent. */
+  error: string;
+  /** How it went, when that is worth a sentence ("Sent the workspace's way instead…"). */
+  note: string;
+  can_retry: boolean;
+  can_resend: boolean;
+  can_discard: boolean;
+}
+
+export interface OutboxListQuery {
+  /** Recipient, subject, From, or a ticket number ("#1047"). */
+  q?: string;
+  status?: "all" | "sent" | "problems" | "waiting";
+  /** The next page: rows older than this id. */
+  before?: number;
+}
+
+export interface OutboxList {
+  rows: OutboxListRow[];
+  more: boolean;
+  next_before: number | null;
 }
 
 /** A message still waiting, as the admin's list shows it (so it can be discarded, say before a switch to SMTP). */
@@ -321,14 +382,25 @@ export interface OutboxWaiting {
   reason: string;
 }
 
-/** A desk message's email, as the agent sees it on the ticket (lib/helpdesk/messages). */
+/**
+ * A desk message's email, as the agent sees it on the ticket
+ * (lib/helpdesk/messages). 1.25.0: every agent reply has one, whatever it
+ * went through: "sending" (in the outbox, under two minutes), "queued"
+ * (waiting longer), "held" (the desk's Microsoft 365 is on hold), "sent",
+ * "failed", "uncertain", "discarded". The worst of its copies.
+ */
 export interface MessageMailState {
-  state: "failed" | "uncertain" | "queued" | "discarded";
-  /** Who the copy that did not go out was for. */
+  state: "failed" | "uncertain" | "queued" | "discarded" | "sending" | "held" | "sent";
+  /** Who the copy was for. */
   to: string;
   reason: string;
-  /** Send again is possible (the body is still kept). */
+  /** Send again is possible (the body is still kept): a failed or uncertain copy is retried, a sent one sent again. */
   can_resend: boolean;
+  /** 1.25.0: what it went (or goes) through, and when it was sent. */
+  transport?: OutboxTransportName;
+  route?: "workspace" | "desk";
+  sent_at?: string | null;
+  note?: string;
 }
 
 /** "in 3 minutes", "in 40 seconds", for a pause's end. */

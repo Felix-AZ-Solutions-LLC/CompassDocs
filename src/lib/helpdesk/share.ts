@@ -289,6 +289,8 @@ export async function shareTicket(actor: Actor, ticket: HdTicket, input: ShareIn
           ticket_number: String(ticket.number),
           subject: ticket.subject,
           sharer_name: actor.name,
+          // 1.25.0 (D7): a reply to this private note goes to the agent who shared, never into the desk or to the relay.
+          sharer_id: String(actor.id),
           message: input.message,
           follow_line: now ? "You now follow it, so you'll hear about its new replies and notes." : "",
           ticket_url: url,
@@ -352,13 +354,14 @@ function minutes(m: number): string {
  * replies never are.
  */
 export async function ticketPrintView(
-  user: { id: number; role: Role; name?: string; username?: string; timezone?: string; date_format?: string },
+  user: { id: number; role: Role; name?: string; username?: string; timezone?: string; browser_timezone?: string; date_format?: string },
   ticket: HdTicket,
   options: HdPrintOptions,
   now = new Date()
 ): Promise<HdTicketPrint> {
   const settings = settingsForUser(await getAppSettings(), user);
-  const at = (iso: string | null | undefined) => (iso ? formatDateTime(iso, settings) : "");
+  // The printer's zone (lib/zone), named on every time: a printout is read away from the app, by anyone.
+  const at = (iso: string | null | undefined) => (iso ? formatDateTime(iso, settings, { zone: true }) : "");
   const all = await listMessages(ticket.id);
   const printable = all.filter((m) => {
     const held = m.review_state === "pending" || m.review_state === "returned";
@@ -434,7 +437,7 @@ export async function ticketPrintView(
     : null;
 
   const printedBy = user.name || user.username || "";
-  const printedOn = formatDateTime(now.toISOString(), settings);
+  const printedOn = formatDateTime(now.toISOString(), settings, { zone: true });
   return {
     number: ticket.number,
     subject: ticket.subject,

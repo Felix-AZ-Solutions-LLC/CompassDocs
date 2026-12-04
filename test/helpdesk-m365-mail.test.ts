@@ -57,6 +57,7 @@ import { newToken } from "../src/lib/password";
 import { fixtureQuery } from "./support/retry";
 import { createHash } from "node:crypto";
 import { INBOX_ID, exchangeHeaders, failResults, passResults, startFakeM365, type FakeApp, type FakeM365, type FakeMessage } from "./helpers/fake-m365";
+import { escapeRe } from "./support/regexp";
 
 process.env.COMPASSDOCS_SECRET_KEY ||= "7c4f0d5e8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5";
 
@@ -140,6 +141,8 @@ const deskRoles = require("../src/lib/helpdesk/roles") as typeof import("../src/
 const rolesShared = require("../src/lib/helpdesk/roles-shared") as typeof import("../src/lib/helpdesk/roles-shared");
 const linkRoute = require("../src/app/api/helpdesk/admin/m365-mail/addresses/[id]/route") as typeof import("../src/app/api/helpdesk/admin/m365-mail/addresses/[id]/route");
 const testRoute = require("../src/app/api/helpdesk/admin/mailboxes/[id]/test/route") as typeof import("../src/app/api/helpdesk/admin/mailboxes/[id]/test/route");
+const holdRoute = require("../src/app/api/helpdesk/mail-hold/route") as typeof import("../src/app/api/helpdesk/mail-hold/route");
+const outbox = require("../src/lib/mail-outbox") as typeof import("../src/lib/mail-outbox");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 import type { HelpdeskOutgoingMail } from "../src/lib/helpdesk/email";
@@ -170,6 +173,7 @@ let helpId = 0; // the connected Microsoft 365 mailbox help@
 const smtp: HelpdeskOutgoingMail[] = [];
 const ticketIds: number[] = [];
 let mailLock: WorkspaceMailLock | null = null;
+let outboxFrom = 0;
 let savedConfig: string | undefined;
 let savedSettings = { outside_senders: false, inbound_secret: "", inbound_address: "", email_from_name: "" };
 let savedAuth: string | undefined;
@@ -248,6 +252,10 @@ before(async () => {
   await getSetting("__schema_bootstrap__");
   // The workspace's mail configuration is this file's alone while it runs (test/support/mail-lock).
   mailLock = await lockWorkspaceMail("exclusive");
+  // 1.25.0: every desk mail now has an outbox row; this file's are removed afterwards.
+  outboxFrom = Number((await pool().query("SELECT COALESCE(max(id), 0) AS n FROM mail_outbox")).rows[0].n);
+  // Desk replies go out by themselves here, as in the app (a test process starts no worker unless asked).
+  outbox.setOutboxForTests({ autoDrain: true });
   savedConfig = await getSetting(KEY);
   savedAuth = await getSetting(inbound.HD_INBOUND_AUTH_KEY);
   const s = await settingsLib.getHelpdeskSettings();
@@ -351,6 +359,10 @@ after(async () => {
   await settled();
   await new Promise((r) => bridge.close(() => r(null)));
   await fake.close();
+  outbox.setOutboxForTests({ autoDrain: false });
+  await pool().query("DELETE FROM mail_outbox WHERE id > $1", [outboxFrom]).catch(() => {});
+  await outbox.liftDeskHold().catch(() => false);
+  outbox.setOutboxForTests(null);
   await mailLock?.release(email);
   await pool().end();
 });
@@ -733,7 +745,8 @@ describe("an install that never connects Microsoft 365", () => {
     assert.deepEqual(await m365.m365MailSweep(), { polled: 0 });
     const state = await m365State.m365State();
     assert.deepEqual([state.configured, state.linked.size, state.sendVia.size], [false, 0, 0]);
-    assert.equal(await m365Send.sendThroughM365(boxHelp.id, HELP, "Acme Help", { to: "a@b.example", from: "x@y.example", subject: "s", text: "t", html: "<p>t</p>", headers: {} }), "not_chosen");
+    // 1.25.0: nothing connected: a desk reply would wait (held), and nothing asks Microsoft.
+    assert.equal((await m365Send.deskSendTarget(boxHelp.id)).state, "not_connected");
     assert.equal(fake.log.length, before, "no request left for Microsoft");
     await assert.rejects(m365.connectM365Mailbox(HELP, by()), (e: Error & { status?: number }) => e.status === 409 && /Connect Microsoft 365 first/.test(e.message));
     await assert.rejects(m365.checkM365Access({}, by()), /Connect Microsoft 365 first/);
@@ -747,7 +760,7 @@ describe("an install that never connects Microsoft 365", () => {
     }
   });
 
-  test("outgoing mail is as it was: the workspace transport, no reply address while inbound email is off", async () => {
+  test("outgoing mail is as it was: the workspace transport; 1.25.0 (D7): it names the help address and the ticket as the reply address even while inbound email is off", async () => {
     smtp.length = 0;
     const { createTicket } = require("../src/lib/helpdesk/tickets") as typeof import("../src/lib/helpdesk/tickets"); // eslint-disable-line @typescript-eslint/no-require-imports
     const t = await createTicket({ subject: `${STAMP} upgrade`, body: "x", requester: { id: U.req.id, name: U.req.name, email: U.req.email }, via: "portal", source: "portal", team_id: teamA, mailbox_id: boxHelp.id }, { actorId: U.req.id, actorName: U.req.name });
@@ -756,7 +769,7 @@ describe("an install that never connects Microsoft 365", () => {
     await new Promise((r) => setTimeout(r, 400));
     const toReq = smtp.filter((m) => m.to === U.req.email);
     assert.ok(toReq.length >= 1);
-    for (const m of toReq) assert.equal(m.replyTo, undefined);
+    for (const m of toReq) assert.match(m.replyTo!, new RegExp(`^help\\+hd-[a-z0-9]{16}@${escapeRe(DOMAIN)}$`));
   });
 });
 
@@ -844,9 +857,10 @@ describe("connecting mailboxes", () => {
     helpId = r.body.mailbox.id;
     const mb = r.body.view.mailboxes[0];
     assert.match(mb.last_error, /has not let the app read this mailbox yet\. Run the commands under Limit access/);
-    assert.deepEqual(mb.addresses, [{ id: boxHelp.id, address: HELP, send_via: false }]);
+    // 1.25.0 (D1): the help address of the same name sends through it, by default.
+    assert.deepEqual(mb.addresses, [{ id: boxHelp.id, address: HELP, send_via: true }]);
     assert.equal((await call(boxesRoute.POST, req(`${API}/mailboxes`, U.manager, { address: HELP }))).status, 409);
-    assert.deepEqual((await audits("helpdesk.m365.mailbox_connected")).at(-1)!.details, { address: HELP, waiting_for_access: true, linked_help_address: HELP });
+    assert.deepEqual((await audits("helpdesk.m365.mailbox_connected")).at(-1)!.details, { address: HELP, waiting_for_access: true, linked_help_address: HELP, send_via: true });
 
     // The commands the page shows are for this app and this mailbox.
     const v = r.body.view;
@@ -1183,9 +1197,10 @@ describe("several help addresses on one mailbox", () => {
   test("an alias is linked to the mailbox, and mail is routed by the address it was sent to", async () => {
     const link = await call(linkRoute.PUT, req(`${API}/addresses/${boxBilling.id}`, U.manager, { m365_mailbox_id: helpId }, "PUT"), { id: String(boxBilling.id) });
     assert.equal(link.status, 200);
-    assert.deepEqual([link.body.link.m365_address, link.body.link.send_via], [HELP, false]);
+    // 1.25.0 (D1): the address's own choice, on unless it was turned off.
+    assert.deepEqual([link.body.link.m365_address, link.body.link.send_via], [HELP, true]);
     assert.deepEqual(link.body.view.mailboxes.find((m: { id: number }) => m.id === helpId).addresses.map((a: { address: string }) => a.address), [HELP, BILLING]);
-    assert.deepEqual((await audits("helpdesk.m365.address_changed")).at(-1)!.details, { address: BILLING, mailbox: HELP, was: null, send_via: false });
+    assert.deepEqual((await audits("helpdesk.m365.address_changed")).at(-1)!.details, { address: BILLING, mailbox: HELP, was: null, send_via: true, smtp_fallback: false });
 
     // Sent to the alias: Graph's typed recipient shows the mailbox's main address, the To line keeps the alias.
     inboxMessage({ subject: `${STAMP} to the alias`, to: [{ name: "Acme Help", address: HELP }], headerTo: `Acme Billing <${BILLING}>` });
@@ -1744,24 +1759,49 @@ describe("subscriptions are kept alive by the scheduler", () => {
 describe("send replies through Microsoft 365", () => {
   let ticketId = 0;
   let number = 0;
+  // 1.25.0: every reply goes through the outbox; the desk's replies are posted by its worker.
+  const settle = async () => {
+    await email.helpdeskMailSettledForTests();
+    await outbox.drainOutboxForTests();
+  };
   const reply = async (text: string) => {
     smtp.length = 0;
     await messages.addMessage(ticketId, { kind: "public", body: text, author: { id: U.agent.id, name: U.agent.name, email: U.agent.email }, via: "desk" }, { actorId: U.agent.id, actorName: U.agent.name });
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 300));
+    await settle();
   };
   const sentMime = () => fake.mailboxes.get(HELP)!.sent.map((b) => b.toString("utf8"));
+  const deskRows = async () => (await pool().query("SELECT * FROM mail_outbox WHERE route = 'desk' AND ticket_id = $1 ORDER BY id", [ticketId])).rows;
+  const toCara = () => smtp.filter((x) => x.to === `cara-${STAMP}@customer.example`);
 
-  test("not chosen: SMTP as before, now with the reply address although the inbound webhook is off", async () => {
+  test("D1: connected, the matching address sends through Microsoft 365 by default; the chip and the route agree", async () => {
     const { createTicket } = require("../src/lib/helpdesk/tickets") as typeof import("../src/lib/helpdesk/tickets"); // eslint-disable-line @typescript-eslint/no-require-imports
     const t = await createTicket({ subject: `${STAMP} sending`, body: "x", requester: { id: null, name: "Cara Customer", email: `cara-${STAMP}@customer.example` }, via: "email", source: "email", team_id: teamA, mailbox_id: boxHelp.id }, {});
     ticketIds.push(t.id);
     ticketId = t.id;
     number = t.number;
+    const link = (await m365.m365MailView()).links.find((l) => l.mailbox_id === boxHelp.id)!;
+    assert.equal(link.send_via, true, "on by default once its mailbox is connected");
+    assert.equal(link.smtp_fallback, false, "no SMTP fallback unless asked for");
+    assert.equal((await m365State.m365State()).sendVia.has(boxHelp.id), true);
+    const sent = sentMime().length;
     await reply("First answer.");
-    assert.equal(sentMime().length, 0);
-    const m = smtp.find((x) => x.to === `cara-${STAMP}@customer.example`)!;
+    assert.equal(toCara().length, 0, "not by SMTP");
+    assert.equal(sentMime().length, sent + 1, "in the mailbox's Sent Items");
+    const [r] = (await deskRows()).slice(-1);
+    assert.deepEqual([r.status, r.transport, r.route, r.from_addr, r.ticket_id, r.hd_mailbox_id], ["sent", "graph", "desk", HELP, ticketId, boxHelp.id]);
+  });
+
+  test("turned off: the workspace's way (SMTP), with the reply address although the inbound webhook is off", async () => {
+    const res = await call(linkRoute.PUT, req(`${API}/addresses/${boxHelp.id}`, U.manager, { m365_mailbox_id: helpId, send_via: false }, "PUT"), { id: String(boxHelp.id) });
+    assert.deepEqual([res.status, res.body.link.send_via], [200, false]);
+    assert.equal((await mailboxes.mailboxViews()).find((b) => b.id === boxHelp.id)!.m365_send, false, "the choice is the help address's");
+    const sent = sentMime().length;
+    await reply("By SMTP.");
+    assert.equal(sentMime().length, sent);
+    const m = toCara()[0];
     assert.ok(m, "the workspace transport carried it");
-    assert.match(m.replyTo!, new RegExp(`^help\\+hd-[a-z0-9]{16}@${DOMAIN.replace(/\./g, "\\.")}$`), "a help address read through Microsoft 365 takes replies");
+    assert.match(m.replyTo!, new RegExp(`^help\\+hd-[a-z0-9]{16}@${escapeRe(DOMAIN)}$`), "a help address read through Microsoft 365 takes replies");
     assert.match(m.from, /"Acme Help" </);
   });
 
@@ -1769,12 +1809,13 @@ describe("send replies through Microsoft 365", () => {
     const res = await call(linkRoute.PUT, req(`${API}/addresses/${boxHelp.id}`, U.manager, { m365_mailbox_id: helpId, send_via: true }, "PUT"), { id: String(boxHelp.id) });
     assert.deepEqual([res.status, res.body.link.send_via], [200, true]);
     assert.equal((await m365State.m365State()).sendVia.has(boxHelp.id), true);
+    const before = sentMime().length;
     await reply("Sent through Microsoft 365.");
-    assert.equal(smtp.filter((x) => x.to === `cara-${STAMP}@customer.example`).length, 0, "not by SMTP");
-    const mime = (sentMime()[0] ?? "").replace(/\r\n[ \t]+/g, " "); // unfolded
+    assert.equal(toCara().length, 0, "not by SMTP");
+    const mime = (sentMime()[before] ?? "").replace(/\r\n[ \t]+/g, " "); // unfolded
     assert.ok(mime, "in the mailbox's Sent Items");
     const token = (await pool().query("SELECT reply_token FROM hd_tickets WHERE id = $1", [ticketId])).rows[0].reply_token;
-    assert.match(mime, new RegExp(`^From: Acme Help <${HELP.replace(/\./g, "\\.")}>\\r$`, "m"));
+    assert.match(mime, new RegExp(`^From: Acme Help <${escapeRe(HELP)}>\\r$`, "m"));
     assert.match(mime, new RegExp(`^To: cara-${STAMP}@customer\\.example\\r$`, "m"));
     assert.match(mime, new RegExp(`^Reply-To: help\\+hd-${token}@`, "m"));
     assert.match(mime, new RegExp(`^Subject: .*\\[#${number} ref:${token}\\]`, "m"));
@@ -1783,15 +1824,14 @@ describe("send replies through Microsoft 365", () => {
     assert.match(mime, /^X-Compassdocs-Helpdesk: 1\r$/im);
     assert.match(mime, /^Auto-Submitted: auto-generated\r$/im);
     assert.match(mime, /Sent through Microsoft 365\./);
-    const call1 = fake.calls(`POST /graph/v1.0/users/${encodeURIComponent(HELP)}/sendMail 202`);
-    assert.equal(call1.length, 1);
     // An agent's own notice (a new ticket for the team) is not sent as the mailbox.
     const { createTicket } = require("../src/lib/helpdesk/tickets") as typeof import("../src/lib/helpdesk/tickets"); // eslint-disable-line @typescript-eslint/no-require-imports
     smtp.length = 0;
     const t2 = await createTicket({ subject: `${STAMP} agent notice`, body: "x", requester: { id: U.req.id, name: U.req.name, email: U.req.email }, via: "portal", source: "portal", team_id: teamA, mailbox_id: boxHelp.id }, { actorId: U.req.id, actorName: U.req.name });
     ticketIds.push(t2.id);
-    await new Promise((r) => setTimeout(r, 500));
-    for (const mm of sentMime().slice(1)) assert.doesNotMatch(mm, new RegExp(`^To: ${U.agent.email.replace(/\./g, "\\.")}`, "m"), "agents' notices stay on the workspace transport");
+    await new Promise((r) => setTimeout(r, 300));
+    await settle();
+    for (const mm of sentMime().slice(before + 1)) assert.doesNotMatch(mm, new RegExp(`^To: ${escapeRe(U.agent.email)}`, "m"), "agents' notices stay on the workspace transport");
   });
 
   test("the reply that comes back threads: Exchange may replace our Message-ID, the reply address and subject still name the ticket", async () => {
@@ -1811,34 +1851,66 @@ describe("send replies through Microsoft 365", () => {
     assert.deepEqual([last.body, last.via], ["Thanks, that fixed it.", "email"]);
   });
 
-  test("Microsoft refuses: the same mail goes out by SMTP from the workspace address; recorded, shown, audited once; cleared by the next that goes through", async () => {
+  test("D5: Microsoft refuses (403): the reply is held, never sent by SMTP; recorded and audited once; one hold; Retry all sends each once", async () => {
     fake.fail.sendMail = 403;
+    const notices: string[] = [];
+    outbox.setOutboxNoticeSpyForTests((title) => void notices.push(title));
     const before = (await audits("helpdesk.m365.send_refused")).length;
     const sent = sentMime().length;
     await reply("Refused once.");
     assert.equal(sentMime().length, sent);
-    const m = smtp.find((x) => x.to === `cara-${STAMP}@customer.example`)!;
-    assert.ok(m, "it still reached the requester");
-    assert.doesNotMatch(m.from, new RegExp(HELP), "from the workspace address");
-    assert.match(m.from, /"Acme Help" </);
-    assert.match(m.replyTo!, /^help\+hd-/);
+    assert.equal(toCara().length, 0, "not by SMTP");
     const link = (await m365.m365MailView()).links.find((l) => l.mailbox_id === boxHelp.id)!;
     assert.match(link.send_error, /did not let the app send mail as this mailbox/);
     assert.ok(link.send_error_at);
+    const hold = await outbox.deskHold();
+    assert.ok(hold, "the address's replies are on hold");
+    assert.ok(hold!.addresses.includes(HELP), "a refusal of one mailbox holds its help address, not the whole desk");
+    assert.match(hold!.reason, /did not let the app send mail as this mailbox/);
+    const posts = fake.calls("/sendMail").length;
     await reply("Refused twice.");
-    const a = await audits("helpdesk.m365.send_refused");
-    assert.equal(a.length, before + 1, "once per streak");
-    assert.deepEqual([a.at(-1)!.details.address, a.at(-1)!.details.mailbox, a.at(-1)!.details.fallback], [HELP, HELP, "workspace_address"]);
+    assert.equal(fake.calls("/sendMail").length, posts, "held: Microsoft is not asked again for every reply");
+    assert.equal(toCara().length, 0);
+    const rows = (await deskRows()).filter((x) => x.status !== "sent");
+    assert.deepEqual(rows.map((x) => x.status), ["queued", "queued"]);
+    assert.equal((await audits("helpdesk.m365.send_refused")).length, before + 1, "once per streak");
+    assert.equal((await audits("helpdesk.m365.replies_held")).length >= 1, true);
+    assert.equal(notices.filter((n) => n === "Helpdesk replies are waiting").length, 1, "the admins hear once");
+    // The ticket's delivery line says so.
+    const list = await messages.listMessages(ticketId, { mailState: true });
+    assert.deepEqual(list.filter((m) => m.mail_delivery?.state === "held").length, 2);
+    // Fixed at Microsoft; an agent presses Retry all: each goes once, through Microsoft 365.
     fake.fail = {};
-    await reply("Through again.");
-    assert.equal(sentMime().length, sent + 1);
+    const res = await call(holdRoute.POST, req("http://localhost/api/helpdesk/mail-hold", U.agent, {}));
+    assert.equal(res.status, 200);
+    assert.ok(res.body.retried >= 2);
+    assert.ok(!res.body.hold?.addresses.includes(HELP));
+    await settle();
+    assert.equal(sentMime().length, sent + 2);
+    assert.equal(toCara().length, 0);
+    assert.deepEqual((await deskRows()).filter((x) => rows.some((y) => y.id === x.id)).map((x) => x.status), ["sent", "sent"]);
     assert.equal((await m365.m365MailView()).links.find((l) => l.mailbox_id === boxHelp.id)!.send_error, "");
-    // Microsoft busy: SMTP this once, nothing recorded.
-    fake.fail.sendMail = 503;
-    await reply("While Microsoft was busy.");
-    assert.ok(smtp.find((x) => x.to === `cara-${STAMP}@customer.example`));
-    assert.equal((await m365.m365MailView()).links.find((l) => l.mailbox_id === boxHelp.id)!.send_error, "");
-    fake.fail = {};
+    assert.equal((await audits("helpdesk.mail_retry_all")).length, 1);
+    outbox.setOutboxNoticeSpyForTests(null);
+  });
+
+  test("D5: Microsoft busy (503, then 429): kept and tried again through Microsoft 365, never by SMTP, nothing held", async () => {
+    for (const code of [503, 429]) {
+      fake.fail.sendMail = code;
+      const sent = sentMime().length;
+      await reply(`While Microsoft said ${code}.`);
+      assert.equal(toCara().length, 0, "not by SMTP");
+      const [r] = (await deskRows()).slice(-1);
+      assert.equal(r.status, "queued");
+      assert.ok(new Date(r.next_attempt_at).getTime() > Date.now(), "after a wait");
+      assert.ok(!(await outbox.deskHold())?.addresses.includes(HELP), "busy is not a refusal");
+      assert.equal((await m365.m365MailView()).links.find((l) => l.mailbox_id === boxHelp.id)!.send_error, "");
+      fake.fail = {};
+      await pool().query("UPDATE mail_outbox SET next_attempt_at = now() WHERE id = $1", [r.id]);
+      await settle();
+      assert.equal((await pool().query("SELECT status FROM mail_outbox WHERE id = $1", [r.id])).rows[0].status, "sent");
+      assert.equal(sentMime().length, sent + 1);
+    }
   });
 
   test("it is one more choice of 'Send replies from': a send-from address picked later wins, and choosing Microsoft 365 clears one", async () => {
@@ -1848,7 +1920,7 @@ describe("send replies through Microsoft 365", () => {
     const sent = sentMime().length;
     await reply("From the send-from address.");
     assert.equal(sentMime().length, sent);
-    assert.match(smtp.find((x) => x.to === `cara-${STAMP}@customer.example`)!.from, new RegExp(`support@${DOMAIN.replace(/\./g, "\\.")}`));
+    assert.match(toCara()[0]!.from, new RegExp(`support@${escapeRe(DOMAIN)}`));
     await m365.setM365AddressLink(boxHelp.id, { m365_mailbox_id: helpId, send_via: true }, by());
     assert.equal((await mailboxes.getMailbox(boxHelp.id))!.send_address_id, null);
     await reply("Through Microsoft 365 again.");
@@ -1868,18 +1940,45 @@ describe("send replies through Microsoft 365", () => {
     assert.match(no.body.error, /did not let the app send mail as this mailbox/);
     fake.fail = {};
     // An address that does not send through Microsoft 365 is tested by SMTP, as before.
+    await m365.setM365AddressLink(boxSales.id, { send_via: false }, by());
     const other = await call(testRoute.POST, req(`http://localhost/api/helpdesk/admin/mailboxes/${boxSales.id}/test`, U.manager, {}), { id: String(boxSales.id) });
     assert.deepEqual([other.body.ok, other.body.via], [true, undefined]);
     await m365.setM365AddressLink(boxHelp.id, { m365_mailbox_id: helpId, send_via: true }, by());
   });
 
-  test("a mail too large for Graph's request limit goes by SMTP, and is not a refusal", async () => {
-    const big = { to: "a@b.example", from: "x@y.example", subject: "s", text: "t".repeat(m365Send.M365_SEND_MAX_MIME + 10), html: "<p>t</p>", headers: {} };
+  test("a reply too large for Graph is held with the reason, never offered to Microsoft and never sent by SMTP; with the address's fallback on it goes the workspace's way", async () => {
+    const big = (subject: string) =>
+      m365Send.buildMime({ to: `cara-${STAMP}@customer.example`, from: `"Acme Help" <${HELP}>`, subject, text: "t".repeat(m365Send.M365_SEND_MAX_MIME + 10), html: "<p>t</p>", headers: {} });
     const was = (await m365.m365MailView()).links.find((l) => l.mailbox_id === boxHelp.id)!.send_error_at;
     const posts = fake.calls("/sendMail").length;
-    assert.equal(await m365Send.sendThroughM365(boxHelp.id, HELP, "Acme Help", big), "refused");
+    const id = await outbox.enqueueMime(await big(`${STAMP} too large`), { recipients: [`cara-${STAMP}@customer.example`], subject: "x" }, { route: "desk", hdMailboxId: boxHelp.id, ticketId });
+    await settle();
+    const r = (await pool().query("SELECT * FROM mail_outbox WHERE id = $1", [id])).rows[0];
+    assert.equal(r.status, "failed");
+    assert.match(r.last_error, /more than Microsoft 365 takes in one message/);
     assert.equal(fake.calls("/sendMail").length, posts, "never offered to Microsoft");
-    assert.equal((await m365.m365MailView()).links.find((l) => l.mailbox_id === boxHelp.id)!.send_error_at, was, "nothing new recorded");
+    assert.equal((await m365.m365MailView()).links.find((l) => l.mailbox_id === boxHelp.id)!.send_error_at, was, "not a refusal of the address");
+    assert.ok(!(await outbox.deskHold())?.addresses.includes(HELP), "nor of the desk");
+    // "If Microsoft 365 fails, send by SMTP": this address's own, explicit choice.
+    await m365.setM365AddressLink(boxHelp.id, { m365_mailbox_id: helpId, send_via: true, smtp_fallback: true }, by());
+    const viaSmtp: { raw: string; from: string }[] = [];
+    outbox.setOutboxForTests({ autoDrain: true, smtp: async (raw, env) => void viaSmtp.push({ raw: raw.toString("utf8"), from: env.from }) });
+    try {
+      await setSetting("smtp_host", "127.0.0.1");
+      await setSetting("smtp_from", `Desk <desk@${DOMAIN}>`);
+      const id2 = await outbox.enqueueMime(await big(`${STAMP} too large, allowed`), { recipients: [`cara-${STAMP}@customer.example`], subject: "x" }, { route: "desk", hdMailboxId: boxHelp.id, ticketId, smtpFallback: true });
+      await settle();
+      const r2 = (await pool().query("SELECT * FROM mail_outbox WHERE id = $1", [id2])).rows[0];
+      assert.deepEqual([r2.status, r2.route, r2.transport], ["sent", "workspace", "smtp"]);
+      assert.match(r2.note, /Sent the workspace's way instead, as this help address allows/);
+      assert.equal(viaSmtp.length, 1);
+      assert.match(viaSmtp[0].raw, new RegExp(`^From: Acme Help <desk@${escapeRe(DOMAIN)}>`, "m"), "from the workspace address under the help address's name");
+      assert.equal(viaSmtp[0].from, HELP, "bounces to the help address");
+    } finally {
+      outbox.setOutboxForTests({ autoDrain: true });
+      await pool().query("DELETE FROM settings WHERE key IN ('smtp_host', 'smtp_from')");
+      await m365.setM365AddressLink(boxHelp.id, { m365_mailbox_id: helpId, send_via: true, smtp_fallback: false }, by());
+    }
   });
 });
 
@@ -2900,7 +2999,13 @@ describe("a mailbox Microsoft does not find by its address", () => {
     const sub = subFor(SHARED)!;
     assert.equal(sub.resource, `users/${oid}/mailFolders('inbox')/messages`);
     assert.match(sub.prefer, /IdType="ImmutableId"/);
-    assert.equal(await m365Send.sendThroughM365(boxBilling.id, BILLING, "Acme Billing", { to: "cara@customer.example", from: BILLING, subject: `${STAMP} from the front desk`, text: "Hello", html: "<p>Hello</p>", headers: {} }), "sent");
+    const target = await m365Send.deskSendTarget(boxBilling.id);
+    assert.equal(target.state, "ok");
+    if (target.state === "ok") {
+      await m365Send.postDeskMime(target.link, await m365Send.buildMime({ to: "cara@customer.example", from: BILLING, subject: `${STAMP} from the front desk`, text: "Hello", html: "<p>Hello</p>", headers: {} }));
+    }
+    await email.helpdeskMailSettledForTests();
+    await outbox.drainOutboxForTests();
     // (The new ticket's acknowledgement went out the same way: the one sent here is among them.)
     assert.ok(fake.mailboxes.get(SHARED)!.sent.some((x) => x.toString("utf8").replace(/\r?\n[ \t]+/g, " ").includes(`${STAMP} from the front desk`)));
     const mine = fake.requests.slice(mark).filter((l) => l.includes("/users/") && (l.includes(oid) || l.includes(encodeURIComponent(SHARED))));
@@ -3074,10 +3179,21 @@ describe("the one-click setup", { skip: !fs.existsSync(EE_SETUP) && "the enterpr
     setup = require("../ee/m365-mail-setup");
   });
 
-  test("refused while a connection is saved (a second run would leave a second app in Entra)", async () => {
-    const s = await start();
-    assert.deepEqual([s.status, s.body.error], [409, "Microsoft 365 is already connected. To make a new app registration, remove the connection first."]);
-    assert.equal(live().length, 0);
+  test("1.25.0 (D6): with a connection saved, it renews that app's secret in place: no second app, no gap, subscriptions kept", async () => {
+    const before = await cfg();
+    const subs = fake.subscriptions.size;
+    const secrets = app.secrets.length;
+    const r = await run();
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.status, r.body.client_id, r.body.renewed, r.body.verified], ["done", before.client_id, true, true]);
+    assert.equal(live().length, 0, "no second app in Entra");
+    assert.equal(app.secrets.length, secrets + 1, "a new secret on the same app");
+    const after = await cfg();
+    assert.deepEqual([after.client_id, after.tenant], [before.client_id, before.tenant]);
+    assert.equal(after.secret, app.secrets.at(-1));
+    assert.notEqual(after.secret, before.secret);
+    assert.equal(fake.subscriptions.size, subs, "the same app: its subscriptions stay");
+    assert.equal((await m365State.m365State()).configured, true, "never without a connection meanwhile");
   });
 
   test("permissions: a session, and the Helpdesk settings capability (the Email channel capability alone is not enough)", async () => {
@@ -3122,12 +3238,13 @@ describe("the one-click setup", { skip: !fs.existsSync(EE_SETUP) && "the enterpr
     assert.deepEqual(await m365.m365MailSweep(), { polled: 0 });
     assert.equal((await m365State.m365State()).configured, false);
     fake.deviceTenant = "11111111-aaaa-bbbb-cccc-222222222222";
+    const posts = fake.calls("POST /graph/v1.0/applications").length;
     const r = await run();
     assert.equal(r.status, 502);
     // The sentence is the enterprise overlay's (ee/m365-mail-setup); it turns US English (1.20.37) when the overlay ships, so either spelling passes.
     assert.match(r.body.error, /different Microsoft 365 organi[sz]ation than the mailboxes connected here belong to, so nothing was created/);
     assert.equal(live().length, 0);
-    assert.equal(fake.calls("POST /graph/v1.0/applications").length, 0);
+    assert.equal(fake.calls("POST /graph/v1.0/applications").length, posts, "nothing was made in Entra");
     // The manual form holds the same line.
     const other = fake.addApp({ tenant: fake.deviceTenant });
     const manual = await call(rootRoute.PUT, req(API, U.manager, { tenant: fake.deviceTenant, client_id: other.appId, secret: other.secrets[0] }, "PUT"));
@@ -3369,5 +3486,126 @@ describe("permissions on every new route", () => {
     const all = JSON.stringify(rows);
     for (const a of fake.apps.values()) for (const s of a.secrets) assert.ok(!all.includes(s));
     assert.ok(!all.includes((await cfg()).notify_key));
+  });
+});
+
+// --- 1.25.0: the send choice lives on the help address; no silent fallback (email audit D2, D5, D6) --------
+
+describe("1.25.0: the send choice is the help address's; refused replies wait", () => {
+  let ticketId = 0;
+  const cara = `dana-${STAMP}@customer.example`;
+  const settle = async () => {
+    await email.helpdeskMailSettledForTests();
+    await outbox.drainOutboxForTests();
+  };
+  const reply = async (text: string) => {
+    smtp.length = 0;
+    await messages.addMessage(ticketId, { kind: "public", body: text, author: { id: U.agent.id, name: U.agent.name, email: U.agent.email }, via: "desk" }, { actorId: U.agent.id, actorName: U.agent.name });
+    await new Promise((r) => setTimeout(r, 300));
+    await settle();
+  };
+  const sentMime = () => fake.mailboxes.get(HELP)!.sent.length;
+  const rowsOf = async () => (await pool().query("SELECT * FROM mail_outbox WHERE route = 'desk' AND ticket_id = $1 ORDER BY id", [ticketId])).rows;
+  const linkOf = async (id: number) => (await m365.m365MailView()).links.find((l) => l.mailbox_id === id);
+
+  before(async () => {
+    const { createTicket } = require("../src/lib/helpdesk/tickets") as typeof import("../src/lib/helpdesk/tickets"); // eslint-disable-line @typescript-eslint/no-require-imports
+    const t = await createTicket({ subject: `${STAMP} audit`, body: "x", requester: { id: null, name: "Dana", email: cara }, via: "email", source: "email", team_id: teamA, mailbox_id: boxHelp.id }, {});
+    ticketIds.push(t.id);
+    ticketId = t.id;
+    await m365.setM365AddressLink(boxHelp.id, { m365_mailbox_id: helpId, send_via: true, smtp_fallback: false }, by());
+    await outbox.liftDeskHold();
+    await settle();
+  });
+
+  test("audit test 1 (D2): a disconnect and a reconnect keep 'send through Microsoft 365', off and on", async () => {
+    // sales@ was disconnected above; its help address's own choice (off, set by the Send test) is still there.
+    assert.equal((await mailboxes.mailboxViews()).find((b) => b.id === boxSales.id)!.m365_send, false);
+    let mb = await m365.connectM365Mailbox(SALES, by());
+    assert.equal((await linkOf(boxSales.id))!.send_via, false, "off stays off");
+    await m365.setM365AddressLink(boxSales.id, { send_via: true }, by());
+    await m365.disconnectM365Mailbox(mb.id, by());
+    assert.equal(await linkOf(boxSales.id), undefined, "no link while disconnected");
+    mb = await m365.connectM365Mailbox(SALES, by());
+    assert.equal((await linkOf(boxSales.id))!.send_via, true, "on stays on (this was the bug: it came back off)");
+    assert.equal((await m365State.m365State()).sendVia.has(boxSales.id), true);
+    await m365.disconnectM365Mailbox(mb.id, by());
+  });
+
+  test("audit test 4 (D5): a sign-in 5xx or no answer at sign-in keeps the reply and tries again through Microsoft 365, never SMTP", async () => {
+    for (const fail of [503, -1]) {
+      graphLib.clearM365TokensForTests();
+      fake.fail.token = fail;
+      const sent = sentMime();
+      await reply(`While the sign-in said ${fail}.`);
+      assert.equal(smtp.filter((x) => x.to === cara).length, 0, "not by SMTP");
+      const r = (await rowsOf()).at(-1)!;
+      assert.deepEqual([r.status, r.signin_failures], ["queued", 1]);
+      assert.ok(new Date(r.next_attempt_at).getTime() > Date.now(), "after a wait");
+      assert.ok(!(await outbox.deskHold()), "a busy sign-in holds nothing");
+      fake.fail = {};
+      await pool().query("UPDATE mail_outbox SET next_attempt_at = now() WHERE id = $1", [r.id]);
+      await settle();
+      assert.equal((await pool().query("SELECT status FROM mail_outbox WHERE id = $1", [r.id])).rows[0].status, "sent");
+      assert.equal(sentMime(), sent + 1, "through Microsoft 365 once");
+    }
+  });
+
+  test("audit test 5 (D5): with the desk's secret expired, replies are held with one banner and one notice; Retry all sends each once", async () => {
+    const notices: string[] = [];
+    outbox.setOutboxNoticeSpyForTests((title) => void notices.push(title));
+    const secret = (await cfg()).secret;
+    graphLib.clearM365TokensForTests();
+    fake.expiredSecrets.push(secret);
+    try {
+      const sent = sentMime();
+      await reply("Held one.");
+      await reply("Held two.");
+      assert.equal(smtp.filter((x) => x.to === cara).length, 0, "never by SMTP");
+      assert.equal(sentMime(), sent);
+      const hold = (await outbox.deskHold())!;
+      assert.ok(hold, "one hold for the desk");
+      assert.deepEqual([hold.code, hold.addresses], ["signin", []]);
+      assert.match(hold.reason, /expired/);
+      assert.ok(hold.waiting >= 2);
+      // The desk's banner reads it, for any agent.
+      const banner = await call(holdRoute.GET, req("http://localhost/api/helpdesk/mail-hold", U.agent, undefined, "GET"));
+      assert.equal(banner.status, 200);
+      assert.equal(banner.body.hold.code, "signin");
+      assert.equal(notices.filter((n) => n === "Helpdesk replies are waiting").length, 1, "the admins hear once");
+      const held = (await rowsOf()).filter((x) => x.status === "queued");
+      assert.equal(held.length, 2);
+      // Fixed: Retry all sends each once.
+      fake.expiredSecrets.splice(fake.expiredSecrets.indexOf(secret), 1);
+      graphLib.clearM365TokensForTests();
+      const res = await call(holdRoute.POST, req("http://localhost/api/helpdesk/mail-hold", U.agent, {}));
+      assert.equal(res.status, 200);
+      await settle();
+      assert.equal(sentMime(), sent + 2, "each once");
+      const after = await pool().query("SELECT status FROM mail_outbox WHERE id = ANY($1)", [held.map((x) => x.id)]);
+      assert.deepEqual(after.rows.map((x) => x.status), ["sent", "sent"]);
+      await settle();
+      assert.equal(sentMime(), sent + 2, "and never again");
+    } finally {
+      const i = fake.expiredSecrets.indexOf(secret);
+      if (i >= 0) fake.expiredSecrets.splice(i, 1);
+      outbox.setOutboxNoticeSpyForTests(null);
+    }
+  });
+
+  test("D6: while the desk's connection is removed, replies for an address that sends through Microsoft 365 are held, not sent by SMTP; saving it again sends them", async () => {
+    const c = await cfg();
+    await m365.removeM365Connection(by());
+    assert.equal((await m365State.m365State()).sendVia.has(boxHelp.id), true, "the address still sends through Microsoft 365");
+    const sent = sentMime();
+    await reply("While the connection was being redone.");
+    assert.equal(smtp.filter((x) => x.to === cara).length, 0, "not by SMTP");
+    const hold = (await outbox.deskHold())!;
+    assert.equal(hold.code, "not_connected");
+    assert.match(hold.reason, /connection was removed/);
+    await m365.saveM365Connection({ tenant: c.tenant, client_id: c.client_id, secret: c.secret }, by());
+    await settle();
+    assert.equal(sentMime(), sent + 1, "sent through Microsoft 365 once it was back");
+    assert.ok(!(await outbox.deskHold()));
   });
 });

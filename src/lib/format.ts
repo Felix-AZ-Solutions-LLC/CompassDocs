@@ -1,8 +1,12 @@
 import type { AppSettings, DateFormat } from "./settings";
+import { personZone, workspaceZoneOr, zoneAbbr, type ZonePerson } from "./zone";
 
-// Render absolute timestamps according to the workspace's configured timezone
-// and date/time format. All timestamps in the app are stored as ISO-8601 UTC
-// strings; these helpers turn them into locale-aware display strings.
+// Render absolute timestamps in a time zone and date/time format. All
+// timestamps in the app are stored as ISO-8601 UTC strings; these helpers
+// turn them into locale-aware display strings. The zone is `settings.timezone`:
+// the viewer's own once settingsForUser has resolved it (lib/zone), the
+// workspace's in the bare workspace settings (what a workspace rule, an
+// export or an anonymous page reads).
 
 const LOCALE_FOR: Record<DateFormat, string> = {
   medium: "en-US", // Jul 12, 2026
@@ -38,20 +42,26 @@ function build(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions,
   }
 }
 
-/** Workspace settings with a user's personal time zone / date format applied
- * on top ("auto"/empty keeps the workspace default). Pass the result to
- * formatDate/formatDateTime on user-facing pages. */
+/**
+ * Workspace settings with a person's time zone and date format applied on
+ * top: the zone they chose, the one their browser reported for "Browser
+ * (automatic)" (the default), or the workspace's for "Workspace default"
+ * (lib/zone personZone); date format "auto" keeps the workspace's. The
+ * workspace's own zone rides along as `workspace_timezone` for what is a
+ * workspace rule (formatDue). Pass the result to formatDate/formatDateTime
+ * on user-facing pages and in emails written to that person.
+ */
 export function settingsForUser(
   settings: AppSettings,
-  user?: { timezone?: string; date_format?: string } | null
+  user?: (ZonePerson & { date_format?: string }) | null
 ): AppSettings {
-  if (!user) return settings;
-  const tz = (user.timezone ?? "").trim();
+  const workspace = workspaceZoneOr(settings.workspace_timezone ?? settings.timezone);
+  if (!user) return { ...settings, workspace_timezone: workspace };
   const df = user.date_format ?? "auto";
-  if (!tz && df === "auto") return settings;
   return {
     ...settings,
-    timezone: tz || settings.timezone,
+    timezone: personZone(user, workspace),
+    workspace_timezone: workspace,
     date_format: df !== "auto" && df in LOCALE_FOR ? (df as DateFormat) : settings.date_format,
   };
 }
@@ -97,9 +107,14 @@ export function formatDay(value: string | null | undefined, settings: AppSetting
   return build(iso, { ...dateOptions(settings.date_format), timeZone: "UTC" }, settings.date_format);
 }
 
-/** Format date + time, e.g. "Jul 12, 2026, 14:05" (per the workspace settings). */
-export function formatDateTime(iso: string | null | undefined, settings: AppSettings): string {
-  return build(
+/**
+ * Format date + time, e.g. "Jul 12, 2026, 14:05" (per the settings). With
+ * `zone`, the zone's short name follows ("Jul 12, 2026, 2:05 PM MST"): for
+ * a time read away from the app (an email, a printout, a shared page) or
+ * shown in a zone other than the reader's own.
+ */
+export function formatDateTime(iso: string | null | undefined, settings: AppSettings, opts: { zone?: boolean } = {}): string {
+  const out = build(
     iso,
     {
       ...dateOptions(settings.date_format),
@@ -108,6 +123,25 @@ export function formatDateTime(iso: string | null | undefined, settings: AppSett
       hour12: settings.time_format === "12h",
       timeZone: settings.timezone,
     },
+    settings.date_format
+  );
+  if (!out || !opts.zone) return out;
+  const abbr = zoneAbbr(settings.timezone, iso!);
+  return abbr ? `${out} ${abbr}` : out;
+}
+
+/**
+ * Format a deadline (a `timestamptz` due date) as the day it is due, e.g.
+ * "Jul 12, 2026". A due date is a day the workspace set: a fixed date ends
+ * at the end of that day in the workspace's zone (db dueAtSql), so it is
+ * read there, never in the viewer's own zone, and everyone sees the same
+ * day whatever zone they are in. Falls back to `timezone` for settings that
+ * were not resolved for a person (they are the workspace's already).
+ */
+export function formatDue(iso: string | null | undefined, settings: AppSettings): string {
+  return build(
+    iso,
+    { ...dateOptions(settings.date_format), timeZone: settings.workspace_timezone ?? settings.timezone },
     settings.date_format
   );
 }

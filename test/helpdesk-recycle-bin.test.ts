@@ -718,13 +718,14 @@ describe("restore and purge", () => {
   });
 
   test("days left and the banner sentence", () => {
-    const now = new Date(2026, 10, 6, 15, 0);
-    const at = new Date(2026, 10, 6, 14, 2).toISOString();
+    // Instants in UTC and the zone named, so the machine's own zone never decides "today".
+    const now = new Date(Date.UTC(2026, 10, 6, 15, 0));
+    const at = new Date(Date.UTC(2026, 10, 6, 14, 2)).toISOString();
     assert.equal(binShared.binDaysLeft(at, now.getTime()), 30);
-    assert.equal(binShared.binDaysLeft(new Date(2026, 9, 9, 12).toISOString(), now.getTime()), 2, "binned 9 Oct: deleted for good on 8 Nov");
+    assert.equal(binShared.binDaysLeft(new Date(Date.UTC(2026, 9, 9, 12)).toISOString(), now.getTime()), 2, "binned 9 Oct: deleted for good on 8 Nov");
     assert.equal(binShared.binDaysLeftLabel(1), "1 day");
     assert.equal(
-      binShared.binBannerText({ deleted_at: at, deleted_by_name: "Ana Kowalski", purge_at: binShared.binPurgeAt(at).toISOString(), legal_hold: false }, now),
+      binShared.binBannerText({ deleted_at: at, deleted_by_name: "Ana Kowalski", purge_at: binShared.binPurgeAt(at).toISOString(), legal_hold: false }, now, "UTC"),
       "Ana Kowalski deleted it today at 14:02. It's deleted for good on 6 Dec unless it's restored."
     );
   });

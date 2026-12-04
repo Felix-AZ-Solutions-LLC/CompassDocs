@@ -295,6 +295,7 @@ interface LinkRow {
   mailbox_id: number;
   m365_mailbox_id: number;
   send_via: boolean;
+  smtp_fallback: boolean;
   send_error: string;
   send_error_at: string | null;
   address: string;
@@ -302,7 +303,8 @@ interface LinkRow {
   send_address_id: number | null;
 }
 
-const LINKS = `SELECT l.mailbox_id, l.m365_mailbox_id, l.send_via, l.send_error, l.send_error_at, b.address, b.send_address_id, m.address AS m365_address
+// 1.25.0 (D2): the send choice is the help address's (hd_mailboxes.m365_send), read through the link.
+const LINKS = `SELECT l.mailbox_id, l.m365_mailbox_id, b.m365_send AS send_via, b.m365_smtp_fallback AS smtp_fallback, l.send_error, l.send_error_at, b.address, b.send_address_id, m.address AS m365_address
                  FROM hd_m365_links l JOIN hd_mailboxes b ON b.id = l.mailbox_id JOIN hd_m365_mailboxes m ON m.id = l.m365_mailbox_id`;
 const listLinks = () => hq<LinkRow>(`${LINKS} ORDER BY b.position, b.id`);
 
@@ -398,6 +400,7 @@ export async function m365MailView(): Promise<M365MailView> {
     m365_mailbox_id: l.m365_mailbox_id,
     m365_address: l.m365_address,
     send_via: l.send_via && !l.send_address_id,
+    smtp_fallback: l.smtp_fallback,
     send_error: l.send_error,
     send_error_at: l.send_error_at,
   }));
@@ -545,11 +548,21 @@ export interface M365ConnectionInput {
 export async function saveM365Connection(
   raw: M365ConnectionInput,
   by: M365Actor,
-  opts: { setup?: "manual" | "one_click"; verify?: boolean; tenantId?: string; spObjectId?: string; secretExpires?: string; origin?: string | null } = {}
+  opts: {
+    setup?: "manual" | "one_click";
+    verify?: boolean;
+    tenantId?: string;
+    spObjectId?: string;
+    secretExpires?: string;
+    origin?: string | null;
+    /** 1.25.0 (D6): the one-click setup gives the app already connected a new secret, in place: nothing is removed first. */
+    renew?: boolean;
+  } = {}
 ): Promise<{ created: boolean; verified: boolean; tenant: string; client_id: string; tenant_wide: string[] }> {
   const setup = opts.setup ?? "manual";
   const { cfg: cur, raw: prev } = await readConfig();
-  if (setup === "one_click" && connected(cur)) throw new M365MailError("Microsoft 365 is already connected. To make a new app registration, remove the connection first.", 409, "already_connected");
+  const renewing = opts.renew === true && connected(cur) && cur.client_id === str(raw.client_id).trim().toLowerCase();
+  if (setup === "one_click" && connected(cur) && !renewing) throw new M365MailError("Microsoft 365 is already connected. To make a new app registration, remove the connection first.", 409, "already_connected");
   const tenantTyped = str(raw.tenant).trim().toLowerCase();
   const clientId = str(raw.client_id).trim().toLowerCase();
   let secret = str(raw.secret).trim();
@@ -613,6 +626,9 @@ export async function saveM365Connection(
   }
   // Nothing below throws.
   const wide = roles ? await setTenantWide(roles).catch(() => tenantWideRoles(roles!)) : [];
+  // 1.25.0 (D6): replies held while the connection was missing or refused go now, through it.
+  await refreshM365State().catch(() => null);
+  await (await import("../../mail-outbox")).liftDeskHold({ onlyIfHeld: true }).catch(() => {});
   if (!roles) await setSetting(ROLES_KEY, JSON.stringify({ roles: [], at: null })).catch(() => {});
   await audit({
     actor: by.actor,
@@ -796,18 +812,22 @@ export async function connectM365Mailbox(
     throw e;
   }
   // A help address with the same address lives on this mailbox, unless it is already placed elsewhere.
-  const own = await hqOne<{ id: number; address: string }>(
-    "INSERT INTO hd_m365_links (mailbox_id, m365_mailbox_id) SELECT b.id, $1 FROM hd_mailboxes b WHERE lower(b.address) = $2 ON CONFLICT (mailbox_id) DO NOTHING RETURNING mailbox_id AS id, $2 AS address",
+  // 1.25.0 (D1, D2): its replies go through this mailbox as the address says (hd_mailboxes.m365_send: on unless turned off, kept across a reconnect).
+  const own = await hqOne<{ id: number; address: string; send_via: boolean }>(
+    `INSERT INTO hd_m365_links (mailbox_id, m365_mailbox_id, send_via) SELECT b.id, $1, b.m365_send FROM hd_mailboxes b WHERE lower(b.address) = $2
+       ON CONFLICT (mailbox_id) DO NOTHING RETURNING mailbox_id AS id, $2 AS address, send_via`,
     [id, address]
   );
   await refreshM365State();
+  // Replies held while this address had no mailbox may go now.
+  if (own) await (await import("../../mail-outbox")).liftDeskHold({ onlyIfHeld: true }).catch(() => {});
   await audit({
     actor: by.actor,
     action: "helpdesk.m365.mailbox_connected",
     targetType: "helpdesk_m365_mailbox",
     targetId: id,
     targetLabel: address,
-    details: { address, waiting_for_access: waiting, linked_help_address: own ? address : null, ...(graphId ? { graph_id: graphId } : {}), ...(wide.length ? { tenant_wide: wide, tenant_wide_confirmed: true } : {}) },
+    details: { address, waiting_for_access: waiting, linked_help_address: own ? address : null, ...(own ? { send_via: own.send_via } : {}), ...(graphId ? { graph_id: graphId } : {}), ...(wide.length ? { tenant_wide: wide, tenant_wide_confirmed: true } : {}) },
     ip: by.ip ?? null,
   });
   return { id, address, waiting, linked: own ? address : null, tenant_wide: wide };
@@ -880,6 +900,8 @@ export interface M365LinkInput {
   /** The connected mailbox this help address lives on; null = none (the inbound webhook). */
   m365_mailbox_id?: unknown;
   send_via?: unknown;
+  /** 1.25.0: "If Microsoft 365 fails, send by SMTP". */
+  smtp_fallback?: unknown;
 }
 
 /**
@@ -895,6 +917,12 @@ export async function setM365AddressLink(helpMailboxId: number, raw: M365LinkInp
   if (!box) throw new M365MailError("That address is no longer listed.", 404);
   const before = await hqOne<LinkRow>(`${LINKS} WHERE l.mailbox_id = $1`, [helpMailboxId]);
   const target = raw.m365_mailbox_id === undefined ? (before?.m365_mailbox_id ?? null) : raw.m365_mailbox_id;
+  // 1.25.0: the address's own choices (hd_mailboxes), kept when the link goes and comes back.
+  const own = (await hqOne<{ m365_send: boolean; m365_smtp_fallback: boolean }>("SELECT m365_send, m365_smtp_fallback FROM hd_mailboxes WHERE id = $1", [helpMailboxId])) ?? {
+    m365_send: true,
+    m365_smtp_fallback: false,
+  };
+  const fallback = raw.smtp_fallback === undefined ? own.m365_smtp_fallback : raw.smtp_fallback === true;
   if (target === null) {
     if (before) {
       await hq("DELETE FROM hd_m365_links WHERE mailbox_id = $1", [helpMailboxId]);
@@ -914,8 +942,14 @@ export async function setM365AddressLink(helpMailboxId: number, raw: M365LinkInp
   if (typeof target !== "number" || !Number.isInteger(target)) throw new M365MailError("Choose a connected mailbox.");
   const mb = await getRow(target);
   if (!mb) throw new M365MailError("That mailbox is no longer connected.", 409);
-  const sendVia = raw.send_via === undefined ? (before?.m365_mailbox_id === target ? before.send_via : false) : raw.send_via === true;
-  if (sendVia && box.send_address_id) await mailboxes.updateMailbox(helpMailboxId, { send_address_id: null }, by);
+  // 1.25.0 (D1, D2): unless the caller says, the address keeps its own choice (on by default), whichever mailbox it moves to.
+  const sendVia = raw.send_via === undefined ? own.m365_send : raw.send_via === true;
+  if (sendVia && box.send_address_id && raw.send_via === true) await mailboxes.updateMailbox(helpMailboxId, { send_address_id: null }, by);
+  await hq("UPDATE hd_mailboxes SET m365_send = $2, m365_smtp_fallback = $3, updated_at = now() WHERE id = $1 AND (m365_send IS DISTINCT FROM $2 OR m365_smtp_fallback IS DISTINCT FROM $3)", [
+    helpMailboxId,
+    sendVia,
+    fallback,
+  ]);
   await hq(
     `INSERT INTO hd_m365_links (mailbox_id, m365_mailbox_id, send_via) VALUES ($1, $2, $3)
      ON CONFLICT (mailbox_id) DO UPDATE SET m365_mailbox_id = EXCLUDED.m365_mailbox_id, send_via = EXCLUDED.send_via,
@@ -931,19 +965,31 @@ export async function setM365AddressLink(helpMailboxId: number, raw: M365LinkInp
     [target, !before || before.m365_mailbox_id !== target]
   );
   await refreshM365State();
-  if (!before || before.m365_mailbox_id !== target || before.send_via !== sendVia) {
+  // Replies held for this address may go now (or the workspace's way, if it no longer sends through Microsoft 365).
+  await (await import("../../mail-outbox")).liftDeskHold({ onlyIfHeld: true }).catch(() => {});
+  if (!before || before.m365_mailbox_id !== target || before.send_via !== sendVia || before.smtp_fallback !== fallback) {
     await audit({
       actor: by.actor,
       action: "helpdesk.m365.address_changed",
       targetType: "helpdesk_mailbox",
       targetId: helpMailboxId,
       targetLabel: box.address,
-      details: { address: box.address, mailbox: mb.address, was: before?.m365_address ?? null, send_via: sendVia },
+      details: { address: box.address, mailbox: mb.address, was: before?.m365_address ?? null, send_via: sendVia, smtp_fallback: fallback },
       ip: by.ip ?? null,
     });
   }
   const now = await hqOne<LinkRow>(`${LINKS} WHERE l.mailbox_id = $1`, [helpMailboxId]);
-  return now ? { mailbox_id: now.mailbox_id, m365_mailbox_id: now.m365_mailbox_id, m365_address: now.m365_address, send_via: now.send_via && !now.send_address_id, send_error: now.send_error, send_error_at: now.send_error_at } : null;
+  return now
+    ? {
+        mailbox_id: now.mailbox_id,
+        m365_mailbox_id: now.m365_mailbox_id,
+        m365_address: now.m365_address,
+        send_via: now.send_via && !now.send_address_id,
+        smtp_fallback: now.smtp_fallback,
+        send_error: now.send_error,
+        send_error_at: now.send_error_at,
+      }
+    : null;
 }
 
 // --- Check access ----------------------------------------------------------------------

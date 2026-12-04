@@ -76,7 +76,7 @@ import { cache } from "react";
 import { policyDefaultLayers, assignmentDueDates, moveDeadlines } from "./db";
 import { getComplianceSettings } from "./compliance-settings";
 import { getAppSettings } from "./settings-store";
-import { formatDate } from "./format";
+import { formatDue } from "./format";
 import { DUE_NUMBER_KEYS, daysLeft, dueLineFor, dueSuffixFor, resolveDefaults } from "./ack-due";
 import type { DueRule, PolicyDefaultsLayer, ResolvedDefaults } from "./ack-due";
 import type { AckNoticeMode, AckNoticeChannel, AckNoticeKind, AckSource } from "./types";
@@ -253,8 +253,13 @@ export interface NoticeCopy {
   reason: string;
 }
 
+/**
+ * The fallback when a caller passes no dueText (every sender passes the
+ * workspace's formatDue). Pinned to UTC so the server's own zone never
+ * decides the day.
+ */
 function formatDay(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 /**
@@ -456,10 +461,11 @@ export async function notifyAckRequest(input: NotifyAckInput): Promise<NotifyAck
 
   // The due date is each recipient's own (E1): the drain reads it off their
   // assignment row; a caller without rows may pass one date for everyone.
-  // Dates are formatted the workspace's way (its date format and time
-  // zone), the same way the Due chips show them.
+  // Dates are formatted the workspace's way (its date format, and the day
+  // in its time zone: lib/format formatDue), the same way the Due chips
+  // show them, so the day never moves with the reader's zone.
   const settings = await getAppSettings();
-  const fmtDue = (iso: string) => formatDate(iso, settings);
+  const fmtDue = (iso: string) => formatDue(iso, settings);
   const dueOf = (u: { due_at?: string | null }) => u.due_at ?? input.dueAt ?? null;
   // Where each person reads the policy (1.18.3): someone who cannot open its
   // space but reads it through a published handbook is sent into that
@@ -825,7 +831,7 @@ export async function deliverAckNotices(opts: DeliverOptions = {}): Promise<Deli
       mailer,
       heartbeat,
       every: Math.max(1, opts.heartbeatEvery ?? ACK_NOTICE_HEARTBEAT_EVERY),
-      fmt: (iso) => formatDate(iso, settings),
+      fmt: (iso) => formatDue(iso, settings),
     };
     await heartbeat();
     bundles = await planDueBundles(rows, sweep);
@@ -1101,7 +1107,7 @@ async function deliverWelcome(
   const link = "/compliance";
   const url = `${origin}${link}`;
   const settings = await getAppSettings();
-  const fmt = (iso: string) => formatDate(iso, settings);
+  const fmt = (iso: string) => formatDue(iso, settings);
   const copy = noticeCopy({
     mode: "welcome",
     docTitle: "",

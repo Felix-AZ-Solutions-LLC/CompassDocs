@@ -29,17 +29,26 @@ const MSG_COLS =
 
 export async function listMessages(ticketId: number, opts: { includeInternal?: boolean; /** 1.20.32: the agent's view: where each reply's email stands. */ mailState?: boolean } = {}): Promise<HdMessage[]> {
   const cols = MSG_COLS.split(", ").map((c) => `m.${c}`).join(", ");
-  // 1.20.32 (lib/mail-outbox): an agent's public reply sent through the workspace's Microsoft 365 outbox
-  // whose email failed, may not have gone out, was discarded, or has waited more than two minutes: the
-  // worst of its copies (the requester's, the people copied).
+  // 1.20.32 (lib/mail-outbox): an agent's public reply's email, the worst of its copies (the requester's, the people
+  // copied). 1.25.0: every reply's email is in the outbox, whatever it goes through, so every agent reply has a
+  // delivery line: sending (under two minutes), waiting, held (the desk's Microsoft 365 is on hold), sent, failed,
+  // may not have gone out, or discarded.
+  const { HELD_SQL } = await import("../mail-outbox");
   const mail = opts.mailState
     ? `,
             CASE WHEN m.kind = 'public' THEN (
-              SELECT json_build_object('state', o.status, 'to', o.recipients, 'reason', o.last_error, 'can_resend', o.mime IS NOT NULL AND o.status IN ('failed', 'uncertain'))
+              SELECT json_build_object(
+                       'state', CASE WHEN ${HELD_SQL.held("o")} THEN 'held'
+                                     WHEN o.status IN ('sending', 'accepted') THEN 'sending'
+                                     WHEN o.status = 'queued' AND o.queued_at > now() - interval '2 minutes' THEN 'sending'
+                                     ELSE o.status END,
+                       'to', o.recipients,
+                       'reason', CASE WHEN o.status = 'sent' THEN '' WHEN ${HELD_SQL.held("o")} THEN ${HELD_SQL.reason("o")} ELSE o.last_error END,
+                       'can_resend', o.mime IS NOT NULL AND o.status IN ('failed', 'uncertain', 'sent'),
+                       'transport', o.transport, 'route', o.route, 'sent_at', o.sent_at, 'note', o.note)
                 FROM mail_outbox o
                WHERE o.ref_type = 'hd_message' AND o.ref_id = m.id
-                 AND (o.status IN ('failed', 'uncertain', 'discarded') OR (o.status = 'queued' AND o.queued_at < now() - interval '2 minutes'))
-               ORDER BY CASE o.status WHEN 'failed' THEN 0 WHEN 'uncertain' THEN 1 WHEN 'discarded' THEN 3 ELSE 2 END, o.id DESC LIMIT 1) END AS mail_delivery`
+               ORDER BY CASE o.status WHEN 'failed' THEN 0 WHEN 'uncertain' THEN 1 WHEN 'discarded' THEN 3 WHEN 'sent' THEN 4 ELSE 2 END, o.id DESC LIMIT 1) END AS mail_delivery`
     : "";
   return hq<HdMessage>(
     `SELECT ${cols},

@@ -25,6 +25,7 @@ import type { HdAssignmentMemberView, HdOnCallRotation, HdOnCallShift } from "@/
 import { getJson, sendJson } from "../api";
 import { TeamPicker } from "./TeamPicker";
 import { useAssignmentOverview, useSelectedTeam, whenLabel } from "./data";
+import { useAppSettings } from "@/components/SettingsProvider";
 
 type Named = HdOnCallShift & { name: string };
 interface OnCall {
@@ -78,6 +79,8 @@ const draftOf = (r: HdOnCallRotation | null): Draft =>
 
 export function OnCallSettings() {
   const { data, error } = useAssignmentOverview();
+  // "Until" and cover times in the viewer's own zone (lib/zone), named beside the rota's.
+  const { timezone: viewerTz } = useAppSettings();
   const [teamId, setTeamId] = useSelectedTeam(data?.teams);
   const [view, setView] = useState<OnCall | null>(null);
   const [members, setMembers] = useState<HdAssignmentMemberView[]>([]);
@@ -183,7 +186,7 @@ export function OnCallSettings() {
               {view.now ? (
                 <p className="mt-0.5 text-sm text-slate-800">
                   <span className="font-semibold">{view.now.name}</span>
-                  <span className="text-slate-500"> until {whenLabel(view.now.ends_at)}</span>
+                  <span className="text-slate-500"> until {whenLabel(view.now.ends_at, { timeZone: viewerTz })}</span>
                   {view.now.source === "override" && (
                     <Chip tone="warn" size="sm" className="ml-2">
                       Cover
@@ -359,6 +362,7 @@ function localInput(d: Date): string {
 }
 
 function Cover({ view, members, onChange }: { view: OnCall; members: HdAssignmentMemberView[]; onChange: (v: OnCall) => void }) {
+  const { timezone: viewerTz } = useAppSettings();
   const [who, setWho] = useState("");
   const [from, setFrom] = useState(localInput(new Date()));
   const [to, setTo] = useState(localInput(new Date(Date.now() + 86_400_000)));
@@ -404,7 +408,7 @@ function Cover({ view, members, onChange }: { view: OnCall; members: HdAssignmen
                 <span className="font-medium text-slate-900">{o.name}</span>
                 <span className="text-slate-500">
                   {" "}
-                  · {whenLabel(o.starts_at)} to {whenLabel(o.ends_at)}
+                  · {whenLabel(o.starts_at, { timeZone: viewerTz })} to {whenLabel(o.ends_at, { timeZone: viewerTz })}
                 </span>
               </span>
               <button type="button" onClick={() => remove(o)} aria-label={`Remove ${o.name}'s cover`} data-tt="Remove" className={iconButtonClass("quiet", "sm", "hover-danger")}>

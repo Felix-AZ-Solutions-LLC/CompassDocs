@@ -10,7 +10,7 @@ import { eePresent, featureEnabled } from "@/lib/ee";
 import { PageContainer } from "@/components/PageWidth";
 import { PageHeader } from "@/components/PageHeader";
 import { getAppSettings } from "@/lib/settings-store";
-import { formatDate } from "@/lib/format";
+import { formatDate, settingsForUser } from "@/lib/format";
 import { originForDomain } from "@/lib/workspace-origin";
 
 export const dynamic = "force-dynamic";
@@ -76,7 +76,7 @@ export default async function DirectoryPage({ searchParams }: { searchParams: Pr
           {printPreset.title || `${settings.company_name || "Company"} directory`}
         </h2>
         <p className="mb-3 mt-0.5 text-xs text-slate-500">
-          {printable.length} people · {formatDate(new Date().toISOString(), settings)}
+          {printable.length} people · {formatDate(new Date().toISOString(), settingsForUser(settings, user))}
         </p>
         <table className="w-full border-collapse text-xs">
           <thead>

@@ -31,6 +31,7 @@ import { useDeskMe } from "../me";
 import { useQueue } from "../queue/QueueLayout";
 import { askTimeOnSolve } from "../time/TimeCard";
 import { incidentsChanged, useTicketIncident } from "./data";
+import { zonedDay } from "@/lib/zone";
 
 export function IncidentPanel({ number, refreshKey, onChanged }: { number: number; refreshKey?: unknown; onChanged: () => void }) {
   const { data } = useTicketIncident(number, refreshKey);
@@ -43,13 +44,13 @@ export function IncidentPanel({ number, refreshKey, onChanged }: { number: numbe
   );
 }
 
-/** "10:42" today, the date and time before. */
+/** "10:42" today, the date and time before; in the viewer's zone (lib/zone). */
 function useWhen() {
   const fmt = useFormatDate();
+  const tz = fmt.settings.timezone;
   return (iso: string) => {
     const d = new Date(iso);
-    const today = new Date();
-    return d.toDateString() === today.toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : fmt.dateTime(iso);
+    return zonedDay(d, tz) === zonedDay(new Date(), tz) ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: tz }) : fmt.dateTime(iso);
   };
 }
 
