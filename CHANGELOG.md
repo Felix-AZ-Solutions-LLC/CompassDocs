@@ -111,6 +111,9 @@ them.
   leaves out everything after it, along with the line Outlook draws above
   it. A reply typed below the quote is kept whole, and the email that
   opens a ticket is never cut. Replies already stored are unchanged.
+- The Docker image names its Alpine release (`node:24-alpine3.24`).
+  `node:24-alpine` moved to Alpine 3.25 on the day of this release, which
+  has no PostgreSQL 16 client, so the image no longer built.
 
 ### Security
 - DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, a `SAFE_FOR_TEMPLATES` bypass;
