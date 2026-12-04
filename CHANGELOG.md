@@ -112,6 +112,11 @@ them.
   it. A reply typed below the quote is kept whole, and the email that
   opens a ticket is never cut. Replies already stored are unchanged.
 
+### Security
+- DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, a `SAFE_FOR_TEMPLATES` bypass;
+  CompassDocs doesn't use that option) and fast-xml-parser 5.12.1
+  (GHSA-474x-hrwr-fgx4, GHSA-7cfw-w2rf-f3jc).
+
 ### Upgrade notes
 - Schema changes are added on start: columns on `mail_outbox`,
   `mail_outbox_control` and `hd_mailboxes`, and `users.browser_timezone`.
