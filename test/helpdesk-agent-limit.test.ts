@@ -628,13 +628,16 @@ describe("1.22.0: a CompassDocs Cloud plan's agent rules", () => {
   test("at the maximum with its buffer, new adds are held; everyone on the desk stays", async () => {
     const used = await n();
     setPlan(0, Math.max(0, used - 5), 0); // the buffer's end below the count (with room for other files' changes meanwhile)
-    const before = await counted();
+    // Only this file's own people: the count is global, and other files remove their own agents meanwhile.
+    const mine = new Set(Object.values(P).map((p) => p.id));
+    const before = [...(await counted())].filter((id) => mine.has(id));
+    assert.ok(before.length >= 4, `this file's agents are counted: ${before.length}`);
     const r = await add(P.plan3, { confirm_extra: true });
     assert.equal(r.status, 402, JSON.stringify(r.body));
     assert.equal(r.body.code, "agent_limit");
     assert.match(r.body.error, /Starter's limit with its buffer\. Everyone on the desk keeps working\. To add more, move to Shared/);
     const afterIds = await counted();
-    for (const id of before) assert.ok(afterIds.has(id), "nobody removed");
+    for (const id of before) assert.ok(afterIds.has(id), `nobody removed (user ${id})`);
     // A role change for someone already counted is never held.
     const change = await call(agentRoute.PATCH, req(`/helpdesk/admin/agents/${P.plan1.id}`, P.admin.session, { role: "newbie" }, "PATCH"), { userId: String(P.plan1.id) });
     assert.equal(change.status, 200, JSON.stringify(change.body));
