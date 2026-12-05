@@ -20,7 +20,9 @@
 //            replies (helpdesk.mail_retry_all)
 //   GET ?list=1&q=&status=&before= → 1.25.0: the Sent tab (OutboxList):
 //            every email, newest first, 50 at a time, searchable by
-//            recipient, subject and ticket number; never a body
+//            recipient, subject and ticket number; never a body. status
+//            "bounced": sent, and it came back or is delayed (each row's
+//            `bounce` says which, with the reason)
 //
 // Same permissions as the rest of the email settings: integration.smtp_read
 // to look, integration.smtp_manage to act. Retry and Discard are audited
@@ -46,7 +48,7 @@ export async function GET(req?: Request) {
     return NextResponse.json(
       await outboxList({
         q: url.searchParams.get("q") ?? "",
-        status: status === "sent" || status === "problems" || status === "waiting" ? status : "all",
+        status: status === "sent" || status === "bounced" || status === "problems" || status === "waiting" ? status : "all",
         before: Number.isSafeInteger(before) && before > 0 ? before : undefined,
       })
     );
