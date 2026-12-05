@@ -123,6 +123,12 @@ jobs:
           # give it its key file, as an install has one on its uploads volume.
           mkdir -p "$RUNNER_TEMP/uploads"
           openssl rand -hex 32 > "$RUNNER_TEMP/uploads/.secret.key"
+          # 1.26.0: the test seam for Microsoft 365 email (lib/helpdesk/m365/graph):
+          # Graph and the Microsoft sign-in are a fake on this machine, which
+          # e2e/workspace-mail-m365 and e2e/workspace-mail-outbox start on this
+          # port themselves. Without it both specs skip, as they did in CI up
+          # to 1.25.0. Loopback only; nothing here can reach Microsoft.
+          COMPASSDOCS_M365_MAIL_TEST_BASE="http://127.0.0.1:5651" \
           COMPASSDOCS_UPLOAD_DIR="$RUNNER_TEMP/uploads" node .next/standalone/start.cjs &
           for i in $(seq 1 60); do
             curl -sf http://127.0.0.1:3998/healthz && break

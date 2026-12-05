@@ -62,6 +62,8 @@ import {
   m365AddressProblem,
   m365CredentialsProblem,
   m365LineWords,
+  m365SecretNotice,
+  m365SecretState,
   modeSentence,
   restrictCommands,
   type M365AccessCheck,
@@ -416,6 +418,7 @@ function Connected({ v, manage }: { v: M365MailView; manage: boolean }) {
           This app can read every mailbox in your organization. It holds {wide.join(", ")} granted in Entra. Run the commands under Limit access, then remove {wide.length === 1 ? "that permission" : "those permissions"} from the app in Entra (App registrations, API permissions). The desk looks again every half hour, and when you press Check access.
         </p>
       )}
+      <SecretEnding v={v} manage={manage} />
       <MailboxList v={v} manage={manage} />
       <details className="mt-5 text-sm text-slate-600" open={restrictOpen} onToggle={(e) => setRestrictOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="hd-m365-restrict">
         <summary className={SUMMARY}>
@@ -1164,6 +1167,71 @@ function Options({ v }: { v: M365MailView }) {
   );
 }
 
+/** The secret is within 30 days of its end, or past it: the card says so above the mailboxes, with Renew secret there. */
+function secretEnding(v: M365MailView): boolean {
+  const { state } = m365SecretState(v.secret_expires, new Date());
+  return state === "soon" || state === "expired";
+}
+
+/** Where the secret stands, in a word (STYLEGUIDE, Status chips): nothing while it has more than 30 days left. */
+function SecretChip({ expires }: { expires: string }) {
+  const { state, days } = m365SecretState(expires, new Date());
+  if (state === "expired") return <Chip tone="error" size="sm">Expired</Chip>;
+  if (state === "soon") return <Chip tone="warn" size="sm">{days === 0 ? "Expires today" : `Expires in ${days} ${days === 1 ? "day" : "days"}`}</Chip>;
+  if (state === "unknown") return <Chip tone="neutral" size="sm">Expiry not recorded</Chip>;
+  return null;
+}
+
+/**
+ * 1.26.0: Renew secret. One sign-in as a tenant admin gives the app the desk
+ * already uses a new client secret (the enterprise setup renews a connected
+ * desk in place since 1.25.0: same app, same permissions, same mailboxes),
+ * so an expiring or expired secret is fixed in one step, with nothing to
+ * copy from Entra. A secret entered by hand has its end date on record
+ * afterwards.
+ */
+function RenewSecret({ v, className = "" }: { v: M365MailView; className?: string }) {
+  return (
+    <div className={className} data-testid="hd-m365-renew">
+      <MsDeviceSetup
+        label="Renew secret"
+        manualTarget="hd-m365-app"
+        startUrl="/api/ee/m365-mail/setup/start"
+        pollUrl="/api/ee/m365-mail/setup/poll"
+        refreshUrl={URL_}
+        blurb={`Signs you in once as a tenant admin and gives the app the desk already uses (${v.client_id}) a new client secret, good for 24 months. The app, its permissions and your mailboxes stay as they are, and nothing has to be copied from Entra.`}
+        doneMessage={(r) =>
+          r?.verified === false
+            ? "The new client secret was saved, but Microsoft hasn't accepted it yet. Press Check access in a minute."
+            : `Done. The client secret was renewed${r?.secret_expires ? ` and is good until ${r.secret_expires}` : ""}. Replies that were waiting for it go out now.`
+        }
+        doneWarn={(r) => r?.verified === false}
+        onDone={(fresh: M365MailView) => setM365Mail(fresh)}
+      />
+    </div>
+  );
+}
+
+/** Above the mailboxes when the secret is close to its end or past it: what happens, and the one step that fixes it. */
+function SecretEnding({ v, manage }: { v: M365MailView; manage: boolean }) {
+  // Kept on screen through the renewal, so its closing line can be read (the notice above it goes once the new date is in).
+  const [shown] = useState(() => secretEnding(v));
+  const notice = m365SecretNotice(v.secret_expires, new Date());
+  if (!shown && !notice) return null;
+  const expired = m365SecretState(v.secret_expires, new Date()).state === "expired";
+  return (
+    <div className="mb-4" data-testid="hd-m365-secret-ending">
+      {notice && (
+        <p role={expired ? "alert" : "note"} className={`${expired ? "notice-error" : "notice-warn"} rounded-lg border px-3 py-2 text-sm`}>
+          {notice}
+          {!manage && ` ${ASK}`}
+        </p>
+      )}
+      {manage && <RenewSecret v={v} className="mt-2" />}
+    </div>
+  );
+}
+
 function AppRegistration({ v, manage }: { v: M365MailView; manage: boolean }) {
   const [replacing, setReplacing] = useState(false);
 
@@ -1192,11 +1260,15 @@ function AppRegistration({ v, manage }: { v: M365MailView; manage: boolean }) {
         <dt className="text-slate-500">Application (client) ID</dt>
         <dd className="break-all font-mono text-xs text-slate-700">{v.client_id}</dd>
         <dt className="text-slate-500">Client secret</dt>
-        <dd className="text-slate-700">Saved{v.secret_expires ? `, good until ${v.secret_expires}` : ""}. It is never shown.</dd>
+        <dd className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-700" data-testid="hd-m365-secret">
+          <span>Saved{v.secret_expires ? `, good until ${v.secret_expires}` : ""}. It is never shown.</span>
+          <SecretChip expires={v.secret_expires} />
+        </dd>
         <dt className="text-slate-500">Set up</dt>
         <dd className="text-slate-700">{v.setup === "one_click" ? "With Microsoft, in one step" : "By hand"}</dd>
       </dl>
       {!manage && <p className="mt-3 text-xs text-slate-500">{ASK}</p>}
+      {manage && !secretEnding(v) && <RenewSecret v={v} className="mt-4" />}
       {manage && replacing ? (
         <CredentialsForm className="mt-4" submit="Save app registration" tenant={v.tenant} clientId={v.client_id} keepSecret onSaved={() => setReplacing(false)} />
       ) : null}
