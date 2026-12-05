@@ -4,6 +4,82 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Bounces. An email the recipient's mail server returns later no longer
+reads as sent and nothing more: the reply on the ticket says it bounced,
+why, and for which address, Outbox → Sent marks it, and the ticket's agent
+gets a notice.
+
+### Added
+- **A reply that came back says so.** When a bounce (a delivery status
+  notification; Exchange calls it an NDR) arrives at a help address, the
+  desk matches it to the email it is about and the reply's delivery line
+  reads "Bounced: The address doesn't exist. (cara@example.com)", with
+  Send again. A delay notice reads "Delayed: Delivery is delayed; the mail
+  server is still trying." and is not an error. The mail server's own line
+  is one click away under "What the mail server said", shown as text.
+- **Outbox → Sent** shows a Bounced chip (Delayed while the server is
+  still trying) with the reason on the row, and "Bounced" is a choice in
+  the status filter. Resend stays. Workspace email with no ticket (a
+  notification, a digest) is marked the same way.
+- **Plain reasons** from the status code: the address doesn't exist
+  (5.1.1, 5.1.10), the mailbox is full (5.2.2), the message was too large
+  (5.2.3, 5.3.4), the recipient's mail server couldn't be reached (5.4.x)
+  or refused it (5.7.x); anything else "returned it".
+- **A notice, once.** When a reply to a requester bounces, the ticket's
+  assignee, and the agent who wrote the reply when that is someone else,
+  get "Email bounced on #1047". It is a new desk notification, "Email
+  bounced", on for the bell and push (no email of its own); each agent can
+  switch it under Desk → Notifications, and the workspace's notification
+  policy lists it. A delay tells nobody.
+- **An audit entry** per recorded bounce ("Recorded a bounced email"):
+  the ticket, the recipient, failed or delayed, and the status code.
+- Read from Exchange / Microsoft 365, Gmail, Postfix and Exim reports, as
+  the inbound webhook (Postmark, SendGrid, Mailgun, the generic JSON) and
+  a connected Microsoft 365 mailbox hand them over. For a Microsoft 365
+  mailbox the desk reads a bounce's MIME once, for the report's own parts;
+  it still fetches no attachment of automatic mail.
+
+### Changed
+- **A bounce is no longer only dropped as automatic mail.** It is first
+  recorded on the email it names: the Microsoft 365 mailbox's "Last
+  messages" reads "A bounce: recorded on #1047" with Open #1047, and the
+  message is marked or moved like other handled mail. A bounce never opens
+  a ticket, never adds a reply to one, and nothing is sent back.
+- **A bounce is only believed when it matches.** Bounces are easy to
+  forge, so one is recorded only when it names the Message-ID of an email
+  that went out in the last 30 days and one of that email's recipients
+  (when it names no recipient, the email must have exactly one). Anything
+  else is dropped as automatic mail, exactly as before. Out-of-office
+  replies and "delivered" reports are untouched.
+- The same bounce twice changes nothing. A failure replaces a delay, a
+  delay never replaces a failure, and a second failure for another
+  recipient of the same email adds that recipient. An email sent again is
+  its own email: its bounce lands on that copy.
+- The email stays "sent": the outbox's statuses, the queue and how email
+  is sent are unchanged.
+
+### Upgrade notes
+- Schema changes are added on start: `mail_outbox.bounced_at`,
+  `bounce_kind`, `bounce_status`, `bounce_reason`, `bounce_detail` and
+  `bounce_rcpt`, and two indexes on `mail_outbox` (the Message-ID as it is
+  compared, and `resent_from`). Nothing to configure, and no new
+  environment variable.
+- **What it can't see.** A bounce is seen only when it comes back to an
+  address the desk reads: a help address by the inbound webhook, or a
+  connected Microsoft 365 mailbox. A bounce that goes to the workspace's
+  own Microsoft 365 sending mailbox, or to a "Bounces go to" address the
+  desk doesn't read, and a delivery report from Azure Communication
+  Services, isn't read: those emails keep reading "sent". Outbox → Sent
+  and the "Bounces go to" field say so.
+- A bounce can only be matched when it names the original email: by its
+  In-Reply-To or References header, in the report's attached original
+  message or headers, or in its text. A provider that hands over none of
+  these for a bounce leaves it unmatched, and it is dropped as before.
+- Email sent before this version is matched too, while its outbox row is
+  kept (30 days).
+
 ## [1.25.0] - 2026-12-04
 
 Email you can trust: no surprises, one outbox for every email, and no
