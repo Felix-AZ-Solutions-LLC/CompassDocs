@@ -4,12 +4,14 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.26.0] - 2026-12-05
 
-Bounces. An email the recipient's mail server returns later no longer
-reads as sent and nothing more: the reply on the ticket says it bounced,
-why, and for which address, Outbox → Sent marks it, and the ticket's agent
-gets a notice.
+Bounces, and renewing the desk's Microsoft 365 secret in one step. An email
+the recipient's mail server returns later no longer reads as sent and
+nothing more: the reply on the ticket says it bounced, why, and for which
+address, Outbox → Sent marks it, and the ticket's agent gets a notice. And
+the desk's Microsoft 365 card now has **Renew secret**, with the secret's
+end in plain sight before it runs out.
 
 ### Added
 - **A reply that came back says so.** When a bounce (a delivery status
@@ -40,6 +42,19 @@ gets a notice.
   a connected Microsoft 365 mailbox hand them over. For a Microsoft 365
   mailbox the desk reads a bounce's MIME once, for the report's own parts;
   it still fetches no attachment of automatic mail.
+- **Renew secret** on the desk's Microsoft 365 card (Desk settings →
+  Email → Microsoft 365). One sign-in as a tenant admin gives the app the
+  desk already uses a new client secret, good for 24 months: the same app,
+  the same permissions, the same mailboxes, and nothing to copy from Entra.
+  The enterprise setup has been able to do this since 1.25.0; the card only
+  offered it while no connection existed. Replies that were waiting for a
+  working secret go out once it is saved.
+- **The secret's end, where you will see it.** The App registration
+  section shows a chip beside the secret: "Expires in 12 days", "Expired",
+  or "Expiry not recorded" for one entered by hand. From 30 days before the
+  end, and after it, the card says so above the mailboxes, with Renew
+  secret right there. The desk's "Replies are waiting" banner and Settings
+  → Connections already lead to this card.
 
 ### Changed
 - **A bounce is no longer only dropped as automatic mail.** It is first
@@ -79,6 +94,11 @@ gets a notice.
   these for a bounce leaves it unmatched, and it is dropped as before.
 - Email sent before this version is matched too, while its outbox row is
   kept (30 days).
+- **Renew secret needs the Enterprise image built for 1.25.0 or later**
+  (it is the enterprise setup that renews in place). Nothing to configure.
+- For contributors: the e2e server in CI starts with the Microsoft 365
+  test seam, so the two workspace-email browser specs run there instead of
+  skipping.
 
 ## [1.25.0] - 2026-12-04
 
