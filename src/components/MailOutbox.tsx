@@ -28,6 +28,13 @@
 // have gone out, Resend (asks first: it arrives twice) on one that was sent.
 // Helpdesk replies held for the desk's Microsoft 365 are a notice-error with
 // Retry all.
+//
+// Bounce handling (lib/helpdesk/bounce-record): an email that was sent and
+// came back shows a Bounced chip (Delayed while the server is still trying)
+// in place of Sent, with the plain reason and who it came back for; the mail
+// server's own line is text, folded in a closed <details>. "Bounced" in the
+// status filter lists them. Resend stays. One closing line says which
+// bounces the desk can't see.
 
 import { useEffect, useState } from "react";
 import { CircleHelp, Clock, Hourglass, Inbox, RefreshCw, RotateCw, Search, Send, Trash2, TriangleAlert } from "lucide-react";
@@ -46,6 +53,7 @@ import {
   MAIL_OUTBOX_KEEP_DAYS,
   PRIORITY,
   PRIORITY_LABEL,
+  bounceWords,
   kindLabel,
   transportLabel,
   untilWords,
@@ -418,6 +426,16 @@ const STATUS_CHIP: Record<OutboxListRow["status"], { tone: "ok" | "warn" | "erro
   discarded: { tone: "neutral", label: "Discarded" },
 };
 
+/** An email that was sent and came back (or is delayed) says so in place of "Sent". */
+const BOUNCE_CHIP: Record<"failed" | "delayed", { tone: "warn" | "error"; label: string }> = {
+  failed: { tone: "error", label: "Bounced" },
+  delayed: { tone: "warn", label: "Delayed" },
+};
+
+/** Which bounces the desk sees, and which it can't. */
+const BOUNCES_SEEN =
+  "An email is marked Bounced only when its bounce comes back to an address the desk reads (a help address by the inbound webhook, or a connected Microsoft 365 mailbox): a bounce that goes to the workspace's own Microsoft 365 sending mailbox or to a \"Bounces go to\" address the desk doesn't read isn't seen, and neither is a delivery report from Azure Communication Services.";
+
 /**
  * 1.25.0: the Outbox's Sent tab: every email, newest first, 50 at a time.
  * The search box takes a recipient, a subject or a ticket ("#1047"); the
@@ -505,6 +523,7 @@ function OutboxSent() {
         <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Show" className="w-auto" data-testid="outbox-status">
           <option value="all">Every email</option>
           <option value="sent">Sent</option>
+          <option value="bounced">Bounced</option>
           <option value="problems">Didn&apos;t go out</option>
           <option value="waiting">Waiting</option>
         </Select>
@@ -514,14 +533,17 @@ function OutboxSent() {
         <p className="mt-3 text-xs text-slate-500">{loading ? "Loading…" : ""}</p>
       ) : list.rows.length === 0 ? (
         <SectionEmpty className="mt-3">
-          {q.trim() || status !== "all" ? "No email matches. Try a recipient's address, a word of the subject, or a ticket number such as #1047." : "Nothing has been sent yet. Every email CompassDocs sends is listed here, with how it went."}
+          {status === "bounced" && !q.trim()
+            ? "No email has bounced. One that was sent and came back to the desk is listed here, with why."
+            : q.trim() || status !== "all" ? "No email matches. Try a recipient's address, a word of the subject, or a ticket number such as #1047." : "Nothing has been sent yet. Every email CompassDocs sends is listed here, with how it went."}
         </SectionEmpty>
       ) : (
         <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200" aria-label="Sent email" data-testid="outbox-sent-list">
           {list.rows.map((r) => {
-            const chip = STATUS_CHIP[r.status];
+            // Sent, and it came back (or is delayed): the chip says so in place of "Sent".
+            const chip = r.bounce ? BOUNCE_CHIP[r.bounce.kind] : STATUS_CHIP[r.status];
             return (
-              <li key={r.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-2.5" data-testid="outbox-sent-row" data-status={r.status}>
+              <li key={r.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-2.5" data-testid="outbox-sent-row" data-status={r.status} data-bounce={r.bounce?.kind}>
                 <div className="min-w-0 flex-1 basis-64">
                   <p className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 truncate text-sm font-medium text-slate-900">{r.subject || "(no subject)"}</span>
@@ -549,6 +571,26 @@ function OutboxSent() {
                     {r.attempts > 1 ? <> · {r.attempts} tries</> : null}
                   </p>
                   {r.error && <p className={`mt-0.5 text-xs [overflow-wrap:anywhere] ${r.status === "failed" || r.status === "held" ? "text-red-600" : "ink-warn"}`}>{r.error}</p>}
+                  {r.bounce && (
+                    <>
+                      <p className={`mt-0.5 text-xs [overflow-wrap:anywhere] ${r.bounce.kind === "failed" ? "text-red-600" : "ink-warn"}`} data-testid="outbox-bounce">
+                        {bounceWords(r.bounce)}
+                        {r.bounce.at ? (
+                          <>
+                            {" · "}
+                            <RelativeTime value={r.bounce.at} />
+                          </>
+                        ) : null}
+                      </p>
+                      {r.bounce.detail && (
+                        <details className="mt-0.5 text-xs text-slate-500">
+                          <summary className="cursor-pointer font-medium">What the mail server said</summary>
+                          {/* A stranger's text: rendered as text, never as markup. */}
+                          <p className="mt-0.5 [overflow-wrap:anywhere]">{r.bounce.detail}</p>
+                        </details>
+                      )}
+                    </>
+                  )}
                   {r.note && <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]">{r.note}</p>}
                   {r.message_id && <p className="mt-0.5 font-mono text-2xs text-slate-500 [overflow-wrap:anywhere]">{r.message_id}</p>}
                 </div>
@@ -576,6 +618,9 @@ function OutboxSent() {
           </Button>
         </div>
       )}
+      <p className="mt-2 text-xs text-slate-500" data-testid="outbox-bounce-help">
+        {BOUNCES_SEEN}
+      </p>
     </div>
   );
 }
