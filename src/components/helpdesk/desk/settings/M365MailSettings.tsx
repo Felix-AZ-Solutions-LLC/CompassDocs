@@ -655,6 +655,7 @@ const OUTCOME: Record<string, string> = {
   alert_resolved: "Alert resolved",
   ignored_loop: "Dropped: the desk's own mail",
   ignored_auto: "Dropped: automatic mail",
+  bounce_recorded: "Bounce recorded",
   duplicate: "Dropped: already taken in",
   skipped_no_sender: "Dropped: no sender address",
   skipped_old: "Left alone: from before the mailbox was connected",
@@ -746,7 +747,8 @@ function LastMessages({ m, refreshKey }: { m: M365MailboxView; refreshKey: strin
           {rows.map((r, i) => {
             const words = m365LineWords(r, fmt.dateTime);
             const waiting = r.outcome === "waiting";
-            const duplicate = r.reason_code === "duplicate" && r.ticket;
+            // A duplicate's ticket, or the ticket a bounce was recorded on: "Open #N".
+            const openTicket = (r.reason_code === "duplicate" || r.reason_code === "bounce") && r.ticket;
             return (
               <li key={r.message_id || i} className="px-3 py-2" data-testid="hd-m365-last-message" data-outcome={r.outcome}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-700">
@@ -770,7 +772,7 @@ function LastMessages({ m, refreshKey }: { m: M365MailboxView; refreshKey: strin
                     )}
                   </p>
                 )}
-                {(r.can_take_in || waiting || duplicate) && (
+                {(r.can_take_in || waiting || openTicket) && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-1">
                     {r.can_take_in && (
                       <Button variant="secondary" size="sm" icon={<Inbox />} busy={acting === r.message_id} disabled={acting !== null} onClick={() => void act(r, "take-in")} data-testid="hd-m365-take-in">
@@ -782,7 +784,7 @@ function LastMessages({ m, refreshKey }: { m: M365MailboxView; refreshKey: strin
                         Try now
                       </Button>
                     )}
-                    {duplicate && (
+                    {openTicket && (
                       <Link href={`/desk/tickets/${r.ticket}`} className={buttonClass("secondary", "sm")} data-testid="hd-m365-open-ticket">
                         Open #{r.ticket}
                       </Link>
@@ -1132,7 +1134,7 @@ function Options({ v }: { v: M365MailView }) {
             },
           ]}
         />
-        <p className="mt-2 text-xs text-slate-500">Mail the desk drops (an auto-reply, a duplicate, its own mail coming back) is marked or moved too. A message that could not be taken in is left as it is.</p>
+        <p className="mt-2 text-xs text-slate-500">Mail the desk drops (an auto-reply, a duplicate, its own mail coming back) is marked or moved too, and so is a bounce it recorded. A message that could not be taken in is left as it is.</p>
       </div>
       <Toggle
         size="full"

@@ -129,7 +129,7 @@ export interface M365MessageDiag {
   check: "passed" | "failed" | "internal" | "none" | "";
   /** One line: what Exchange's headers said and how they were read. */
   reason: string;
-  /** What became of it ("created", "appended", "ignored_auto", "waiting", "failed", …). */
+  /** What became of it ("created", "appended", "ignored_auto", "bounce_recorded", "waiting", "failed", …). */
   outcome: string;
   /** 1.20.25: the message's Graph id, so a line's "Take in anyway" or "Try now" names it. An id, never content. */
   message_id: string;
@@ -199,6 +199,11 @@ export function m365LineWords(d: M365MessageDiag, clock: (iso: string) => string
   switch (d.reason_code) {
     case "auto":
       return { text: `Automatic mail${d.reason_detail ? ` (${d.reason_detail} header)` : ""}. Automatic mail is dropped so two systems never mail each other forever.`, link: settings("Trust this sender") };
+    case "bounce": {
+      // An email the workspace sent came back (lib/helpdesk/bounce-record): recorded on that email, never a ticket.
+      const what = d.reason_detail === "delayed" ? "A delay notice" : "A bounce";
+      return { text: d.ticket ? `${what}: recorded on #${d.ticket}.` : `${what}: recorded on the email in the Outbox.` };
+    }
     case "duplicate":
       return { text: d.ticket ? `Already taken in as #${d.ticket}${at ? ` (it was also sent to ${at})` : ""}.` : "Already taken in: the same email is already on a ticket." };
     case "loop":
