@@ -268,6 +268,7 @@ const PRIVATE_TITLE: Record<HdNotifyEvent, (n: string) => string> = {
   service_down: () => "A service your team uses changed",
   shared_with_me: (n) => `A ticket was shared with you: ${n}`,
   event_reminder: (n) => `Event reminder for ${n}`,
+  reply_bounced: (n) => `An email on ${n} bounced`,
 };
 
 /** A same-origin path, or /desk. */

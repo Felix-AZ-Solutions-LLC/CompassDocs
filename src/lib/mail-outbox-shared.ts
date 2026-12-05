@@ -326,6 +326,31 @@ export function transportLabel(t: OutboxTransportName | string, route: "workspac
   return "Unknown";
 }
 
+/**
+ * Bounce handling: what came back for an email that was sent
+ * (lib/helpdesk/bounce-record). The email stays "sent"; this says the
+ * recipient's server returned it later ("failed"), or is still trying
+ * ("delayed").
+ */
+export interface OutboxBounce {
+  kind: "failed" | "delayed";
+  /** The recipients it came back for. */
+  rcpt: string[];
+  /** The enhanced status code ("5.1.1"), '' when the bounce had none. */
+  status: string;
+  /** One plain sentence. */
+  reason: string;
+  /** The mail server's own diagnostic line. A stranger's text: show it as text only, folded away. */
+  detail: string;
+  at: string;
+}
+
+/** "Bounced: The address doesn't exist. (cara@example.com)", "Delayed: … (cara@example.com)". */
+export function bounceWords(b: Pick<OutboxBounce, "kind" | "rcpt" | "reason">): string {
+  const who = b.rcpt.join(", ");
+  return `${b.kind === "delayed" ? "Delayed" : "Bounced"}: ${b.reason || (b.kind === "delayed" ? "The mail server is still trying." : "The recipient's mail server returned it.")}${who ? ` (${who})` : ""}`;
+}
+
 /** 1.25.0: one email on the Outbox's Sent tab (GET /api/admin/mail/outbox?list=1). Never its body. */
 export interface OutboxListRow {
   id: number;
@@ -348,6 +373,8 @@ export interface OutboxListRow {
   error: string;
   /** How it went, when that is worth a sentence ("Sent the workspace's way instead…"). */
   note: string;
+  /** It was sent and came back (or is delayed); null when nothing came back. */
+  bounce: OutboxBounce | null;
   can_retry: boolean;
   can_resend: boolean;
   can_discard: boolean;
@@ -356,7 +383,8 @@ export interface OutboxListRow {
 export interface OutboxListQuery {
   /** Recipient, subject, From, or a ticket number ("#1047"). */
   q?: string;
-  status?: "all" | "sent" | "problems" | "waiting";
+  /** "bounced": sent, and it came back or is delayed. */
+  status?: "all" | "sent" | "bounced" | "problems" | "waiting";
   /** The next page: rows older than this id. */
   before?: number;
 }
@@ -388,6 +416,9 @@ export interface OutboxWaiting {
  * went through: "sending" (in the outbox, under two minutes), "queued"
  * (waiting longer), "held" (the desk's Microsoft 365 is on hold), "sent",
  * "failed", "uncertain", "discarded". The worst of its copies.
+ * Bounce handling: a copy that went out and came back keeps its state and
+ * carries `bounce`; one that bounced counts among the worst, until it is
+ * sent again.
  */
 export interface MessageMailState {
   state: "failed" | "uncertain" | "queued" | "discarded" | "sending" | "held" | "sent";
@@ -401,6 +432,8 @@ export interface MessageMailState {
   route?: "workspace" | "desk";
   sent_at?: string | null;
   note?: string;
+  /** The copy went out and came back (or is delayed). The state stays what it was ("sent"). */
+  bounce?: OutboxBounce | null;
 }
 
 /** "in 3 minutes", "in 40 seconds", for a pause's end. */
