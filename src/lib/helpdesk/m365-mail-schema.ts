@@ -57,8 +57,12 @@
 //                                "access_denied", ...) and a safe detail (the
 //                                header's NAME that marked it automatic,
 //                                never its text). The page words them.
-//     ticket_number              the ticket it became, was added to, or (a
-//                                duplicate) already is on.
+//                                "bounce": a bounce recorded on the email it
+//                                is about (outcome bounce_recorded), with
+//                                "failed" or "delayed" as its detail.
+//     ticket_number              the ticket it became, was added to, (a
+//                                duplicate) already is on, or (a bounce) the
+//                                ticket whose email came back.
 //     user_id                    the CompassDocs account it concerns (one
 //                                whose role can't use Get help, or whose
 //                                address failed the sender check): named to

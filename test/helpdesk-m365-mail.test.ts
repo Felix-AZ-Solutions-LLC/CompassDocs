@@ -360,6 +360,8 @@ after(async () => {
   await new Promise((r) => bridge.close(() => r(null)));
   await fake.close();
   outbox.setOutboxForTests({ autoDrain: false });
+  // (And the audit entries of the bounces recorded on them.)
+  await pool().query("DELETE FROM audit_log WHERE action = 'helpdesk.email_bounced' AND (details->>'email')::bigint > $1", [outboxFrom]).catch(() => {});
   await pool().query("DELETE FROM mail_outbox WHERE id > $1", [outboxFrom]).catch(() => {});
   await outbox.liftDeskHold().catch(() => false);
   outbox.setOutboxForTests(null);
@@ -2147,6 +2149,139 @@ describe("before anything is downloaded", () => {
     assert.deepEqual(stored, ["report.pdf"]);
     assert.equal((await ticketFor(`${STAMP} original with a file`)).length, 1);
     for (const m of [loop, auto, again]) assert.equal(fake.mailboxes.get(HELP)!.messages.get(m.id)!.isRead, true);
+  });
+
+  // Bounce handling (lib/helpdesk/bounce, lib/helpdesk/bounce-record): a bounce is automatic mail, so no attachment is
+  // fetched; its MIME is read once for the report's own parts, and it is recorded on the email it names.
+  test("a bounce: its MIME is read once, it is recorded on the email it names and filed; one that names nothing we sent is automatic mail", async () => {
+    fresh();
+    const cara = `cara-${newToken().slice(0, 8).toLowerCase()}@customer.example`;
+    const line = async (id: string) => (await m365.m365MailboxMessages(helpId, 1, id))![0];
+    /** An email that went out with the help address as its bounce address, as its outbox row. */
+    const sentEmail = async (subject: string, ticketId: number | null = null) => {
+      const messageId = `<hd.abcdefgh12345678.${newToken().slice(0, 12).toLowerCase()}@${DOMAIN}>`;
+      const r = await pool().query(
+        `INSERT INTO mail_outbox (kind, recipients, rcpt, subject, message_id, status, posted_at, sent_at, transport, from_addr, ticket_id)
+         VALUES ($1, $2, $3, $4, $5, 'sent', now(), now(), 'smtp', $6, $7) RETURNING id`,
+        [ticketId ? "helpdesk_reply" : "digest", cara, [cara], subject, messageId, HELP, ticketId]
+      );
+      return { id: Number(r.rows[0].id), messageId };
+    };
+    const outboxRow = async (id: number) => (await pool().query("SELECT status, bounce_kind, bounce_status, bounce_reason, bounce_rcpt FROM mail_outbox WHERE id = $1", [id])).rows[0];
+    /** A Postfix report as it lies in the mailbox: Graph's body is the notice; who, why and which email are only in its MIME. */
+    const dsnMime = (about: string, rcpt: string) =>
+      Buffer.from(
+        [
+          'Content-Type: multipart/report; report-type=delivery-status; boundary="dsn"',
+          "",
+          "--dsn",
+          "Content-Type: text/plain",
+          "",
+          "This is the mail system. Your message could not be delivered.",
+          "",
+          "--dsn",
+          "Content-Type: message/delivery-status",
+          "",
+          "Reporting-MTA: dns; mx.customer.example",
+          "",
+          `Final-Recipient: rfc822; ${rcpt}`,
+          "Action: failed",
+          "Status: 5.1.1",
+          "Diagnostic-Code: smtp; 550 5.1.1 User unknown",
+          "",
+          "--dsn",
+          "Content-Type: text/rfc822-headers",
+          "",
+          `From: "Acme Help" <${HELP}>`,
+          `Message-ID: ${about}`,
+          "",
+          "--dsn--",
+          "",
+        ].join("\r\n")
+      );
+    const dsn = (about: string, rcpt = cara) =>
+      inboxMessage({
+        subject: "Undelivered Mail Returned to Sender",
+        from: { name: "Mail Delivery System", address: "MAILER-DAEMON@mx.customer.example" },
+        senderHeaders: [["Content-Type", 'multipart/report; report-type=delivery-status; boundary="dsn"'], ["Auto-Submitted", "auto-replied"]],
+        body: { contentType: "text", content: "This is the mail system. Your message could not be delivered." },
+        mime: dsnMime(about, rcpt),
+        attachments: [pdf()],
+      });
+    const counts = async () => [(await row()).taken_in, (await row()).dropped];
+    const storedBefore = stored.length;
+
+    // A workspace email (no ticket) that came back.
+    const digest = await sentEmail(`${STAMP} a digest that bounced`);
+    const before = await counts();
+    const first = dsn(digest.messageId);
+    assert.deepEqual(await poll(), { ok: true });
+    assert.deepEqual([(await seen(first.id)).state, (await seen(first.id)).outcome, (await seen(first.id)).filed], ["done", "bounce_recorded", true]);
+    assert.equal(fake.mailboxes.get(HELP)!.messages.get(first.id)!.isRead, true, "filed like other automatic mail");
+    assert.deepEqual(kind(first.id), { head: 1, body: 1, attachments: 0, mime: 1 }, "the MIME once, never an attachment");
+    assert.deepEqual(await outboxRow(digest.id), { status: "sent", bounce_kind: "failed", bounce_status: "5.1.1", bounce_reason: "The address doesn't exist.", bounce_rcpt: [cara] });
+    assert.deepEqual(await counts(), before, "neither taken in nor dropped");
+    assert.equal((await ticketFor("Undelivered Mail Returned to Sender")).length, 0);
+    let l = await line(first.id);
+    assert.deepEqual([l.outcome, l.reason_code, l.reason_detail, l.ticket, l.can_take_in], ["bounce_recorded", "bounce", "failed", null, false]);
+    assert.equal(shared.m365LineWords(l).text, "A bounce: recorded on the email in the Outbox.");
+    assert.equal(stored.length, storedBefore, "nothing of the bounce was stored");
+
+    // A ticket's email: an Exchange NDR, read from its headers and its HTML body (its MIME here holds no report part).
+    inboxMessage({ subject: `${STAMP} bounce ticket` });
+    await poll();
+    const [t] = await ticketFor(`${STAMP} bounce ticket`);
+    const reply = await sentEmail(`Re: ${STAMP} bounce ticket`, t.id);
+    const messagesOn = async (ticketId: number) => (await pool().query("SELECT count(*)::int AS n FROM hd_messages WHERE ticket_id = $1", [ticketId])).rows[0].n as number;
+    const had = await messagesOn(t.id);
+    const ndr = inboxMessage({
+      subject: `Undeliverable: Re: ${STAMP} bounce ticket`,
+      from: { name: "Microsoft Outlook", address: `MicrosoftExchange329e71ec88ae4615bbc36ab6ce41109e@${DOMAIN}` },
+      fromDomainResults: "",
+      authAs: ["Internal"],
+      senderHeaders: [["Auto-Submitted", "auto-replied"], ["X-MS-Exchange-Message-Is-Ndr", ""], ["In-Reply-To", reply.messageId]],
+      body: { contentType: "html", content: `<p>Delivery has failed to these recipients or groups:</p><p><a href="mailto:${cara}">${cara}</a><br>The recipient's mailbox is full.</p><p>Remote Server returned '554 5.2.2 mailbox full'</p>` },
+    });
+    assert.deepEqual(await poll(), { ok: true });
+    assert.deepEqual([(await seen(ndr.id)).outcome, (await seen(ndr.id)).filed], ["bounce_recorded", true]);
+    assert.deepEqual(await outboxRow(reply.id), { status: "sent", bounce_kind: "failed", bounce_status: "5.2.2", bounce_reason: "The mailbox is full.", bounce_rcpt: [cara] });
+    l = await line(ndr.id);
+    assert.deepEqual([l.reason_code, l.ticket], ["bounce", t.number]);
+    assert.equal(shared.m365LineWords(l).text, `A bounce: recorded on #${t.number}.`);
+    assert.equal((await ticketFor(ndr.subject)).length, 0, "no ticket of its own");
+    assert.equal(await messagesOn(t.id), had, "nothing was added to the ticket");
+
+    // A forged one (a Message-ID the outbox never had) and one for an address the email was not sent to: automatic mail, as before.
+    const dropped = (await row()).dropped;
+    const forged = dsn(`<hd.abcdefgh12345678.000000000000@${DOMAIN}>`);
+    const other = dsn(digest.messageId, "mallory@elsewhere.example");
+    assert.deepEqual(await poll(), { ok: true });
+    for (const m of [forged, other]) {
+      assert.deepEqual([(await seen(m.id)).outcome, (await seen(m.id)).filed], ["ignored_auto", true]);
+      assert.deepEqual(kind(m.id), { head: 1, body: 1, attachments: 0, mime: 1 });
+      l = await line(m.id);
+      assert.deepEqual([l.reason_code, l.reason_detail, l.can_take_in], ["auto", "Auto-Submitted: auto-replied", true]);
+    }
+    assert.equal((await row()).dropped, dropped + 2);
+    assert.deepEqual((await outboxRow(digest.id)).bounce_rcpt, [cara], "unchanged");
+
+    // Microsoft won't hand out the MIME: the bounce is read from its headers and body alone, which name no email here.
+    fake.fail.mime = 404;
+    const unread = dsn((await sentEmail(`${STAMP} another digest`)).messageId);
+    assert.deepEqual(await poll(), { ok: true });
+    assert.equal((await seen(unread.id)).outcome, "ignored_auto");
+    // "Try later" for the MIME: the message waits, and is recorded when Microsoft is back.
+    fake.fail.mime = 503;
+    const waits = await sentEmail(`${STAMP} a digest on a slow day`);
+    const later = dsn(waits.messageId);
+    await poll();
+    assert.equal((await seen(later.id)).state, "failed", "put off, not dropped");
+    assert.equal((await outboxRow(waits.id)).bounce_kind, "");
+    fake.fail = {};
+    await pool().query("UPDATE hd_m365_messages SET retry_at = now() - interval '1 second' WHERE mailbox_id = $1 AND message_id = $2", [helpId, later.id]);
+    await poll();
+    assert.equal((await seen(later.id)).outcome, "bounce_recorded");
+    assert.equal((await outboxRow(waits.id)).bounce_kind, "failed");
   });
 
   test("one sender's flood is turned away after one small read each, put off without using up a try, and taken in when its wait is over", async () => {
