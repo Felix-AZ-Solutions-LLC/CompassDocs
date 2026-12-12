@@ -55,6 +55,23 @@ import "server-only";
 //    KNOWN_MAX_STEP_MS), the route holding the request until its slot
 //    (LoginAttempt.slowMs); only a slot more than KNOWN_MAX_AHEAD_MS away is
 //    refused, for a few seconds. A sign-in from it clears that queue.
+//  - Sign-in review F2 (after 1.26.0): that queue never locked. Its step
+//    stopped growing at 10 seconds, so whoever held (or forged) a known
+//    address had about 360 guesses an hour at the account for ever, with
+//    nothing on the audit log. Now the step grows to the same ceiling as
+//    any other address's delay (ID_MAX_DELAY_MS), the queue takes at most
+//    KNOWN_LIMIT failures an hour and then refuses until the hour is over,
+//    and the attempt that begins the delays, or reaches the cap, is audited
+//    as auth.lockout (LoginAttempt.laneLockEngaged). The queue is still the
+//    known address's own: a stranger spending the account's budget from
+//    elsewhere never fills it, so the owner's office or home keeps working
+//    through that. And a known address no longer answers differently from
+//    an unknown one while the locks or the budget are refusing: the right
+//    password still signs in, but a wrong one gets the 429 an unknown
+//    address would get (LoginAttempt.cover), so the answer does not say
+//    whether the account signs in from this address. The way back from the
+//    cap: it ends with its hour, an administrator's password reset clears
+//    it, and single sign-on never reads it.
 
 const WINDOW_MS = 15 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
@@ -70,8 +87,10 @@ const TRUSTED_MS = 30 * 24 * 60 * 60 * 1000;
 
 const KNOWN_FREE = 5;
 const KNOWN_STEP_MS = 1000;
-const KNOWN_MAX_STEP_MS = 10_000;
+const KNOWN_MAX_STEP_MS = ID_MAX_DELAY_MS;
 const KNOWN_MAX_AHEAD_MS = 30_000;
+/** Failures an hour from the addresses an account signs in from, before they are refused for the rest of it (F2). */
+const KNOWN_LIMIT = 20;
 
 /**
  * What the sign-in route knows about an attempt before it counts it
@@ -148,6 +167,12 @@ function laneStep(fails: number): number {
   return Math.min(KNOWN_MAX_STEP_MS, KNOWN_STEP_MS * 2 ** Math.min(20, fails - KNOWN_FREE));
 }
 
+/** Seconds a known address's queue is refused for because it reached its hourly cap, or 0 (F2). */
+function laneCapWait(lane: Lane, now: number): number {
+  if (lane.fails < KNOWN_LIMIT || now - lane.first > ID_WINDOW_MS) return 0;
+  return Math.ceil((lane.first + ID_WINDOW_MS - now) / 1000) || 1;
+}
+
 /** The delay owed before the next attempt after `fails` failures this hour. */
 function idDelayMs(fails: number): number {
   if (fails < ID_FREE) return 0;
@@ -188,6 +213,15 @@ export type LoginAttempt = {
   slowMs?: number;
   /** Its queue entry, given back by refundLoginAttempt. */
   lane?: { key: string; entry: Lane };
+  /** Counting this attempt began the known address's delays, or reached its hourly cap (F2): audited once if it fails. */
+  laneLockEngaged?: boolean;
+  /**
+   * A known address's attempt (F2): the seconds an unknown address would
+   * have been told to wait right now, or 0. When the attempt fails, the
+   * route answers with that wait instead of "wrong password", so the two
+   * kinds of address answer alike.
+   */
+  cover?: number;
   /** The trusted-address cache's key, set on a sign-in. */
   trustKey?: string;
 };
@@ -215,19 +249,25 @@ export function beginLoginAttempt(username: string, ip: string, ctx?: LoginConte
   const known = (ctx?.known ?? false) || isTrusted(tk, now);
   const ik = budgetKey(username, ctx);
   if (known) {
-    // Never refused by a lock: queued, and slowed once it has failed often (1.20.27, second review M1).
+    // Never refused by the pair, address or budget locks: queued, slowed once it has failed often
+    // (1.20.27, second review M1), and capped per hour (F2).
     let lane = lanes.get(ik);
     if (!lane || (now - lane.first > ID_WINDOW_MS && lane.nextAt <= now)) {
       lane = { fails: 0, first: now, nextAt: 0 };
       if (lanes.size >= MAX_ENTRIES) sweep(now);
       lanes.set(ik, lane);
     }
+    const capped = laneCapWait(lane, now);
+    if (capped > 0) return { wait: capped, lockEngaged: false };
     const at = Math.max(now, lane.nextAt);
     if (at - now > KNOWN_MAX_AHEAD_MS) return { wait: Math.ceil((at - now - KNOWN_MAX_AHEAD_MS) / 1000) || 1, lockEngaged: false };
+    // What an unknown address would be told right now, read before this attempt is counted.
+    const cover = Math.max(lockedFor(pairs, key, now), lockedFor(ips, ip, now), identifierWait(ik, now));
     lane.nextAt = at + laneStep(lane.fails);
     lane.fails++;
+    const laneLockEngaged = lane.fails === KNOWN_FREE || lane.fails === KNOWN_LIMIT;
     const pair = reserve(pairs, key, PAIR_LIMIT, now);
-    return { wait: 0, lockEngaged: false, pair, slowMs: at - now, lane: { key: ik, entry: lane }, trustKey: tk };
+    return { wait: 0, lockEngaged: laneLockEngaged, laneLockEngaged, pair, slowMs: at - now, lane: { key: ik, entry: lane }, trustKey: tk, cover };
   }
   const wait = Math.max(lockedFor(pairs, key, now), lockedFor(ips, ip, now), identifierWait(ik, now));
   if (wait > 0) return { wait, lockEngaged: false };
@@ -304,6 +344,8 @@ export function loginRetryAfter(username: string, ip: string, ctx?: LoginContext
   const tk = trustKey(username, ip, ctx);
   if ((ctx?.known ?? false) || isTrusted(tk, now)) {
     const lane = lanes.get(budgetKey(username, ctx));
+    const capped = lane ? laneCapWait(lane, now) : 0;
+    if (capped > 0) return capped;
     const ahead = lane ? Math.max(0, lane.nextAt - now) : 0;
     return ahead > KNOWN_MAX_AHEAD_MS ? Math.ceil((ahead - KNOWN_MAX_AHEAD_MS) / 1000) : 0;
   }

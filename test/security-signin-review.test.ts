@@ -362,3 +362,87 @@ describe("F3: wrong two-step codes are capped", () => {
   });
 });
 
+describe("F2: an address the account signs in from", () => {
+  test("is slowed up to the same ceiling as any other, takes twenty failures an hour, then is refused until the hour ends", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const account = 7_200_000 + ++seq;
+    const ip = "198.18.20.1";
+    const ctx = { account, known: true };
+    const started = Date.now();
+    let counted = 0;
+    let longestWait = 0;
+    const engagedAt: number[] = [];
+    let capWait = 0;
+    // Someone at (or forging) the known address guesses as fast as the queue allows.
+    for (let i = 0; i < 400 && Date.now() - started < 59 * 60_000; i++) {
+      const a = guard.beginLoginAttempt("victim", ip, ctx);
+      if (a.wait > 0) {
+        longestWait = Math.max(longestWait, a.wait);
+        if (counted === 20) {
+          capWait = a.wait;
+          break;
+        }
+        t.mock.timers.tick(a.wait * 1000);
+        continue;
+      }
+      counted++;
+      if (a.laneLockEngaged) engagedAt.push(counted);
+      assert.equal(a.lockEngaged, !!a.laneLockEngaged, "audited when the delays begin and when the cap is reached");
+      t.mock.timers.tick(a.slowMs ?? 0);
+    }
+    assert.equal(counted, 20, "twenty failures were let through (it was about 360 an hour)");
+    assert.deepEqual(engagedAt, [5, 20]);
+    assert.ok(longestWait >= 4 * 60, `the delay grew to minutes, as for any address (${longestWait} s)`);
+    const left = Math.ceil((started + 3_600_000 - Date.now()) / 1000);
+    assert.ok(capWait > 0 && Math.abs(capWait - left) <= 1, `refused until the hour ends (${capWait} s of ${left} s)`);
+    assert.equal(guard.loginRetryAfter("victim", ip, ctx), capWait);
+    // The hour ends: it starts again.
+    t.mock.timers.tick(capWait * 1000 + 1000);
+    assert.equal(guard.beginLoginAttempt("victim", ip, ctx).wait, 0);
+  });
+
+  test("the cap is the known address's own, and an administrator's reset or a sign-in clears it", () => {
+    const account = 7_300_000 + ++seq;
+    const lane = () => guard.beginLoginAttempt("victim2", "198.18.21.1", { account, known: true });
+    // A stranger spends the account's budget from fifty addresses: the owner's address is not refused.
+    for (let i = 0; i < 50; i++) guard.beginLoginAttempt("victim2", `198.18.22.${i + 1}`, { account, known: false });
+    const owner = lane();
+    assert.equal(owner.wait, 0, "the owner's address still gets through");
+    assert.ok((owner.cover ?? 0) > 0, "and a wrong password there would be answered like anywhere else");
+    guard.refundLoginAttempt(owner, true);
+    assert.equal(lane().wait, 0, "a sign-in cleared its queue");
+    guard.clearIdentifierThrottle(account);
+    assert.equal(guard.loginRetryAfter("victim2", "198.18.23.1", { account, known: false }), 0, "the reset cleared the budget");
+    assert.equal(lane().cover, 0);
+  });
+
+  test("answers like any other address while the account's budget is delaying: a wrong password gets the same 429, the right one signs in", async (t) => {
+    // The clock stands still, so the budget's first delay (one second) does not run out between two requests on a slow machine.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const owner = await user("f2-owner");
+    const home = "198.18.24.1";
+    await q("INSERT INTO audit_log (actor_id, actor_name, action, ip, at) VALUES ($1, 'x', 'auth.login', $2, now() - interval '3 days')", [owner.id, home]);
+    for (let i = 0; i < 12; i++) await post(owner.username, "wrong-password-1", `198.18.25.${i + 1}`);
+    const stranger = await post(owner.username, "wrong-password-1", "198.18.26.1");
+    const known = await post(owner.username, "wrong-password-1", home);
+    assert.equal(stranger.status, 429);
+    assert.equal(known.status, 429, "the known address is told the same (it was 401: the oracle)");
+    assert.ok(known.headers.get("retry-after"));
+    const [a, b] = [await stranger.json(), await known.json()];
+    const shape = (m: { error: string }) => m.error.replace(/\d+/g, "N");
+    assert.equal(shape(b), shape(a), "the same sentence");
+    assert.deepEqual(Object.keys(b), Object.keys(a));
+    assert.equal((await post(owner.username, PW, home)).status, 200, "and the owner still signs in from home");
+  });
+
+  test("the audit log says when a known address began to be delayed", async () => {
+    const owner = await user("f2-audit");
+    const home = "198.18.27.1";
+    await session(owner.id, "password", home);
+    for (let i = 0; i < 5; i++) assert.equal((await post(owner.username, "wrong-password-1", home)).status, 401);
+    const rows = await audits("auth.lockout", "ip = $1", [home]);
+    assert.equal(rows.length, 1);
+    assert.deepEqual(rows[0].details, { scope: "account", address: "known" });
+  });
+});
+
