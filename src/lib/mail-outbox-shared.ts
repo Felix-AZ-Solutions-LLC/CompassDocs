@@ -82,6 +82,7 @@ export function kindLabel(kind: string): string {
   if (!k) return "Email";
   const known: Record<string, string> = {
     password_reset: "Password reset",
+    security_notice: "Security notice",
     sign_in_link: "Sign-in link",
     verification: "Verification",
     invite: "Invitation",

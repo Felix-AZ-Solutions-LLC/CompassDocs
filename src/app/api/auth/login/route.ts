@@ -141,6 +141,12 @@ export async function POST(req: Request) {
     } else {
       refundLoginAttempt(attempt, false);
     }
+    // Sign-in review F3: after ten wrong codes the account's authenticator
+    // codes are refused until a recovery code or an administrator's reset.
+    if (result.locked) {
+      const { TWO_STEP_LOCKED_ERROR } = await import("@/lib/two-step-lock");
+      return NextResponse.json({ totp_required: true, error: TWO_STEP_LOCKED_ERROR, code: "two_step_locked" }, { status: 401 });
+    }
     return NextResponse.json(
       { totp_required: true, error: totpCode ? "That code didn't work — try again." : undefined },
       { status: 401 }

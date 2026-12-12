@@ -664,6 +664,10 @@ const SCHEMA_SQL = `
   ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_recovery jsonb NOT NULL DEFAULT '[]'::jsonb;
   -- Highest accepted TOTP time-step, to reject replay of a code within its window.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step bigint NOT NULL DEFAULT 0;
+  -- Wrong two-step codes since the last right one (sign-in review F3): at
+  -- TOTP_WRONG_CODE_LIMIT the account's authenticator codes are refused until
+  -- a recovery code is used or an administrator resets two-step sign-in.
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_failed_codes integer NOT NULL DEFAULT 0;
   -- Personal incoming-webhook URL (Slack/Teams); notifications POST there too.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_webhook_url text NOT NULL DEFAULT '';
 
@@ -17071,7 +17075,7 @@ export async function deleteOtherSessions(userId: number, currentToken: string):
 export async function setPendingTotpSecret(userId: number, secret: string): Promise<void> {
   // Seal the shared secret at rest (like every other credential); reset the
   // replay counter for the fresh enrollment.
-  await q("UPDATE users SET totp_secret = $1, totp_enabled = 0, totp_last_step = 0 WHERE id = $2", [
+  await q("UPDATE users SET totp_secret = $1, totp_enabled = 0, totp_last_step = 0, totp_failed_codes = 0 WHERE id = $2", [
     sealSecret(secret),
     userId,
   ]);
@@ -17131,9 +17135,40 @@ export async function enableTotp(userId: number, recoveryHashes: string[]): Prom
 
 export async function disableTotp(userId: number): Promise<void> {
   await q(
-    "UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_recovery = '[]'::jsonb WHERE id = $1",
+    "UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_recovery = '[]'::jsonb, totp_failed_codes = 0 WHERE id = $1",
     [userId]
   );
+}
+
+/**
+ * How many wrong two-step codes in a row lock an account's authenticator
+ * codes (sign-in review F3). A code is one of a million and three are valid
+ * at any moment, so ten tries find one about once in 33,000 times.
+ */
+export const TOTP_WRONG_CODE_LIMIT = 10;
+
+/**
+ * Count one two-step code for the account before it is checked, in the
+ * database, so the count holds across restarts, replicas and addresses (a
+ * right code clears it again: clearWrongTotpCodes). Answers the count
+ * after it; exactly one caller ever gets TOTP_WRONG_CODE_LIMIT (the last
+ * try), and once the limit is reached nothing more is counted and every
+ * caller gets a number above it.
+ */
+export async function countWrongTotpCode(userId: number): Promise<number> {
+  const rows = await q<{ n: number }>(
+    `UPDATE users SET totp_failed_codes = totp_failed_codes + 1
+      WHERE id = $1 AND totp_failed_codes < ${TOTP_WRONG_CODE_LIMIT}
+      RETURNING totp_failed_codes AS n`,
+    [userId]
+  );
+  return rows[0]?.n ?? TOTP_WRONG_CODE_LIMIT + 1;
+}
+
+
+/** A right code or a recovery code: the count starts again, and a lock is lifted. */
+export async function clearWrongTotpCodes(userId: number): Promise<void> {
+  await q("UPDATE users SET totp_failed_codes = 0 WHERE id = $1 AND totp_failed_codes > 0", [userId]);
 }
 
 /** Burn a recovery code (by hash). True if it existed and was removed. */

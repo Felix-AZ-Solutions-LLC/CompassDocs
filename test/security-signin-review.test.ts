@@ -81,6 +81,8 @@ let guard: typeof import("../src/lib/login-guard");
 let totp: typeof import("../src/lib/totp");
 let loginRoute: typeof import("../src/app/api/auth/login/route");
 let usersRoute: typeof import("../src/app/api/admin/users/[id]/route");
+let twoFaRoute: typeof import("../src/app/api/account/2fa/route");
+let outbox: typeof import("../src/lib/mail-outbox");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const SHARED = process.env.DATABASE_URL;
@@ -115,11 +117,17 @@ before(async () => {
   totp = require("../src/lib/totp");
   loginRoute = require("../src/app/api/auth/login/route");
   usersRoute = require("../src/app/api/admin/users/[id]/route");
+  twoFaRoute = require("../src/app/api/account/2fa/route");
+  outbox = require("../src/lib/mail-outbox");
+  // Mail is "set up" against a port nothing listens on and never drained: a notice is a queued row, nothing is sent.
+  outbox.setOutboxForTests({ autoDrain: false });
   /* eslint-enable @typescript-eslint/no-require-imports */
   await db.getSetting("__schema_bootstrap__");
+  for (const [k, v] of [["smtp_host", "127.0.0.1"], ["smtp_port", "1"], ["smtp_secure", "none"], ["smtp_from", "Docs <docs@sir.test>"]]) await db.setSetting(k, v);
 });
 
 after(async () => {
+  outbox?.setOutboxForTests(null);
   routing?.setSignInSetupForTests(null);
   await db?.pool().end().catch(() => {});
   process.env.DATABASE_URL = SHARED;
@@ -261,6 +269,96 @@ describe("F4: one authenticator code opens one session", () => {
     assert.equal(asked, 1, "the other is refused");
     assert.equal((await q("SELECT 1 FROM sessions WHERE user_id = $1", [u.id])).length, 1);
     assert.equal(await db.recordTotpStep(u.id, 1), false, "an older step is never recorded over a newer one");
+  });
+});
+
+describe("F3: wrong two-step codes are capped", () => {
+  const WRONG = "000000";
+  const wrong = (u: { secret: string }) => (totp.totpCode(u.secret) === WRONG ? "111111" : WRONG);
+  const failed = async (id: number) => (await q<{ n: number }>("SELECT totp_failed_codes AS n FROM users WHERE id = $1", [id]))[0].n;
+  const notices = (email: string) => q("SELECT 1 FROM mail_outbox WHERE kind = 'security_notice' AND recipients LIKE $1", [`%${email}%`]);
+  const recovery = async (id: number, code: string) => {
+    const { createHash } = await import("node:crypto");
+    await q("UPDATE users SET totp_recovery = $1 WHERE id = $2", [JSON.stringify([createHash("sha256").update(code).digest("hex")]), id]);
+  };
+
+  test("nine wrong codes and then the right one: signed in, and the count starts again", async () => {
+    const u = await withTotp("f3-nine");
+    for (let i = 0; i < 9; i++) assert.deepEqual(await auth.login(u.username, PW, wrong(u)), { totp_required: true });
+    assert.equal(await failed(u.id), 9);
+    const ok = await auth.login(u.username, PW, totp.totpCode(u.secret));
+    assert.ok(ok && "token" in ok);
+    assert.equal(await failed(u.id), 0);
+  });
+
+  test("the tenth wrong code locks the account's codes: even the right code is refused, the owner is told once, and it is audited", async () => {
+    const u = await withTotp("f3-lock");
+    for (let i = 0; i < 9; i++) await auth.login(u.username, PW, wrong(u), { ip: "198.18.30.1" });
+    assert.equal((await audits("auth.two_step_locked", "target_id = $1", [u.id])).length, 0);
+    assert.deepEqual(await auth.login(u.username, PW, wrong(u), { ip: "198.18.30.1" }), { totp_required: true, locked: true }, "the tenth says so");
+    for (let i = 0; i < 3; i++) assert.deepEqual(await auth.login(u.username, PW, wrong(u)), { totp_required: true, locked: true });
+    assert.deepEqual(await auth.login(u.username, PW, totp.totpCode(u.secret)), { totp_required: true, locked: true }, "the right code is refused too");
+    assert.deepEqual(await auth.login(u.username, PW), { totp_required: true, locked: true }, "and the code step says so before any code");
+    assert.equal(await failed(u.id), 10, "nothing more is counted");
+    const rows = await audits("auth.two_step_locked", "target_id = $1", [u.id]);
+    assert.equal(rows.length, 1, "audited once");
+    assert.deepEqual(rows[0].details, { wrong_codes: 10, via: "sign_in" });
+    assert.equal(rows[0].ip, "198.18.30.1");
+    assert.equal((await notices(u.email)).length, 1, "one notice to the owner");
+
+    // The sign-in form says what to do.
+    const res = await post(u.username, PW, "198.18.30.2", { totp_code: totp.totpCode(u.secret) });
+    assert.equal(res.status, 401);
+    const said = await res.json();
+    assert.equal(said.code, "two_step_locked");
+    assert.match(said.error, /recovery code/);
+
+    // The way back, one: a recovery code signs in and lifts the lock.
+    await recovery(u.id, "abcd-efgh");
+    const viaRecovery = await auth.login(u.username, PW, "abcd-efgh");
+    assert.ok(viaRecovery && "token" in viaRecovery, "a recovery code signs in");
+    assert.equal(await failed(u.id), 0);
+    await q("UPDATE users SET totp_last_step = 0 WHERE id = $1", [u.id]);
+    const again = await auth.login(u.username, PW, totp.totpCode(u.secret));
+    assert.ok(again && "token" in again, "and authenticator codes work again");
+  });
+
+  test("the way back, two: an administrator's reset of two-step sign-in", async () => {
+    const admin = await user("f3-admin", { role: "admin" });
+    const u = await withTotp("f3-reset");
+    for (let i = 0; i < 10; i++) await auth.login(u.username, PW, wrong(u));
+    assert.deepEqual(await auth.login(u.username, PW, totp.totpCode(u.secret)), { totp_required: true, locked: true });
+    const r = await usersRoute.PATCH(as(await session(admin.id), `${ORIGIN}/api/admin/users/${u.id}`, body("PATCH", { reset2fa: true })), {
+      params: Promise.resolve({ id: String(u.id) }),
+    });
+    assert.equal(r.status, 200);
+    assert.equal(await failed(u.id), 0);
+    const ok = await auth.login(u.username, PW);
+    assert.ok(ok && "token" in ok, "signs in with the password and sets two-step up again");
+  });
+
+  test("guesses sent at once are each counted before any is checked: one try left means one code checked", async () => {
+    const u = await withTotp("f3-burst");
+    await q("UPDATE users SET totp_failed_codes = 9 WHERE id = $1", [u.id]);
+    const results = await Promise.all(Array.from({ length: 6 }, () => auth.login(u.username, PW, wrong(u))));
+    assert.equal(results.filter((r) => r && "locked" in r).length, 6, "the one that used the last try, and the five that met the lock");
+    assert.equal(await failed(u.id), 10);
+    assert.equal((await audits("auth.two_step_locked", "target_id = $1", [u.id])).length, 1, "the lock engaged once");
+    assert.equal((await notices(u.email)).length, 1);
+  });
+
+  test("turning two-step off with wrong codes counts toward the same cap", async () => {
+    const u = await withTotp("f3-off");
+    await q("UPDATE users SET totp_failed_codes = 8 WHERE id = $1", [u.id]);
+    const tok = await session(u.id, "password_totp");
+    const off = (code: string, ip: string) => twoFaRoute.POST(as(tok, `${ORIGIN}/api/account/2fa`, body("POST", { action: "disable", code }, ip)));
+    assert.equal((await off(wrong(u), "198.18.31.1")).status, 400);
+    const tenth = await off(wrong(u), "198.18.31.2");
+    assert.equal((await tenth.json()).code, "two_step_locked");
+    assert.equal((await off(totp.totpCode(u.secret), "198.18.31.3")).status, 400, "locked: the right code no longer turns it off");
+    assert.equal((await audits("auth.two_step_locked", "target_id = $1", [u.id]))[0]?.details?.via, "turn_off");
+    await recovery(u.id, "wxyz-1234");
+    assert.equal((await off("wxyz-1234", "198.18.31.4")).status, 200, "a recovery code does");
   });
 });
 

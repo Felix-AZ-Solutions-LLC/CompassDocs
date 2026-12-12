@@ -11,6 +11,7 @@ import QRCode from "qrcode";
 import { apiGuardAllowing } from "@/lib/api-auth";
 import { pairRetryAfter, recordLoginSuccess, recordPairFailure } from "@/lib/login-guard";
 import { twoStepRequiredFor } from "@/lib/sign-in-security";
+import { beginTwoStepCode, twoStepCodeWrong, TWO_STEP_LOCKED_ERROR } from "@/lib/two-step-lock";
 import {
   setPendingTotpSecret,
   getTotpState,
@@ -121,7 +122,12 @@ export async function POST(req: Request) {
     }
     recordPairFailure(user.username, ip);
     const code = String(body?.code ?? "").trim();
-    let ok = verifyTotp(state.secret, code);
+    // Sign-in review F3: a wrong code here counts toward the account's cap
+    // on wrong two-step codes like one at sign-in (lib/two-step-lock), so
+    // a stolen session cannot guess the code without limit either. Once
+    // locked, only a recovery code turns it off.
+    const attempt = await beginTwoStepCode(user.id);
+    let ok = !attempt.locked && verifyTotp(state.secret, code);
     if (!ok) {
       const normalized = code.toLowerCase().replace(/[^a-z0-9]/g, "");
       const pretty = `${normalized.slice(0, 4)}-${normalized.slice(4, 8)}`;
@@ -130,7 +136,11 @@ export async function POST(req: Request) {
         (await consumeRecoveryCode(user.id, createHash("sha256").update(pretty).digest("hex")));
     }
     if (!ok) {
-      return NextResponse.json({ error: "Enter a valid code to turn 2FA off." }, { status: 400 });
+      const locked = await twoStepCodeWrong(user, attempt, { ip: ipFrom(req), via: "turn_off" });
+      return NextResponse.json(
+        locked ? { error: TWO_STEP_LOCKED_ERROR, code: "two_step_locked" } : { error: "Enter a valid code to turn 2FA off." },
+        { status: 400 }
+      );
     }
     recordLoginSuccess(user.username, ip);
     await disableTotp(user.id);

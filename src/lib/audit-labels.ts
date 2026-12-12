@@ -14,6 +14,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "auth.logout": "Signed out",
   "auth.login_failed": "Failed sign-in",
   "auth.lockout": "Locked out after failed sign-ins",
+  "auth.two_step_locked": "Locked authenticator codes after wrong codes",
   "auth.lookup_throttled": "Throttled sign-in lookups",
   "auth.sso_link_refused": "Refused a single sign-on link",
   // The Duo sign-in check (1.20.5)
