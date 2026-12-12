@@ -3110,6 +3110,17 @@ headings (a contents rail) queries h1-h6 and takes the shallowest levels
 present, never a fixed `h1, h2, h3`. The document page itself passes
 nothing: its title is the page's h1.
 
+**Model output** (1.26.0). Text a model wrote (the Ask answer, Claude's
+text and Claude's draft in the desk) passes `modelOutput` to
+`MarkdownView`, and every new surface that renders a model's words does
+too. Nothing in such a body loads from another site by itself: an image,
+video or embed is kept only when its address stays on the workspace's own
+origin (`lib/md-url-rewrite` `modelOutputUrl`), an outside link is a plain
+link with no site-icon chip (the chip would have the server fetch that
+site), and ```` ```mermaid ```` / ```` ```plantuml ```` fences show as
+code. Links stay links. A document or anything else a person wrote never
+passes it.
+
 Surfaces with no `data-page-width` ancestor — the share page, the public
 document page — fall back to `60ch` / ~78 characters. They have no preference
 to read, and legibility is the right default for an anonymous reader.
