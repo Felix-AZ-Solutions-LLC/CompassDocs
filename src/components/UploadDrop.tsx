@@ -13,7 +13,8 @@ import { CheckCircle2, ImageUp, Loader2, TriangleAlert } from "lucide-react";
 type State =
   | { phase: "idle" }
   | { phase: "sending" }
-  | { phase: "done" }
+  /** `review`: the image is attached, and placing it in the published text waits for an approver. */
+  | { phase: "done"; review?: boolean }
   | { phase: "error"; message: string };
 
 export function UploadDrop({
@@ -88,7 +89,7 @@ export function UploadDrop({
         setState({ phase: "error", message: data?.error || "The upload failed. Try again." });
         return;
       }
-      setState({ phase: "done" });
+      setState({ phase: "done", review: data?.pending_review === true });
     } catch {
       setState({ phase: "error", message: "The upload failed — check your connection and try again." });
     }
@@ -99,10 +100,19 @@ export function UploadDrop({
     return (
       <div className="rounded-xl border border-slate-200 bg-surface p-8 text-center shadow-xs">
         <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-500" aria-hidden />
-        <h1 className="mt-3 text-lg font-semibold text-slate-900">Image added</h1>
+        <h1 className="mt-3 text-lg font-semibold text-slate-900">{state.review ? "Image sent for review" : "Image added"}</h1>
         <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
-          It&rsquo;s on <span className="font-medium text-slate-700">{docTitle}</span>. You can close
-          this page — nothing else is needed.
+          {state.review ? (
+            <>
+              It&rsquo;s attached to <span className="font-medium text-slate-700">{docTitle}</span>. An approver
+              reviews the change before it shows in the published text. You can close this page.
+            </>
+          ) : (
+            <>
+              It&rsquo;s on <span className="font-medium text-slate-700">{docTitle}</span>. You can close
+              this page — nothing else is needed.
+            </>
+          )}
         </p>
         {preview && (
           // A blob: URL of the file the person just chose — next/image has

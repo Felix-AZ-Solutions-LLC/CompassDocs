@@ -51,6 +51,7 @@ import { loadConfirmView } from "@/lib/handbook-confirm";
 import { featureEnabled as licensedFor } from "@/lib/ee";
 import { toSessionUser } from "@/lib/auth";
 import { notifyCrSubmitted } from "@/lib/notifications";
+import { placeImage, type PlacedImage } from "@/lib/image-place";
 import { notifySpaceSubscribers } from "@/lib/subscriptions";
 import { audit, auditAckDecision, actorFrom, ipFrom } from "@/lib/audit";
 import { callHelpdeskTool, helpdeskToolsFor, isHelpdeskTool } from "@/lib/mcp/helpdesk-tools";
@@ -59,7 +60,6 @@ import {
   intakeFromUrl,
   intakeFromAttachment,
   storeImage,
-  withImagePlaced,
   isInsertMode,
   imageAltText,
   createUploadTicket,
@@ -1115,33 +1115,24 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
 
       // Place it, if asked. This is the step that used to be a separate
       // update_doc and got skipped — or done as a whole-body rewrite that
-      // clobbered someone else's concurrent edit.
-      let placed = false;
-      if (insert !== "none") {
-        const fresh = await getDocument(doc.id);
-        if (fresh) {
-          const placedDoc = await updateDocument(doc.id, {
-            content: withImagePlaced(fresh.content, markdown, insert),
-            versionNote: "Added image",
-            // A placed image is a text change the connector cannot ask
-            // about, so it keeps confirmations (G2, 1.11.0) and is recorded
-            // from source 'image': a 'kept' row on the History tab, counted
-            // by the portal's drift chip, so a diagram that was the policy
-            // is seen and re-asked by hand. The fixed reason stands in for
-            // the editor's note, whatever Program settings asks of a person.
-            ackPolicy: "keep",
-            ackReason: "Added image",
-            ackKeepReasonRequired: false,
-            ackSource: "image",
-            ackActor: { id: user.id, name: user.name || user.username },
-            ackOrigin: origin,
-          });
-          // An image placed into a confirmed, published document is a text
-          // change; its confirmation decision is echoed like a PUT's (C1).
-          await auditAckDecision(fresh, placedDoc, { actor: actorFrom(user), ip });
-          placed = true;
-        }
-      }
+      // clobbered someone else's concurrent edit. On a published document a
+      // person whose edits go to review gets theirs queued (lib/image-place,
+      // tokens review F2); the image is attached either way.
+      const placing: PlacedImage =
+        insert === "none"
+          ? { placed: false, changeRequestId: null }
+          : await placeImage({
+              documentId: doc.id,
+              actor: { id: user.id, name: user.name || user.username, role: user.role },
+              markdown,
+              insert,
+              source: "image",
+              note: "Added image",
+              via: "mcp",
+              origin,
+              ip,
+            });
+      const placed = placing.placed;
 
       await audit({
         actor: actorFrom(user),
@@ -1156,6 +1147,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
           mime: intake.kind.mime,
           source: args?.source_url ? "url" : args?.from_attachment_id !== undefined ? "attachment" : "base64",
           inserted: placed,
+          ...(placing.changeRequestId ? { change_request_id: placing.changeRequestId } : {}),
         },
         ip,
       });
@@ -1165,9 +1157,12 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         url: `/api/attachments/${att.id}`,
         markdown,
         inserted: placed,
+        ...(placing.changeRequestId ? { pending_review: true, change_request_id: placing.changeRequestId } : {}),
         note: placed
           ? "The image is attached AND placed in the document body — nothing further to do."
-          : "Attached but NOT displayed yet. Either re-run with insert:\"append\", or put the markdown snippet in the body via update_doc.",
+          : placing.changeRequestId
+            ? "The image is attached. This document is published and your role requires approval, so placing it in the body was queued for an approver to review — the live document is unchanged until then. Nothing further to do."
+            : "Attached but NOT displayed yet. Either re-run with insert:\"append\", or put the markdown snippet in the body via update_doc.",
       });
     }
 
@@ -1199,8 +1194,12 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         document: doc.title,
         note:
           `Show this link to the person and ask them to open it and drop the image in: ${link} ` +
-          "It works once, for this document, and expires in an hour. The image is attached and placed automatically " +
-          "when they drop it — you do not need to call anything else afterwards.",
+          "It works once, for this document, and expires in an hour. " +
+          // The drop follows the approval rule the person's own edits follow (lib/image-place).
+          (doc.status === "published" && !(await canPublishDirectly(user, doc.space_id))
+            ? "The image is attached when they drop it; this document is published and their role requires approval, so placing it in the body is queued for an approver to review. "
+            : "The image is attached and placed automatically when they drop it. ") +
+          "You do not need to call anything else afterwards.",
       });
     }
 

@@ -5,12 +5,13 @@ import {
   claimUploadTicket,
   validateImage,
   storeImage,
-  withImagePlaced,
   imageAltText,
 } from "@/lib/image-intake";
-import { getDocument, getUserById, updateDocument } from "@/lib/db";
+import { getDocument, getUserById } from "@/lib/db";
+import { canEditSpace, scopeAllows, spaceScopeFor, userHolds } from "@/lib/access";
+import { placeImage, type PlacedImage } from "@/lib/image-place";
 import { mailOrigin } from "@/lib/workspace-origin";
-import { audit, auditAckDecision, ipFrom } from "@/lib/audit";
+import { audit, ipFrom } from "@/lib/audit";
 import { uploadTicketRateLimited } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +42,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
 
   const doc = await getDocument(ticket.document_id);
   if (!doc) return NextResponse.json({ error: "That document no longer exists." }, { status: 410 });
+
+  // The link is its maker's hands, so it reaches what they can reach NOW
+  // (tokens review F2): an account since disabled, or one that lost its
+  // place in the space or its authoring rights, has a link that no longer
+  // works. Checked before anything is stored.
+  const owner = await getUserById(ticket.created_by);
+  const stillAllowed =
+    !!owner &&
+    owner.status === "active" &&
+    scopeAllows(await spaceScopeFor(owner), doc.space_id) &&
+    (await userHolds(owner, "document.update")) &&
+    (await canEditSpace(owner, doc.space_id));
+  if (!owner || !stillAllowed) {
+    return NextResponse.json({ error: LINK_MESSAGE.revoked }, { status: 410 });
+  }
 
   let form: FormData;
   try {
@@ -75,9 +91,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     return NextResponse.json({ error: LINK_MESSAGE.used }, { status: 410 });
   }
 
-  // The person who minted the link is the actor for everything that follows:
-  // the edit that places the image, its confirmation decision and the audit.
-  const owner = await getUserById(ticket.created_by);
+  // The person who minted the link (`owner`, re-checked above) is the actor
+  // for everything that follows: the edit that places the image, its
+  // confirmation decision and the audit.
 
   // The alt is the ticket's, else the dropped file's own name (chosen by the
   // unauthenticated dropper): one line of plain words, so the kept change
@@ -85,39 +101,26 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   // (imageAltText).
   const alt = imageAltText(ticket.alt.trim() || att.filename);
   const markdown = `![${alt}](/api/attachments/${att.id})`;
-  let placed = false;
-  if (ticket.insert_mode !== "none") {
-    const fresh = await getDocument(doc.id);
-    if (fresh) {
-      const placedDoc = await updateDocument(doc.id, {
-        content: withImagePlaced(fresh.content, markdown, ticket.insert_mode),
-        versionNote: "Added file",
-        // A dropped file is a text change nobody can be asked about (the
-        // drop link has no editor behind it), so it keeps confirmations
-        // (G2, 1.11.0) and is recorded from source 'ticket': a 'kept' row
-        // on the History tab, counted by the portal's drift chip, so a
-        // picture that was the policy is seen and re-asked by hand. The
-        // fixed reason stands in for the editor's note, whatever Program
-        // settings asks of a person.
-        ackPolicy: "keep",
-        ackReason: "Added file",
-        ackKeepReasonRequired: false,
-        ackSource: "ticket",
-        ackActor: owner ? { id: owner.id, name: owner.name || owner.username } : undefined,
-        ackOrigin: await mailOrigin(),
-      });
-      // An image placed into a confirmed, published document is a text
-      // change; its confirmation decision is echoed like a PUT's (C1).
-      await auditAckDecision(fresh, placedDoc, {
-        actor: owner ? { id: owner.id, name: owner.name || owner.username, role: owner.role } : { name: "system" },
-        ip: ipFrom(req),
-      });
-      placed = true;
-    }
-  }
+  // On a published document, a person whose edits go to review gets the
+  // placement queued for an approver (lib/image-place, tokens review F2).
+  const placing: PlacedImage =
+    ticket.insert_mode === "none"
+      ? { placed: false, changeRequestId: null }
+      : await placeImage({
+          documentId: doc.id,
+          actor: { id: owner.id, name: owner.name || owner.username, role: owner.role },
+          markdown,
+          insert: ticket.insert_mode,
+          source: "ticket",
+          note: "Added file",
+          via: "upload-link",
+          origin: await mailOrigin(),
+          ip: ipFrom(req),
+        });
+  const placed = placing.placed;
 
   await audit({
-    actor: owner ? { id: owner.id, name: owner.name || owner.username, role: owner.role } : { name: "system" },
+    actor: { id: owner.id, name: owner.name || owner.username, role: owner.role },
     action: "attachment.upload",
     targetType: "document",
     targetId: doc.id,
@@ -128,6 +131,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
       size: intake.buf.length,
       mime: intake.kind.mime,
       inserted: placed,
+      ...(placing.changeRequestId ? { change_request_id: placing.changeRequestId } : {}),
     },
     ip: ipFrom(req),
   });
@@ -135,12 +139,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   return NextResponse.json({
     ok: true,
     inserted: placed,
+    // The picture is attached; an approver decides whether it goes into the published text.
+    ...(placing.changeRequestId ? { pending_review: true } : {}),
     document: { id: doc.id, title: doc.title },
     url: `/api/attachments/${att.id}`,
   });
 }
 
-const LINK_MESSAGE: Record<"ok" | "unknown" | "expired" | "used", string> = {
+const LINK_MESSAGE: Record<"ok" | "unknown" | "expired" | "used" | "revoked", string> = {
+  revoked: "That link no longer works. Ask for a new one.",
   ok: "",
   unknown: "That link isn't valid. Ask for a new one.",
   expired: "That link has expired. Ask for a new one — they last an hour.",
