@@ -64,6 +64,19 @@ export function directoryRateLimited(key: string): boolean {
   return limited(`dir:${key}`, 60, 60_000);
 }
 
+/**
+ * The favicon proxy's fetches of a site it has not seen (/api/favicon): 20 a
+ * minute and 200 an hour per user. Each one is up to six outbound requests
+ * of eight seconds and a stored file of up to 512 KB, so a signed-in user
+ * naming hosts in a loop is stopped here; a page of links the workspace has
+ * already seen costs none (served from the cache).
+ */
+export function faviconFetchRateLimited(key: string): boolean {
+  const minute = limited(`favicon-m:${key}`, 20, 60_000);
+  const hour = limited(`favicon-h:${key}`, 200, 3_600_000);
+  return minute || hour;
+}
+
 /** PlantUML render proxy: 30 per minute per key (e.g. per client IP). */
 export function plantumlRateLimited(key: string): boolean {
   return limited(`puml:${key}`, 30, 60_000);

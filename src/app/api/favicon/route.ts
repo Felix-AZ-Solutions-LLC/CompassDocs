@@ -4,6 +4,8 @@ import { apiGuard } from "@/lib/api-auth";
 import { getSiteIcon, saveSiteIcon } from "@/lib/db";
 import { fetchFavicon } from "@/lib/favicon";
 import { uploadReadStream, uploadExists, deleteUpload } from "@/lib/uploads";
+import { faviconFetchRateLimited } from "@/lib/rate-limit";
+import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +41,11 @@ export async function GET(req: Request) {
     Date.now() - new Date(icon.fetched_at).getTime() > RETRY_NEGATIVE_MS;
 
   if (!icon || stale) {
+    // A fetch of a site not seen before is the expensive part: counted per
+    // user, and a refusal is not remembered as "this site has no icon".
+    if (faviconFetchRateLimited(String((gate as SessionUser).id))) {
+      return NextResponse.json({ error: "Too many new site icons at once. Try again shortly." }, { status: 429, headers: { "Retry-After": "60" } });
+    }
     const fetched = await fetchFavicon(`https://${host}/`);
     await saveSiteIcon(host, fetched?.stored ?? "", fetched?.mime ?? "");
     icon = { host, stored_name: fetched?.stored ?? "", mime: fetched?.mime ?? "", fetched_at: "" };
