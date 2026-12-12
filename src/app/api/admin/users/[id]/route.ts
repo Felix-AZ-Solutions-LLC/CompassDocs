@@ -12,7 +12,9 @@ import {
   setUserEmailByAdmin,
   revokeUserBearerCredentials,
   clearAccountChecks,
+  deleteOtherSessions,
 } from "@/lib/db";
+import { currentSession } from "@/lib/auth";
 import { clearIdentifierThrottle } from "@/lib/login-guard";
 import { countGlobalUserAdmins } from "@/lib/authz";
 import { hashPassword } from "@/lib/password";
@@ -79,12 +81,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (body?.reset2fa === true) {
     await disableTotp(target.id);
     await clearAccountChecks(target.id);
+    // Sign-in review F7: the account's sessions end with its second factor, so a session someone
+    // else holds does not outlive the reset. An administrator resetting their own keeps this session.
+    let signedOut: number | "all" = "all";
+    if (target.id === admin.id) {
+      const own = await currentSession();
+      signedOut = own ? await deleteOtherSessions(admin.id, own.token) : 0;
+    } else await deleteUserSessions(target.id);
     await audit({
       actor: actorFrom(admin),
       action: "user.reset_2fa",
       targetType: "user",
       targetId: target.id,
       targetLabel: target.username,
+      details: { sessions_ended: signedOut },
       ip: ipFrom(req),
     });
     return NextResponse.json({ ok: true });

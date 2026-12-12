@@ -66,6 +66,23 @@ export async function usableBreakGlass(ids: number[]): Promise<number[]> {
 }
 
 /**
+ * A settings save may have brought "SSO only" into effect (saved on, a
+ * provider usable, not switched off by the environment): when it was not in
+ * effect before the save (`wasSsoOnly`, from signInSetup) and is now, the
+ * password sessions already open end with it (sign-in review F7; lib/db
+ * endPasswordSessions: every session not opened by single sign-on, except
+ * the break-glass accounts' and the saving administrator's own). Answers
+ * how many ended, or undefined when nothing came into effect.
+ */
+export async function endPasswordSessionsIfSsoOnlyBegan(wasSsoOnly: boolean): Promise<number | undefined> {
+  if (wasSsoOnly) return undefined;
+  const { signInSetup } = await import("./sign-in-routing");
+  if (!(await signInSetup()).ssoOnly) return undefined;
+  const [{ endPasswordSessions }, { currentSession }] = await Promise.all([import("./db"), import("./auth")]);
+  return endPasswordSessions(await breakGlassIds(), (await currentSession())?.token ?? "");
+}
+
+/**
  * Must `user` have an authenticator app set up? The two-step rule
  * (twoStepCovers), or (second review, Low) being a break-glass account
  * while SSO only is on. Such a person may not turn it off.

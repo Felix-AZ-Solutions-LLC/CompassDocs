@@ -8,7 +8,7 @@ import { useState } from "react";
 import { chipClass } from "@/components/Chip";
 import { buttonClass } from "@/components/Button";
 import { confirmDialog } from "@/components/Dialog";
-import { controlClass } from "@/components/form";
+import { controlClass, Field, TextInput } from "@/components/form";
 import type { SessionInfo } from "@/lib/db";
 import { useFormatDate } from "./SettingsProvider";
 
@@ -19,6 +19,8 @@ interface TotpState {
   recovery_left: number;
   /** 1.20.27: the workspace requires it of this account ("Require two-step sign-in"), so it cannot be turned off. */
   required?: boolean;
+  /** Setting it up asks for the current password first (sign-in review F7); false for an account without one. */
+  password_needed?: boolean;
 }
 
 export function SecurityPanel({
@@ -40,7 +42,8 @@ export function SecurityPanel({
 
 function TwoFactor({ initial }: { initial: TotpState }) {
   const [totp, setTotp] = useState(initial);
-  const [phase, setPhase] = useState<"idle" | "enrolling" | "recovery">("idle");
+  const [phase, setPhase] = useState<"idle" | "password" | "enrolling" | "recovery">("idle");
+  const [password, setPassword] = useState("");
   const [qr, setQr] = useState("");
   const [secret, setSecret] = useState("");
   const [code, setCode] = useState("");
@@ -66,9 +69,12 @@ function TwoFactor({ initial }: { initial: TotpState }) {
     return data;
   }
 
-  async function startEnroll() {
-    const data = await post({ action: "setup" });
+  async function startEnroll(e?: React.FormEvent) {
+    e?.preventDefault();
+    // The current password comes first (asked once, never kept): adding an authenticator changes how the account signs in.
+    const data = await post({ action: "setup", ...(initial.password_needed ? { password } : {}) });
     if (!data) return;
+    setPassword("");
     setQr(data.qr);
     setSecret(data.secret);
     setCode("");
@@ -116,12 +122,42 @@ function TwoFactor({ initial }: { initial: TotpState }) {
 
       {!totp.enabled && phase === "idle" && (
         <button
-          onClick={startEnroll}
+          onClick={() => (initial.password_needed ? setPhase("password") : void startEnroll())}
           disabled={busy}
           className={buttonClass("primary", "md", "mt-3")}
         >
           {busy ? "Preparing…" : "Set up two-factor auth"}
         </button>
+      )}
+
+      {!totp.enabled && phase === "password" && (
+        <form onSubmit={startEnroll} className="mt-3 space-y-3">
+          <Field label="Current password" size="md" help="Confirm it's you before an authenticator is added to your account.">
+            <TextInput
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoFocus
+            />
+          </Field>
+          <div className="flex gap-2">
+            <button type="submit" disabled={busy || !password} className={buttonClass("primary")}>
+              {busy ? "Checking…" : "Continue"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPassword("");
+                setError("");
+                setPhase("idle");
+              }}
+              className={buttonClass("secondary")}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
       )}
 
       {phase === "enrolling" && (

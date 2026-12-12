@@ -1471,6 +1471,16 @@ is a `Segmented` (1.9.3) — a radiogroup, so specs find it with
   The rail's last row, **What's new**, is not a section: it opens
   `/whats-new`, which comes back here.
   Changing a password from Account → Security is unchanged.
+- **A change to how the account signs in asks for the current password
+  first, in the card itself** (after 1.26.0: setting up two-factor auth on
+  Account → Security). The card's button opens a one-field form in its
+  place: `<Field label="Current password" size="md">` with a help line
+  saying why, a `TextInput type="password" autoComplete="current-password"`,
+  then **Continue** (`primary`) and **Cancel** (`secondary`) in a row.
+  Never a dialog, and the password is cleared from state as soon as the
+  request answers. An account with no password (single sign-on) is not
+  asked, and neither is the forced set-up after sign-in
+  (`/account/two-step`): its password was typed moments ago.
 
 ## Sign-in surfaces
 

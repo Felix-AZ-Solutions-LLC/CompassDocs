@@ -12,6 +12,8 @@ import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { getAppSettings } from "@/lib/settings-store";
 import type { Role } from "@/lib/types";
 import { originForDomain } from "@/lib/workspace-origin";
+import { signInSetup } from "@/lib/sign-in-routing";
+import { endPasswordSessionsIfSsoOnlyBegan } from "@/lib/sign-in-security";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +66,10 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
+  // Sign-in review F7: SSO only saved on with no usable provider is not in effect; a save here that
+  // makes SAML usable brings it into effect, and the password sessions already open end with it.
+  const wasSsoOnly = (await signInSetup()).ssoOnly;
+
   // Convenience: paste a whole IdP metadata XML document and we extract the
   // issuer, SSO URL, and signing certificate from it.
   if (typeof body?.idp_metadata_xml === "string" && body.idp_metadata_xml.trim()) {
@@ -75,10 +81,11 @@ export async function PATCH(req: Request) {
       );
     }
     await updateSamlConfig(parsed);
+    const ended = await endPasswordSessionsIfSsoOnlyBegan(wasSsoOnly);
     await audit({
       actor: actorFrom(gate),
       action: "settings.saml",
-      details: { via: "metadata_import", issuer: parsed.idpIssuer },
+      details: { via: "metadata_import", issuer: parsed.idpIssuer, ...(ended !== undefined ? { password_sessions_ended: ended } : {}) },
       ip: ipFrom(req),
     });
     return NextResponse.json({ ok: true, state: await view(req) });
@@ -95,10 +102,11 @@ export async function PATCH(req: Request) {
     ...(body?.button_label !== undefined ? { buttonLabel: String(body.button_label) } : {}),
   });
 
+  const ended = await endPasswordSessionsIfSsoOnlyBegan(wasSsoOnly);
   await audit({
     actor: actorFrom(gate),
     action: "settings.saml",
-    details: { enabled: Boolean(body?.saml_enabled) },
+    details: { enabled: Boolean(body?.saml_enabled), ...(ended !== undefined ? { password_sessions_ended: ended } : {}) },
     ip: ipFrom(req),
   });
   return NextResponse.json({ ok: true, state: await view(req) });

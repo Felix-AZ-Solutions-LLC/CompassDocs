@@ -47,13 +47,21 @@ delete process.env.COMPASSDOCS_ADMIN_PASSWORD;
 let currentRequest: Request | null = null;
 let currentToken = "";
 let ssoOnly = false;
+/** Licensed features (the edition stub below): single sign-on, for the SSO only test. */
+const edition = { features: ["sso"] as string[] };
 const STUBS = path.join(__dirname, "stubs");
 const HEADERS_STUB = path.join(STUBS, "next-headers.signin-review.virtual.js");
+const EE_STUB = path.join(STUBS, "ee.signin-review.virtual.js");
+const EE_REAL = path.join(__dirname, "..", "src", "lib", "ee");
 {
-  const m = new Module(HEADERS_STUB);
-  m.filename = HEADERS_STUB;
-  m.loaded = true;
-  m.exports = {
+  const mk = (file: string, exports: unknown) => {
+    const m = new Module(file);
+    m.filename = file;
+    m.loaded = true;
+    m.exports = exports;
+    require.cache[file] = m;
+  };
+  mk(HEADERS_STUB, {
     headers: async () => new Headers(currentRequest?.headers ?? {}),
     cookies: async () => ({
       get: (name: string) => (name === "compass_session" && currentToken ? { name, value: currentToken } : undefined),
@@ -61,12 +69,23 @@ const HEADERS_STUB = path.join(STUBS, "next-headers.signin-review.virtual.js");
       has: () => false,
     }),
     draftMode: async () => ({ isEnabled: false }),
-  };
-  require.cache[HEADERS_STUB] = m;
-  const loader = Module as unknown as { _resolveFilename: (r: string, p: unknown, ...rest: unknown[]) => string };
+  });
+  const has = (f: string) => edition.features.includes(f);
+  mk(EE_STUB, {
+    ee: () => ({ present: true, features: edition.features }),
+    eePresent: () => true,
+    featureEnabled: async (f: string) => has(f),
+    featureEnforced: async (f: string) => has(f),
+    featureEnabledFrom: (f: string) => has(f),
+    featureEnforcedFrom: (f: string) => has(f),
+  });
+  const loader = Module as unknown as { _resolveFilename: (r: string, p: { filename?: string } | null, ...rest: unknown[]) => string };
   const resolve = loader._resolveFilename;
-  loader._resolveFilename = function (request: string, parent: unknown, ...rest: unknown[]) {
+  loader._resolveFilename = function (request: string, parent: { filename?: string } | null, ...rest: unknown[]) {
     if (request === "next/headers") return HEADERS_STUB;
+    if (request === "@/lib/ee") return EE_STUB;
+    const from = parent?.filename ? path.dirname(parent.filename) : "";
+    if ((request === "./ee" || request === "../ee") && path.resolve(from, request) === EE_REAL) return EE_STUB;
     return resolve.call(this, request, parent, ...rest);
   };
 }
@@ -85,6 +104,7 @@ let twoFaRoute: typeof import("../src/app/api/account/2fa/route");
 let outbox: typeof import("../src/lib/mail-outbox");
 let changePasswordRoute: typeof import("../src/app/api/auth/change-password/route");
 let attestation: typeof import("../src/lib/attestation");
+let ssoRoute: typeof import("../src/app/api/admin/sso/route");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const SHARED = process.env.DATABASE_URL;
@@ -123,6 +143,7 @@ before(async () => {
   outbox = require("../src/lib/mail-outbox");
   changePasswordRoute = require("../src/app/api/auth/change-password/route");
   attestation = require("../src/lib/attestation");
+  ssoRoute = require("../src/app/api/admin/sso/route");
   // Mail is "set up" against a port nothing listens on and never drained: a notice is a queued row, nothing is sent.
   outbox.setOutboxForTests({ autoDrain: false });
   /* eslint-enable @typescript-eslint/no-require-imports */
@@ -549,6 +570,128 @@ describe("F1: the checks a session makes of its own account are counted per acco
     });
     assert.equal(r.status, 200);
     assert.deepEqual(await counters(u.id), { n: 0, locked: false });
+  });
+});
+
+describe("F7: the two-step lifecycle", () => {
+  const twoFa = (tok: string, b: unknown, ip = "198.18.40.1") => twoFaRoute.POST(as(tok, `${ORIGIN}/api/account/2fa`, body("POST", b, ip)));
+  const alive = async (tok: string) => (await q("SELECT 1 FROM sessions WHERE md5(token) = $1", [db.sessionSid(tok)])).length === 1;
+
+  test("setting it up from Account, Security asks for the current password", async () => {
+    const u = await user("f7-setup");
+    const tok = await session(u.id);
+    const none = await twoFa(tok, { action: "setup" });
+    assert.equal(none.status, 400, "a session alone could set up an authenticator before");
+    assert.equal((await none.json()).code, "password_required");
+    const bad = await twoFa(tok, { action: "setup", password: "Not-the-password-1" });
+    assert.equal(bad.status, 400);
+    assert.equal((await bad.json()).code, "password_incorrect");
+    assert.equal((await audits("auth.login_failed", "target_id = $1", [u.id]))[0]?.details?.via, "two_step_setup");
+    assert.equal((await db.getTotpState(u.id))?.secret, null, "no secret was prepared");
+    const ok = await twoFa(tok, { action: "setup", password: PW });
+    assert.equal(ok.status, 200);
+    assert.ok((await ok.json()).secret);
+    assert.equal((await (await twoFaRoute.GET()).json()).password_needed, true);
+  });
+
+  test("the wrong password there is counted on the account: five tries, whatever the address", async () => {
+    const u = await user("f7-guess");
+    const tok = await session(u.id);
+    for (let i = 0; i < 5; i++) assert.equal((await twoFa(tok, { action: "setup", password: "Not-the-password-1" }, `198.18.41.${i + 1}`)).status, 400);
+    assert.equal((await twoFa(tok, { action: "setup", password: PW }, "198.18.41.99")).status, 429);
+  });
+
+  test("the forced set-up step and an account without a password are not asked", async () => {
+    const forced = await user("f7-forced");
+    const sso = await user("f7-sso", { password: null, provider: "oidc" });
+    await db.setSetting("require_two_step", "everyone");
+    try {
+      const tok = await session(forced.id, "password");
+      currentToken = tok;
+      assert.equal((await auth.currentSession())?.pending, "two_step", "this session owes the step");
+      assert.equal((await twoFa(tok, { action: "setup" })).status, 200, "its password was typed at sign-in, moments ago");
+    } finally {
+      await q("DELETE FROM settings WHERE key = 'require_two_step'");
+    }
+    const ssoTok = await session(sso.id, "sso");
+    assert.equal((await twoFa(ssoTok, { action: "setup" })).status, 200, "no password to ask for");
+    assert.equal((await (await twoFaRoute.GET()).json()).password_needed, false);
+  });
+
+  test("turning it on ends the account's other sessions, and so does turning it off; this session stays", async () => {
+    const u = await user("f7-onoff");
+    const mine = await session(u.id);
+    const other = await session(u.id);
+    const setup = await (await twoFa(mine, { action: "setup", password: PW })).json();
+    const on = await twoFa(mine, { action: "enable", code: totp.totpCode(setup.secret) });
+    assert.equal(on.status, 200);
+    assert.equal((await on.json()).other_sessions, 1);
+    assert.equal(await alive(other), false, "a session opened with the password alone does not outlive the change");
+    assert.equal(await alive(mine), true);
+
+    const second = await session(u.id, "password_totp");
+    const off = await twoFa(mine, { action: "disable", code: totp.totpCode(setup.secret) });
+    assert.equal(off.status, 200);
+    assert.equal(await alive(second), false);
+    assert.equal(await alive(mine), true);
+    const rows = await q<{ action: string; details: { other_sessions: number } }>(
+      "SELECT action, details FROM audit_log WHERE actor_id = $1 AND action IN ('auth.2fa_enabled', 'auth.2fa_disabled') ORDER BY id",
+      [u.id]
+    );
+    assert.deepEqual(rows.map((r) => [r.action, r.details.other_sessions]), [["auth.2fa_enabled", 1], ["auth.2fa_disabled", 1]]);
+  });
+
+  test("an administrator's reset ends the account's sessions; resetting their own keeps the session they are using", async () => {
+    const admin = await withTotp("f7-admin", { role: "admin" });
+    const u = await withTotp("f7-target");
+    const adminTok = await session(admin.id, "password_totp");
+    const adminOther = await session(admin.id, "password_totp");
+    const targetTok = await session(u.id, "password_totp");
+    const reset = (id: number) =>
+      usersRoute.PATCH(as(adminTok, `${ORIGIN}/api/admin/users/${id}`, body("PATCH", { reset2fa: true })), { params: Promise.resolve({ id: String(id) }) });
+    assert.equal((await reset(u.id)).status, 200);
+    assert.equal(await alive(targetTok), false, "the account's sessions end with its second factor");
+    assert.equal((await reset(admin.id)).status, 200);
+    assert.equal(await alive(adminOther), false);
+    assert.equal(await alive(adminTok), true, "the administrator is not signed out of the page they are on");
+  });
+
+  test("switching SSO only on ends the password sessions already open, except the break-glass accounts' and the administrator's own", async () => {
+    const acting = await user("f7-acting", { role: "admin" });
+    const glass = await user("f7-glass", { role: "admin" });
+    const editor = await user("f7-editor", { role: "editor" });
+    const linked = await user("f7-linked", { provider: "oidc" });
+    const actingTok = await session(acting.id);
+    const glassTok = await session(glass.id, "password_totp");
+    const editorPw = await session(editor.id);
+    const editorOld = await session(editor.id, null);
+    const linkedSso = await session(linked.id, "sso");
+    const linkedPw = await session(linked.id);
+    const keys = ["sso_enabled", "sso_tenant", "sso_client_id", "sso_client_secret", "sso_only", "sso_break_glass_user_ids"];
+    for (const [k, v] of [["sso_enabled", "1"], ["sso_tenant", "contoso.example"], ["sso_client_id", "client"], ["sso_client_secret", "secret"]]) await db.setSetting(k, v);
+    routing.setSignInSetupForTests(null);
+    const patch = (b: unknown) => ssoRoute.PATCH(as(actingTok, `${ORIGIN}/api/admin/sso`, body("PATCH", b)));
+    try {
+      assert.equal((await routing.signInSetup()).ssoOnly, false);
+      const r = await patch({ sso_only: true, break_glass_user_ids: [glass.id] });
+      assert.equal(r.status, 200);
+      assert.equal((await routing.signInSetup()).ssoOnly, true);
+      assert.equal(await alive(editorPw), false, "a password session stayed signed in for up to 30 days before");
+      assert.equal(await alive(editorOld), false, "one from before sessions recorded how they were opened");
+      assert.equal(await alive(linkedPw), false);
+      assert.equal(await alive(linkedSso), true, "a single sign-on session is what the rule asks for");
+      assert.equal(await alive(glassTok), true, "a break-glass account may still use its password");
+      assert.equal(await alive(actingTok), true, "the administrator who switched it on can still turn it off");
+      const [row] = (await audits("settings.sso", "actor_id = $1", [acting.id])).slice(-1);
+      assert.ok(Number(row.details?.password_sessions_ended) >= 3, JSON.stringify(row.details));
+      // Saving again while it is on ends nothing more.
+      const again = await session(glass.id, "password_totp");
+      assert.equal((await patch({ sso_only: true })).status, 200);
+      assert.equal(await alive(again), true);
+    } finally {
+      routing.setSignInSetupForTests(() => ({ oidc: null, saml: null, ssoOnly }));
+      for (const k of keys) await q("DELETE FROM settings WHERE key = $1", [k]);
+    }
   });
 });
 

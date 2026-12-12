@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { apiGuard, credentialSaveError } from "@/lib/api-auth";
 import { getSsoConfig, updateSsoConfig, ssoAuthority, asSsoVendor } from "@/lib/sso-config";
 import { adminsOutsideBreakGlass, countLocalPasswords, getSetting, setSetting } from "@/lib/db";
-import { breakGlassIds, usableBreakGlass } from "@/lib/sign-in-security";
+import { signInSetup } from "@/lib/sign-in-routing";
+import { breakGlassIds, endPasswordSessionsIfSsoOnlyBegan, usableBreakGlass } from "@/lib/sign-in-security";
 import { BREAK_GLASS_MAX, SIGN_IN_SECURITY_KEYS } from "@/lib/sign-in-security-shared";
 import { featureEnabled, featureEnforced, eePresent } from "@/lib/ee";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
@@ -123,6 +124,8 @@ export async function PATCH(req: Request) {
   // to single sign-on, so without one nobody could mend a broken identity
   // provider. Turning SSO only off is always allowed.
   const before = await getSsoConfig();
+  // Whether SSO only is in effect now (saved on, a provider usable, not switched off by the environment).
+  const wasSsoOnly = (await signInSetup()).ssoOnly;
   const ssoOnlyAfter = body?.sso_only !== undefined ? Boolean(body.sso_only) : before.ssoOnly;
   const touchesRule = (body?.sso_only === true && !before.ssoOnly) || breakGlass !== null;
   if (ssoOnlyAfter && touchesRule && (await usableBreakGlass(breakGlass ? breakGlass.to : await breakGlassIds())).length === 0) {
@@ -159,6 +162,13 @@ export async function PATCH(req: Request) {
   if (keyErr) return keyErr;
   if (breakGlass) await setSetting(SIGN_IN_SECURITY_KEYS.breakGlass, JSON.stringify(breakGlass.to));
 
+  // Sign-in review F7: when this save brings SSO only into effect, the
+  // password sessions that are already open end with it (they stayed signed
+  // in for up to the session lifetime, 30 days by default): every session
+  // not opened by single sign-on, except the break-glass accounts' and this
+  // administrator's own.
+  const passwordSessionsEnded = await endPasswordSessionsIfSsoOnlyBegan(wasSsoOnly);
+
   await audit({
     actor: actorFrom(gate),
     action: "settings.sso",
@@ -166,6 +176,7 @@ export async function PATCH(req: Request) {
       secret_changed: Boolean(body?.client_secret) || body?.clear_secret === true,
       ...(body?.sso_only !== undefined ? { sso_only: Boolean(body.sso_only) } : {}),
       ...(breakGlass ? { break_glass_user_ids: breakGlass } : {}),
+      ...(passwordSessionsEnded !== undefined ? { password_sessions_ended: passwordSessionsEnded } : {}),
     },
     ip: ipFrom(req),
   });

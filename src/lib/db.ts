@@ -6111,6 +6111,31 @@ export async function removeLocalPasswords(keep: number[], exceptToken = ""): Pr
   return rows;
 }
 
+/**
+ * "SSO only" came into effect (sign-in review F7): every session that was
+ * not opened by single sign-on ends, except the break-glass accounts'
+ * (`keep`: they are the ones a password still signs in) and `exceptToken`'s,
+ * the administrator who made the change (as "Remove local passwords" does,
+ * so they can see single sign-on work and turn the rule off again if it
+ * does not). Sessions from before 1.20.27 have no method recorded and go
+ * too; a CompassDocs support session is not the workspace's to end here.
+ * A password session could otherwise stay signed in for up to the session
+ * lifetime (30 days by default). Answers how many ended.
+ */
+export async function endPasswordSessions(keep: number[], exceptToken = ""): Promise<number> {
+  const rows = await q<{ user_id: number; sid: string }>(
+    `DELETE FROM sessions
+      WHERE auth_method IS DISTINCT FROM 'sso' AND auth_method IS DISTINCT FROM 'support'
+        AND NOT (user_id = ANY($1::int[])) AND token <> $2
+      RETURNING user_id, md5(token) AS sid`,
+    [keep, exceptToken ? sessionKey(exceptToken) : ""]
+  );
+  const byUser = new Map<number, string[]>();
+  for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r.sid]);
+  for (const [userId, sids] of byUser) await forgetPushDevices(userId, { sids });
+  return rows.length;
+}
+
 /** The accounts "Remove local passwords" clears ($1: the break-glass ids): not a service account, an administrator or break-glass. */
 const LOCAL_PASSWORD_CLEARABLE =
   "password_hash IS NOT NULL AND status <> 'service' AND role <> 'admin' AND NOT (id = ANY($1::int[]))";
