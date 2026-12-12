@@ -85,6 +85,24 @@ import "server-only";
 //    name's) budget alone. The session-bound checks keep their per-account
 //    counter in the database (lib/db beginAccountCheck).
 
+//  - Sign-in review F8 (after 1.26.0): an account's username and its email
+//    share one budget, and a refusal used to show it: guess at the
+//    username until the budget delays, then try an email once; a 429
+//    meant "that email is this account's". Now what a request is told
+//    depends only on what the typed name and the address have done: every
+//    name has a budget of its own, counted like an unknown name's, and it
+//    alone decides a visible refusal. The account's shared budget still
+//    decides whether the password is really checked: while it is delaying
+//    and the typed name's own budget is not, the attempt is a decoy
+//    (LoginAttempt.decoy): the route spends the same hash and answers
+//    "wrong password", as for a name nobody has, right password or not.
+//    The per-account budget is not weakened (nothing is checked that was
+//    not checked before); the cost is that the owner, typing the account's
+//    other name from a new address while it is under attack, is told
+//    "wrong password" instead of "try again in N seconds". An address the
+//    account signs in from is not affected, and an administrator's
+//    password reset clears the budgets.
+
 /** What callers pass when a request has no address the app may believe (lib/audit ipFrom answered null). */
 export const NO_ADDRESS = "unknown";
 const noAddress = (ip: string) => !ip || ip === NO_ADDRESS;
@@ -128,6 +146,8 @@ type IdEntry = { fails: number; first: number; last: number };
 const idents = new Map<string, IdEntry>();
 /** identifier|address pairs that signed in, and when (1.20.27): exempt from the identifier's budget. */
 const trusted = new Map<string, number>();
+/** The names an account's attempts were typed under (F8): their own budgets are cleared with the account's. */
+const namesOf = new Map<string, Set<string>>();
 /** A known address's queue per account (1.20.27): failures this hour, and the next free slot. */
 type Lane = { fails: number; first: number; nextAt: number };
 const lanes = new Map<string, Lane>();
@@ -162,6 +182,7 @@ function sweep(now: number): void {
   for (const [k, e] of idents) if (now - e.first > ID_WINDOW_MS) idents.delete(k);
   for (const [k, at] of trusted) if (now - at > TRUSTED_MS) trusted.delete(k);
   for (const [k, l] of lanes) if (now - l.first > ID_WINDOW_MS && l.nextAt <= now) lanes.delete(k);
+  for (const [k, names] of namesOf) if (![...names].some((n) => idents.has(n))) namesOf.delete(k);
 }
 
 function idKey(username: string): string {
@@ -223,8 +244,17 @@ export type LoginAttempt = {
   ip?: Slot;
   /** The identifier's budget entry (1.20.27), absent for a trusted address; `last` before this attempt. */
   ident?: { key: string; entry: IdEntry; prevLast: number };
+  /** The typed name's own budget entry (F8), when the name belongs to an account and so `ident` is the account's. */
+  nameIdent?: { key: string; entry: IdEntry; prevLast: number };
   /** Counting this attempt began the identifier's delays (ID_FREE reached): audited once if it fails. */
   identLockEngaged?: boolean;
+  /**
+   * F8: the account behind this name is being delayed through its other
+   * name. The route must not check the account's password: it answers as
+   * for a name nobody has (the same hash spent, the same "wrong password"),
+   * so the answer does not say the two names are one account.
+   */
+  decoy?: boolean;
   /** A known address's attempt (1.20.27): hold the request this long before checking the password. */
   slowMs?: number;
   /** Its queue entry, given back by refundLoginAttempt. */
@@ -265,13 +295,11 @@ export function beginLoginAttempt(username: string, ip: string, ctx?: LoginConte
   const addressed = !noAddress(ip);
   const known = addressed && ((ctx?.known ?? false) || isTrusted(tk, now));
   const ik = budgetKey(username, ctx);
-  if (!addressed) {
-    // No address to key on (F1): the account's or the typed name's budget alone.
-    const wait = identifierWait(ik, now);
-    if (wait > 0) return { wait, lockEngaged: false };
-    const counted = countIdentifier(ik, now);
-    return { wait: 0, lockEngaged: counted.identLockEngaged, ...counted };
-  }
+  // The typed name's own budget (F8). With no account behind the name it is the only one (nk === ik).
+  const nk = idKey(username);
+  // What this request is told: decided by what this name and this address have done, never by the
+  // account behind the name. With no address (F1) nothing is keyed on the address.
+  const told = Math.max(addressed ? lockedFor(pairs, key, now) : 0, addressed ? lockedFor(ips, ip, now) : 0, identifierWait(nk, now));
   if (known) {
     // Never refused by the pair, address or budget locks: queued, slowed once it has failed often
     // (1.20.27, second review M1), and capped per hour (F2).
@@ -285,20 +313,41 @@ export function beginLoginAttempt(username: string, ip: string, ctx?: LoginConte
     if (capped > 0) return { wait: capped, lockEngaged: false };
     const at = Math.max(now, lane.nextAt);
     if (at - now > KNOWN_MAX_AHEAD_MS) return { wait: Math.ceil((at - now - KNOWN_MAX_AHEAD_MS) / 1000) || 1, lockEngaged: false };
-    // What an unknown address would be told right now, read before this attempt is counted.
-    const cover = Math.max(lockedFor(pairs, key, now), lockedFor(ips, ip, now), identifierWait(ik, now));
     lane.nextAt = at + laneStep(lane.fails);
     lane.fails++;
     const laneLockEngaged = lane.fails === KNOWN_FREE || lane.fails === KNOWN_LIMIT;
     const pair = reserve(pairs, key, PAIR_LIMIT, now);
-    return { wait: 0, lockEngaged: laneLockEngaged, laneLockEngaged, pair, slowMs: at - now, lane: { key: ik, entry: lane }, trustKey: tk, cover };
+    // `cover`: what an unknown address would be told right now, read before this attempt was counted.
+    return { wait: 0, lockEngaged: laneLockEngaged, laneLockEngaged, pair, slowMs: at - now, lane: { key: ik, entry: lane }, trustKey: tk, cover: told };
   }
-  const wait = Math.max(lockedFor(pairs, key, now), lockedFor(ips, ip, now), identifierWait(ik, now));
-  if (wait > 0) return { wait, lockEngaged: false };
-  const pair = reserve(pairs, key, PAIR_LIMIT, now);
-  const addr = reserve(ips, ip, IP_LIMIT, now);
+  if (told > 0) return { wait: told, lockEngaged: false };
+  const pair = addressed ? reserve(pairs, key, PAIR_LIMIT, now) : undefined;
+  const addr = addressed ? reserve(ips, ip, IP_LIMIT, now) : undefined;
+  const engaged = Boolean(pair?.engaged || addr?.engaged);
+  const trust = addressed ? { trustKey: tk } : {};
+  if (nk === ik) {
+    const { ident, identLockEngaged } = countIdentifier(ik, now);
+    return { wait: 0, lockEngaged: engaged || identLockEngaged, pair, ip: addr, ident, identLockEngaged, ...trust };
+  }
+  // The name belongs to an account, whose budget all its names share. The name's own budget is
+  // counted beside it, exactly as an unknown name's would be.
+  const name = countIdentifier(nk, now);
+  let names = namesOf.get(ik);
+  if (!names) {
+    if (namesOf.size >= MAX_ENTRIES) sweep(now);
+    namesOf.set(ik, (names = new Set()));
+  }
+  names.add(nk);
+  if (identifierWait(ik, now) > 0) {
+    // F8: the account's budget is delaying (its other name was guessed at), but this name's own
+    // history would let an unknown name through. Refusing here would say the two names are one
+    // account. The attempt is let through as a decoy instead: counted like any failure, never
+    // checked against the account's password, and not counted against the account's budget.
+    return { wait: 0, lockEngaged: engaged || name.identLockEngaged, pair, ip: addr, nameIdent: name.ident, identLockEngaged: name.identLockEngaged, decoy: true, ...trust };
+  }
   const { ident, identLockEngaged } = countIdentifier(ik, now);
-  return { wait: 0, lockEngaged: pair.engaged || addr.engaged || identLockEngaged, pair, ip: addr, ident, identLockEngaged, trustKey: tk };
+  const budgetEngaged = identLockEngaged || name.identLockEngaged;
+  return { wait: 0, lockEngaged: engaged || budgetEngaged, pair, ip: addr, ident, nameIdent: name.ident, identLockEngaged: budgetEngaged, ...trust };
 }
 
 /** Count an attempt in the identifier's (or the account's) address-independent budget. */
@@ -326,8 +375,9 @@ function isTrusted(key: string, now: number): boolean {
  * still to come. A lock that counting it engaged is lifted. Once only.
  */
 export function refundLoginAttempt(attempt: LoginAttempt, signedIn: boolean): void {
-  const { pair, ip, ident, lane } = attempt;
-  attempt.pair = attempt.ip = attempt.ident = attempt.lane = undefined;
+  const { pair, ip, lane } = attempt;
+  const budgets = [attempt.ident, attempt.nameIdent];
+  attempt.pair = attempt.ip = attempt.ident = attempt.nameIdent = attempt.lane = undefined;
   if (pair) {
     if (signedIn) {
       pairs.delete(pair.key);
@@ -341,9 +391,11 @@ export function refundLoginAttempt(attempt: LoginAttempt, signedIn: boolean): vo
     else lane.entry.fails = Math.max(0, lane.entry.fails - 1);
   }
   if (ip) release(ips, ip);
-  if (ident && idents.get(ident.key) === ident.entry) {
-    ident.entry.fails = Math.max(0, ident.entry.fails - 1);
-    ident.entry.last = ident.prevLast;
+  for (const ident of budgets) {
+    if (ident && idents.get(ident.key) === ident.entry) {
+      ident.entry.fails = Math.max(0, ident.entry.fails - 1);
+      ident.entry.last = ident.prevLast;
+    }
   }
 }
 
@@ -355,19 +407,28 @@ export function refundLoginAttempt(attempt: LoginAttempt, signedIn: boolean): vo
 export function clearIdentifierThrottle(identifier: string | number): void {
   // An account id (1.20.27, second review M1): its budget and its known addresses' queue.
   if (typeof identifier === "number") {
-    idents.delete(`#${identifier}`);
-    lanes.delete(`#${identifier}`);
+    const ik = `#${identifier}`;
+    idents.delete(ik);
+    lanes.delete(ik);
+    // And the budgets of the names it was typed under (F8), or one of them could still be refused.
+    for (const nk of namesOf.get(ik) ?? []) idents.delete(nk);
+    namesOf.delete(ik);
     return;
   }
   if (identifier) idents.delete(idKey(identifier));
 }
 
-/** Seconds the caller must wait before another attempt, or 0 if allowed. */
+/**
+ * Seconds before another attempt would really be checked, or 0. This is the
+ * whole truth, the account's budget included, so it is for the server's own
+ * use (and the tests'): what a request is TOLD comes from beginLoginAttempt,
+ * which never lets the account's budget show through another of its names (F8).
+ */
 export function loginRetryAfter(username: string, ip: string, ctx?: LoginContext): number {
   const now = Date.now();
   const key = pairKey(username, ip);
   const tk = trustKey(username, ip, ctx);
-  if (noAddress(ip)) return identifierWait(budgetKey(username, ctx), now);
+  if (noAddress(ip)) return Math.max(identifierWait(budgetKey(username, ctx), now), identifierWait(idKey(username), now));
   if ((ctx?.known ?? false) || isTrusted(tk, now)) {
     const lane = lanes.get(budgetKey(username, ctx));
     const capped = lane ? laneCapWait(lane, now) : 0;
@@ -375,7 +436,7 @@ export function loginRetryAfter(username: string, ip: string, ctx?: LoginContext
     const ahead = lane ? Math.max(0, lane.nextAt - now) : 0;
     return ahead > KNOWN_MAX_AHEAD_MS ? Math.ceil((ahead - KNOWN_MAX_AHEAD_MS) / 1000) : 0;
   }
-  return Math.max(lockedFor(pairs, key, now), lockedFor(ips, ip, now), identifierWait(budgetKey(username, ctx), now));
+  return Math.max(lockedFor(pairs, key, now), lockedFor(ips, ip, now), identifierWait(budgetKey(username, ctx), now), identifierWait(idKey(username), now));
 }
 
 /** Record a failed attempt. Returns true if this failure engaged a new lock

@@ -695,3 +695,60 @@ describe("F7: the two-step lifecycle", () => {
   });
 });
 
+describe("F8: a refusal never says that two names are one account", () => {
+  // The clock stands still in both tests, so the budget's first delay (one second after ten failures)
+  // does not run out between two requests.
+  test("with the account's budget spent through its username, its email answers exactly as an email nobody has; the budget still holds", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const owner = await user("f8-owner");
+    const nobody = `sir-f8-nobody-${++seq}@sir.test`;
+    // A stranger guesses at the username from many addresses until the account's budget is delaying.
+    for (let i = 0; i < 12; i++) await post(owner.username, "wrong-password-1", `198.18.80.${i + 1}`);
+    assert.equal((await post(owner.username, "wrong-password-1", "198.18.81.1")).status, 429, "the username itself waits, as any name guessed at twelve times does");
+
+    // The probe: one try with each email, from a fresh address each.
+    const linked = await post(owner.email, "wrong-password-1", "198.18.81.2");
+    const unlinked = await post(nobody, "wrong-password-1", "198.18.81.3");
+    assert.equal(unlinked.status, 401);
+    assert.equal(linked.status, 401, "it was 429: the account's budget showing through its other name");
+    assert.deepEqual(await linked.json(), await unlinked.json(), "the same answer");
+
+    // The budget is not weakened: the right password through the email is not checked either.
+    const right = await post(owner.email, PW, "198.18.81.4");
+    assert.equal(right.status, 401);
+    assert.equal((await q("SELECT 1 FROM sessions WHERE user_id = $1", [owner.id])).length, 0, "no session");
+    const [row] = (await audits("auth.login_failed", "ip = '198.18.81.4'")).slice(-1);
+    assert.deepEqual(row.details, { not_checked: "account_delayed" }, "the audit log says the attempt was not checked");
+
+    // Both emails then run into their own budgets at the same count.
+    const until429 = async (name: string, net: number) => {
+      for (let i = 0; i < 20; i++) if ((await post(name, "wrong-password-1", `198.18.${net}.${i + 10}`)).status === 429) return i;
+      return -1;
+    };
+    const a = await until429(nobody, 82);
+    assert.ok(a >= 0, "an email nobody has is refused after its own ten failures");
+    const other = await user("f8-other");
+    for (let i = 0; i < 12; i++) await post(other.username, "wrong-password-1", `198.18.84.${i + 1}`);
+    await post(other.email, "wrong-password-1", "198.18.85.1");
+    assert.equal(await until429(other.email, 86), a, "and an account's email after exactly as many: nothing to tell them apart");
+  });
+
+  test("the way back is unchanged: an address the account signs in from still gets in, and an administrator's reset clears everything", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const admin = await user("f8-admin", { role: "admin" });
+    const owner = await user("f8-home");
+    const home = "198.18.87.1";
+    await session(owner.id, "password", home);
+    for (let i = 0; i < 12; i++) await post(owner.username, "wrong-password-1", `198.18.88.${i + 1}`);
+    assert.equal((await post(owner.email, PW, home)).status, 200, "from home, with either name");
+    for (let i = 0; i < 12; i++) await post(owner.username, "wrong-password-1", `198.18.89.${i + 1}`);
+    assert.equal((await post(owner.email, PW, "198.18.89.99")).status, 401, "from a new address the account is still held");
+    const r = await usersRoute.PATCH(as(await session(admin.id), `${ORIGIN}/api/admin/users/${owner.id}`, body("PATCH", { resetPassword: "A-new-temporary-pass-1" })), {
+      params: Promise.resolve({ id: String(owner.id) }),
+    });
+    assert.equal(r.status, 200);
+    assert.equal((await post(owner.email, "A-new-temporary-pass-1", "198.18.89.100")).status, 200, "after the reset, the email signs in from anywhere");
+    assert.equal((await post(owner.username, "A-new-temporary-pass-1", "198.18.89.101")).status, 200, "and so does the username");
+  });
+});
+

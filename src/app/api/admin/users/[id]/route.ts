@@ -58,7 +58,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const revoked = await revokeUserBearerCredentials(target.id);
     // The owner can sign in at once, whatever an attacker did to the account's sign-in budget
     // (lib/login-guard). The budget's key has been the account's id since 1.20.27, so it is
-    // cleared by id; the names clear what was counted before the account existed under them.
+    // cleared by id, and with it the budgets of the names it was typed under; the two names
+    // are cleared as well, for what was counted under them alone.
     clearIdentifierThrottle(target.id);
     clearIdentifierThrottle(target.username);
     if (target.email) clearIdentifierThrottle(target.email);

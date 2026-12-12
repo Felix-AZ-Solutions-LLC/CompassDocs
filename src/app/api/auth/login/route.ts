@@ -64,7 +64,10 @@ export async function POST(req: Request) {
 
   let result: Awaited<ReturnType<typeof login>>;
   try {
-    result = await login(username, password, totpCode, { ip, userAgent: req.headers.get("user-agent") }, { record });
+    // Sign-in review F8: a decoy attempt (lib/login-guard) is checked against no account at all: the
+    // same hash and the same answer as for a name nobody has, so it cannot tell that the name belongs
+    // to an account whose budget is delaying through its other name.
+    result = await login(username, password, totpCode, { ip, userAgent: req.headers.get("user-agent") }, { record: attempt.decoy ? undefined : record });
   } catch (err) {
     // A database error, or too many password checks at once (lib/password, second review M2), is not a wrong password.
     refundLoginAttempt(attempt, false);
@@ -81,7 +84,8 @@ export async function POST(req: Request) {
       action: "auth.login_failed",
       targetType: "user",
       targetLabel: username,
-      ...(refused ? { details: { reason: refused } } : {}),
+      // "account_delayed": not checked against the account (F8), so a right password failed here too.
+      ...(refused || attempt.decoy ? { details: { ...(refused ? { reason: refused } : {}), ...(attempt.decoy ? { not_checked: "account_delayed" } : {}) } } : {}),
       ip,
     });
     if (attempt.lockEngaged) {

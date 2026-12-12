@@ -378,14 +378,22 @@ describe("M1: the sign-in throttle", () => {
     assert.equal(await db.knownSignInAddress(u.id, "unknown"), false);
   });
 
-  test("the owner signs in from home while a stranger spends the account's budget from everywhere, after a restart", async () => {
+  test("the owner signs in from home while a stranger spends the account's budget from everywhere, after a restart", async (t) => {
+    // The clock stands still: the budget's first delay is one second after the tenth failure, and the
+    // requests below must fall inside it however slow the machine is (each one hashes a password).
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     const owner = await user("owner");
     const home = "198.18.70.1";
     // Signed in from home last week: in the database, not in this process's memory.
     await q("INSERT INTO audit_log (actor_id, actor_name, action, ip, at) VALUES ($1, 'x', 'auth.login', $2, now() - interval '7 days')", [owner.id, home]);
     const post = (u: string, p: string, ip: string) => loginRoute.POST(as("", `${ORIGIN}/api/auth/login`, body("POST", { username: u, password: p }, ip)));
     for (let i = 0; i < 12; i++) await post(i % 2 ? owner.username : owner.email, "wrong-password-1", `198.18.71.${i + 1}`);
-    assert.equal((await post(owner.email, PW, "198.18.72.1")).status, 429, "a stranger's address waits, whichever name it types");
+    // The account's budget is spent, whichever name is typed: the right password from a stranger's address
+    // does not sign in. Since the sign-in review of December 2026 (F8) the answer is "wrong password", as for
+    // an email nobody has, when the typed name's own budget is not delaying (six failures each here): a 429
+    // said that the username and the email are one account.
+    assert.equal((await post(owner.email, PW, "198.18.72.1")).status, 401, "a stranger's address does not get in, whichever name it types");
+    assert.equal((await q("SELECT 1 FROM sessions WHERE user_id = $1 AND ip = '198.18.72.1'", [owner.id])).length, 0, "no session was opened");
     // A forged copy of the home address spends its pair lock too…
     for (let i = 0; i < 6; i++) await post(owner.username, "wrong-password-1", home);
     // …and still only slows it.

@@ -18,6 +18,7 @@ import {
   recordPairFailure,
   pairRetryAfter,
   NO_ADDRESS,
+  clearIdentifierThrottle,
 } from "../src/lib/login-guard";
 
 test("ten attempts begun at once for one name: five are let through, and the fifth engages the lock", () => {
@@ -132,5 +133,25 @@ test("with no address a sign-in makes nothing 'known', and the pair helpers coun
   assert.equal(pairRetryAfter("joy", NO_ADDRESS), 0);
   for (let i = 0; i < 40; i++) assert.equal(recordLoginFailure(`kit-${i}`, NO_ADDRESS), false);
   assert.equal(beginLoginAttempt("kit", NO_ADDRESS).wait, 0);
+});
+
+// Sign-in review F8 (December 2026): what a request is told depends only on
+// the typed name and the address; the account's shared budget decides only
+// whether the password is really checked.
+test("an account's budget spent through one name makes an attempt under its other name a decoy, not a refusal", () => {
+  const account = 8_200_001;
+  const ctx = { account, known: false };
+  for (let i = 0; i < 10; i++) assert.equal(beginLoginAttempt("lee", `198.18.2.${i + 1}`, ctx).wait, 0);
+  assert.ok(beginLoginAttempt("lee", "198.18.2.50", ctx).wait > 0, "the name that was guessed at waits, as an unknown name would after ten failures");
+  const other = beginLoginAttempt("lee@example.test", "198.18.2.51", ctx);
+  assert.equal(other.wait, 0, "the account's other name is not refused (that told the two names are one account)");
+  assert.equal(other.decoy, true, "but it must not be checked against the account");
+  assert.equal(other.ident, undefined, "and it does not count against the account's budget");
+  const stranger = beginLoginAttempt("nobody@example.test", "198.18.2.52");
+  assert.deepEqual([stranger.wait, stranger.decoy], [0, undefined], "a name nobody has is told the same and checked as ever");
+  assert.ok(loginRetryAfter("lee@example.test", "198.18.2.53", ctx) > 0, "the server's own view still says the account is delayed");
+  clearIdentifierThrottle(account);
+  const after = beginLoginAttempt("lee", "198.18.2.54", ctx);
+  assert.deepEqual([after.wait, after.decoy], [0, undefined], "a reset by the account's id clears the names' budgets too");
 });
 
