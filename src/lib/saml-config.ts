@@ -8,6 +8,7 @@
 // secret, so nothing here needs sealing. Server-only.
 
 import { getSetting, setSetting } from "./db";
+import { isProvisionRole, provisionRole } from "./sso-vendor";
 import type { Role } from "./types";
 
 const KEYS = {
@@ -21,8 +22,6 @@ const KEYS = {
   buttonLabel: "saml_button_label",
 } as const;
 
-const ROLES: Role[] = ["viewer", "editor", "approver", "admin"];
-
 export interface SamlConfig {
   enabled: boolean;
   /** IdP single sign-on URL (HTTP-Redirect binding endpoint). */
@@ -33,7 +32,7 @@ export interface SamlConfig {
   idpCert: string;
   /** Create a CompassDocs account on first SSO sign-in (default on). */
   autoProvision: boolean;
-  /** Role given to auto-provisioned accounts (default viewer). */
+  /** Role given to auto-provisioned accounts (default viewer). Never admin (SSO review F8, lib/sso-vendor provisionRole). */
   defaultRole: Role;
   /** Optional comma-separated email-domain allowlist (empty = any). */
   allowedDomains: string[];
@@ -80,7 +79,7 @@ export async function getSamlConfig(): Promise<SamlConfig> {
     idpIssuer: issuer?.trim() || "",
     idpCert: cert || "",
     autoProvision: autoProv !== "0",
-    defaultRole: ROLES.includes(role as Role) ? (role as Role) : "viewer",
+    defaultRole: provisionRole(role),
     allowedDomains: (domains || "")
       .split(",")
       .map((d) => d.trim().toLowerCase().replace(/^@/, ""))
@@ -106,7 +105,8 @@ export async function updateSamlConfig(patch: {
   if (patch.idpCert !== undefined) jobs.push(setSetting(KEYS.idpCert, patch.idpCert.trim()));
   if (patch.autoProvision !== undefined)
     jobs.push(setSetting(KEYS.autoProvision, patch.autoProvision ? "1" : "0"));
-  if (patch.defaultRole !== undefined && ROLES.includes(patch.defaultRole))
+  // Never "admin" (SSO review F8): the route refuses it; here it is simply not written.
+  if (patch.defaultRole !== undefined && isProvisionRole(patch.defaultRole))
     jobs.push(setSetting(KEYS.defaultRole, patch.defaultRole));
   if (patch.allowedDomains !== undefined)
     jobs.push(setSetting(KEYS.allowedDomains, patch.allowedDomains));

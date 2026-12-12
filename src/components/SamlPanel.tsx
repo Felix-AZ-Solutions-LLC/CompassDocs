@@ -196,7 +196,6 @@ export function SamlPanel({ initial }: { initial: SamlState }) {
                   <option value="viewer">Viewer</option>
                   <option value="editor">Editor</option>
                   <option value="approver">Approver</option>
-                  <option value="admin">Admin</option>
                 </Select>
               </Field>
               <div className="sm:col-span-2">

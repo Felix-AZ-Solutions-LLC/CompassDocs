@@ -354,3 +354,46 @@ describe("F9: external-id lookups are scoped by provider", () => {
     assert.deepEqual(await db.matchUsersByIdentity([{ externalId: "no-such-id", email: saml.email }]), [saml.id], "the email match is as before");
   });
 });
+
+describe("F8: the default role of auto-provisioned accounts is never admin", () => {
+  test("a saved admin reads as approver, for OIDC and for SAML", async () => {
+    assert.deepEqual([...vendor.PROVISION_ROLES], ["viewer", "editor", "approver"]);
+    assert.deepEqual(["admin", "approver", "editor", "viewer", "owner", "", null].map((v) => vendor.provisionRole(v)), ["approver", "approver", "editor", "viewer", "viewer", "viewer", "viewer"]);
+    await db.setSetting("sso_default_role", "admin");
+    await db.setSetting("saml_default_role", "admin");
+    try {
+      assert.equal((await ssoConfig.getSsoConfig()).defaultRole, "approver", "everyone the identity provider let in became an administrator");
+      assert.equal((await samlConfig.getSamlConfig()).defaultRole, "approver");
+      await ssoConfig.updateSsoConfig({ defaultRole: "admin" });
+      await samlConfig.updateSamlConfig({ defaultRole: "admin" });
+      await ssoConfig.updateSsoConfig({ defaultRole: "editor" });
+      assert.equal((await ssoConfig.getSsoConfig()).defaultRole, "editor");
+      await ssoConfig.updateSsoConfig({ defaultRole: "admin" });
+      assert.equal(await db.getSetting("sso_default_role"), "editor", "admin is never written");
+    } finally {
+      for (const k of ["sso_default_role", "saml_default_role"]) await q("DELETE FROM settings WHERE key = $1", [k]);
+    }
+  });
+
+  test("the settings routes refuse to save admin and say why", async () => {
+    const admin = await user("f8-admin", { role: "admin" });
+    const tok = await session(admin.id);
+    try {
+      const sso = await ssoRoute.PATCH(as(tok, `${ORIGIN}/api/admin/sso`, "PATCH", { default_role: "admin", auto_provision: false }));
+      assert.equal(sso.status, 400);
+      const said = await sso.json();
+      assert.equal(said.code, "default_role_admin");
+      assert.match(said.error, /Settings, Users/);
+      assert.equal(await db.getSetting("sso_auto_provision"), undefined, "nothing of the request was saved");
+      const saml = await samlRoute.PATCH(as(tok, `${ORIGIN}/api/admin/saml`, "PATCH", { default_role: "admin" }));
+      assert.equal(saml.status, 400);
+      assert.equal((await saml.json()).code, "default_role_admin");
+      const ok = await ssoRoute.PATCH(as(tok, `${ORIGIN}/api/admin/sso`, "PATCH", { default_role: "approver" }));
+      assert.equal(ok.status, 200);
+      assert.equal((await ok.json()).state.default_role, "approver");
+      assert.equal((await samlRoute.PATCH(as(tok, `${ORIGIN}/api/admin/saml`, "PATCH", { default_role: "editor" }))).status, 200);
+    } finally {
+      for (const k of ["sso_default_role", "saml_default_role", "sso_auto_provision"]) await q("DELETE FROM settings WHERE key = $1", [k]);
+    }
+  });
+});

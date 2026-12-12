@@ -7,11 +7,10 @@ import { breakGlassIds, endPasswordSessionsIfSsoOnlyBegan, usableBreakGlass } fr
 import { BREAK_GLASS_MAX, SIGN_IN_SECURITY_KEYS } from "@/lib/sign-in-security-shared";
 import { featureEnabled, featureEnforced, eePresent } from "@/lib/ee";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
+import { isProvisionRole, PROVISION_ROLE_ERROR } from "@/lib/sso-vendor";
 import type { Role } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
-const ROLES: Role[] = ["viewer", "editor", "approver", "admin"];
 
 // The client secret is write-only: GET only reports whether one is stored.
 async function view() {
@@ -108,6 +107,11 @@ export async function PATCH(req: Request) {
     );
   }
 
+  // SSO review F8: the role new accounts get at their first sign-in is never admin.
+  if (body?.default_role === "admin") {
+    return NextResponse.json({ error: PROVISION_ROLE_ERROR, code: "default_role_admin" }, { status: 400 });
+  }
+
   let breakGlass: { from: number[]; to: number[] } | null = null;
   if (body?.break_glass_user_ids !== undefined) {
     if (!Array.isArray(body.break_glass_user_ids) || body.break_glass_user_ids.length > BREAK_GLASS_MAX) {
@@ -152,7 +156,7 @@ export async function PATCH(req: Request) {
     ...(body?.auto_provision !== undefined
       ? { autoProvision: Boolean(body.auto_provision) }
       : {}),
-    ...(ROLES.includes(body?.default_role) ? { defaultRole: body.default_role as Role } : {}),
+    ...(isProvisionRole(body?.default_role) ? { defaultRole: body.default_role as Role } : {}),
     ...(body?.allowed_domains !== undefined
       ? { allowedDomains: String(body.allowed_domains) }
       : {}),

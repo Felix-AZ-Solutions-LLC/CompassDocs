@@ -14,10 +14,10 @@ import type { Role } from "@/lib/types";
 import { originForDomain } from "@/lib/workspace-origin";
 import { signInSetup } from "@/lib/sign-in-routing";
 import { endPasswordSessionsIfSsoOnlyBegan } from "@/lib/sign-in-security";
+import { isProvisionRole, PROVISION_ROLE_ERROR } from "@/lib/sso-vendor";
 
 export const dynamic = "force-dynamic";
 
-const ROLES: Role[] = ["viewer", "editor", "approver", "admin"];
 
 // The IdP certificate is public-key material, so unlike the OIDC client
 // secret it is returned to the (admin-only) client for display/editing.
@@ -66,6 +66,11 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
+  // SSO review F8: the role new accounts get at their first sign-in is never admin.
+  if (body?.default_role === "admin") {
+    return NextResponse.json({ error: PROVISION_ROLE_ERROR, code: "default_role_admin" }, { status: 400 });
+  }
+
   // Sign-in review F7: SSO only saved on with no usable provider is not in effect; a save here that
   // makes SAML usable brings it into effect, and the password sessions already open end with it.
   const wasSsoOnly = (await signInSetup()).ssoOnly;
@@ -97,7 +102,7 @@ export async function PATCH(req: Request) {
     ...(body?.idp_issuer !== undefined ? { idpIssuer: String(body.idp_issuer) } : {}),
     ...(body?.idp_cert !== undefined ? { idpCert: String(body.idp_cert) } : {}),
     ...(body?.auto_provision !== undefined ? { autoProvision: Boolean(body.auto_provision) } : {}),
-    ...(ROLES.includes(body?.default_role) ? { defaultRole: body.default_role as Role } : {}),
+    ...(isProvisionRole(body?.default_role) ? { defaultRole: body.default_role as Role } : {}),
     ...(body?.allowed_domains !== undefined ? { allowedDomains: String(body.allowed_domains) } : {}),
     ...(body?.button_label !== undefined ? { buttonLabel: String(body.button_label) } : {}),
   });
