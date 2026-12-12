@@ -14258,15 +14258,17 @@ export async function getTrainingDeck(id: number): Promise<TrainingDeck | undefi
 }
 
 /** Published docs eligible to become decks (not already one). */
-export async function trainingCandidateDocs(): Promise<
-  { id: number; title: string; space_name: string }[]
-> {
+export async function trainingCandidateDocs(
+  /** The spaces the manager can read: a deck is made only from a document they can see (tokens review F1). */
+  scope: SpaceScope
+): Promise<{ id: number; title: string; space_name: string }[]> {
   return q(
     `SELECT d.id, d.title, s.name AS space_name
      FROM documents d JOIN spaces s ON s.id = d.space_id
      WHERE d.status = 'published' AND d.deleted_at IS NULL AND d.branch_of IS NULL
-       AND NOT EXISTS (SELECT 1 FROM training_decks t WHERE t.document_id = d.id)
-     ORDER BY d.updated_at DESC`
+       AND NOT EXISTS (SELECT 1 FROM training_decks t WHERE t.document_id = d.id)${Array.isArray(scope) ? " AND d.space_id = ANY($1)" : ""}
+     ORDER BY d.updated_at DESC`,
+    Array.isArray(scope) ? [scope] : []
   );
 }
 

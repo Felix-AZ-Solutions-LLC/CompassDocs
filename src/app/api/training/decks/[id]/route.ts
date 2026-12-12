@@ -22,6 +22,7 @@ import {
 import { notifyTrainingAssigned, remindAssignmentsNow } from "@/lib/training";
 import { deckQuestionStats } from "@/lib/training-audit";
 import { audit, actorFrom } from "@/lib/audit";
+import { scopeAllows, spaceScopeFor } from "@/lib/access";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -47,8 +48,8 @@ async function gated(idRaw: string) {
 // Per-deck status (JSON, or CSV with ?format=csv).
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { denied, deck } = await gated(id);
-  if (denied || !deck) return denied!;
+  const { denied, deck, user } = await gated(id);
+  if (denied || !deck || !user) return denied!;
   const rows = await trainingDeckStatus(deck.id);
 
   const url = new URL(req.url);
@@ -74,12 +75,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     });
   }
   const doc = await getDocument(deck.document_id);
+  // The question texts are the document's own words: only for a manager who
+  // can read its space (tokens review F1). Who is assigned and how far they
+  // are stays the Training section's to see.
+  const readable = !!doc && scopeAllows(await spaceScopeFor(user), doc.space_id);
   return NextResponse.json({
     deck,
     rows,
     dropoff: await trainingDropoff(deck.id),
     // Per-question quiz analytics: how often each question is answered right.
-    question_stats: doc ? await deckQuestionStats(deck.id, doc.content) : [],
+    question_stats: doc && readable ? await deckQuestionStats(deck.id, doc.content) : [],
   });
 }
 

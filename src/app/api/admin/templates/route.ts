@@ -41,7 +41,14 @@ export async function POST(req: Request) {
 
   if (body?.from_doc_id) {
     const doc = await getDocument(Number(body.from_doc_id));
-    if (!doc) return NextResponse.json({ error: "Source document not found." }, { status: 404 });
+    // The template takes the document's whole text, so the source must be one
+    // this person can read (its space, and a draft only with the draft right
+    // there): template.manage can be held without reading every space
+    // (tokens review F1, the same gap as a training deck's source).
+    const { spaceScopeFor, scopeAllows, canSeeDrafts } = await import("@/lib/access");
+    const readable =
+      !!doc && scopeAllows(await spaceScopeFor(user), doc.space_id) && (doc.status !== "draft" || (await canSeeDrafts(user, doc.space_id)));
+    if (!doc || !readable) return NextResponse.json({ error: "Source document not found." }, { status: 404 });
     input = {
       name: input.name || doc.title,
       description: input.description || `Based on "${doc.title}".`,

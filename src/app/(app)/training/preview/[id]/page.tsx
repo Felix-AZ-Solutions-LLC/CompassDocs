@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { canAccessSection } from "@/lib/section-access";
+import { scopeAllows, spaceScopeFor } from "@/lib/access";
 import { featureEnabled } from "@/lib/ee";
 import { getTrainingDeck, getDocument } from "@/lib/db";
 import { parseDeck, publicQuiz, defaultComplianceText } from "@/lib/training";
@@ -22,6 +23,10 @@ export default async function TrainingPreviewPage({ params }: { params: Promise<
   if (!deck) notFound();
   const doc = await getDocument(deck.document_id);
   if (!doc) notFound();
+  // Tokens review F1: the preview is the document's text, so it is for
+  // managers who can read the document's space. (An assignment is its own
+  // grant: the player at /training/take shows a deck to its assignee.)
+  if (!scopeAllows(await spaceScopeFor(user), doc.space_id)) notFound();
 
   const { slides, quizzes, complianceText } = parseDeck(doc.content);
   return (
