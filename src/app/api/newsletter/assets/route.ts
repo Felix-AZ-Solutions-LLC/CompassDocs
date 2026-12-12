@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { canUseNewsletter } from "@/lib/newsletter-access";
 import { saveUpload, safeExt } from "@/lib/uploads";
+import { recordNewsletterAsset } from "@/lib/db";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -50,5 +51,7 @@ export async function POST(req: Request) {
 
   const buf = Buffer.from(await file.arrayBuffer());
   const stored = await saveUpload(buf, ext);
+  // The public route serves only names recorded here (tokens review F5).
+  await recordNewsletterAsset(stored, user.id);
   return NextResponse.json({ url: `/api/newsletter/assets/${stored}` }, { status: 201 });
 }

@@ -343,6 +343,7 @@ async function initialize(): Promise<void> {
     await migratePolicyAssignments(client);
     await migrateMailRoutes(client);
     await recordRunningVersion(client);
+    await migrateNewsletterAssets(client);
     await seedIfEmpty(client);
     await migrateBreakGlassSeed(client);
     await migrateTempPasswordExpiry(client);
@@ -1823,6 +1824,18 @@ const SCHEMA_SQL = `
     fetched_at timestamptz NOT NULL DEFAULT now()
   );
 
+  -- Images uploaded for a newsletter (tokens review F5): the only names
+  -- /api/newsletter/assets/[name] serves, which it does without a sign-in
+  -- (a recipient's mail client fetches them). Before, that route served any
+  -- image in the upload store to whoever knew its name. Images that were in
+  -- use before this table existed are recorded once by
+  -- migrateNewsletterAssets.
+  CREATE TABLE IF NOT EXISTS newsletter_assets (
+    stored_name text PRIMARY KEY,
+    created_by integer REFERENCES users(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+
   -- Files attached to a newsletter and sent WITH the email (real MIME
   -- attachments), not just linked. Stored like document attachments.
   CREATE TABLE IF NOT EXISTS newsletter_files (
@@ -3252,6 +3265,43 @@ export async function migrateMailRoutes(client: import("pg").PoolClient) {
   await client.query("UPDATE hd_mailboxes b SET m365_send = l.send_via FROM hd_m365_links l WHERE l.mailbox_id = b.id AND b.m365_send IS DISTINCT FROM l.send_via");
   await client.query("UPDATE mail_outbox SET transport = CASE WHEN provider_op <> '' THEN 'acs' ELSE 'm365' END WHERE transport = ''");
   await client.query("INSERT INTO settings (key, value) VALUES ('migrated_mail_routes','1') ON CONFLICT (key) DO NOTHING");
+}
+
+/**
+ * Record the newsletter images that were in use before newsletter_assets
+ * existed: every stored image name that a newsletter, a setting (the
+ * newsletter's header image), an announcement or a document refers to by its
+ * /api/newsletter/assets/ address, unless the name is a document
+ * attachment's. Exported for its test; the boot runs it once
+ * (migrateNewsletterAssets).
+ */
+export async function backfillNewsletterAssets(client: import("pg").PoolClient | import("pg").Pool): Promise<number> {
+  const ref = "/api/newsletter/assets/([a-f0-9]{32}\\.(?:png|jpg|gif|webp))";
+  let added = 0;
+  for (const [table, column] of [
+    ["newsletters", "body"],
+    ["settings", "value"],
+    ["announcements", "body"],
+    ["documents", "content"],
+  ]) {
+    const r = await client.query(
+      `INSERT INTO newsletter_assets (stored_name)
+       SELECT DISTINCT m[1] FROM ${table} t, regexp_matches(t.${column}, $1, 'g') AS m
+        WHERE t.${column} LIKE '%/api/newsletter/assets/%'
+          AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.stored_name = m[1])
+       ON CONFLICT (stored_name) DO NOTHING`,
+      [ref]
+    );
+    added += r.rowCount ?? 0;
+  }
+  return added;
+}
+
+async function migrateNewsletterAssets(client: import("pg").PoolClient) {
+  const done = await client.query("SELECT 1 FROM settings WHERE key = 'migrated_newsletter_assets'");
+  if (done.rowCount) return;
+  await backfillNewsletterAssets(client);
+  await client.query("INSERT INTO settings (key, value) VALUES ('migrated_newsletter_assets','1') ON CONFLICT (key) DO NOTHING");
 }
 
 async function migrateVisibilityTiers(client: import("pg").PoolClient) {
@@ -16926,6 +16976,16 @@ export interface SiteIcon {
   fetched_at: string;
 }
 
+/** Record an image uploaded for a newsletter (the names /api/newsletter/assets/[name] serves). */
+export async function recordNewsletterAsset(storedName: string, userId: number | null): Promise<void> {
+  await q("INSERT INTO newsletter_assets (stored_name, created_by) VALUES ($1, $2) ON CONFLICT (stored_name) DO NOTHING", [storedName, userId]);
+}
+
+/** Whether the stored name was uploaded as a newsletter image. */
+export async function isNewsletterAsset(storedName: string): Promise<boolean> {
+  return (await q("SELECT 1 FROM newsletter_assets WHERE stored_name = $1", [storedName])).length > 0;
+}
+
 export async function getSiteIcon(host: string): Promise<SiteIcon | undefined> {
   return (await q<SiteIcon>("SELECT * FROM site_icons WHERE host = $1", [host]))[0];
 }
@@ -17554,6 +17614,16 @@ export async function resolveSuggestion(
     params
   );
   return res.length > 0;
+}
+
+/** The space of the document a suggestion is about; null for one without a document (or that is not there). */
+export async function suggestionSpaceId(id: number): Promise<number | null> {
+  if (!Number.isInteger(id)) return null;
+  const rows = await q<{ space_id: number | null }>(
+    `SELECT d.space_id FROM suggestions sg LEFT JOIN documents d ON d.id = sg.document_id WHERE sg.id = $1`,
+    [id]
+  );
+  return rows[0]?.space_id ?? null;
 }
 
 export async function countOpenSuggestions(): Promise<number> {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDocument } from "@/lib/db";
 import { apiGuard } from "@/lib/api-auth";
-import { canEditSpace, scopeAllows, spaceScopeFor } from "@/lib/access";
+import { canEditSpace, scopeAllows, spaceScopeFor, userHolds } from "@/lib/access";
 import {
   shareLinksEnabled,
   getActiveShare,
@@ -36,6 +36,12 @@ async function guard(id: string, permission: PermissionKey) {
     return {
       gate: NextResponse.json({ error: "You don't have edit access to this space." }, { status: 403 }),
     };
+  }
+  // Tokens review F4: the share permissions are per space. The guard at the
+  // top admits a holder in any space (the document was not loaded yet); the
+  // permission is asked again here for this document's space.
+  if (!(await userHolds(user, permission, { spaceId: doc.space_id, legacyMin: "editor" }))) {
+    return { gate: NextResponse.json({ error: "You don't have permission for that." }, { status: 403 }) };
   }
   return { user, doc };
 }

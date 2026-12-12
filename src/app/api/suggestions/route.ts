@@ -3,6 +3,7 @@ import { createSuggestion, getDocument } from "@/lib/db";
 import { mailOrigin } from "@/lib/workspace-origin";
 import { apiGuard } from "@/lib/api-auth";
 import { notifyWebhooks } from "@/lib/webhooks";
+import { canSeeDrafts, scopeAllows, spaceScopeFor, userHolds } from "@/lib/access";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,20 @@ export async function POST(req: Request) {
   let documentId: number | null = null;
   if (body?.document_id != null) {
     const doc = await getDocument(Number(body.document_id));
-    if (!doc) return NextResponse.json({ error: "Document not found." }, { status: 404 });
+    // Tokens review F3: a suggestion is attached only to a document its
+    // writer can read, by the check document feedback uses (the space, a
+    // draft only with the draft right there, never a working copy). Before,
+    // any id was taken: the answer told whether the document existed, the
+    // suggestion landed in that space's review queue, and the webhook went
+    // out with the document's title. F4: suggestion.create is a per-space
+    // permission, so it is asked for this document's space.
+    const visible =
+      !!doc &&
+      scopeAllows(await spaceScopeFor(user), doc.space_id) &&
+      (doc.status !== "draft" || (await canSeeDrafts(user, doc.space_id))) &&
+      !doc.branch_of &&
+      (await userHolds(user, "suggestion.create", { spaceId: doc.space_id, legacyMin: "viewer" }));
+    if (!doc || !visible) return NextResponse.json({ error: "Document not found." }, { status: 404 });
     documentId = doc.id;
   }
 

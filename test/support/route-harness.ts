@@ -77,12 +77,13 @@ export async function withRequest<T>(req: Request, fn: () => Promise<T>): Promis
 
 /** Call a route handler with the request in scope; the body read as text and, when it is JSON, parsed. */
 export async function call(
-  handler: (req: any, ctx: any) => Promise<Response> | Response,
+  handler: (req: any, ctx: any) => Promise<Response | undefined> | Response,
   req: Request,
   params: Record<string, string> = {}
 ): Promise<Answer> {
   return withRequest(req, async () => {
     const res = await handler(req, { params: Promise.resolve(params) });
+    if (!res) throw new Error("the handler answered nothing");
     const text = await res.text();
     let body: any = null;
     try {
