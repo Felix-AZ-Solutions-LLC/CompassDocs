@@ -1,5 +1,5 @@
 import "server-only";
-import { getUserByUsername } from "./db";
+import { accountChecksLocked, beginAccountCheck, clearAccountChecks, getUserByUsername } from "./db";
 import { verifyPassword } from "./password";
 import { pairRetryAfter, recordPairFailure, recordLoginSuccess } from "./login-guard";
 
@@ -16,7 +16,9 @@ import { pairRetryAfter, recordPairFailure, recordLoginSuccess } from "./login-g
 // password branch sits behind the login throttle (lib/login-guard): the
 // username+IP pair the sign-in form counts, and only that pair, never the
 // per-address spray counter (a session has a fixed username, and an office
-// signing a policy must not lock its own sign-in). A signed-in session must
+// signing a policy must not lock its own sign-in), and behind the account's
+// own counter (lib/db beginAccountCheck), which does not depend on the
+// address at all. A signed-in session must
 // not become an unthrottled oracle for the account's password; a correct
 // password clears the pair as a sign-in does; and a failure says whether
 // it engaged the lock, so the caller can audit that moment as the sign-in
@@ -40,7 +42,7 @@ export type AttestationResult =
       code: "name" | "password" | "locked";
       /** A sentence fit for the reader; names the account's own name, never the input. */
       error: string;
-      /** True when this failure locked the username+IP pair (the caller audits auth.lockout). */
+      /** True when this failure locked the username+IP pair or the account's own counter (the caller audits auth.lockout). */
       lock_engaged: boolean;
     };
 
@@ -97,17 +99,33 @@ export async function verifyAttestation(
     // 1.20.27: the check is asynchronous now (lib/password), so the attempt
     // is counted before it and given back when it passes: a burst still
     // cannot all pass the throttle.
-    const lockEngaged = recordPairFailure(user.username, ip);
+    const pairLockEngaged = recordPairFailure(user.username, ip);
+    // Sign-in review F1: counted on the account too, in the database,
+    // whatever the address (lib/db beginAccountCheck): five wrong tries
+    // refuse the check for 15 minutes wherever the next one comes from.
+    const check = await beginAccountCheck(record.id);
+    if (check.wait > 0) {
+      const minutes = Math.ceil(check.wait / 60);
+      return {
+        ok: false,
+        status: 429,
+        code: "locked",
+        error: `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+        lock_engaged: false,
+      };
+    }
     if (!(await verifyPassword(password, record.password_hash, record.password_salt))) {
       return {
         ok: false,
         status: 409,
         code: "password",
         error: "Password check failed. Re-enter your account password to sign.",
-        lock_engaged: lockEngaged,
+        // One "engaged" per burst: the account's own, or the pair's alone.
+        lock_engaged: check.lockEngaged || (pairLockEngaged && !(await accountChecksLocked(record.id))),
       };
     }
     recordLoginSuccess(user.username, ip);
+    await clearAccountChecks(record.id);
     return { ok: true, identity_proof: "password" };
   }
 

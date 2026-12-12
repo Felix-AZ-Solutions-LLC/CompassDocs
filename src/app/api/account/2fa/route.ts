@@ -18,6 +18,8 @@ import {
   enableTotp,
   disableTotp,
   consumeRecoveryCode,
+  beginAccountCheck,
+  clearAccountChecks,
 } from "@/lib/db";
 import {
   generateTotpSecret,
@@ -121,6 +123,17 @@ export async function POST(req: Request) {
       );
     }
     recordPairFailure(user.username, ip);
+    // Sign-in review F1: and per account, in the database, whatever the address (lib/db
+    // beginAccountCheck). The address is the client's to choose when port 3000 is reached
+    // without a proxy, so the pair alone let a stolen session guess the code without limit.
+    const check = await beginAccountCheck(user.id);
+    if (check.wait > 0) {
+      const minutes = Math.ceil(check.wait / 60);
+      return NextResponse.json(
+        { error: `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.` },
+        { status: 429, headers: { "Retry-After": String(check.wait) } }
+      );
+    }
     const code = String(body?.code ?? "").trim();
     // Sign-in review F3: a wrong code here counts toward the account's cap
     // on wrong two-step codes like one at sign-in (lib/two-step-lock), so
@@ -137,12 +150,24 @@ export async function POST(req: Request) {
     }
     if (!ok) {
       const locked = await twoStepCodeWrong(user, attempt, { ip: ipFrom(req), via: "turn_off" });
+      if (check.lockEngaged) {
+        await audit({
+          actor: actorFrom(user),
+          action: "auth.lockout",
+          targetType: "user",
+          targetId: user.id,
+          targetLabel: user.username,
+          details: { minutes: 15, via: "two_step_off", scope: "account" },
+          ip: ipFrom(req),
+        });
+      }
       return NextResponse.json(
         locked ? { error: TWO_STEP_LOCKED_ERROR, code: "two_step_locked" } : { error: "Enter a valid code to turn 2FA off." },
         { status: 400 }
       );
     }
     recordLoginSuccess(user.username, ip);
+    await clearAccountChecks(user.id);
     await disableTotp(user.id);
     await audit({ actor: actorFrom(user), action: "auth.2fa_disabled", ip: ipFrom(req) });
     return NextResponse.json({ ok: true });

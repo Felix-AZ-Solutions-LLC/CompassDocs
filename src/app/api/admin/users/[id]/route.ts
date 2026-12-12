@@ -11,6 +11,7 @@ import {
   countUserAttestations,
   setUserEmailByAdmin,
   revokeUserBearerCredentials,
+  clearAccountChecks,
 } from "@/lib/db";
 import { clearIdentifierThrottle } from "@/lib/login-guard";
 import { countGlobalUserAdmins } from "@/lib/authz";
@@ -59,6 +60,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     clearIdentifierThrottle(target.id);
     clearIdentifierThrottle(target.username);
     if (target.email) clearIdentifierThrottle(target.email);
+    // And the account's own count of wrong re-checks (sign-in review F1, lib/db beginAccountCheck).
+    await clearAccountChecks(target.id);
     await audit({
       actor: actorFrom(admin),
       action: "user.reset_password",
@@ -75,6 +78,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // AND recovery codes. Clears the secret so they can sign in and re-enroll.
   if (body?.reset2fa === true) {
     await disableTotp(target.id);
+    await clearAccountChecks(target.id);
     await audit({
       actor: actorFrom(admin),
       action: "user.reset_2fa",

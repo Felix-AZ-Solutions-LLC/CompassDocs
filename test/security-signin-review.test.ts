@@ -83,6 +83,8 @@ let loginRoute: typeof import("../src/app/api/auth/login/route");
 let usersRoute: typeof import("../src/app/api/admin/users/[id]/route");
 let twoFaRoute: typeof import("../src/app/api/account/2fa/route");
 let outbox: typeof import("../src/lib/mail-outbox");
+let changePasswordRoute: typeof import("../src/app/api/auth/change-password/route");
+let attestation: typeof import("../src/lib/attestation");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const SHARED = process.env.DATABASE_URL;
@@ -119,6 +121,8 @@ before(async () => {
   usersRoute = require("../src/app/api/admin/users/[id]/route");
   twoFaRoute = require("../src/app/api/account/2fa/route");
   outbox = require("../src/lib/mail-outbox");
+  changePasswordRoute = require("../src/app/api/auth/change-password/route");
+  attestation = require("../src/lib/attestation");
   // Mail is "set up" against a port nothing listens on and never drained: a notice is a queued row, nothing is sent.
   outbox.setOutboxForTests({ autoDrain: false });
   /* eslint-enable @typescript-eslint/no-require-imports */
@@ -443,6 +447,83 @@ describe("F2: an address the account signs in from", () => {
     const rows = await audits("auth.lockout", "ip = $1", [home]);
     assert.equal(rows.length, 1);
     assert.deepEqual(rows[0].details, { scope: "account", address: "known" });
+  });
+});
+
+describe("F1: the checks a session makes of its own account are counted per account, in the database", () => {
+  const counters = async (id: number) =>
+    (await q<{ n: number; locked: boolean }>("SELECT reauth_failed AS n, coalesce(reauth_locked_until > now(), false) AS locked FROM users WHERE id = $1", [id]))[0];
+  const change = (tok: string, current: string, ip: string) =>
+    changePasswordRoute.POST(as(tok, `${ORIGIN}/api/auth/change-password`, body("POST", { currentPassword: current, newPassword: "Brand-new-pass-12" }, ip)));
+  /** Every request names another address, as a client can when port 3000 is reached without a proxy. */
+  let n = 0;
+  const forged = () => `198.18.${100 + (++n >> 8)}.${n & 255}`;
+
+  test("the current password of a password change: five wrong tries from five addresses, and the sixth is refused wherever it comes from", async () => {
+    const u = await user("f1-change");
+    const stolen = await session(u.id);
+    const other = await session(u.id);
+    for (let i = 0; i < 5; i++) assert.equal((await change(stolen, "Not-the-password-1", forged())).status, 400, `try ${i + 1}`);
+    const sixth = await change(stolen, "Not-the-password-1", forged());
+    assert.equal(sixth.status, 429, "it used to get five more tries per address, for ever");
+    assert.ok(Number(sixth.headers.get("retry-after")) > 800);
+    assert.equal((await change(other, PW, forged())).status, 429, "the right password waits too, from any session");
+    assert.deepEqual(await counters(u.id), { n: 5, locked: true }, "kept in the database: a restart or another replica sees it");
+    const lock = await audits("auth.lockout", "target_id = $1", [u.id]);
+    assert.equal(lock.length, 1);
+    assert.equal(lock[0].details?.scope, "account");
+
+    // Nothing else is touched: both sessions are still signed in, and the owner can sign in.
+    for (const t of [stolen, other]) {
+      currentToken = t;
+      assert.equal((await auth.currentSession())?.user.id, u.id);
+    }
+    assert.equal((await post(u.username, PW, forged())).status, 200, "sign-in never reads this counter");
+
+    // The way back: it ends by itself after 15 minutes.
+    await q("UPDATE users SET reauth_locked_until = now() - interval '1 second', reauth_window_at = now() - interval '16 minutes' WHERE id = $1", [u.id]);
+    assert.equal((await change(other, PW, forged())).status, 200);
+    assert.deepEqual(await counters(u.id), { n: 0, locked: false }, "and a right answer clears the count");
+  });
+
+  test("the typed signature", async () => {
+    const u = await user("f1-sign");
+    const sign = (pw: string) => attestation.verifyAttestation(u, { signed_name: u.name, password: pw }, { ip: forged() });
+    for (let i = 0; i < 5; i++) {
+      const r = await sign("Not-the-password-1");
+      assert.ok(!r.ok && r.status === 409);
+      assert.equal(!r.ok && r.lock_engaged, i === 4, "the fifth says the lock engaged");
+    }
+    const sixth = await sign(PW);
+    assert.ok(!sixth.ok && sixth.status === 429 && sixth.code === "locked", "refused from a sixth address, right password or not");
+    assert.equal((await counters(u.id)).locked, true);
+  });
+
+  test("the code that turns two-step sign-in off", async () => {
+    const u = await withTotp("f1-off");
+    const tok = await session(u.id, "password_totp");
+    const off = (code: string) => twoFaRoute.POST(as(tok, `${ORIGIN}/api/account/2fa`, body("POST", { action: "disable", code }, forged())));
+    const wrong = totp.totpCode(u.secret) === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) assert.equal((await off(wrong)).status, 400);
+    assert.equal((await off(wrong)).status, 429);
+    assert.equal((await off(totp.totpCode(u.secret))).status, 429, "the right code waits as well");
+    assert.equal((await q<{ e: number }>("SELECT totp_enabled AS e FROM users WHERE id = $1", [u.id]))[0].e, 1, "two-step is still on");
+    assert.equal((await audits("auth.lockout", "target_id = $1", [u.id]))[0]?.details?.via, "two_step_off");
+  });
+
+  test("a burst sent at once gets five checks between them, and an administrator's reset clears the count", async () => {
+    const admin = await user("f1-admin", { role: "admin" });
+    const u = await user("f1-burst");
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => attestation.verifyAttestation(u, { signed_name: u.name, password: "Not-the-password-1" }, { ip: forged() }))
+    );
+    assert.equal(results.filter((r) => !r.ok && r.status === 409).length, 5, "five were checked");
+    assert.equal(results.filter((r) => !r.ok && r.status === 429).length, 7);
+    const r = await usersRoute.PATCH(as(await session(admin.id), `${ORIGIN}/api/admin/users/${u.id}`, body("PATCH", { resetPassword: "A-new-temporary-pass-1" })), {
+      params: Promise.resolve({ id: String(u.id) }),
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await counters(u.id), { n: 0, locked: false });
   });
 });
 

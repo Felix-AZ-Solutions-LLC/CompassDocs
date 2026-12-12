@@ -668,6 +668,14 @@ const SCHEMA_SQL = `
   -- TOTP_WRONG_CODE_LIMIT the account's authenticator codes are refused until
   -- a recovery code is used or an administrator resets two-step sign-in.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_failed_codes integer NOT NULL DEFAULT 0;
+  -- Wrong tries at the checks a signed-in session can make of its own
+  -- account (the current password of a password change, the typed
+  -- signature, the code that turns two-step off), whatever the address
+  -- (sign-in review F1): the tries in the current window, when it began,
+  -- and until when the checks are refused.
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS reauth_failed integer NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS reauth_window_at timestamptz;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS reauth_locked_until timestamptz;
   -- Personal incoming-webhook URL (Slack/Teams); notifications POST there too.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_webhook_url text NOT NULL DEFAULT '';
 
@@ -17136,6 +17144,75 @@ export async function enableTotp(userId: number, recoveryHashes: string[]): Prom
 export async function disableTotp(userId: number): Promise<void> {
   await q(
     "UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_recovery = '[]'::jsonb, totp_failed_codes = 0 WHERE id = $1",
+    [userId]
+  );
+}
+
+// --- The account's own re-checks (sign-in review F1) ----------------------------
+//
+// Three checks let a signed-in session test a secret of its own account:
+// the current password of a password change, the password of a typed
+// signature, and the code that turns two-step sign-in off. They were
+// throttled per username AND address only (lib/login-guard's pair), and
+// the address comes from a header a client can set when port 3000 is
+// reachable without a proxy: a stolen session could then guess without
+// limit. These counters are the account's, whatever the address, and live
+// in the database, so they hold across restarts and replicas.
+//
+// REAUTH_LIMIT wrong tries within REAUTH_MINUTES refuse all three checks
+// for REAUTH_MINUTES. Nothing else is touched: the account's sessions stay
+// signed in and sign-in itself never reads this. The way back: it ends by
+// itself, a right answer before the limit clears the count, and an
+// administrator's password reset or two-step reset clears it at once.
+
+export const REAUTH_LIMIT = 5;
+export const REAUTH_MINUTES = 15;
+
+/**
+ * Count a try before it is checked, in one conditional write (a burst sent
+ * at once cannot all pass). `wait` > 0: refused, for that many seconds, and
+ * not counted. `lockEngaged`: this try was the last one allowed; the caller
+ * audits that once if the try fails. A try that passes goes to
+ * clearAccountChecks.
+ */
+export async function beginAccountCheck(userId: number): Promise<{ wait: number; lockEngaged: boolean }> {
+  const fresh = `(reauth_window_at IS NULL OR reauth_window_at < now() - make_interval(mins => ${REAUTH_MINUTES}))`;
+  const next = `(CASE WHEN ${fresh} THEN 1 ELSE reauth_failed + 1 END)`;
+  const rows = await q<{ n: number }>(
+    `UPDATE users SET
+            reauth_failed = ${next},
+            reauth_window_at = CASE WHEN ${fresh} THEN now() ELSE reauth_window_at END,
+            reauth_locked_until = CASE WHEN ${next} >= ${REAUTH_LIMIT} THEN now() + make_interval(mins => ${REAUTH_MINUTES}) ELSE NULL END
+      WHERE id = $1 AND (reauth_locked_until IS NULL OR reauth_locked_until <= now())
+      RETURNING reauth_failed AS n`,
+    [userId]
+  );
+  if (rows[0]) return { wait: 0, lockEngaged: rows[0].n >= REAUTH_LIMIT };
+  const left = await q<{ s: number | null }>(
+    "SELECT ceil(extract(epoch FROM reauth_locked_until - now()))::int AS s FROM users WHERE id = $1",
+    [userId]
+  );
+  // No such account: nothing to check either, so nothing is refused here.
+  if (!left[0]) return { wait: 0, lockEngaged: false };
+  return { wait: Math.max(1, left[0].s ?? 1), lockEngaged: false };
+}
+
+/**
+ * Are the account's re-checks refused right now? The callers also count the
+ * username and address pair (lib/login-guard), whose lock can engage on the
+ * same wrong tries: in a burst sent at once, one request may be the pair's
+ * fifth and another the account's fifth. The pair's request asks this after
+ * its check, and leaves the one auth.lockout entry to the account's.
+ */
+export async function accountChecksLocked(userId: number): Promise<boolean> {
+  const r = await q<{ locked: boolean }>("SELECT coalesce(reauth_locked_until > now(), false) AS locked FROM users WHERE id = $1", [userId]);
+  return r[0]?.locked === true;
+}
+
+/** The check passed, or an administrator reset the account's password or two-step sign-in: the count starts again. */
+export async function clearAccountChecks(userId: number): Promise<void> {
+  await q(
+    "UPDATE users SET reauth_failed = 0, reauth_window_at = NULL, reauth_locked_until = NULL WHERE id = $1 AND (reauth_failed > 0 OR reauth_locked_until IS NOT NULL)",
     [userId]
   );
 }
