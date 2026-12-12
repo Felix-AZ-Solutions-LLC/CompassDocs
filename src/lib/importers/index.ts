@@ -1,4 +1,5 @@
-import JSZip from "jszip";
+import type JSZip from "jszip";
+import { MIGRATION_ZIP_LIMITS, loadZipCapped } from "../zip-limits";
 import {
   createSpace,
   createDocument,
@@ -59,7 +60,7 @@ export function detectSource(zip: JSZip): ImportSource | null {
 }
 
 export async function parseExport(buffer: Buffer, override?: ImportSource): Promise<ParsedExport> {
-  const zip = await JSZip.loadAsync(buffer);
+  const zip = await loadZipCapped(buffer, MIGRATION_ZIP_LIMITS);
   const source = override || detectSource(zip);
   if (!source) {
     throw new Error(
@@ -116,7 +117,7 @@ export async function migrate(
   override?: ImportSource
 ): Promise<MigrateResult> {
   const parsed = await parseExport(buffer, override);
-  const zip = await JSZip.loadAsync(buffer);
+  const zip = await loadZipCapped(buffer, MIGRATION_ZIP_LIMITS);
   const warnings = [...parsed.warnings];
 
   // Resolve the target space.
