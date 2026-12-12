@@ -82,6 +82,7 @@ const EE_REAL = path.join(__dirname, "..", "src", "lib", "ee");
 // The modules under test load after the stubs.
 /* eslint-disable @typescript-eslint/no-require-imports */
 const inbound = require("../src/lib/helpdesk/inbound") as typeof import("../src/lib/helpdesk/inbound");
+const bounceLib = require("../src/lib/helpdesk/bounce") as typeof import("../src/lib/helpdesk/bounce");
 const parse = require("../src/lib/helpdesk/inbound-parse") as typeof import("../src/lib/helpdesk/inbound-parse");
 const email = require("../src/lib/helpdesk/email") as typeof import("../src/lib/helpdesk/email");
 const notifyMod = require("../src/lib/helpdesk/notify") as typeof import("../src/lib/helpdesk/notify");
@@ -603,6 +604,42 @@ describe("workspace email, and automatic mail that is no bounce", () => {
     assert.deepEqual([b.body.outcome, b.why?.code], ["ignored_auto", "auto"], "relayed is a success report");
     assert.equal((await row(sent.id)).bounce_kind, "");
     assert.deepEqual({ tickets: await ticketCount(), messages: await messageCount(t.id) }, before);
+  });
+
+  test("a person's reply that carries a delivery-status attachment is their reply, not a bounce (security review, input F10)", async () => {
+    // Cara answers the desk's reply and attaches the bounce she got from somewhere else. The attached report
+    // names the desk's email by its Message-ID and no recipient, and that email went to one person: read as a
+    // bounce, it matched (bounce-record's "the only recipient there is") and her reply was dropped.
+    const t = await ticketWithReply("Forwarded report");
+    const sent = await outboxEmail({ to: [CARA], subject: `Re: ${t.subject}`, reply: t });
+    const before = { tickets: await ticketCount(), messages: await messageCount(t.id) };
+    deliveries.length = 0;
+    const attached = bounce({ about: sent.messageId, rcpt: [] }).files;
+    const reply: InboundEmail = {
+      ...bounce({ about: sent.messageId }),
+      from: { email: CARA, name: "Cara Customer" },
+      subject: `Re: ${t.subject}`,
+      text: "This is what came back when I forwarded it to my colleague. See attached.",
+      inReplyTo: sent.messageId.slice(1, -1),
+      references: [sent.messageId.slice(1, -1)],
+      headers: { "content-type": 'multipart/mixed; boundary="y"' },
+      files: attached,
+    };
+    assert.equal(bounceLib.bounceSignal(reply), null, "the message itself is no report");
+    assert.equal(bounceLib.parseBounce(reply), null);
+    // (The workspace trusts addresses here, so her reply threads onto her ticket by its In-Reply-To.)
+    const r = await inbound.processInboundEmail(reply, { outsideSenders: true, trustUnverified: true, origin: "https://docs.example.test", ip: "203.0.113.61" });
+    assert.deepEqual(r.body, { ok: true, outcome: "appended", ticket: t.number }, "it is a reply on her ticket, not a recorded bounce");
+    const hers = (await pool().query("SELECT count(*)::int AS n FROM hd_messages WHERE ticket_id = $1 AND kind = 'public' AND author_email = $2 AND body LIKE '%what came back%'", [t.id, CARA])).rows[0].n;
+    assert.equal(hers, 1, "her reply is on the ticket");
+    assert.ok((await messageCount(t.id)) > before.messages);
+    assert.equal(await ticketCount(), before.tickets);
+    assert.deepEqual([(await row(sent.id)).bounce_kind, (await row(sent.id)).bounce_rcpt], ["", []], "nothing was recorded on the desk's email");
+    assert.deepEqual(bounced(), [], "and no agent was told a reply bounced");
+    // The same attachment from the mail system itself is the bounce it is.
+    const real = await take({ ...bounce({ about: sent.messageId, rcpt: [] }), headers: {} });
+    assert.equal(real.body.outcome, "bounce_recorded");
+    assert.equal((await row(sent.id)).bounce_kind, "failed");
   });
 
   test("the desk's own mail coming back is still a loop, before anything is read as a bounce", async () => {
