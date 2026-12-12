@@ -53,7 +53,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // password could have minted. The new password is temporary: it must be
     // changed at first sign-in, within 72 hours (db TEMP_PASSWORD_HOURS).
     const revoked = await revokeUserBearerCredentials(target.id);
-    // The owner can sign in at once, whatever an attacker did to the name's sign-in budget (lib/login-guard).
+    // The owner can sign in at once, whatever an attacker did to the account's sign-in budget
+    // (lib/login-guard). The budget's key has been the account's id since 1.20.27, so it is
+    // cleared by id; the names clear what was counted before the account existed under them.
+    clearIdentifierThrottle(target.id);
     clearIdentifierThrottle(target.username);
     if (target.email) clearIdentifierThrottle(target.email);
     await audit({
