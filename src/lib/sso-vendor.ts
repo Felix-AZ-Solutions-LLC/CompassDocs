@@ -39,3 +39,28 @@ export function isProvisionRole(v: unknown): v is ProvisionRole {
 /** What the settings routes answer when asked to save "admin" as the default role. */
 export const PROVISION_ROLE_ERROR =
   "New single sign-on accounts can't be made administrators automatically. Choose viewer, editor or approver, and make someone an administrator under Settings, Users.";
+
+// --- The OIDC authority (SSO review F5, after 1.26.0) ----------------------------
+
+/**
+ * Why a custom authority cannot be saved, or null. It is where the client
+ * secret and every sign-in are sent, so it must be a well-formed https URL
+ * with no credentials in it, and (as OpenID Connect requires of an issuer)
+ * no query or fragment. Empty is fine: the vendor's own authority is used.
+ */
+export function authorityProblem(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  let url: URL;
+  try {
+    url = new URL(v);
+  } catch {
+    return "The authority must be a full address, such as https://login.example.com/tenant.";
+  }
+  if (url.protocol !== "https:") return "The authority must start with https://.";
+  if (url.username || url.password) return "The authority can't contain a username or password.";
+  if (url.search || url.hash || v.includes("?") || v.includes("#")) return "The authority can't contain a query (?) or a fragment (#).";
+  if (!url.hostname || /\s/.test(v) || v.length > 500) return "The authority must be a full address, such as https://login.example.com/tenant.";
+  return null;
+}
+

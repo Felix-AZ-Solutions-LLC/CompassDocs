@@ -7,7 +7,7 @@ import { breakGlassIds, endPasswordSessionsIfSsoOnlyBegan, usableBreakGlass } fr
 import { BREAK_GLASS_MAX, SIGN_IN_SECURITY_KEYS } from "@/lib/sign-in-security-shared";
 import { featureEnabled, featureEnforced, eePresent } from "@/lib/ee";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
-import { isProvisionRole, PROVISION_ROLE_ERROR } from "@/lib/sso-vendor";
+import { authorityProblem, isProvisionRole, PROVISION_ROLE_ERROR } from "@/lib/sso-vendor";
 import type { Role } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -110,6 +110,13 @@ export async function PATCH(req: Request) {
   // SSO review F8: the role new accounts get at their first sign-in is never admin.
   if (body?.default_role === "admin") {
     return NextResponse.json({ error: PROVISION_ROLE_ERROR, code: "default_role_admin" }, { status: 400 });
+  }
+  // SSO review F5: a custom authority is where the client secret and every sign-in go. A new or
+  // changed one must be a well-formed https URL with no credentials; one saved earlier is not
+  // re-judged, so every other change (turning SSO only off above all) still saves.
+  if (body?.authority !== undefined && String(body.authority).trim() !== (await getSsoConfig()).authority) {
+    const problem = authorityProblem(String(body.authority));
+    if (problem) return NextResponse.json({ error: problem, code: "authority_invalid" }, { status: 400 });
   }
 
   let breakGlass: { from: number[]; to: number[] } | null = null;

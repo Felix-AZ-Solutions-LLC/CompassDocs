@@ -397,3 +397,43 @@ describe("F8: the default role of auto-provisioned accounts is never admin", () 
     }
   });
 });
+
+describe("F5 (core half): the OIDC authority the settings route saves", () => {
+  test("https, well formed, no credentials; a value saved earlier is not re-judged", async () => {
+    const admin = await user("f5-admin", { role: "admin" });
+    const tok = await session(admin.id);
+    const save = (b: unknown) => ssoRoute.PATCH(as(tok, `${ORIGIN}/api/admin/sso`, "PATCH", b));
+    try {
+      for (const bad of [
+        "http://idp.example.test/realm",
+        "http://127.0.0.1:8080",
+        "https://user:secret@idp.example.test",
+        "https://idp.example.test/realm?x=1",
+        "https://idp.example.test/realm#frag",
+        "idp.example.test",
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "https://",
+      ]) {
+        const r = await save({ authority: bad });
+        assert.equal(r.status, 400, bad);
+        assert.equal((await r.json()).code, "authority_invalid", bad);
+      }
+      assert.equal(await db.getSetting("sso_authority"), undefined, "none of them was saved (every one was, before)");
+      assert.equal((await save({ authority: " https://idp.example.test/realm/ " })).status, 200);
+      assert.equal(await db.getSetting("sso_authority"), "https://idp.example.test/realm/");
+      assert.equal((await save({ authority: "" })).status, 200, "empty clears it: the vendor's own authority");
+      assert.equal(vendor.authorityProblem("https://accounts.google.com"), null);
+      assert.equal(vendor.authorityProblem("https://login.microsoftonline.com/contoso.example/v2.0"), null);
+
+      // An install that saved an http authority before the upgrade: the page sends the whole form
+      // back, and the save must still go through (it may be turning SSO only off).
+      await db.setSetting("sso_authority", "http://old-idp.internal/realm");
+      assert.equal((await save({ authority: "http://old-idp.internal/realm", auto_provision: false })).status, 200);
+      assert.equal(await db.getSetting("sso_auto_provision"), "0");
+      assert.equal((await save({ authority: "http://another-idp.internal/realm" })).status, 400, "but it cannot be changed to another http one");
+    } finally {
+      for (const k of ["sso_authority", "sso_auto_provision"]) await q("DELETE FROM settings WHERE key = $1", [k]);
+    }
+  });
+});
