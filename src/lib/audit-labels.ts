@@ -672,6 +672,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "scim.user_update": "SCIM updated user",
   "scim.user_disable": "SCIM deactivated user",
   "scim.user_enable": "SCIM reactivated user",
+  "scim.refused": "Refused a SCIM change to a protected account",
   "scim.token_generated": "Generated SCIM token",
   "scim.enabled": "Enabled SCIM provisioning",
   "scim.disabled": "Disabled SCIM provisioning",

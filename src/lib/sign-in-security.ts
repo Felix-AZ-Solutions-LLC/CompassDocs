@@ -98,8 +98,24 @@ export async function twoStepRequiredFor(user: { id: number; role: Role }): Prom
  * The permissions that make someone an administrator for "Require two-step
  * sign-in": whoever can change accounts, roles or the workspace's sign-in
  * settings. The Administrator role holds all of them.
+ *
+ * SSO review F8 (after 1.26.0): SAML and SCIM were missing. Whoever can
+ * change the SAML trust decides who the identity provider is, and whoever
+ * can manage provisioning or make its token holds a credential that
+ * creates and changes accounts: all three are admin-grade, like
+ * "identity.sso_manage".
  */
-const ADMIN_KEYS: PermissionKey[] = ["user.update_role", "user.reset_password", "workspace.settings_manage", "identity.sso_manage", "role.manage", "role.assign"];
+const ADMIN_KEYS: PermissionKey[] = [
+  "user.update_role",
+  "user.reset_password",
+  "workspace.settings_manage",
+  "identity.sso_manage",
+  "identity.saml_manage",
+  "identity.scim_manage",
+  "identity.scim_token_mint",
+  "role.manage",
+  "role.assign",
+];
 
 /** Is `user` an administrator in the two-step rule's sense? */
 export async function isSecurityAdmin(user: { id: number; role: Role }): Promise<boolean> {

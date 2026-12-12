@@ -5905,7 +5905,35 @@ export async function scimCreateUser(input: {
   return (await getUserById(r[0].id))!;
 }
 
-/** Partial profile update from a SCIM push; only provided fields change. */
+/**
+ * Thrown by scimUpdateUser, before anything is written (SSO review F1): the
+ * account is one provisioning never changes whoever asks (an administrator
+ * by role, a local account, a service account), or the externalId is
+ * another account's under the same provider. The route answers 403 or 409.
+ */
+export class ScimUpdateRefused extends Error {
+  constructor(
+    public readonly reason: "protected_account" | "external_id_in_use",
+    message: string
+  ) {
+    super(message);
+    this.name = "ScimUpdateRefused";
+  }
+}
+
+/**
+ * Partial profile update from a SCIM push; only provided fields change.
+ *
+ * SSO review F1: this is the last line behind the route's own checks
+ * (lib/scim scimTargetRefusal, which also knows custom roles and the
+ * break-glass list). It never writes to an administrator, a local account
+ * or a service account, and never gives an account an externalId that
+ * another account of the same provider holds: (provider, external_id) is
+ * what single sign-on signs in by, so a second holder would sign in as the
+ * first. The check and the write run under one advisory lock per
+ * (provider, externalId), so two pushes at once cannot both take the same
+ * id.
+ */
 export async function scimUpdateUser(
   id: number,
   fields: {
@@ -5918,21 +5946,49 @@ export async function scimUpdateUser(
 ): Promise<User | undefined> {
   const existing = await getUserById(id);
   if (!existing) return undefined;
-  // An email the directory sends is the directory's, not the owner's (1.16.0).
-  await q(
-    `UPDATE users SET username = $1, name = $2, email = $3, status = $4, external_id = $5,
-            email_self_set = CASE WHEN $7 THEN 0 ELSE email_self_set END
-      WHERE id = $6`,
-    [
-      fields.username ?? existing.username,
-      fields.name ?? existing.name,
-      fields.email ?? existing.email,
-      fields.status ?? existing.status,
-      fields.externalId ?? existing.external_id,
-      id,
-      fields.email !== undefined,
-    ]
-  );
+  if (existing.role === "admin" || (existing.status as string) === "service" || !existing.auth_provider || existing.auth_provider === "local") {
+    throw new ScimUpdateRefused("protected_account", "SCIM provisioning does not change this account.");
+  }
+  const externalId = fields.externalId ?? existing.external_id;
+  const client = await pool().connect();
+  let changed = 0;
+  try {
+    await client.query("BEGIN");
+    // One writer at a time per (provider, externalId): the check below and the write are then one step.
+    if (externalId) {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`scim-external-id:${existing.auth_provider}:${externalId.toLowerCase()}`]);
+    }
+    // An email the directory sends is the directory's, not the owner's (1.16.0).
+    const res = await client.query(
+      `UPDATE users SET username = $1, name = $2, email = $3, status = $4, external_id = $5,
+              email_self_set = CASE WHEN $7 THEN 0 ELSE email_self_set END
+        WHERE id = $6
+          AND ($5::text IS NULL OR $5 = '' OR NOT EXISTS (
+                SELECT 1 FROM users o
+                 WHERE o.id <> $6 AND o.auth_provider = users.auth_provider AND lower(o.external_id) = lower($5)))`,
+      [
+        fields.username ?? existing.username,
+        fields.name ?? existing.name,
+        fields.email ?? existing.email,
+        fields.status ?? existing.status,
+        externalId,
+        id,
+        fields.email !== undefined,
+      ]
+    );
+    changed = res.rowCount ?? 0;
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+  if (!changed) {
+    // The row is there (read above), so the externalId is another account's.
+    if (await getUserById(id)) throw new ScimUpdateRefused("external_id_in_use", "That externalId belongs to another account.");
+    return undefined;
+  }
   // A status flip closes or re-opens the person's policy rows (D1).
   if (fields.status !== undefined && fields.status !== existing.status) {
     await reconcilePoliciesForUser(id).catch((e) => console.error("[ack] could not reconcile the account's policies:", e));

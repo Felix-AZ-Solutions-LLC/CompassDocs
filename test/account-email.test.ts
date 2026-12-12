@@ -220,7 +220,9 @@ describe("an email an administrator or the directory sets", () => {
   });
 
   test("SCIM sending an email clears the mark; an update without one keeps it", async () => {
-    const id = await newUser("scim", { email: `scim@${D}`, selfSet: 1 });
+    // A provisioned account: since the SSO review of December 2026 (F1) the store refuses a SCIM
+    // update of a local account, which provisioning never created.
+    const id = await newUser("scim", { email: `scim@${D}`, selfSet: 1, provider: "oidc", externalId: `scim-${STAMP}` });
     await db.scimUpdateUser(id, { name: "Email scim renamed" });
     assert.equal((await row(id)).email_self_set, 1);
     await db.scimUpdateUser(id, { email: `scim@${D}` });
@@ -290,7 +292,9 @@ describe("matching an SSO identity or a group member by email", () => {
   test("group sync skips a self-set email, matches a unique trusted one, and still matches by external id", async () => {
     const trusted = await newUser("trusted", { email: `trusted@${D}` });
     await newUser("claimer", { email: `TRUSTED@${D}`, selfSet: 1 });
-    const claimed = await newUser("claimed", { email: `claimed@${D}`, selfSet: 1, externalId: `ext-${STAMP}` });
+    // The external id is the directory's (provider "oidc"): since the SSO review of December 2026 (F9)
+    // the id match is scoped to the provider, so an id held under another one is not the member's.
+    const claimed = await newUser("claimed", { email: `claimed@${D}`, selfSet: 1, provider: "oidc", externalId: `ext-${STAMP}` });
     await newUser("twin1", { email: `twin@${D}` });
     await newUser("twin2", { email: `twin@${D}` });
     const ids = await db.matchUsersByIdentity([
