@@ -622,6 +622,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "settings.sso": "Updated SSO settings",
   "settings.sign_in_security": "Updated sign-in security",
   "settings.break_glass_seeded": "Named the administrators break-glass at the upgrade",
+  "user.first_admin_password_renewed": "Renewed the first administrator's expired password from the server's settings",
   "settings.duo": "Updated Duo settings",
   "settings.saml": "Updated SAML settings",
   "settings.section_access": "Changed section access",

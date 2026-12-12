@@ -167,6 +167,62 @@ const audits = (action: string, where = "true", params: unknown[] = []) =>
 const post = (u: string, p: string, ip: string, extra: Record<string, unknown> = {}) =>
   loginRoute.POST(as("", `${ORIGIN}/api/auth/login`, body("POST", { username: u, password: p, ...extra }, ip)));
 
+async function reboot(): Promise<void> {
+  (globalThis as { __compassInit?: unknown }).__compassInit = undefined;
+  await db.getSetting("__schema_bootstrap__");
+}
+
+// First in the file: it needs the database before any account exists.
+describe("F6: a first administrator made from the environment", () => {
+  const expiry = async (name: string) =>
+    (await q<{ hours: number | null; must: number }>(
+      "SELECT extract(epoch FROM temp_password_expires_at - now()) / 3600 AS hours, must_change_password AS must FROM users WHERE username = $1",
+      [name]
+    ))[0];
+
+  test("with a password the policy refuses: it must be changed within 72 hours, and a restart alone never renews it", async () => {
+    assert.equal((await q<{ n: number }>("SELECT count(*)::int AS n FROM users"))[0].n, 0, "no account yet");
+    process.env.COMPASSDOCS_ADMIN_USER = "sir-first";
+    process.env.COMPASSDOCS_ADMIN_PASSWORD = "short1";
+    try {
+      await reboot();
+      const made = await expiry("sir-first");
+      assert.equal(made.must, 1);
+      assert.ok(Number(made.hours) > 71 && Number(made.hours) <= 72, `expires in 72 hours (${made.hours})`);
+      const first = await auth.login("sir-first", "short1");
+      assert.ok(first && "token" in first, "it signs in within the 72 hours");
+
+      // Never changed, and the 72 hours pass.
+      await q("UPDATE users SET temp_password_expires_at = now() - interval '1 minute' WHERE username = 'sir-first'");
+      assert.deepEqual(await auth.login("sir-first", "short1"), { refused: "temp_expired" });
+      await reboot();
+      assert.deepEqual(await auth.login("sir-first", "short1"), { refused: "temp_expired" }, "a restart with the same password changes nothing");
+
+      // The way back: whoever runs the server sets a different password and restarts.
+      process.env.COMPASSDOCS_ADMIN_PASSWORD = "A-much-better-password-1";
+      await reboot();
+      const renewed = await expiry("sir-first");
+      assert.equal(renewed.must, 0, "a password the policy accepts is not temporary");
+      assert.equal(renewed.hours, null);
+      const ok = await auth.login("sir-first", "A-much-better-password-1");
+      assert.ok(ok && "token" in ok, "the new password signs in");
+      assert.equal((await audits("user.first_admin_password_renewed")).length, 1, "on the audit log");
+
+      // Once another account exists, an administrator resets passwords; the environment no longer does.
+      await user("f6-second", { role: "admin" });
+      await q("UPDATE users SET must_change_password = 1, temp_password_expires_at = now() - interval '1 minute' WHERE username = 'sir-first'");
+      process.env.COMPASSDOCS_ADMIN_PASSWORD = "Yet-another-password-22";
+      await reboot();
+      assert.deepEqual(await auth.login("sir-first", "Yet-another-password-22"), null, "not taken");
+      assert.equal((await audits("user.first_admin_password_renewed")).length, 1);
+    } finally {
+      delete process.env.COMPASSDOCS_ADMIN_USER;
+      delete process.env.COMPASSDOCS_ADMIN_PASSWORD;
+      await q("UPDATE users SET must_change_password = 0, temp_password_expires_at = NULL WHERE username = 'sir-first'");
+    }
+  });
+});
+
 describe("F5: an administrator's password reset", () => {
   test("clears the account's sign-in budget, which is kept under the account's id", async () => {
     const admin = await user("f5-admin", { role: "admin" });

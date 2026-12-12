@@ -3602,7 +3602,10 @@ async function bootstrapAuth(client: import("pg").PoolClient) {
     "INSERT INTO settings (key, value) VALUES ('approval_mode', 'strict') ON CONFLICT (key) DO NOTHING"
   );
   const { rows } = await client.query("SELECT COUNT(*)::int AS n FROM users");
-  if (rows[0].n > 0) return;
+  if (rows[0].n > 0) {
+    await renewExpiredFirstAdmin(client);
+    return;
+  }
 
   // Auto-create the admin only when credentials are provided via the
   // environment (headless / automated provisioning). Otherwise leave the
@@ -3620,13 +3623,72 @@ async function bootstrapAuth(client: import("pg").PoolClient) {
   // sign-in, and the log says why.
   const { passwordProblem } = await import("./password-policy");
   const problem = passwordProblem(password);
+  //
+  // Sign-in review F6: such a password is a temporary one like any other,
+  // so it stops working after 72 hours (TEMP_PASSWORD_HOURS) instead of
+  // staying valid until someone happens to sign in. The way back is
+  // renewExpiredFirstAdmin below.
   if (problem) {
-    console.warn(`[setup] COMPASSDOCS_ADMIN_PASSWORD: ${problem} The admin account "${username}" was created and must set a new password at first sign-in.`);
+    console.warn(
+      `[setup] COMPASSDOCS_ADMIN_PASSWORD: ${problem} The admin account "${username}" was created and must set a new password at first sign-in, within ${TEMP_PASSWORD_HOURS} hours.`
+    );
   }
   await client.query(
-    `INSERT INTO users (username, email, name, password_hash, password_salt, role, must_change_password)
-     VALUES ($1,$2,$3,$4,$5,'admin',$6)`,
+    `INSERT INTO users (username, email, name, password_hash, password_salt, role, must_change_password, temp_password_expires_at)
+     VALUES ($1,$2,$3,$4,$5,'admin',$6, CASE WHEN $6::int = 1 THEN now() + make_interval(hours => ${TEMP_PASSWORD_HOURS}) END)`,
     [username, `${username}@compassdocs.local`, "Administrator", hash, salt, problem ? 1 : 0]
+  );
+}
+
+/**
+ * The way back for a first administrator whose temporary password ran out
+ * before it was changed (sign-in review F6): nobody else can reset it on an
+ * install that has no other account yet. Whoever runs the server sets a
+ * different COMPASSDOCS_ADMIN_PASSWORD and restarts: the account named by
+ * COMPASSDOCS_ADMIN_USER takes it, under the same rule as at creation (a
+ * password the policy refuses is temporary again). Only while that account
+ * is the install's only one, still owes its password change and its
+ * temporary password has expired (so nothing has been done on the install
+ * yet), and only for a password other than the expired one, so a restart
+ * alone never brings an expired password back. Otherwise the log says what
+ * to do, at every start.
+ */
+async function renewExpiredFirstAdmin(client: import("pg").PoolClient) {
+  const password = process.env.COMPASSDOCS_ADMIN_PASSWORD;
+  if (!password) return;
+  const username = process.env.COMPASSDOCS_ADMIN_USER || "admin";
+  const { rows } = await client.query<{ id: number; password_hash: string | null; password_salt: string | null }>(
+    `SELECT id, password_hash, password_salt FROM users
+      WHERE lower(username) = lower($1) AND role = 'admin' AND status = 'active' AND must_change_password = 1
+        AND temp_password_expires_at IS NOT NULL AND temp_password_expires_at < now()
+        AND (SELECT count(*) FROM users WHERE status <> 'service') = 1`,
+    [username]
+  );
+  const row = rows[0];
+  if (!row?.password_hash || !row.password_salt) return;
+  const { verifyPassword } = await import("./password");
+  if (await verifyPassword(password, row.password_hash, row.password_salt)) {
+    console.warn(
+      `[setup] The temporary password of the admin account "${username}" expired before it was changed. Set a different COMPASSDOCS_ADMIN_PASSWORD and restart to sign in.`
+    );
+    return;
+  }
+  const { passwordProblem } = await import("./password-policy");
+  const problem = passwordProblem(password);
+  const { hash, salt } = await hashPassword(password);
+  await client.query(
+    `UPDATE users SET password_hash = $1, password_salt = $2, must_change_password = $3,
+            temp_password_expires_at = CASE WHEN $3::int = 1 THEN now() + make_interval(hours => ${TEMP_PASSWORD_HOURS}) END
+      WHERE id = $4`,
+    [hash, salt, problem ? 1 : 0, row.id]
+  );
+  await client.query(
+    `INSERT INTO audit_log (actor_name, action, target_type, target_id, target_label, details)
+     VALUES ('system', 'user.first_admin_password_renewed', 'user', $1, $2, $3)`,
+    [row.id, username, JSON.stringify({ temporary: Boolean(problem) })]
+  );
+  console.warn(
+    `[setup] The temporary password of the admin account "${username}" had expired before it was changed: the account now has the new COMPASSDOCS_ADMIN_PASSWORD${problem ? `, to be changed at first sign-in within ${TEMP_PASSWORD_HOURS} hours (${problem})` : ""}.`
   );
 }
 
