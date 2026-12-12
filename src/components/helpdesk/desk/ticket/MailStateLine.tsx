@@ -14,17 +14,26 @@
 //   uncertain  Microsoft didn't answer: it may have gone       (CircleHelp, ink-warn)
 //   discarded  an administrator discarded it                   (Ban)
 //
+// Bounce handling: a copy that went out and came back (`state.bounce`,
+// lib/helpdesk/bounce-record) reads, in place of "Sent to …":
+//
+//   bounced    "Bounced: The address doesn't exist. (cara@…)"  (MailX, red)
+//   delayed    "Delayed: … the mail server is still trying."   (MailClock, ink-warn)
+//
+// The mail server's own line is a stranger's text: it is rendered as text,
+// folded in a closed <details> ("What the mail server said").
+//
 // Send again: on a failed or uncertain copy a secondary button (an uncertain
 // one asks first: it may arrive twice); on a sent one a quiet icon button
 // that always asks first (it arrives twice). Agents only; never printed.
 
 import { useState } from "react";
-import { Ban, CircleHelp, CirclePause, Clock, MailCheck, RotateCw, TriangleAlert } from "lucide-react";
+import { Ban, CircleHelp, CirclePause, Clock, MailCheck, MailClock, MailX, RotateCw, TriangleAlert } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { confirmDialog } from "@/components/Dialog";
 import { RelativeTime } from "@/components/RelativeTime";
 import { toast } from "@/components/Toasts";
-import type { MessageMailState } from "@/lib/mail-outbox-shared";
+import { bounceWords, type MessageMailState } from "@/lib/mail-outbox-shared";
 
 /** How the email went, in words: "by SMTP", "through Microsoft 365", "through Microsoft 365 as the help mailbox". */
 function via(s: MessageMailState): string {
@@ -42,13 +51,20 @@ export function MailStateLine({ ticketNumber, messageId, state }: { ticketNumber
   const to = all[0] || "the requester";
   const more = all.length > 1 ? ` and ${all.length - 1} more` : "";
   const how = via(state);
+  // It went out and came back, or is delayed (the state is still "sent").
+  const bounce = state.bounce ?? null;
+  const bounced = bounce?.kind === "failed";
+  const cameBackFor = bounce?.rcpt.join(", ") || to;
 
   async function sendAgain() {
-    if (state.state === "uncertain" || state.state === "sent") {
+    if (bounce || state.state === "uncertain" || state.state === "sent") {
       const ok = await confirmDialog({
         title: "Send the email again?",
-        body:
-          state.state === "sent"
+        body: bounced
+          ? `The email to ${cameBackFor} came back: ${bounce.reason} Sending it again goes to the same address, so it may come back again.`
+          : bounce
+            ? `The mail server is still trying to deliver the first copy to ${cameBackFor}. Sending it again may deliver a second copy.`
+            : state.state === "sent"
             ? `It was sent to ${to}${more}${how ? ` ${how}` : ""}. Sending it again delivers a second copy.`
             : `Microsoft didn't answer when it was sent, so ${to} may have it already. Sending again may deliver a second copy.`,
         confirmLabel: "Send again",
@@ -78,6 +94,52 @@ export function MailStateLine({ ticketNumber, messageId, state }: { ticketNumber
         Queued to send again to {to}
         {more}.
       </p>
+    );
+  }
+
+  if (bounce) {
+    const BounceIcon = bounced ? MailX : MailClock;
+    return (
+      <div className="mt-1.5 pl-9 print:hidden" data-testid="message-mail-state" data-state={bounced ? "bounced" : "delayed"}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="flex min-w-0 items-start gap-1.5 text-xs text-slate-500 [overflow-wrap:anywhere]" role={bounced ? "alert" : undefined}>
+            <BounceIcon className={`mt-px h-3.5 w-3.5 shrink-0 ${bounced ? "text-red-600" : "ink-warn"}`} aria-hidden />
+            <span className={bounced ? "text-red-600" : "ink-warn"}>
+              {bounceWords(bounce)}
+              {bounce.at ? (
+                <>
+                  {" · "}
+                  <RelativeTime value={bounce.at} />
+                </>
+              ) : null}
+            </span>
+          </p>
+          {state.can_resend && bounced && (
+            <Button variant="secondary" size="sm" icon={<RotateCw />} busy={busy} onClick={() => void sendAgain()}>
+              Send again
+            </Button>
+          )}
+          {state.can_resend && !bounced && (
+            <button
+              type="button"
+              className={iconButtonClass("quiet", "sm", "-my-1 shrink-0")}
+              disabled={busy}
+              onClick={() => void sendAgain()}
+              data-tt="Send again"
+              aria-label={`Send this reply's email to ${cameBackFor} again`}
+            >
+              <RotateCw aria-hidden />
+            </button>
+          )}
+        </div>
+        {bounce.detail && (
+          <details className="mt-1 text-xs text-slate-500" data-testid="message-mail-bounce-detail">
+            <summary className="cursor-pointer font-medium">What the mail server said</summary>
+            {/* A stranger's text: rendered as text, never as markup. */}
+            <p className="mt-0.5 [overflow-wrap:anywhere]">{bounce.detail}</p>
+          </details>
+        )}
+      </div>
     );
   }
 

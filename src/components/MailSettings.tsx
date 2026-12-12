@@ -309,7 +309,7 @@ function RepliesRow({ v, onSaved }: { v: MailView; onSaved: (v: MailView) => voi
             label="Bounces go to"
             saved={r.bounce}
             placeholder="bounces@acme.com"
-            help="Delivery failures and out-of-office answers to email sent by SMTP go here (the envelope sender). Empty: each email's help address, else the reply address above; never the SMTP From address."
+            help="Delivery failures and out-of-office answers to email sent by SMTP go here (the envelope sender). Empty: each email's help address, else the reply address above; never the SMTP From address. The desk marks an email Bounced only when the bounce comes back to a help address it reads, so with an address here that it doesn't read, bounces aren't shown on tickets or in the Outbox."
             body={(value) => ({ action: "bounce", bounce: value })}
             done={(value) => (value ? `Bounces now go to ${value}.` : "Bounce address removed.")}
             onSaved={onSaved}

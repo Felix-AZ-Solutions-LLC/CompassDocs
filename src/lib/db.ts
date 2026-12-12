@@ -1970,6 +1970,28 @@ const SCHEMA_SQL = `
   ALTER TABLE mail_outbox_control ADD COLUMN IF NOT EXISTS desk_retry_at timestamptz;
   ALTER TABLE mail_outbox_control ADD COLUMN IF NOT EXISTS desk_noticed_reason text NOT NULL DEFAULT '';
   ALTER TABLE mail_outbox_control ADD COLUMN IF NOT EXISTS desk_noticed_at timestamptz;
+  -- Bounce handling (lib/helpdesk/bounce, lib/helpdesk/bounce-record): an
+  -- email the recipient's server returned later. The row stays 'sent' (the
+  -- queue never reads these columns); what came back is kept beside it.
+  --   bounced_at     when the bounce was recorded (NULL = none came back).
+  --   bounce_kind    'failed' (returned) or 'delayed' (the server is still
+  --                  trying); a failure replaces a delay, never the reverse.
+  --   bounce_status  the enhanced status code ("5.1.1"), '' when none.
+  --   bounce_reason  one plain sentence for the agent.
+  --   bounce_detail  the mail server's own diagnostic, one line. A
+  --                  stranger's text: shown as text only.
+  --   bounce_rcpt    which of the row's recipients it came back for.
+  -- A bounce names the email by its Message-ID, so that is indexed the way
+  -- it is compared: without angle brackets, lower-cased. A ticket's delivery
+  -- line asks whether a bounced copy was sent again since (resent_from).
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS bounced_at timestamptz;
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS bounce_kind text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS bounce_status text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS bounce_reason text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS bounce_detail text NOT NULL DEFAULT '';
+  ALTER TABLE mail_outbox ADD COLUMN IF NOT EXISTS bounce_rcpt text[] NOT NULL DEFAULT '{}';
+  CREATE INDEX IF NOT EXISTS idx_mail_outbox_message_id ON mail_outbox (lower(btrim(message_id, '<> '))) WHERE message_id <> '';
+  CREATE INDEX IF NOT EXISTS idx_mail_outbox_resent ON mail_outbox (resent_from) WHERE resent_from IS NOT NULL;
 
   -- Document comments (0.38): a flat discussion under each document, with
   -- @mentions. Admin-deleted comments stay as rows (deleted_at set) so the

@@ -30,6 +30,8 @@ export const HD_NOTIFY_EVENTS = [
   "shared_with_me",
   // 1.20.6 (lib/helpdesk/desk-calendar-reminders): an event on a ticket is coming up, or its setup is late.
   "event_reminder",
+  // Bounce handling (lib/helpdesk/bounce-record): an email of a ticket of yours came back.
+  "reply_bounced",
 ] as const;
 export type HdNotifyEvent = (typeof HD_NOTIFY_EVENTS)[number];
 /** The same list under the name the workspace notification policy (lib/notify-policy) imports. */
@@ -149,6 +151,12 @@ export const HD_NOTIFY_EVENT_INFO: Record<HdNotifyEvent, HdNotifyEventInfo> = {
     hint: "An event on a ticket of yours or your team's is coming up, or has started before its setup was marked complete",
     email: true,
     defaults: { push: true, email: true, bell: true },
+  },
+  reply_bounced: {
+    label: "Email bounced",
+    hint: "A reply on a ticket of yours came back: the requester's mail server returned it",
+    email: false,
+    defaults: { push: true, email: false, bell: true },
   },
 };
 

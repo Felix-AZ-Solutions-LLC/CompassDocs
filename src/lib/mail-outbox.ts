@@ -116,6 +116,7 @@ import {
   tooManyRecipients,
   transientBackoffMs,
   type MailPriority,
+  type OutboxBounce,
   type OutboxList,
   type OutboxListQuery,
   type OutboxListRow,
@@ -893,6 +894,21 @@ export const HELD_SQL = {
            OR EXISTS (SELECT 1 FROM hd_mailboxes hb WHERE hb.id = ${o}.hd_mailbox_id AND hb.m365_hold <> '')))`,
   reason: (o: string) =>
     `COALESCE(NULLIF((SELECT desk_hold_reason FROM mail_outbox_control WHERE id = 1), ''), (SELECT NULLIF(hb.m365_hold, '') FROM hd_mailboxes hb WHERE hb.id = ${o}.hd_mailbox_id), ${o}.last_error)`,
+};
+
+/**
+ * Bounce handling (lib/helpdesk/bounce-record): SQL for a row that was sent
+ * and came back. The bounce counts while it is about the row's last send: a
+ * Retry queues the row again (queued_at moves), and what came back before
+ * is history. For lib/helpdesk/messages and the Sent list.
+ */
+export const BOUNCE_SQL = {
+  /** The row has a bounce that counts ("failed" or "delayed"). */
+  live: (o: string) => `(${o}.bounce_kind <> '' AND ${o}.bounced_at >= ${o}.queued_at AND ${o}.status IN ('sent', 'accepted', 'uncertain'))`,
+  /** The bounce as JSON (an OutboxBounce), NULL when none counts. */
+  json: (o: string) =>
+    `CASE WHEN ${BOUNCE_SQL.live(o)} THEN json_build_object('kind', ${o}.bounce_kind, 'rcpt', ${o}.bounce_rcpt, 'status', ${o}.bounce_status,
+                 'reason', ${o}.bounce_reason, 'detail', ${o}.bounce_detail, 'at', ${o}.bounced_at) END`,
 };
 
 /** The desk's hold, if any: the whole desk's, else the help addresses held one by one (with how many replies wait for it). */
@@ -1790,6 +1806,8 @@ export async function outboxList(query: OutboxListQuery = {}): Promise<OutboxLis
     where.push(`(o.recipients ILIKE ${like} OR o.subject ILIKE ${like} OR o.from_addr ILIKE ${like}${ticket ? ` OR t.number = ${arg(Number(ticket))}` : ""})`);
   }
   if (status === "sent") where.push("o.status = 'sent'");
+  // Sent, and it came back or is delayed (the row's chip says which).
+  else if (status === "bounced") where.push(BOUNCE_SQL.live("o"));
   else if (status === "problems") where.push("o.status IN ('failed', 'uncertain')");
   else if (status === "waiting") where.push("o.status IN ('queued', 'sending', 'accepted')");
   if (query.before && Number.isSafeInteger(query.before)) where.push(`o.id < ${arg(query.before)}`);
@@ -1799,7 +1817,7 @@ export async function outboxList(query: OutboxListQuery = {}): Promise<OutboxLis
       await pool().query<OutboxRawListRow>(
         `SELECT o.id, o.status, o.kind, o.subject, o.recipients, o.recipient_count, o.transport, o.route, o.from_addr, o.message_id, o.created_at, o.sent_at,
                 o.attempts, CASE WHEN ${HELD_SQL.held("o")} THEN ${HELD_SQL.reason("o")} ELSE o.last_error END AS last_error, o.note,
-                o.mime IS NOT NULL AS has_body, o.smtp_fallback, ${HELD_SQL.held("o")} AS held, t.number AS ticket_number
+                o.mime IS NOT NULL AS has_body, o.smtp_fallback, ${HELD_SQL.held("o")} AS held, t.number AS ticket_number, ${BOUNCE_SQL.json("o")} AS bounce
            FROM mail_outbox o LEFT JOIN hd_tickets t ON t.id = o.ticket_id
           WHERE ${where.join(" AND ")}
           ORDER BY o.id DESC LIMIT ${LIST_PAGE + 1}`,
@@ -1811,7 +1829,7 @@ export async function outboxList(query: OutboxListQuery = {}): Promise<OutboxLis
     if ((e as { code?: string }).code !== "42P01") throw e;
     rows = (
       await pool().query<OutboxRawListRow>(
-        `SELECT o.*, o.last_error, o.mime IS NOT NULL AS has_body, false AS held, NULL::int AS ticket_number FROM mail_outbox o WHERE ${where.join(" AND ").replace(/ OR t\.number = \$\d+/, "")} ORDER BY o.id DESC LIMIT ${LIST_PAGE + 1}`,
+        `SELECT o.*, o.last_error, o.mime IS NOT NULL AS has_body, false AS held, NULL::int AS ticket_number, ${BOUNCE_SQL.json("o")} AS bounce FROM mail_outbox o WHERE ${where.join(" AND ").replace(/ OR t\.number = \$\d+/, "")} ORDER BY o.id DESC LIMIT ${LIST_PAGE + 1}`,
         args
       )
     ).rows;
@@ -1839,6 +1857,7 @@ export async function outboxList(query: OutboxListQuery = {}): Promise<OutboxLis
         attempts: r.attempts,
         error: st === "sent" ? "" : r.last_error,
         note: r.note,
+        bounce: outboxBounce(r.bounce),
         can_retry: r.has_body && (st === "failed" || st === "uncertain"),
         can_resend: r.has_body && st === "sent",
         can_discard: st === "failed" || st === "uncertain" || st === "queued",
@@ -1869,6 +1888,23 @@ interface OutboxRawListRow {
   smtp_fallback: boolean;
   held: boolean;
   ticket_number: number | null;
+  bounce: unknown;
+}
+
+/** A row's bounce as the pages read it (BOUNCE_SQL.json), or null. Every field is checked: the text in it came from outside. */
+export function outboxBounce(raw: unknown): OutboxBounce | null {
+  const b = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
+  if (!b || (b.kind !== "failed" && b.kind !== "delayed")) return null;
+  const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+  const at = new Date(text(b.at, 60));
+  return {
+    kind: b.kind,
+    rcpt: Array.isArray(b.rcpt) ? b.rcpt.filter((a): a is string => typeof a === "string").slice(0, 50) : [],
+    status: text(b.status, 12),
+    reason: text(b.reason, 200),
+    detail: text(b.detail, 300),
+    at: Number.isNaN(at.getTime()) ? "" : at.toISOString(),
+  };
 }
 
 /** Discard a failed, uncertain or waiting message: never sent, its body wiped. Audited. */

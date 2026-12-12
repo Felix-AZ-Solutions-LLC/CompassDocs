@@ -1084,8 +1084,11 @@ const NOTIFIED_ID = /^[A-Za-z0-9_=+-]{16,1024}$/;
  * the inbound webhook's (INBOUND_LIMITS.perMinute); the per-sender one
  * mirrors the pipeline's, so a flood is turned away after one small read
  * instead of after its attachments. Per app instance, as the webhook's are.
+ * bounceMimeBytes: how much of a bounce's MIME is read for its report parts.
+ * Smaller than an invite's, since automatic mail is not held to the
+ * per-sender limit; a report's own parts are a few kilobytes.
  */
-export const M365_INTAKE_LIMITS = { perMinute: 300, perSender: 20, perSenderWindowMs: 10 * 60_000, concurrent: 3, mimeBytes: 4 * 1024 * 1024 } as const;
+export const M365_INTAKE_LIMITS = { perMinute: 300, perSender: 20, perSenderWindowMs: 10 * 60_000, concurrent: 3, mimeBytes: 4 * 1024 * 1024, bounceMimeBytes: 1024 * 1024 } as const;
 
 let running = 0;
 const waiting: (() => void)[] = [];
@@ -1386,6 +1389,35 @@ async function inviteFile(c: M365Config, mb: MbRow, id: string): Promise<Inbound
   return data ? { name: "invite.ics", type: "text/calendar", data } : null;
 }
 
+/**
+ * The parts of a bounce the pipeline reads (lib/helpdesk/bounce reportPartsFromMime):
+ * its delivery-status part and the original message's headers, taken from
+ * the message's MIME. Graph hands a message over as a body and attachments,
+ * and these parts are not sure to be either. A MIME over
+ * M365_INTAKE_LIMITS.bounceMimeBytes (a bounce can carry the whole original,
+ * attachments included), or one Microsoft refuses, yields nothing: the
+ * bounce is then read from its headers and body alone. Only "try later" is
+ * passed up.
+ */
+async function bounceFiles(c: M365Config, mb: MbRow, id: string): Promise<InboundFile[]> {
+  let mime: Buffer;
+  try {
+    mime = await graph<Buffer>(creds(c), {
+      path: `${who(mb)}/messages/${encodeURIComponent(id)}/$value`,
+      as: "bytes",
+      maxBytes: M365_INTAKE_LIMITS.bounceMimeBytes,
+      timeoutMs: 60_000,
+      prefer: [IMMUTABLE],
+      what: "read a bounce",
+    });
+  } catch (e) {
+    if (transient(e) && !(e instanceof M365Error && (e.status === 401 || e.status === 403))) throw e;
+    logEvent("info", "helpdesk.m365_bounce_unread", { mailbox: mb.address, error: e instanceof Error ? e.message : String(e) });
+    return [];
+  }
+  return (await import("../bounce")).reportPartsFromMime(mime);
+}
+
 async function finish(
   mb: MbRow,
   id: string,
@@ -1417,6 +1449,10 @@ const mdPlain = (v: string) => v.replace(/[^\p{L}\p{N} ._()-]/gu, "_").slice(0, 
  *   3. the body; no attachments for the desk's own mail coming back,
  *      auto-generated mail and a Message-ID already on a ticket;
  *   4. the invite of a meeting message, then the attachments.
+ * Mail that looks like a bounce (its headers, sender and subject) also has
+ * its MIME read once, for the report's own parts (bounceFiles), whether or
+ * not it is automatic mail: the pipeline records a bounce on the email it is
+ * about (outcome bounce_recorded) before it drops automatic mail.
  */
 async function intakeOne(c: M365Config, mb: MbRow, id: string, source: IntakeSource): Promise<IntakeResult> {
   if (source === "notification" ? !NOTIFIED_ID.test(id) : !listedId(id)) return "skipped";
@@ -1527,8 +1563,14 @@ async function intakeClaimed(c: M365Config, mb: MbRow, id: string, source: Intak
       }
       if (meta.hasAttachments || /\bcid:/i.test(bodyText.slice(0, 2_000_000))) files.push(...(await fetchFiles(c, mb, id, claim.deferrals >= 2 || claim.attempts >= 2, missing)));
     }
+    // Mail that looks like a bounce (automatic mail nearly always, so nothing else of it was read): the pipeline
+    // records it on the email it is about, and for that it needs the report's own parts (who it came back for, why,
+    // the original message's Message-ID). They are in the message's MIME, so that is read too. They are handed on
+    // apart from the attachments and never stored. Not for a message an admin chose to take in as it is.
+    const report = !loop && !overrides.includes("auto") && (await import("../bounce")).looksLikeBounce(first.email) ? await bounceFiles(c, mb, id) : [];
     const conv = graphMessageToInbound(msg, files, own);
     if (!conv) throw new Error("The message could not be read a second time.");
+    if (report.length) conv.email.reportParts = report;
     const origin = notifyBase(c.notify_origin) ?? undefined;
     const result = await inboundLib.processInboundEmail(conv.email, { origin, ip: null, ...(chosen ? { overrides } : {}) });
     // The pipeline's own "later" (its rate limit, a busy moment): not a failure of this message.
@@ -1545,7 +1587,8 @@ async function intakeClaimed(c: M365Config, mb: MbRow, id: string, source: Intak
     if (result.status !== 200) throw new Error(result.body.error || `The inbound pipeline answered ${result.status}.`);
     const outcome = result.body.outcome ?? "";
     const taken = TAKEN.has(outcome);
-    await finish(mb, id, outcome, { count: taken ? "taken_in" : "dropped", why: result.why, ticket: result.body.ticket });
+    // A recorded bounce is neither a ticket nor a drop: it is on the email it came back for, and counted as neither.
+    await finish(mb, id, outcome, { ...(outcome === "bounce_recorded" ? {} : { count: taken ? ("taken_in" as const) : ("dropped" as const) }), why: result.why, ticket: result.body.ticket });
     logEvent("info", "helpdesk.m365_intake", { mailbox: mb.address, outcome, sender_check: conv.verdict.kind, ticket: result.body.ticket ?? null });
     // (The pipeline answers with the ticket's number; the note goes on the ticket by its id.)
     const ticket = missing.length && result.body.ticket ? await hqOne<{ id: number }>("SELECT id FROM hd_tickets WHERE number = $1", [result.body.ticket]).catch(() => undefined) : undefined;
@@ -1557,7 +1600,7 @@ async function intakeClaimed(c: M365Config, mb: MbRow, id: string, source: Intak
         `${missing.length === 1 ? "1 attachment" : `${missing.length} attachments`} could not be fetched from Microsoft 365 in time and ${missing.length === 1 ? "was" : "were"} not added:\n\n${list}\n\nThe email is still in the mailbox with ${missing.length === 1 ? "it" : "them"}.`
       ).catch(() => {});
     }
-    // Dropped ones (a loop, a duplicate, an auto-reply, a refused sender) are filed too, so the Inbox does not fill up.
+    // Dropped ones (a loop, a duplicate, an auto-reply, a refused sender) and a recorded bounce are filed too, so the Inbox does not fill up.
     await fileMessage(c, mb, id).catch((e) => logEvent("warn", "helpdesk.m365_file_failed", { mailbox: mb.address, error: e instanceof Error ? e.message : String(e) }));
     return taken ? "taken" : "dropped";
   } catch (e) {

@@ -59,7 +59,9 @@ export type HdAgentEvent =
   | "reopened"
   | "followed_update"
   // 1.20.6 (lib/helpdesk/desk-calendar-reminders).
-  | "event_reminder";
+  | "event_reminder"
+  // Bounce handling (lib/helpdesk/bounce-record).
+  | "reply_bounced";
 
 export interface HdAgentPayload {
   ticketNumber: number;
@@ -910,6 +912,44 @@ export const notifyMerged = guarded("merged", async (ticketId: number, keepNumbe
     ctx
   );
 });
+
+// --- Bounces (lib/helpdesk/bounce-record) --------------------------------------
+
+/**
+ * An email of this ticket came back: the requester didn't get it. The
+ * ticket's assignee hears, and the agent who wrote the reply when that is
+ * someone else. The desk event reply_bounced: the bell and push, no email
+ * of its own. The caller sends this once per email and recipient.
+ */
+export const notifyReplyBounced = guarded(
+  "reply_bounced",
+  async (ticketId: number, b: { messageId: number | null; recipients: string[]; reason: string }, ctx: NotifyContext = {}) => {
+    const t = await loadTicket(ticketId);
+    if (!t) return;
+    const m = b.messageId ? await hqOne<{ author_id: number | null }>("SELECT author_id FROM hd_messages WHERE id = $1 AND ticket_id = $2", [b.messageId, ticketId]) : undefined;
+    const wanted = [t.assignee_id, m?.author_id ?? null].filter((id): id is number => typeof id === "number" && id !== t.requester_id);
+    if (!wanted.length) return;
+    const agents = await hq<{ id: number }>("SELECT id FROM users WHERE id = ANY($1::int[]) AND status = 'active' ORDER BY id", [[...new Set(wanted)]]);
+    const who = b.recipients.join(", ");
+    const origin = await helpdeskOrigin(ctx.origin);
+    for (const a of agents) {
+      await deliverToAgent(
+        a.id,
+        "reply_bounced",
+        {
+          ticketNumber: t.number,
+          title: `Email bounced on #${t.number}: ${t.subject}`,
+          body: `${who ? `${who} didn't get it. ` : "The recipient didn't get it. "}${b.reason}`,
+          urgent: t.priority === "urgent",
+          url: `${hdLinks.ticket(t.number)}${b.messageId ? `#message-${b.messageId}` : ""}`,
+          teamId: t.team_id,
+        },
+        // The mail system did it: nobody is left out as "the one who did it".
+        { origin, actorId: null }
+      );
+    }
+  }
+);
 
 // --- Major incidents (1.19.2, agent W1, lib/helpdesk/incidents) ---------------
 

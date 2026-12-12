@@ -33,11 +33,14 @@ export async function listMessages(ticketId: number, opts: { includeInternal?: b
   // copied). 1.25.0: every reply's email is in the outbox, whatever it goes through, so every agent reply has a
   // delivery line: sending (under two minutes), waiting, held (the desk's Microsoft 365 is on hold), sent, failed,
   // may not have gone out, or discarded.
-  const { HELD_SQL } = await import("../mail-outbox");
+  // Bounce handling: a copy that went out and came back carries `bounce` (the state stays "sent"). A copy that
+  // bounced ranks with the ones that didn't go out, unless it was sent again since (the newer copy speaks then); a
+  // delayed one ranks just above a plain sent one.
+  const { HELD_SQL, BOUNCE_SQL } = await import("../mail-outbox");
   const mail = opts.mailState
     ? `,
             CASE WHEN m.kind = 'public' THEN (
-              SELECT json_build_object(
+              SELECT (json_build_object(
                        'state', CASE WHEN ${HELD_SQL.held("o")} THEN 'held'
                                      WHEN o.status IN ('sending', 'accepted') THEN 'sending'
                                      WHEN o.status = 'queued' AND o.queued_at > now() - interval '2 minutes' THEN 'sending'
@@ -45,10 +48,19 @@ export async function listMessages(ticketId: number, opts: { includeInternal?: b
                        'to', o.recipients,
                        'reason', CASE WHEN o.status = 'sent' THEN '' WHEN ${HELD_SQL.held("o")} THEN ${HELD_SQL.reason("o")} ELSE o.last_error END,
                        'can_resend', o.mime IS NOT NULL AND o.status IN ('failed', 'uncertain', 'sent'),
-                       'transport', o.transport, 'route', o.route, 'sent_at', o.sent_at, 'note', o.note)
+                       'transport', o.transport, 'route', o.route, 'sent_at', o.sent_at, 'note', o.note)::jsonb
+                     -- "bounce" is there only when something came back.
+                     || CASE WHEN ${BOUNCE_SQL.live("o")} THEN jsonb_build_object('bounce', ${BOUNCE_SQL.json("o")}) ELSE '{}'::jsonb END)
                 FROM mail_outbox o
                WHERE o.ref_type = 'hd_message' AND o.ref_id = m.id
-               ORDER BY CASE o.status WHEN 'failed' THEN 0 WHEN 'uncertain' THEN 1 WHEN 'discarded' THEN 3 WHEN 'sent' THEN 4 ELSE 2 END, o.id DESC LIMIT 1) END AS mail_delivery`
+               ORDER BY CASE WHEN o.status = 'failed' THEN 0
+                             WHEN o.status = 'uncertain' THEN 1
+                             WHEN ${BOUNCE_SQL.live("o")} AND EXISTS (SELECT 1 FROM mail_outbox r WHERE r.resent_from = o.id) THEN 6
+                             WHEN ${BOUNCE_SQL.live("o")} AND o.bounce_kind = 'failed' THEN 2
+                             WHEN o.status = 'discarded' THEN 4
+                             WHEN ${BOUNCE_SQL.live("o")} THEN 5
+                             WHEN o.status = 'sent' THEN 6
+                             ELSE 3 END, o.id DESC LIMIT 1) END AS mail_delivery`
     : "";
   return hq<HdMessage>(
     `SELECT ${cols},

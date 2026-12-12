@@ -616,6 +616,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "settings.mail_bounce_address": "Changed where bounces of the workspace's email go",
   "settings.mail_bounce_refused": "The SMTP server refused the bounce address",
   "helpdesk.reply_mail_resent": "Sent a reply's email again",
+  // Bounce handling (lib/helpdesk/bounce-record): a sent email came back, or is delayed.
+  "helpdesk.email_bounced": "Recorded a bounced email",
   "settings.public_site": "Updated public site settings",
   "settings.sso": "Updated SSO settings",
   "settings.sign_in_security": "Updated sign-in security",

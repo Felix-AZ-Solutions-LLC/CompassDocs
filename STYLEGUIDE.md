@@ -993,6 +993,23 @@ focus):
   asks first (it arrives twice) and queues a new row. Empty: a
   `SectionEmpty` that says what would be listed, or, while a search is
   typed, how to search.
+- **Sent, and it came back** (bounce handling, the Outbox's Sent and a
+  reply's email below). An email the recipient's server returned later is
+  still a sent email, so there is no new status: on its row the status
+  chip reads **Bounced** (`error`) in place of **Sent**, or **Delayed**
+  (`warn`) while the server is still trying, and one `text-xs` line under
+  the facts says why and for whom in plain words, from one pure function
+  (`lib/mail-outbox-shared` `bounceWords`: "Bounced: The address doesn't
+  exist. (cara@…)"), in `text-red-600` (`ink-warn` for a delay), with a
+  `RelativeTime`. The `Select` gains **Bounced** after Sent (it lists the
+  delayed ones too; the chip says which). Resend stays. **Text a stranger
+  wrote** (the mail server's own diagnostic line) is never part of the
+  sentence: it sits under it in a closed native `<details>` (`text-xs
+  text-slate-500`, the `summary` "What the mail server said" in
+  `font-medium`), rendered as text (`{value}`, never markup, never
+  Markdown), one line, `[overflow-wrap:anywhere]`. What the page can't
+  know is said once, in a closing `text-xs text-slate-500` line under the
+  list (which bounces the desk sees and which it can't).
 - **Work held for a refusal another area must fix** (1.25.0, helpdesk
   replies held for the desk's Microsoft 365, shown in the workspace's
   Outbox): a `notice-error` at the top of the card (`TriangleAlert`, the
@@ -3909,6 +3926,15 @@ open in its own tab beside CompassDocs. Components live in
   asks first, since it arrives twice. After it, the line reads "Queued to
   send again to …" (`role="status"`). Agents only; `print:hidden`; the
   requester never sees it.
+  A sent copy that came back (bounce handling) reads, in place of "Sent
+  to …": **bounced** ("Bounced: The address doesn't exist. (cara@…) · 2
+  min ago", lucide `MailX`, `text-red-600`, `role="alert"`, with the
+  `secondary` `sm` **Send again** of a failed copy, which asks first and
+  says it goes to the same address) or **delayed** ("Delayed: Delivery is
+  delayed; the mail server is still trying. (cara@…)", lucide `MailClock`,
+  `ink-warn`, not an alert, with the quiet icon **Send again** of a sent
+  copy). The mail server's own line is folded under it ("Sent, and it
+  came back" above: a closed `<details>`, text only).
 - **Replies that wait for Microsoft 365** (1.25.0, `MailHoldBanner`):
   when the desk's own Microsoft 365 connection refuses replies (its
   sign-in, an expired secret, a 403 for a mailbox, the connection
@@ -7230,7 +7256,9 @@ addresses 1.20.5 (`lib/helpdesk/send-addresses`).
     `flex flex-wrap gap-1` row of `secondary` `sm` buttons, only when
     they apply: **Take in anyway** (lucide `Inbox`), **Try now** (lucide
     `RefreshCw`), **Open #N** (a `Link` with `buttonClass("secondary",
-    "sm")`, offered instead of a second ticket). The answer is a toast,
+    "sm")`, offered instead of a second ticket, and on a recorded bounce
+    for the ticket it was recorded on: "A bounce: recorded on #1047.").
+    The answer is a toast,
     and the line is replaced with what it became. A row-level twin
     ("Try all waiting now", lucide `RotateCcw`) follows the "row action
     that only sometimes exists" rule below. A colleague's account may be

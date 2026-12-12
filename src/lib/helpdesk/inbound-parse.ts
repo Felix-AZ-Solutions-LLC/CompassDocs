@@ -85,6 +85,13 @@ export interface InboundEmail {
    */
   auth?: InboundAuthFields;
   files: InboundFile[];
+  /**
+   * A bounce's own parts (its delivery-status part, the original message or
+   * its headers) when they were read apart from the attachments: the
+   * Microsoft 365 intake takes them from the message's MIME. Read by
+   * lib/helpdesk/bounce only, and never stored on a ticket.
+   */
+  reportParts?: InboundFile[];
 }
 
 export interface InboundAuthFields {
