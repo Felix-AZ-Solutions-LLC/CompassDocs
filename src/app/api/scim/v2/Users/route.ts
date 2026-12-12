@@ -8,6 +8,7 @@ import {
   parseScimUser,
   parseScimFilter,
   SCIM_LIST_SCHEMA,
+  SCIM_PROVIDER,
 } from "@/lib/scim";
 import {
   listUsers,
@@ -37,7 +38,9 @@ export async function GET(req: Request) {
   if (filter) {
     let hit: User | undefined;
     if (filter.attr === "userName") hit = await getUserByUsername(filter.value);
-    else if (filter.attr === "externalId") hit = await getUserByAnyExternalId(filter.value);
+    // SSO review F9: within provisioning's own provider. Across providers, an id that is another
+    // provider's (a SAML NameID) answered as if it were the directory's user.
+    else if (filter.attr === "externalId") hit = await getUserByAnyExternalId(filter.value, SCIM_PROVIDER);
     else hit = await getUserById(Number(filter.value) || 0);
     matches = hit ? [hit] : [];
   } else {
@@ -79,7 +82,8 @@ export async function POST(req: Request) {
   if (await getUserByUsername(input.userName)) {
     return scimError(409, `A user with userName "${input.userName}" already exists.`, "uniqueness");
   }
-  if (input.externalId && (await getUserByAnyExternalId(input.externalId))) {
+  // Unique per provider (SSO review F9): the account is created under SCIM_PROVIDER.
+  if (input.externalId && (await getUserByAnyExternalId(input.externalId, SCIM_PROVIDER))) {
     return scimError(409, `A user with externalId "${input.externalId}" already exists.`, "uniqueness");
   }
 
@@ -89,6 +93,7 @@ export async function POST(req: Request) {
     email: input.email ?? (input.userName.includes("@") ? input.userName : ""),
     externalId: input.externalId ?? null,
     active: input.active ?? true,
+    authProvider: SCIM_PROVIDER,
   });
   await audit({
     actor: SCIM_ACTOR,

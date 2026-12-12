@@ -329,3 +329,28 @@ describe("F1: what the SCIM token may change", () => {
     }
   });
 });
+
+describe("F9: external-id lookups are scoped by provider", () => {
+  test("the SCIM filter and the create check see only provisioning's own provider", async () => {
+    const saml = await user("f9-saml", { provider: "saml", externalId: "f9-same-text" });
+    const list = async (value: string) =>
+      (await (await usersRoute.GET(scimReq("GET", `/Users?filter=${encodeURIComponent(`externalId eq "${value}"`)}`))).json()) as { totalResults: number; Resources: { id: string }[] };
+    assert.equal((await list("f9-same-text")).totalResults, 0, "a SAML account's NameID is not the directory's user (it was returned)");
+    const made = await create({ userName: `spr-f9-${++seq}@spr.test`, externalId: "f9-same-text" });
+    assert.equal(made.status, 201, "and does not block the directory's user with that id (it answered 409)");
+    const id = Number((await made.json()).id);
+    const found = await list("f9-same-text");
+    assert.deepEqual(found.Resources.map((r) => Number(r.id)), [id]);
+    assert.equal((await create({ userName: `spr-f9-${++seq}@spr.test`, externalId: "F9-same-text" })).status, 409, "within the provider it is unique");
+    assert.equal((await row(saml.id)).external_id, "f9-same-text");
+  });
+
+  test("group sync matches a directory member's id only to an account of that provider", async () => {
+    const saml = await user("f9-g-saml", { provider: "saml", externalId: "f9-group-id" });
+    assert.deepEqual(await db.matchUsersByIdentity([{ externalId: "f9-group-id" }]), [], "another provider's account with the same text got the member's groups");
+    const oidc = await user("f9-g-oidc", { provider: "oidc", externalId: "f9-group-id" });
+    assert.deepEqual(await db.matchUsersByIdentity([{ externalId: "f9-group-id" }]), [oidc.id]);
+    assert.deepEqual(await db.matchUsersByIdentity([{ externalId: "f9-group-id" }], "saml"), [saml.id], "a caller can name another provider");
+    assert.deepEqual(await db.matchUsersByIdentity([{ externalId: "no-such-id", email: saml.email }]), [saml.id], "the email match is as before");
+  });
+});

@@ -16942,13 +16942,28 @@ export async function saveSiteIcon(host: string, stored: string, mime: string): 
  * (SSO linking is stricter: any second account with the email refuses.)
  */
 export async function matchUsersByIdentity(
-  members: { externalId?: string | null; email?: string | null }[]
+  members: { externalId?: string | null; email?: string | null }[],
+  /**
+   * The provider the directory's ids belong to (SSO review F9): "oidc" for
+   * Microsoft Entra and Google, the two directories that sync groups. The
+   * id match used to ignore the provider, so an account of another
+   * provider whose external id happened to be (or was made to be) the same
+   * text, a SAML NameID say, was taken for the directory's member and
+   * given its groups. An account of another provider is still matched by
+   * its email, under the rule below.
+   */
+  provider = "oidc"
 ): Promise<number[]> {
   const ids = new Set<number>();
   for (const m of members) {
     let hit: { id: number } | undefined;
     if (m.externalId) {
-      hit = (await q<{ id: number }>("SELECT id FROM users WHERE external_id = $1", [m.externalId]))[0];
+      const byId = await q<{ id: number }>(
+        "SELECT id FROM users WHERE auth_provider = $2 AND external_id = $1 ORDER BY id LIMIT 2",
+        [m.externalId, provider]
+      );
+      // Two accounts with one id under one provider cannot both be the member: neither is taken.
+      if (byId.length === 1) hit = byId[0];
     }
     if (!hit && m.email) {
       const byEmail = await q<{ id: number }>(
