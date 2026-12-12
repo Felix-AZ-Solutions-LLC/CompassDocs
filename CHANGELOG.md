@@ -4,7 +4,7 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [1.26.0] - 2026-12-05
+## [1.26.0] - 2026-12-12
 
 Bounces, and renewing the desk's Microsoft 365 secret in one step. An email
 the recipient's mail server returns later no longer reads as sent and
