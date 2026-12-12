@@ -9,7 +9,7 @@ function pausedMessage(err: unknown): string | null {
   return err instanceof Error && err.name === "AiPausedError" ? err.message : null;
 }
 import { DOC_TYPE_LABEL, type DocType, type Document } from "./types";
-import type { SpaceScope } from "./space-scope";
+import type { DraftScope, SpaceScope } from "./space-scope";
 import type { FindScope } from "./handbook-visibility";
 
 export interface AiSource {
@@ -363,7 +363,7 @@ export async function writeAssist(input: {
 
 export async function answerQuestion(
   question: string,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): answer from handbook-only documents only where the asker still sees them. */
   find?: FindScope,

@@ -8,6 +8,8 @@ import "server-only";
 import { pool } from "./db";
 // Handbooks 1.18.0 (H6): "Linked from" leaves handbook-only documents out for ordinary readers.
 import { handbookFilterSql } from "./handbook-visibility";
+import { draftFilterSql } from "./space-scope";
+import type { DraftScope } from "./space-scope";
 import type { FindScope } from "./handbook-visibility";
 
 async function q<T = any>(sql: string, params: any[] = []): Promise<T[]> {
@@ -62,7 +64,7 @@ export interface Backlink {
 export async function backlinksFor(
   docId: number,
   scope: number[] | "all",
-  includeDrafts: boolean,
+  includeDrafts: DraftScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
 ): Promise<Backlink[]> {
@@ -75,7 +77,7 @@ export async function backlinksFor(
      JOIN documents d ON d.id = l.from_id
      JOIN spaces s ON s.id = d.space_id
      WHERE l.to_id = $1 AND d.deleted_at IS NULL AND d.branch_of IS NULL
-       ${includeDrafts ? "" : "AND d.status = 'published'"}
+       ${draftFilterSql(includeDrafts)}
        ${scopeFilter}${hidden}
      ORDER BY LOWER(d.title)`,
     params

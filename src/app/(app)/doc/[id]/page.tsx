@@ -15,7 +15,7 @@ import {
 import { BranchBanner } from "@/components/BranchBanner";
 import { ViewTracker } from "@/components/ViewTracker";
 import { getCurrentUser, requireUser } from "@/lib/auth";
-import { userHolds, canPublishDirectly, canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
+import { userHolds, canPublishDirectly, canSeeDrafts, draftScopeFor, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
 import { resolveAuthorPerson } from "@/lib/directory";
 import { findScopeFor } from "@/lib/handbook-visibility";
 import { featureEnabled } from "@/lib/ee";
@@ -104,11 +104,12 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   if (!scopeAllows(scope, doc.space_id)) notFound();
 
   // Two scopes of the same question: drafts of THIS document's space, and
-  // drafts anywhere — relations and backlinks reach into other spaces, and a
-  // grant on this space says nothing about those.
+  // the spaces where drafts may be read at all — relations and backlinks
+  // reach into other spaces, and a grant on this space says nothing about
+  // those (each related draft shows only where its own space grants it).
   const [isStaff, seeDraftsAnywhere] = await Promise.all([
     canSeeDrafts(user, doc.space_id),
-    canSeeDrafts(user),
+    draftScopeFor(user),
   ]);
   if (doc.status === "draft" && !isStaff) notFound();
 

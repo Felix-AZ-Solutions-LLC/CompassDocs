@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { v1Auth, v1Error, v1Holds } from "@/lib/v1-auth";
+import { v1Auth, v1Error, v1DraftScope } from "@/lib/v1-auth";
 import { hybridSearchDocuments } from "@/lib/embeddings";
 import { spaceScopeFor } from "@/lib/access";
 import { findScopeFor } from "@/lib/handbook-visibility";
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   const hits = await hybridSearchDocuments(
     q,
     limit,
-    await v1Holds(user, "document.read_draft"),
+    await v1DraftScope(user),
     await spaceScopeFor(user),
     undefined,
     // Handbooks 1.18.0 (H6): handbook-only documents stay out of a reader's results.

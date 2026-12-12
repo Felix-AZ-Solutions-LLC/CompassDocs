@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
-import { canSeeDrafts, spaceScopeFor } from "@/lib/access";
+import { draftScopeFor, spaceScopeFor } from "@/lib/access";
 import { listRecentlyViewedBy, listLinksVisibleTo } from "@/lib/db";
 import { shareLinksEnabled } from "@/lib/shares";
 import { findScopeFor } from "@/lib/handbook-visibility";
@@ -26,7 +26,7 @@ export async function GET(req: Request) {
   const limit = Math.min(12, Math.max(1, Number(searchParams.get("limit")) || 8));
 
   // Handbooks 1.18.0 (H6): `find` keeps handbook-only documents out of a reader's recents.
-  const [scope, drafts, find] = await Promise.all([spaceScopeFor(gate), canSeeDrafts(gate), findScopeFor(gate)]);
+  const [scope, drafts, find] = await Promise.all([spaceScopeFor(gate), draftScopeFor(gate), findScopeFor(gate)]);
   const [docs, shareLinks, quickLinks] = await Promise.all([
     listRecentlyViewedBy(gate.id, scope, drafts, limit, find),
     shareLinksEnabled(),

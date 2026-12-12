@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { getDocument } from "@/lib/db";
-import { canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
+import { canSeeDrafts, draftScopeFor, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
 import { relationsFor, addRelation, removeRelation, RELATION_KINDS } from "@/lib/relations";
 import type { RelationKind } from "@/lib/relations";
 import { findScopeFor } from "@/lib/handbook-visibility";
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const relations = await relationsFor(
     doc.id,
     await spaceScopeFor(user),
-    await canSeeDrafts(user),
+    await draftScopeFor(user),
     await findScopeFor(user) // Handbooks 1.18.0 (H6)
   );
   return NextResponse.json({ relations });
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const relations = await relationsFor(
     doc.id,
     await spaceScopeFor(user),
-    await canSeeDrafts(user),
+    await draftScopeFor(user),
     await findScopeFor(user) // Handbooks 1.18.0 (H6)
   );
   return NextResponse.json({ ok: true, relations }, { status: 201 });
@@ -102,7 +102,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const relations = await relationsFor(
     doc.id,
     await spaceScopeFor(user),
-    await canSeeDrafts(user),
+    await draftScopeFor(user),
     await findScopeFor(user) // Handbooks 1.18.0 (H6)
   );
   return NextResponse.json({ ok: true, relations });

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { v1Auth, v1Error, v1Requires, v1Holds } from "@/lib/v1-auth";
+import { v1Auth, v1Error, v1Requires, v1Holds, v1DraftScope } from "@/lib/v1-auth";
 import { mailOrigin } from "@/lib/workspace-origin";
 import { v1Doc } from "@/lib/v1-serialize";
 import {
@@ -28,10 +28,10 @@ export async function GET(req: Request) {
   if (user instanceof NextResponse) return user;
   const url = new URL(req.url);
   const scope = await spaceScopeFor(user);
-  // Drafts are their own permission. Space-scoped, but this listing can span
-  // spaces, so it asks the unscoped question: "may they see drafts anywhere?"
-  // — and the scope filter below still bounds which spaces' drafts appear.
-  const canSeeDrafts = await v1Holds(user, "document.read_draft");
+  // Drafts are their own permission, and space-scoped: this listing can span
+  // spaces, so it carries the spaces where the owner holds it and a draft
+  // appears only there (input F6), inside the scope filter below.
+  const canSeeDrafts = await v1DraftScope(user);
 
   let spaceId: number | undefined;
   const spaceSlug = url.searchParams.get("space");

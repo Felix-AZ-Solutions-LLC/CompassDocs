@@ -112,3 +112,18 @@ export async function v1Holds(
     return false;
   }
 }
+
+/**
+ * Where the token's owner may read drafts, for a listing or search that
+ * crosses spaces (lib/access draftScopeFor): a draft appears only in the
+ * spaces where document.read_draft is held. False when the grants cannot
+ * be read, as v1Holds answers.
+ */
+export async function v1DraftScope(user: V1User): Promise<import("./space-scope").DraftScope> {
+  try {
+    const { draftScopeFor } = await import("./access");
+    return await draftScopeFor(user);
+  } catch {
+    return false;
+  }
+}

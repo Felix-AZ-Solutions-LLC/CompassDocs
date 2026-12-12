@@ -67,6 +67,7 @@ import {
 } from "@/lib/image-intake";
 import {
   canSeeDrafts,
+  draftScopeFor,
   canPublishDirectly,
   userHolds,
   spaceScopeFor,
@@ -572,9 +573,10 @@ const TOOLS = [
 async function callTool(user: User, name: string, args: any, origin: string, ip: string | null) {
   // Helpdesk tools (1.19.1): lib/mcp/helpdesk-tools decides and audits them.
   if (isHelpdeskTool(name)) return callHelpdeskTool(user, name, args, { origin, ip });
-  // Drafts across spaces. Per-document and per-space reads below narrow this
-  // to the space in hand; the writes re-check with canEditSpace either way.
-  const seeDrafts = await canSeeDrafts(user);
+  // Drafts across spaces: only from the spaces where the person holds
+  // document.read_draft (input F6). Per-document and per-space reads below
+  // ask for the space in hand; the writes re-check with canEditSpace either way.
+  const seeDrafts = await draftScopeFor(user);
   // The connector acts as the user, so it sees exactly the spaces they can:
   // public ones plus private ones granted via their groups (admins see all).
   const scope = await spaceScopeFor(user);

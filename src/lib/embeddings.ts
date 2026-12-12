@@ -20,7 +20,8 @@ import { createHash } from "crypto";
 import { pool, getSetting, setSetting } from "./db";
 import { safeFetch } from "./safe-fetch";
 import type { Document, SearchHit } from "./types";
-import type { SpaceScope } from "./space-scope";
+import { draftFilterSql } from "./space-scope";
+import type { DraftScope, SpaceScope } from "./space-scope";
 // Handbooks 1.18.0 (H6): handbook-only documents stay out of reader search.
 import { handbookFilterSql } from "./handbook-visibility";
 import type { FindScope } from "./handbook-visibility";
@@ -354,7 +355,7 @@ export interface SemanticHit {
 export async function semanticSearch(
   query: string,
   limit: number,
-  includeDrafts: boolean,
+  includeDrafts: DraftScope,
   scope: SpaceScope,
   spaceId?: number,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
@@ -370,7 +371,7 @@ export async function semanticSearch(
       ? [toVectorLiteral(vec), limit * 4, scope]
       : [toVectorLiteral(vec), limit * 4];
     const filter =
-      (includeDrafts ? "" : " AND d.status = 'published'") +
+      draftFilterSql(includeDrafts) +
       (Array.isArray(scope) ? " AND d.space_id = ANY($3)" : "") +
       (spaceId ? ` AND d.space_id = ${Number(spaceId)}` : "") +
       handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
@@ -414,7 +415,7 @@ export async function semanticSearch(
 export async function hybridSearchDocuments(
   raw: string,
   limit = 25,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   spaceId?: number,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
@@ -483,7 +484,7 @@ export async function hybridSearchDocuments(
 export async function hybridRetrieveForAnswer(
   raw: string,
   limit = 6,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope

@@ -57,8 +57,8 @@ import { hashPassword } from "./password";
 import { sealSecret, openSecret, isSealed, getMasterKey, MasterKeyError, noteSealedData } from "./secretbox";
 import { separateDatabasePassword, withDatabasePassword } from "./db-url";
 import { databaseAuth, entraClientConfig } from "./db-auth";
-import { asScope } from "./space-scope";
-import type { SpaceScope } from "./space-scope";
+import { asScope, draftCondSql, draftFilterSql, seesDrafts } from "./space-scope";
+import type { DraftScope, SpaceScope } from "./space-scope";
 // Handbooks 1.18.0 (H6): the listing filter for handbook-only documents.
 import { FIND_ANONYMOUS, handbookFilterSql } from "./handbook-visibility";
 import type { FindScope } from "./handbook-visibility";
@@ -4314,7 +4314,7 @@ export async function listLinkedUserNames(personId: number): Promise<string[]> {
 
 export async function listDocumentsByAuthor(
   author: string | string[],
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
@@ -4322,7 +4322,8 @@ export async function listDocumentsByAuthor(
   const names = (Array.isArray(author) ? author : [author]).map((n) => n.toLowerCase());
   const conds = ["lower(d.author) = ANY($1)", "d.deleted_at IS NULL", "d.branch_of IS NULL"];
   const params: any[] = [names];
-  if (!includeDrafts) conds.push("d.status = 'published'");
+  const draftCond = draftCondSql(includeDrafts);
+  if (draftCond) conds.push(draftCond);
   if (Array.isArray(scope)) {
     params.push(scope);
     conds.push(`d.space_id = ANY($${params.length})`);
@@ -4364,7 +4365,7 @@ export async function listDocumentsV1(opts: {
   scope: SpaceScope;
   spaceId?: number;
   status?: "published" | "draft";
-  includeDrafts: boolean;
+  includeDrafts: DraftScope;
   limit: number;
   offset: number;
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
@@ -4372,8 +4373,9 @@ export async function listDocumentsV1(opts: {
 }): Promise<{ items: DocumentWithSpace[]; total: number }> {
   const conds = ["d.deleted_at IS NULL", "d.branch_of IS NULL"];
   const params: unknown[] = [];
-  if (!opts.includeDrafts) conds.push("d.status = 'published'");
-  else if (opts.status) {
+  const draftCond = draftCondSql(opts.includeDrafts);
+  if (draftCond) conds.push(draftCond);
+  if (seesDrafts(opts.includeDrafts) && opts.status) {
     params.push(opts.status);
     conds.push(`d.status = $${params.length}`);
   }
@@ -4401,12 +4403,12 @@ export async function listDocumentsV1(opts: {
 
 export async function listRecentDocuments(
   limit = 8,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
 ): Promise<DocumentWithSpace[]> {
-  const filter = includeDrafts ? "" : " AND d.status = 'published'";
+  const filter = draftFilterSql(includeDrafts);
   const scoped = Array.isArray(scope) ? " AND d.space_id = ANY($2)" : "";
   const params: unknown[] = Array.isArray(scope) ? [limit, scope] : [limit];
   const hidden = handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
@@ -4424,12 +4426,12 @@ export async function listRecentDocuments(
  */
 export async function listPopularDocuments(
   scope: SpaceScope,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   limit = 6,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
 ): Promise<DocumentWithSpace[]> {
-  const filter = includeDrafts ? "" : " AND d.status = 'published'";
+  const filter = draftFilterSql(includeDrafts);
   const scoped = Array.isArray(scope) ? " AND d.space_id = ANY($2)" : "";
   const params: unknown[] = Array.isArray(scope) ? [limit, scope] : [limit];
   const hidden = handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
@@ -4454,12 +4456,12 @@ export async function listPopularDocuments(
 export async function listRecentlyViewedBy(
   userId: number,
   scope: SpaceScope,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   limit = 6,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
 ): Promise<DocumentWithSpace[]> {
-  const filter = includeDrafts ? "" : " AND d.status = 'published'";
+  const filter = draftFilterSql(includeDrafts);
   const scoped = Array.isArray(scope) ? " AND d.space_id = ANY($3)" : "";
   const params: unknown[] = Array.isArray(scope) ? [userId, limit, scope] : [userId, limit];
   const hidden = handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
@@ -4498,11 +4500,11 @@ export async function listDraftsByAuthor(
 }
 
 export async function countDocuments(
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope
 ): Promise<number> {
   const filter =
-    (includeDrafts ? "" : " AND status = 'published'") +
+    draftFilterSql(includeDrafts, "") +
     (Array.isArray(scope) ? " AND space_id = ANY($1)" : "");
   return (
     await q<{ n: number }>(
@@ -5406,7 +5408,7 @@ export interface SearchSqlFilters {
 /** Operator-only search (no words): newest matching docs, summary as snippet. */
 async function browseDocuments(
   limit: number,
-  includeDrafts: boolean,
+  includeDrafts: DraftScope,
   scope: number[] | "all" | undefined,
   spaceId: number | undefined,
   f: SearchSqlFilters,
@@ -5418,14 +5420,14 @@ async function browseDocuments(
     return `$${params.length}`;
   };
   let filter =
-    (includeDrafts ? "" : " AND d.status = 'published'") +
+    draftFilterSql(includeDrafts) +
     (Array.isArray(scope) ? ` AND d.space_id = ANY(${p(scope)})` : "") +
     (spaceId ? ` AND d.space_id = ${Number(spaceId)}` : "");
   if (f.space) filter += ` AND (s.slug = lower(${p(f.space)}) OR lower(s.name) = lower(${p(f.space)}))`;
   if (f.type) filter += ` AND d.type = ${p(f.type)}`;
   if (f.tag) filter += ` AND (',' || lower(d.tags) || ',') LIKE ${p(`%,${f.tag.toLowerCase()},%`)}`;
   if (f.author) filter += ` AND d.author ILIKE ${p(`%${f.author}%`)}`;
-  if (f.status && includeDrafts) filter += ` AND d.status = ${p(f.status)}`;
+  if (f.status && seesDrafts(includeDrafts)) filter += ` AND d.status = ${p(f.status)}`;
   filter += handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
   const rows = await q(
     `SELECT d.id, d.title, d.slug, d.type, d.status, d.tags, d.updated_at,
@@ -5457,7 +5459,7 @@ async function browseDocuments(
 export async function searchDocuments(
   raw: string,
   limit = 25,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Restrict hits to one space (the in-space search box). */
   spaceId?: number,
@@ -5477,14 +5479,14 @@ export async function searchDocuments(
     return `$${params.length}`;
   };
   let filter =
-    (includeDrafts ? "" : " AND d.status = 'published'") +
+    draftFilterSql(includeDrafts) +
     (Array.isArray(scope) ? ` AND d.space_id = ANY(${p(scope)})` : "") +
     (spaceId ? ` AND d.space_id = ${Number(spaceId)}` : "");
   if (f?.space) filter += ` AND (s.slug = lower(${p(f.space)}) OR lower(s.name) = lower(${p(f.space)}))`;
   if (f?.type) filter += ` AND d.type = ${p(f.type)}`;
   if (f?.tag) filter += ` AND (',' || lower(d.tags) || ',') LIKE ${p(`%,${f.tag.toLowerCase()},%`)}`;
   if (f?.author) filter += ` AND d.author ILIKE ${p(`%${f.author}%`)}`;
-  if (f?.status && includeDrafts) filter += ` AND d.status = ${p(f.status)}`;
+  if (f?.status && seesDrafts(includeDrafts)) filter += ` AND d.status = ${p(f.status)}`;
   filter += handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
   // Rank = weighted full-text score (normalized to 0..1 with flag 32) plus a
   // bonus when the query appears verbatim in the title, scaled by a gentle
@@ -5557,7 +5559,7 @@ export async function getDocumentsByIds(ids: number[]): Promise<Document[]> {
 export async function retrieveForAnswer(
   raw: string,
   limit = 6,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
@@ -5565,7 +5567,7 @@ export async function retrieveForAnswer(
   if (!raw.trim()) return [];
   const params: unknown[] = Array.isArray(scope) ? [raw, limit, scope] : [raw, limit];
   const filter =
-    (includeDrafts ? "" : " AND d.status = 'published'") +
+    draftFilterSql(includeDrafts) +
     (Array.isArray(scope) ? " AND d.space_id = ANY($3)" : "") +
     handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
   const rows = await q(

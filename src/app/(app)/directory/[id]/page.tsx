@@ -15,7 +15,7 @@ import { getOfficeConfig } from "@/lib/directory-offices-store";
 import { officeBlock, officeKeyOf, officeProfileFor } from "@/lib/directory-offices";
 import { listDocumentsByAuthor, listLinkedUserNames, getSetting } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings-store";
-import { canSeeDrafts, spaceScopeFor } from "@/lib/access";
+import { draftScopeFor, spaceScopeFor } from "@/lib/access";
 import { findScopeFor } from "@/lib/handbook-visibility";
 import { DocCard } from "@/components/DocCard";
 import { FieldChips } from "@/components/TagBadges";
@@ -49,7 +49,7 @@ export default async function PersonProfilePage({
   const person = personForViewer(scope, stored);
 
   const spaces = await spaceScopeFor(user);
-  const isEditor = await canSeeDrafts(user);
+  const isEditor = await draftScopeFor(user);
   const aliases = [...new Set([person.name, ...(await listLinkedUserNames(person.id))])];
   const [docs, offices, settings, domain, large, allPeople] = await Promise.all([
     // Handbooks 1.18.0 (H6): handbook-only documents stay out of a reader's list.

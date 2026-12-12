@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { answerQuestion } from "@/lib/ai";
 import { recordSearch } from "@/lib/analytics";
-import { canSeeDrafts, spaceScopeFor } from "@/lib/access";
+import { draftScopeFor, spaceScopeFor } from "@/lib/access";
 import { crossOriginRejection } from "@/lib/api-auth";
 import { getCurrentUser } from "@/lib/auth";
 import { aiRateLimited } from "@/lib/rate-limit";
@@ -30,7 +30,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Question is required." }, { status: 400 });
   }
 
-  const includeDrafts = await canSeeDrafts(user);
+  // Drafts only from the spaces where the asker holds document.read_draft (input F6).
+  const includeDrafts = await draftScopeFor(user);
   // Handbooks 1.18.0 (H6): handbook-only documents answer only where the asker still sees them.
   const find = await findScopeFor(user);
   const result = await answerQuestion(question, includeDrafts, await spaceScopeFor(user), find, { userId: user.id, feature: "ask" });

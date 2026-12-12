@@ -13,7 +13,8 @@ import {
   listSuggestions,
 } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { spaceScopeFor, userHolds, type SpaceScope } from "@/lib/access";
+import { draftScopeFor, spaceScopeFor, userHolds, type SpaceScope } from "@/lib/access";
+import type { DraftScope } from "@/lib/space-scope";
 import { findScopeFor, type FindScope } from "@/lib/handbook-visibility";
 import { navCapabilities, type NavCapabilities } from "@/lib/nav-capabilities";
 import { featureEnabled } from "@/lib/ee";
@@ -62,9 +63,9 @@ type Doc = Awaited<ReturnType<typeof listRecentlyViewedBy>>[number];
  * The pick-up cards' documents, started once and awaited twice: the cards
  * render them, and Latest leaves them out (1.9.3) without a second query.
  */
-async function loadPickUp(user: SessionUser, scope: SpaceScope, isEditor: boolean, find: Promise<FindScope>) {
+async function loadPickUp(user: SessionUser, scope: SpaceScope, isEditor: boolean, drafts: DraftScope, find: Promise<FindScope>) {
   const [recentlyViewed, myDrafts] = await Promise.all([
-    find.then((f) => listRecentlyViewedBy(user.id, scope, isEditor, 5, f)), // Handbooks 1.18.0 (H6)
+    find.then((f) => listRecentlyViewedBy(user.id, scope, drafts, 5, f)), // Handbooks 1.18.0 (H6)
     isEditor ? listDraftsByAuthor(user.name, scope, 3) : Promise.resolve([] as Doc[]),
   ]);
   // Drafts also appear in "recently viewed" — don't show them twice.
@@ -82,12 +83,15 @@ export default async function DashboardPage({
 }) {
   const user = await requireUser();
   await openWhatsNew(user, "app", "navigation");
-  const [{ latest: latestView }, caps, scope, appSettings, hidden, canCreateSpace, ackOn] = await Promise.all([
+  const [{ latest: latestView }, caps, scope, drafts, appSettings, hidden, canCreateSpace, ackOn] = await Promise.all([
     searchParams,
     // Same resolution the sidebar and palette use, so the dashboard cannot
     // show a review queue the nav says you have no access to.
     navCapabilities(user),
     spaceScopeFor(user),
+    // Continue, Latest and Popular show a draft only in the spaces where the
+    // viewer holds document.read_draft (input F6), not wherever they can read.
+    draftScopeFor(user),
     getAppSettings(),
     getHiddenDashboardSections(user.id),
     // "New space" on the Spaces tile: the create permission and the page
@@ -105,7 +109,7 @@ export default async function DashboardPage({
   // awaited by each tile; findScopeFor is cached per request.
   const find = findScopeFor(user);
   // Started here, awaited by the pinned blocks and by Latest.
-  const pickUp = loadPickUp(user, scope, caps.isEditor, find);
+  const pickUp = loadPickUp(user, scope, caps.isEditor, drafts, find);
 
   // Edit dashboard offers what this workspace has: no Training switch
   // without the training feature, no Team compliance without read
@@ -164,13 +168,13 @@ export default async function DashboardPage({
               <LatestTile
                 user={user}
                 scope={scope}
-                includeDrafts={caps.isEditor}
+                includeDrafts={drafts}
                 view={latestView}
                 find={find}
                 excludeIds={pickUp.then((p) => [...p.myDrafts, ...p.continueDocs].map((d) => d.id))}
               />
             )}
-            {show("popular") && <PopularTile scope={scope} includeDrafts={caps.isEditor} find={find} />}
+            {show("popular") && <PopularTile scope={scope} includeDrafts={drafts} find={find} />}
             {show("spaces") && <SpacesTile scope={scope} canCreate={canCreateSpace} find={find} />}
             {/* Side by side when both apply and fit; one alone takes the row. */}
             <div className="grid gap-6 empty:hidden [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]">
