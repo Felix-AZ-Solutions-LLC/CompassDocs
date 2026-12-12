@@ -450,6 +450,31 @@ describe("F2: an address the account signs in from", () => {
   });
 });
 
+describe("F1: COMPASSDOCS_TRUSTED_PROXY_HOPS=0, no proxy in front", () => {
+  test("a forged X-Forwarded-For is not an address: the account's budget holds whatever it says, nobody else is locked, and no forged address reaches the audit log", async (t) => {
+    // The clock stands still, so the budget's first delay (one second) does not run out between two requests on a slow machine.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const victim = await user("f1-hops");
+    const bystander = await user("f1-bystander");
+    process.env.COMPASSDOCS_TRUSTED_PROXY_HOPS = "0";
+    try {
+      const statuses: number[] = [];
+      for (let i = 0; i < 12; i++) statuses.push((await post(victim.username, "wrong-password-1", `198.18.90.${i + 1}`)).status);
+      assert.deepEqual(statuses.slice(0, 10), Array(10).fill(401), "ten wrong passwords are checked");
+      assert.deepEqual(statuses.slice(10), [429, 429], "then the account waits, whatever address each request names");
+      assert.equal((await post(bystander.username, PW, "198.18.90.99")).status, 200, "another account signs in: nothing was locked for everyone");
+      const rows = await q<{ ip: string | null }>(
+        "SELECT DISTINCT ip FROM audit_log WHERE action = 'auth.login_failed' AND at > now() - interval '1 minute' AND ip LIKE '198.18.90.%'"
+      );
+      assert.equal(rows.length, 0, "the audit log holds none of the forged addresses");
+      assert.equal(await db.knownSignInAddress(bystander.id, "198.18.90.99"), false, "and a forged address never becomes a known one");
+    } finally {
+      delete process.env.COMPASSDOCS_TRUSTED_PROXY_HOPS;
+      guard.clearIdentifierThrottle(victim.id);
+    }
+  });
+});
+
 describe("F1: the checks a session makes of its own account are counted per account, in the database", () => {
   const counters = async (id: number) =>
     (await q<{ n: number; locked: boolean }>("SELECT reauth_failed AS n, coalesce(reauth_locked_until > now(), false) AS locked FROM users WHERE id = $1", [id]))[0];

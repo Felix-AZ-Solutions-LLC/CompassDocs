@@ -17,6 +17,7 @@ import {
   recordLoginFailure,
   recordPairFailure,
   pairRetryAfter,
+  NO_ADDRESS,
 } from "../src/lib/login-guard";
 
 test("ten attempts begun at once for one name: five are let through, and the fifth engages the lock", () => {
@@ -99,3 +100,37 @@ test("the older helpers still count and read the same maps", () => {
   for (let i = 0; i < 29; i++) recordLoginFailure(`gus-${i}`, ip2);
   assert.equal(beginLoginAttempt("gus", ip2).lockEngaged, true, "the thirtieth on the address");
 });
+
+// Sign-in review F1 (December 2026): a request with no address the app may
+// believe (COMPASSDOCS_TRUSTED_PROXY_HOPS=0 without the server entry that
+// reads the socket). Everyone used to share the address "unknown".
+test("with no address nothing is keyed on the address: no pair lock, no address lock, and the account's budget still holds", () => {
+  // Thirty-five failures for thirty-five names: no address lock for the whole workspace.
+  for (let i = 0; i < 35; i++) assert.equal(beginLoginAttempt(`nobody-${i}`, NO_ADDRESS).wait, 0, `name ${i}`);
+  assert.equal(loginRetryAfter("someone-new", NO_ADDRESS), 0, "sign-in is not locked for everyone (it was, after thirty)");
+  // Five failures for one name: no pair lock on it for everyone who has no address.
+  const account = 8_100_001;
+  const ctx = { account, known: false };
+  const first = Array.from({ length: 6 }, () => beginLoginAttempt("hal", NO_ADDRESS, ctx));
+  assert.deepEqual(first.map((a) => a.wait), [0, 0, 0, 0, 0, 0], "the sixth is not refused (it was, for 15 minutes)");
+  assert.ok(first.every((a) => !a.pair && !a.ip), "nothing was counted against an address");
+  // The account's own budget is what holds: free for ten failures an hour, then each waits longer.
+  for (let i = 0; i < 4; i++) beginLoginAttempt("hal", NO_ADDRESS, ctx);
+  assert.ok(beginLoginAttempt("hal", NO_ADDRESS, ctx).wait > 0, "the eleventh waits");
+  assert.ok(loginRetryAfter("hal", NO_ADDRESS, ctx) > 0);
+  assert.ok(loginRetryAfter("hal", "198.18.0.40", ctx) > 0, "and so does an address of its own: one budget");
+});
+
+test("with no address a sign-in makes nothing 'known', and the pair helpers count nothing", () => {
+  const account = 8_100_002;
+  const ok = beginLoginAttempt("ida", NO_ADDRESS, { account, known: true });
+  assert.equal(ok.slowMs, undefined, "never the known address's queue, whatever the caller says");
+  refundLoginAttempt(ok, true);
+  for (let i = 0; i < 10; i++) beginLoginAttempt("ida", `198.18.1.${i + 1}`, { account, known: false });
+  assert.ok(beginLoginAttempt("ida", NO_ADDRESS, { account, known: false }).wait > 0, "it is held by the budget like any other");
+  for (let i = 0; i < 8; i++) assert.equal(recordPairFailure("joy", NO_ADDRESS), false);
+  assert.equal(pairRetryAfter("joy", NO_ADDRESS), 0);
+  for (let i = 0; i < 40; i++) assert.equal(recordLoginFailure(`kit-${i}`, NO_ADDRESS), false);
+  assert.equal(beginLoginAttempt("kit", NO_ADDRESS).wait, 0);
+});
+

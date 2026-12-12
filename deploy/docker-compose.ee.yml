@@ -68,7 +68,9 @@ services:
       - compassdocs_backups:/backups
       - compassdocs_uploads:/uploads
     # The app's own port. With no proxy in front (this file on its own) it
-    # must be reachable, so it is published on every interface by default.
+    # must be reachable, so it is published on every interface by default;
+    # set COMPASSDOCS_TRUSTED_PROXY_HOPS=0 in .env then, so the address a
+    # client writes into X-Forwarded-For is never believed.
     # When something else on this host proxies to it (your own nginx, Caddy
     # or Traefik in front of port 3000), set COMPASSDOCS_BIND=127.0.0.1 in
     # .env so only that proxy can reach it: otherwise anyone who reaches port

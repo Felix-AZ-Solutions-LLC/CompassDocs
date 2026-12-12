@@ -17,6 +17,11 @@
 //   objects too; once the app loads, lib/log takes over (redaction, request
 //   ids).
 //
+// - The connection's own address when there is no proxy. With
+//   COMPASSDOCS_TRUSTED_PROXY_HOPS=0 every request loses the
+//   X-Forwarded-For and X-Real-IP its client sent and carries the socket's
+//   peer address instead (stampPeer below; sign-in review F1).
+//
 // `node server.js` still works, as before 1.21.0, without these.
 // COMPASSDOCS_SERVER_JS points at a server.js elsewhere (tests).
 //
@@ -106,14 +111,48 @@ function installEarlyJsonConsole() {
   };
 }
 
+/**
+ * COMPASSDOCS_TRUSTED_PROXY_HOPS=0 (lib/audit trustedProxyHops, repeated here: this file
+ * loads before the app): no proxy is in front, people reach this port directly.
+ */
+function noProxy(env = process.env) {
+  return /^0+$/.test(String(env.COMPASSDOCS_TRUSTED_PROXY_HOPS ?? "").trim());
+}
+
+/** The header the app reads the connection's own address from when there is no proxy (lib/audit PEER_HEADER). */
+const PEER_HEADER = "x-compassdocs-peer";
+
+/**
+ * With no proxy in front, X-Forwarded-For and X-Real-IP can only have come
+ * from the client, and Next keeps a client's X-Forwarded-For as it is: the
+ * app would believe an address the client chose (the sign-in throttle, the
+ * audit log). So before Next sees a request, both headers are removed and
+ * the socket's peer address, the one address nobody but the network can
+ * choose, is written into PEER_HEADER (overwriting whatever the client put
+ * there). Next then fills X-Forwarded-For from the same socket. The app
+ * believes PEER_HEADER only when globalThis.__compassPeerStamp says this
+ * ran (lib/audit ipFrom).
+ */
+function stampPeer(server) {
+  server.prependListener("request", (req) => {
+    delete req.headers["x-forwarded-for"];
+    delete req.headers["x-real-ip"];
+    req.headers[PEER_HEADER] = (req.socket && req.socket.remoteAddress) || "";
+  });
+  globalThis.__compassPeerStamp = true;
+  return server;
+}
+
 /** Every HTTP(S) server this process creates (Next's one), to cut connections at the deadline. */
 const servers = [];
 function captureServers() {
+  const direct = noProxy();
   for (const mod of [http, https]) {
     const create = mod.createServer;
     mod.createServer = function createServer(...args) {
       const server = create.apply(this, args);
       servers.push(server);
+      if (direct) stampPeer(server);
       return server;
     };
   }
@@ -253,4 +292,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { cloudMode, jsonLogging, shutdownTimeoutMs, earlyJsonLine, warningsSilenced };
+module.exports = { cloudMode, jsonLogging, shutdownTimeoutMs, earlyJsonLine, warningsSilenced, noProxy, stampPeer, PEER_HEADER };

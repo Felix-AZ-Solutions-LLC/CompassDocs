@@ -73,6 +73,22 @@ import "server-only";
 //    cap: it ends with its hour, an administrator's password reset clears
 //    it, and single sign-on never reads it.
 
+//  - Sign-in review F1 (after 1.26.0): a request can have no address the app
+//    may believe (COMPASSDOCS_TRUSTED_PROXY_HOPS=0 without the server entry
+//    that reads the socket, or a header that is not an address; lib/audit
+//    ipFrom answers null and callers pass NO_ADDRESS). Such requests used
+//    to share one "unknown" address: five wrong passwords for a name locked
+//    that name for everyone, and thirty failures locked sign-in for the
+//    whole workspace. With no address, nothing is keyed on the address:
+//    the pair and the address counters are left alone, no address is ever
+//    "known", and the attempt is held by the account's (or the typed
+//    name's) budget alone. The session-bound checks keep their per-account
+//    counter in the database (lib/db beginAccountCheck).
+
+/** What callers pass when a request has no address the app may believe (lib/audit ipFrom answered null). */
+export const NO_ADDRESS = "unknown";
+const noAddress = (ip: string) => !ip || ip === NO_ADDRESS;
+
 const WINDOW_MS = 15 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
 const PAIR_LIMIT = 5;
@@ -246,8 +262,16 @@ export function beginLoginAttempt(username: string, ip: string, ctx?: LoginConte
   const now = Date.now();
   const key = pairKey(username, ip);
   const tk = trustKey(username, ip, ctx);
-  const known = (ctx?.known ?? false) || isTrusted(tk, now);
+  const addressed = !noAddress(ip);
+  const known = addressed && ((ctx?.known ?? false) || isTrusted(tk, now));
   const ik = budgetKey(username, ctx);
+  if (!addressed) {
+    // No address to key on (F1): the account's or the typed name's budget alone.
+    const wait = identifierWait(ik, now);
+    if (wait > 0) return { wait, lockEngaged: false };
+    const counted = countIdentifier(ik, now);
+    return { wait: 0, lockEngaged: counted.identLockEngaged, ...counted };
+  }
   if (known) {
     // Never refused by the pair, address or budget locks: queued, slowed once it has failed often
     // (1.20.27, second review M1), and capped per hour (F2).
@@ -273,21 +297,22 @@ export function beginLoginAttempt(username: string, ip: string, ctx?: LoginConte
   if (wait > 0) return { wait, lockEngaged: false };
   const pair = reserve(pairs, key, PAIR_LIMIT, now);
   const addr = reserve(ips, ip, IP_LIMIT, now);
-  let ident: LoginAttempt["ident"];
-  let identLockEngaged = false;
-  {
-    let e = idents.get(ik);
-    if (!e || now - e.first > ID_WINDOW_MS) {
-      e = { fails: 0, first: now, last: 0 };
-      if (idents.size >= MAX_ENTRIES) sweep(now);
-      idents.set(ik, e);
-    }
-    ident = { key: ik, entry: e, prevLast: e.last };
-    e.fails++;
-    e.last = now;
-    identLockEngaged = e.fails === ID_FREE;
-  }
+  const { ident, identLockEngaged } = countIdentifier(ik, now);
   return { wait: 0, lockEngaged: pair.engaged || addr.engaged || identLockEngaged, pair, ip: addr, ident, identLockEngaged, trustKey: tk };
+}
+
+/** Count an attempt in the identifier's (or the account's) address-independent budget. */
+function countIdentifier(ik: string, now: number): { ident: NonNullable<LoginAttempt["ident"]>; identLockEngaged: boolean } {
+  let e = idents.get(ik);
+  if (!e || now - e.first > ID_WINDOW_MS) {
+    e = { fails: 0, first: now, last: 0 };
+    if (idents.size >= MAX_ENTRIES) sweep(now);
+    idents.set(ik, e);
+  }
+  const ident = { key: ik, entry: e, prevLast: e.last };
+  e.fails++;
+  e.last = now;
+  return { ident, identLockEngaged: e.fails === ID_FREE };
 }
 
 function isTrusted(key: string, now: number): boolean {
@@ -342,6 +367,7 @@ export function loginRetryAfter(username: string, ip: string, ctx?: LoginContext
   const now = Date.now();
   const key = pairKey(username, ip);
   const tk = trustKey(username, ip, ctx);
+  if (noAddress(ip)) return identifierWait(budgetKey(username, ctx), now);
   if ((ctx?.known ?? false) || isTrusted(tk, now)) {
     const lane = lanes.get(budgetKey(username, ctx));
     const capped = lane ? laneCapWait(lane, now) : 0;
@@ -355,6 +381,7 @@ export function loginRetryAfter(username: string, ip: string, ctx?: LoginContext
 /** Record a failed attempt. Returns true if this failure engaged a new lock
  * (callers audit that moment once). */
 export function recordLoginFailure(username: string, ip: string): boolean {
+  if (noAddress(ip)) return false;
   const now = Date.now();
   const pairLocked = bump(pairs, pairKey(username, ip), PAIR_LIMIT, now);
   const ipLocked = bump(ips, ip, IP_LIMIT, now);
@@ -365,12 +392,17 @@ export function recordLoginSuccess(username: string, ip: string): void {
   pairs.delete(pairKey(username, ip));
 }
 
-/** Seconds the username+IP pair is locked for, or 0 if allowed; the IP spray lock is not consulted. */
+/**
+ * Seconds the username+IP pair is locked for, or 0 if allowed; the IP spray lock is not consulted.
+ * With no address (F1) there is no pair: 0, and the caller's per-account counter holds the check.
+ */
 export function pairRetryAfter(username: string, ip: string): number {
+  if (noAddress(ip)) return 0;
   return lockedFor(pairs, pairKey(username, ip), Date.now());
 }
 
 /** Record a failed attempt against the username+IP pair only. Returns true if this failure engaged the pair's lock. */
 export function recordPairFailure(username: string, ip: string): boolean {
+  if (noAddress(ip)) return false;
   return bump(pairs, pairKey(username, ip), PAIR_LIMIT, Date.now());
 }
