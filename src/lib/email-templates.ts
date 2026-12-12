@@ -85,6 +85,11 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       "[Read the document]({{doc_url}})\n\n" +
       "You're getting this because you subscribe to the {{space_name}} space. " +
       "[Manage subscriptions]({{manage_url}})",
+    // Security review (input F10): what a person typed (a title, a name, a
+    // comment) is a `text` tag, so its characters are shown as written and
+    // never read as Markdown or HTML ("[x](https://evil.example)" in a title
+    // is those characters, not a link).
+    text: ["doc_title", "space_name", "actor_name"],
   },
   {
     key: "announcement",
@@ -102,6 +107,8 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     body:
       "## {{title}}\n\n{{body}}\n\n— {{author_name}}\n\n" +
       "[See it on your dashboard]({{dashboard_url}})",
+    // Person-typed values are `text` tags (see doc_update).
+    text: ["title", "author_name"],
   },
   {
     key: "mention",
@@ -121,6 +128,8 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       "> {{comment}}\n\n" +
       "[View the document and reply]({{doc_url}})\n\n" +
       "[Manage notification emails]({{manage_url}})",
+    // Person-typed values are `text` tags (see doc_update).
+    text: ["author_name", "doc_title", "comment"],
   },
   {
     key: "ack_request",
@@ -287,6 +296,8 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     body:
       "**{{assigner_name}}** assigned you the training **{{deck_title}}**.{{due_line}}\n\n" +
       "[Open your training]({{training_url}}) — work through the slides and confirm at the end.",
+    // Person-typed values are `text` tags (see doc_update).
+    text: ["assigner_name", "deck_title"],
   },
   {
     key: "training_due",
@@ -303,6 +314,8 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     body:
       "Your assigned training **{{deck_title}}** is due by **{{due_date}}**.\n\n" +
       "[Open your training]({{training_url}}) to finish the remaining slides and confirm completion.",
+    // Person-typed values are `text` tags (see doc_update).
+    text: ["deck_title"],
   },
   {
     key: "training_report",
@@ -337,6 +350,8 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     body:
       "Hi {{lead_name}} — here's where your team stands:\n\n{{summary}}\n\n{{policy_summary}}\n\n" +
       "[Open your team view]({{team_url}}) to see who's behind and nudge them along.",
+    // Person-typed values are `text` tags (see doc_update).
+    text: ["lead_name"],
   },
   {
     key: "workflow_event",
@@ -354,6 +369,8 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     body: "{{summary}}\n\n[Open in CompassDocs]({{url}})",
     // Sent to whatever addresses the channel lists, which personal settings don't govern.
     manageLink: false,
+    // Person-typed values are `text` tags (see doc_update).
+    text: ["summary", "title"],
   },
   {
     key: "review_due",
@@ -372,6 +389,8 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       "**{{doc_title}}** (in {{space_name}}) is due for its periodic content review as of {{due_date}}.\n\n" +
       "[Open the document]({{doc_url}}), check that it's still accurate, and mark it as reviewed — " +
       "or update it, which resets the review clock automatically.",
+    // Person-typed values are `text` tags (see doc_update).
+    text: ["doc_title", "space_name"],
   },
   // Helpdesk (1.19.0, Enterprise "helpdesk"): lib/helpdesk/email sends these.
   // Every value a person typed (a subject, a name, a message, a note) is a
