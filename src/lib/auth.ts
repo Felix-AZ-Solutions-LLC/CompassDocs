@@ -638,9 +638,11 @@ export async function login(
     const secret = openSecret(record.totp_secret);
     const step = verifyTotpStep(secret, code);
     const lastStep = Number((record as { totp_last_step?: number }).totp_last_step) || 0;
-    if (step !== null && step > lastStep) {
-      // Valid, not-yet-used code — record its step so it can't be replayed.
-      await recordTotpStep(record.id, step);
+    // Valid, not-yet-used code: its step is consumed by a conditional write,
+    // so it can't be replayed, and a second request that carries the same
+    // code at the same moment loses (sign-in review F4).
+    if (step !== null && step > lastStep && (await recordTotpStep(record.id, step))) {
+      // Signed in with this code.
     } else {
       // Wrong code, or a replay of a code already consumed this window — fall
       // back to one-time recovery codes (xxxx-xxxx, consumed on use).

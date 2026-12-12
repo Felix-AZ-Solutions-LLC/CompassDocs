@@ -17077,9 +17077,15 @@ export async function setPendingTotpSecret(userId: number, secret: string): Prom
   ]);
 }
 
-/** Record the highest accepted TOTP step for a user (replay guard). */
-export async function recordTotpStep(userId: number, step: number): Promise<void> {
-  await q("UPDATE users SET totp_last_step = $1 WHERE id = $2", [step, userId]);
+/**
+ * Record the highest accepted TOTP step for a user (replay guard). True
+ * when this call consumed the step. The write is conditional (sign-in
+ * review F4): of two requests carrying the same code at once, one row
+ * update wins and the other gets false, so one code opens one session.
+ */
+export async function recordTotpStep(userId: number, step: number): Promise<boolean> {
+  const rows = await q("UPDATE users SET totp_last_step = $1 WHERE id = $2 AND totp_last_step < $1 RETURNING id", [step, userId]);
+  return rows.length > 0;
 }
 
 /**

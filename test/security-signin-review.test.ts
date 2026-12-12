@@ -240,3 +240,27 @@ describe("F5: an administrator's password reset", () => {
     assert.equal(signedIn.status, 200, "the owner signs in with the new password at once");
   });
 });
+
+/** An account with an authenticator set up; `secret` makes its codes. */
+async function withTotp(tag: string, opts: { role?: string } = {}) {
+  const u = await user(tag, opts);
+  const secret = totp.generateTotpSecret();
+  await db.setPendingTotpSecret(u.id, secret);
+  await db.enableTotp(u.id, []);
+  return { ...u, secret };
+}
+
+describe("F4: one authenticator code opens one session", () => {
+  test("two sign-ins sent at once with the same code: one signs in, the other is asked again", async () => {
+    const u = await withTotp("f4");
+    const code = totp.totpCode(u.secret);
+    const results = await Promise.all([auth.login(u.username, PW, code), auth.login(u.username, PW, code)]);
+    const signedIn = results.filter((r) => r && "token" in r).length;
+    const asked = results.filter((r) => r && "totp_required" in r).length;
+    assert.equal(signedIn, 1, "exactly one session");
+    assert.equal(asked, 1, "the other is refused");
+    assert.equal((await q("SELECT 1 FROM sessions WHERE user_id = $1", [u.id])).length, 1);
+    assert.equal(await db.recordTotpStep(u.id, 1), false, "an older step is never recorded over a newer one");
+  });
+});
+
