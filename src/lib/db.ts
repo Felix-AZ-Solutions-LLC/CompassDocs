@@ -6100,15 +6100,41 @@ export async function createUser(input: {
 
 export async function updateUser(
   id: number,
-  fields: { role?: Role; status?: "active" | "disabled" }
+  fields: { role?: Role; status?: "active" | "disabled" },
+  /**
+   * `guardLastAdmin`: the change takes an administrator's rights away (a
+   * demotion, or disabling the account). The check that someone else can
+   * still administer users then runs in the same transaction as the change,
+   * under lockRecoveryHolders, and throws LastAdminError (nothing changed)
+   * when nobody would be left: two concurrent demotions cannot both pass
+   * (tokens review F8).
+   */
+  opts: { guardLastAdmin?: boolean } = {}
 ): Promise<User | undefined> {
   const existing = await getUserById(id);
   if (!existing) return undefined;
-  await q("UPDATE users SET role = $1, status = $2 WHERE id = $3", [
-    fields.role ?? existing.role,
-    fields.status ?? existing.status,
-    id,
-  ]);
+  if (opts.guardLastAdmin) {
+    const { countGlobalUserAdmins, lockRecoveryHolders, LastAdminError } = await import("./authz");
+    const client = await pool().connect();
+    try {
+      await client.query("BEGIN");
+      await lockRecoveryHolders(client);
+      if ((await countGlobalUserAdmins(client, id)) === 0) throw new LastAdminError();
+      await client.query("UPDATE users SET role = $1, status = $2 WHERE id = $3", [fields.role ?? existing.role, fields.status ?? existing.status, id]);
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+  } else {
+    await q("UPDATE users SET role = $1, status = $2 WHERE id = $3", [
+      fields.role ?? existing.role,
+      fields.status ?? existing.status,
+      id,
+    ]);
+  }
   // A status flip closes or re-opens the person's policy rows (D1); a role
   // change waits for the hourly sweep, as every role writer does.
   if (fields.status !== undefined && fields.status !== existing.status) {
@@ -6291,7 +6317,20 @@ export async function markLogin(id: number): Promise<void> {
   await q("UPDATE users SET last_login_at = now() WHERE id = $1", [id]);
 }
 
-export async function deleteUser(id: number): Promise<boolean> {
+export async function deleteUser(
+  id: number,
+  /**
+   * `guardLastAdmin`: the last-administrator check runs in the deleting
+   * transaction, under lockRecoveryHolders, and throws LastAdminError
+   * (nothing deleted) when nobody else could administer users: two
+   * concurrent removals cannot both pass (tokens review F8). It is checked
+   * here, before the training archive below, so a refused removal leaves no
+   * archived copy behind; the same check runs again inside the transaction.
+   */
+  opts: { guardLastAdmin?: boolean } = {}
+): Promise<boolean> {
+  const recovery = opts.guardLastAdmin ? await import("./authz") : null;
+  if (recovery && (await recovery.countGlobalUserAdmins(pool(), id)) === 0) throw new recovery.LastAdminError();
   // Completed training is compliance evidence — archive it (with snapshots)
   // before the user row and its assignments cascade away.
   await q(
@@ -6322,6 +6361,10 @@ export async function deleteUser(id: number): Promise<boolean> {
   let removal: Awaited<ReturnType<typeof retention.anonymiseRemovedAccountTx>> | null = null;
   try {
     await client.query("BEGIN");
+    if (recovery) {
+      await recovery.lockRecoveryHolders(client);
+      if ((await recovery.countGlobalUserAdmins(client, id)) === 0) throw new recovery.LastAdminError();
+    }
     removal = await retention.anonymiseRemovedAccountTx(client, id);
     await retention.keepHeldCcRowsTx(client, id);
     await client.query(
@@ -18249,10 +18292,12 @@ export async function updateRole(
     if (!perms) return { error: "invalid_permission" };
   }
 
-  const { countGlobalUserAdmins } = await import("./authz");
+  const { countGlobalUserAdmins, lockRecoveryHolders } = await import("./authz");
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
+    // Serialised with every other change to who can administer users (tokens review F8).
+    await lockRecoveryHolders(client);
     if (patch.name !== undefined || patch.description !== undefined) {
       await client.query(
         "UPDATE roles SET name = coalesce($2, name), description = coalesce($3, description) WHERE id = $1",
@@ -18291,10 +18336,12 @@ export async function deleteRole(id: number): Promise<{ ok: true } | { error: Ro
   if (!role) return { error: "not_found" };
   if (role.is_builtin) return { error: "builtin" };
 
-  const { countGlobalUserAdmins } = await import("./authz");
+  const { countGlobalUserAdmins, lockRecoveryHolders } = await import("./authz");
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
+    // Serialised with every other change to who can administer users (tokens review F8).
+    await lockRecoveryHolders(client);
     // Assignments cascade, which is the point: deleting a role is how you
     // revoke it from everyone at once. The invariant check below is what stops
     // that from being how you lock everyone out at once.
@@ -18375,10 +18422,12 @@ export async function unassignRole(id: number): Promise<{ ok: true } | { error: 
     return { error: "in_use" };
   }
 
-  const { countGlobalUserAdmins } = await import("./authz");
+  const { countGlobalUserAdmins, lockRecoveryHolders } = await import("./authz");
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
+    // Serialised with every other change to who can administer users (tokens review F8).
+    await lockRecoveryHolders(client);
     await client.query("DELETE FROM role_assignments WHERE id = $1", [id]);
     if ((await countGlobalUserAdmins(client)) === 0) {
       await client.query("ROLLBACK");

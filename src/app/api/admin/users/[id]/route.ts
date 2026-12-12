@@ -16,7 +16,7 @@ import {
 } from "@/lib/db";
 import { currentSession } from "@/lib/auth";
 import { clearIdentifierThrottle } from "@/lib/login-guard";
-import { countGlobalUserAdmins } from "@/lib/authz";
+import { countGlobalUserAdmins, LastAdminError } from "@/lib/authz";
 import { hashPassword } from "@/lib/password";
 import { apiGuard } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
@@ -150,7 +150,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     );
   }
 
-  const updated = await updateUser(target.id, { role, status });
+  // The check above is the quick answer. The one that counts runs again
+  // inside the transaction that makes the change, with the administrators'
+  // rows locked, so two demotions at the same moment cannot both pass and
+  // leave nobody (tokens review F8).
+  let updated;
+  try {
+    updated = await updateUser(target.id, { role, status }, { guardLastAdmin: demoting || disabling });
+  } catch (e) {
+    if (e instanceof LastAdminError) return NextResponse.json({ error: e.message }, { status: 400 });
+    throw e;
+  }
   if (status === "disabled") await deleteUserSessions(target.id);
   if (role !== undefined && role !== target.role) {
     await audit({
@@ -197,7 +207,13 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   // Attestation records outlive the account (C5): count them before the row
   // goes so the audit entry says what was kept.
   const attestationsRetained = await countUserAttestations(target.id);
-  await deleteUser(target.id);
+  // As for a demotion: the check runs again in the deleting transaction, under the lock (tokens review F8).
+  try {
+    await deleteUser(target.id, { guardLastAdmin: true });
+  } catch (e) {
+    if (e instanceof LastAdminError) return NextResponse.json({ error: e.message }, { status: 400 });
+    throw e;
+  }
   await audit({
     actor: actorFrom(admin),
     action: "user.delete",
