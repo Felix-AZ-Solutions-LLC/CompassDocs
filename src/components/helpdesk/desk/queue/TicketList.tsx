@@ -180,7 +180,7 @@ export function TicketList({
                   )}
                 </span>
                 <span className="mt-1 line-clamp-2 break-words text-base font-semibold leading-snug text-slate-900">{t.subject}</span>
-                <span className="mt-1 flex min-h-5 items-start gap-2 text-xs text-slate-600">
+                <span className="mt-1 flex min-h-5 items-start gap-2 text-xs leading-5 text-slate-600">
                   <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
                     <ContactHoverCard ticket={t.number} userId={t.requester_id} name={t.requester_name} inLink className="max-w-full truncate">
                       {t.requester_name}
@@ -202,7 +202,7 @@ export function TicketList({
                   </span>
                   {showAssignee && !lock && (
                     t.assignee_id === null ? (
-                      <span className="shrink-0 leading-5 text-slate-500">Unassigned</span>
+                      <span className="shrink-0 text-slate-500">Unassigned</span>
                     ) : (
                       <span className="relative shrink-0" data-tt={`Assigned to ${t.assignee_name ?? "an agent"}`} data-testid="card-assignee">
                         <UserAvatar name={t.assignee_name ?? "?"} avatar={face(t.assignee_id)} size="2xs" />
