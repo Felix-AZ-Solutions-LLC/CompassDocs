@@ -53,6 +53,7 @@ test.describe("presence and saved views (licensed)", () => {
     for (const id of viewIds) await api(page, `/api/helpdesk/views/${id}`, { method: "DELETE" });
     if (ticketNumber) await api(page, `/api/helpdesk/tickets/${ticketNumber}`, { method: "DELETE" });
     if (samId) await api(page, `/api/helpdesk/admin/agents/${samId}`, { method: "DELETE" });
+    if (samId) await api(page, "/api/helpdesk/admin/reply-lock", { method: "PUT", body: { enabled: true } });
     if (teamId) await api(page, `/api/helpdesk/admin/teams/${teamId}`, { method: "DELETE" });
     await page.close();
   });
@@ -63,6 +64,8 @@ test.describe("presence and saved views (licensed)", () => {
     const users = people.body.users as { id: number; username: string }[];
     const myId = users.find((u) => u.username === ADMIN.username)!.id;
     await ensureUser(page, SAM, "viewer", "Sam Lee");
+    // Two people replying at once is what this is about: 1.20.20's reply lock, which prevents it, is off meanwhile.
+    expect((await api(page, "/api/helpdesk/admin/reply-lock", { method: "PUT", body: { enabled: false } })).status).toBe(200);
     samId = ((await api(page, "/api/users/mentionable")).body.users as { id: number; username: string }[]).find((u) => u.username === SAM.username)!.id;
 
     const team = await api(page, "/api/helpdesk/admin/teams", {

@@ -102,7 +102,7 @@ test.describe("adding an agent on a Cloud plan", () => {
     await standIn(page, 3);
     await page.goto("/desk/settings/agents");
     const meter = page.getByTestId("plan-agents-meter");
-    await expect(meter).toContainText("3 agents · 3 included in Starter · $9.99/mo each beyond that · up to 10");
+    await expect(meter).toContainText(/3 agents\s*· 3 included in Starter · \$9\.99\/mo each beyond that · up to 10/);
     await expect(page.getByTestId("plan-agents-chip")).toHaveText("All 3 included in use");
     await expect(page.getByRole("link", { name: /Buy more agents/ })).toHaveCount(0);
     await expect(meter.getByRole("meter", { name: "Helpdesk agents" })).toHaveAttribute("aria-valuemax", "10");
@@ -161,7 +161,7 @@ test.describe("adding an agent on a Cloud plan", () => {
     test.skip(!(await deskLicensed(page)), "helpdesk is not licensed in this build; the EE rig runs it");
     await standIn(page, 12);
     await page.goto("/desk/settings/agents");
-    await expect(page.getByTestId("plan-agents-meter")).toContainText("12 agents · 3 included in Starter");
+    await expect(page.getByTestId("plan-agents-meter")).toContainText(/12 agents\s*· 3 included in Starter/);
     await expect(page.getByTestId("plan-agents-chip")).toHaveText("At 12 · Starter's limit, new agents held");
     await expect(page.getByRole("meter", { name: "Helpdesk agents" })).toHaveAttribute("aria-valuetext", /new agents are held at 12/);
   });

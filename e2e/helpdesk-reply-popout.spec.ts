@@ -301,6 +301,8 @@ test.describe("reply pop-out (licensed)", () => {
     const n = await newTicket(page, "Can't open the payroll report");
     let samCtx: BrowserContext | null = null;
     try {
+      // The guard for two replies at once: 1.20.20's reply lock, which prevents them, is off meanwhile.
+      expect((await api(page, "/api/helpdesk/admin/reply-lock", { method: "PUT", body: { enabled: false } })).status).toBe(200);
       samCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const sam = await samCtx.newPage();
       await login(sam, SAM);
@@ -353,6 +355,7 @@ test.describe("reply pop-out (licensed)", () => {
       expect(posted).toEqual([409, 201]);
       await see(page.getByRole("list", { name: "Conversation" }).getByText("Could you send a screenshot of the error?")).toBeVisible({ timeout: 60_000 });
     } finally {
+      await api(page, "/api/helpdesk/admin/reply-lock", { method: "PUT", body: { enabled: true } });
       await samCtx?.close();
     }
   });

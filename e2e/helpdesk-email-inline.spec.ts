@@ -324,10 +324,11 @@ test.describe("Email shows as sent (licensed)", () => {
     try {
       await login(rp, REQUESTER);
       await rp.goto(`/help/requests/${opened.ticket}`);
-      await expect(rp.locator("iframe").last().contentFrame().getByText("this morning")).toBeVisible({ timeout: 60_000 });
+      const mine = rp.getByRole("list", { name: "Conversation" }).getByRole("listitem").filter({ hasText: "this morning" }).first();
+      await expect(mine.locator("iframe").contentFrame().getByText("this morning")).toBeVisible({ timeout: 60_000 });
       for (const f of await rp.locator("iframe").all()) await expect(f).toHaveAttribute("src", /^\/api\/helpdesk\/my-messages\/\d+\/original/);
-      await rp.getByRole("button", { name: "Plain text" }).last().click();
-      await expect(rp.getByText("this morning")).toBeVisible();
+      await mine.getByRole("button", { name: "Plain text" }).click();
+      await expect(mine.getByText("this morning")).toBeVisible();
       await expect(rp.getByRole("button", { name: /Open in a window/ })).toHaveCount(0);
       expect((await api(rp, `/api/helpdesk/messages/${msgId}/original?inline=1`)).status).toBe(403);
     } finally {
