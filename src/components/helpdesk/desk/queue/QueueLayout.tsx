@@ -394,7 +394,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
           {/* 1.20.19: the pill sits over the list; the browser's own scroll anchoring is off (./motion keeps the place). */}
           <div className="relative flex min-h-0 flex-1 flex-col">
             <NewAbovePill motion={motion} />
-            <div ref={listRef} onScroll={motion.onScroll} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
+            <div ref={listRef} onScroll={motion.onScroll} className="desk-queue-ground min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
               <TicketList
                 rows={visible}
                 groups={groups}
@@ -409,6 +409,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
                 selection={selectable ? selection : undefined}
                 motion={motion}
                 listKey={listQs ?? ""}
+                showAssignee={!!sel.saved || !!sel.drill || !!sel.team || (sel.view !== "mine" && sel.view !== "unassigned")}
               />
             </div>
           </div>

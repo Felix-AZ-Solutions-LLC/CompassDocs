@@ -2028,8 +2028,8 @@ like this, and nothing else in the app invents its own way:
   `ease-in` (kept as an `inert`, `aria-hidden` ghost meanwhile); a row that
   changed place moves from its old spot (FLIP, 260 ms). Rows out of view
   are not animated.
-- **New rows are highlighted** with `.hd-live-new` (globals.css): a
-  `compass-100` background that holds, then fades over 2 s. Never another
+- **New rows are highlighted** with `.hd-live-new` (globals.css): the
+  card's background holds `compass-100`, then fades over 2 s. Never another
   hue, and never an outline (that is the settings jump).
 - **A changing count** (`<LiveCount>`, the desk's view, team, review and
   saved-view counts) rolls in from below when it goes up and from above
@@ -3889,29 +3889,53 @@ open in its own tab beside CompassDocs. Components live in
   reply** (`Reply`, accent; longest wait first), **Calendar events**
   (`CalendarDays`, violet; soonest first), **Everything else** (`List`,
   slate; the agent's sort). Each heading is an `h3` in its own `li` holding
-  one full-width 36px button (44px for a finger): icon, name, a solid count
-  pill (`LiveCount`, the whole list's, not the page's) and a `ChevronDown`
-  that turns when it folds, with `aria-expanded`. An empty group has no
-  heading, and a list with neither of the first two has none at all. A
-  folded group's rows are not drawn, so `j` / `k`, the checkboxes and the
-  bulk bar never reach them; the fold is kept per browser. A reply row adds
-  the newest reply as plain text (`line-clamp-2`, `bg-compass-50`,
-  `rounded-lg`, a `Reply` icon) and reads "Waiting 52m" where the due was
-  (accent, `ink-warn` from an hour); an event row adds "Tue 29 Dec, 09:00 ·
-  Boardroom" in violet, or "Canceled · was …" in `ink-warn`, and reads
-  "Ready by 08:30". The due stays beside it once it is close or missed.
+  one full-width 44px button, plain text on the list's ground (no bar since
+  1.28.0): icon, name, a solid count pill (`LiveCount`, the whole list's,
+  not the page's) and, at the right, a `ChevronDown` that turns when it
+  folds, with `aria-expanded`. An empty group has no heading, and a list
+  with neither of the first two has none at all. A folded group's cards are
+  not drawn, so `j` / `k`, the checkboxes and the bulk bar never reach
+  them; the fold is kept per browser.
 - **An empty view says what will appear in it** (1.20.27, `VIEW_EMPTY`):
   "Nothing in My open right now. Tickets assigned to you appear here.",
   never "New tickets appear here" on a view new tickets never reach.
-- **A queue row** is one link: the 8px priority dot (`PRIORITY_DOT`, with
-  an `sr-only` "High priority"), the number, one `sm` status chip on the
-  right; the subject (`font-semibold`, truncating); the requester and the
-  due. The open ticket is `bg-compass-50` with a 3px accent band
-  (`before:w-0.75`) and `aria-current="page"`. The due is **ink, never a
-  chip**: `slaInk()` (breached `text-red-600 font-semibold`, close
-  `ink-warn`, on track `ink-ok`, paused `text-slate-500`), compacted
-  ("Reply overdue 25m" reads "Overdue 25m") with the full label
-  `sr-only`; a calendar note ("Paused for Christmas Day…") replaces it.
+- **A ticket in the queue is a card** (1.28.0, `queue/TicketList`;
+  "queue row" elsewhere in this guide means it): one link, `rounded-xl
+  border border-slate-200 bg-surface shadow-xs`, 10px apart on
+  `.desk-queue-ground` (`slate-50`; none over a desk picture). Each line
+  says one kind of thing, in this order:
+  1. the checkbox, the number, **High** or **Urgent** as ink (every other
+     priority `sr-only`), the status chip **only when it isn't Open**, and
+     at the right **one time**, never two (`cardTime`, "One time" below);
+  2. the subject, `text-base font-semibold`, up to two lines;
+  3. the requester, then their chips (VIP, Automated, Outside customer,
+     incident, Task) and, only when the ticket came in on **another help
+     address than the default one**, that address's name; at the right who
+     has it: a `2xs` `UserAvatar` with "Assigned to Jo Reyes" as its
+     `data-tt` and `sr-only`, or "Unassigned" in words. My open and
+     Unassigned leave it out. **A face on a card is always an agent**;
+     a requester never has one;
+  4. what the group adds: the event in violet ("10:00 · Boardroom", "Ready
+     by 08:30" at the right; with the day when the card's time isn't the
+     day; "Was …" once it is past; "Canceled · was …" in `ink-warn`), a
+     parked ticket's "Wakes …" or a stopped clock's reason in slate, and
+     the newest reply without its signature (`line-clamp-2`, `rounded-lg
+     bg-compass-50`; `lib/helpdesk/reply-preview`);
+  5. while an agent replies, the bar at its foot (§Helpdesk: the reply
+     lock).
+  The open ticket has the accent edge (`border-compass-600 ring-1
+  ring-compass-600`) and `aria-current="page"`; a ticked one the edge and
+  `bg-compass-50`.
+- **One time, and color only when someone has to act.** "Waiting 52m" on a
+  reply (`ink-warn` from an hour; a missed deadline adds an `error` chip
+  "Overdue"), else a close or missed due, else the event's day (violet, with
+  `CalendarDays`), else the due. In words: "Overdue 14d", "Due in 9d", "Due
+  tomorrow" (`dueWords`). Ink, never a chip (`dueInk`): missed `text-red-600
+  font-semibold`, close `ink-warn`, everything else `text-slate-500`; on
+  track is not green. The color is that of the clock the words name
+  (`due_state`), never the ticket's whole record (`sla_state`, which a late
+  first reply keeps "breached" for good). The ticket's side panel, which
+  shows each clock on its own, keeps `slaInk`.
 - **Status chips** are a closed set: New `info`, Open `accent`, Waiting on
   requester `warn` ("Waiting" in the list's narrow column), On hold
   `neutral`, Solved `ok`, Closed `neutral`, and the derived **In
@@ -4341,12 +4365,16 @@ One agent at a time writes a ticket's public reply (1.20.20; components in
   and its `aria-label` says the same in words ("Sam Lee is replying, since
   10:42"); it is focusable (`tabIndex 0`, `role="img"`) so the tooltip shows
   on keyboard focus. Inside a link (a queue row) it takes `inLink`: hover
-  tooltip only, nothing focusable, an `sr-only` "Sam Lee is replying" in the
-  row instead.
+  tooltip only, nothing focusable; the card says "Sam Lee is replying"
+  beside it.
 - **Three places, three sizes.** The composer's bar: `sm` (32px). The ticket
   header's presence line: `xs` (28px) with the emerald presence ring, first
-  in the line, and the holder counts as replying there. A queue row: `2xs`
-  (20px) just before the status chip (the badge takes the chip's `ml-auto`).
+  in the line, and the holder counts as replying there. A queue card
+  (1.28.0, `ReplyLockCardBar`): `xs` in a bar across the card's foot
+  (`rounded-b-xl border-t border-compass-100 bg-compass-50`, accent ink),
+  "**Sam Lee is replying**" (or "You are replying") and, at the right, "for
+  4 min". The card's own reply box turns `slate-100` meanwhile and its
+  assignee's face is left out, so the bar is the one thing that stands out.
 - **Someone else's lock** shows above the Reply box as a neutral strip
   (`rounded-lg border border-slate-200 bg-slate-50 px-3 py-2`, `role=status`):
   the avatar, "**Sam Lee** is replying." and, in `text-slate-500`, "You can

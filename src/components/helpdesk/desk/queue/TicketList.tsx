@@ -1,9 +1,12 @@
 "use client";
 
-// The queue's ticket list: one link per ticket (priority dot, number,
-// status chip; subject; requester and the due), the open ticket marked
-// with the accent band and aria-current. Rows are real links, so a middle
-// click opens a ticket in a new tab and j / k move real focus.
+// The queue's ticket list. 1.28.0: each ticket is a card, and one link: its
+// number, what is unusual about it and its one time; the subject; who asked
+// and who has it (a face on a card is always an agent); then its event, the
+// newest reply and, while someone answers it, who. Color means act: a missed
+// or close due, a long wait. The open ticket has the accent edge and
+// aria-current. Real links, so a middle click opens a ticket in a new tab and
+// j / k move real focus.
 //
 // 1.20.19: a live reload animates (./motion): new rows grow in and wear a
 // fading highlight, rows that left collapse out (kept here as inert,
@@ -15,26 +18,28 @@
 
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Inbox } from "lucide-react";
+import { CalendarDays, Inbox } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { LoadingRow } from "@/components/Spinner";
 import { SectionEmpty } from "@/components/form";
-import type { HdQueueGroups, HdTicketListRow } from "@/lib/helpdesk/types";
+import { UserAvatar } from "@/components/UserAvatar";
+import { HD_PRIORITY_LABEL, HD_STATUS_LABEL, type HdQueueGroups, type HdTicketListRow } from "@/lib/helpdesk/types";
 import { VipChip } from "@/components/helpdesk/contacts/VipChip";
 import { AutomatedChip } from "../intake/AutomatedChip";
 import { OutsideCustomerChip } from "../OutsideCustomerChip";
 import { ContactHoverCard } from "@/components/helpdesk/contacts/ContactHoverCard";
-import { PRIORITY_DOT, compactDue, priorityLabel, slaInk, statusChip, ticketHref } from "../ui";
+import { priorityLabel, statusChip, ticketHref } from "../ui";
 import { useAppSettings } from "@/components/SettingsProvider";
 import { eventDay, wakeDay } from "@/lib/helpdesk/desk-calendar-park-shared";
 import type { RowSelection } from "../merge/selection";
 import { IncidentChip } from "../incidents/IncidentChip";
 import { useDeskMailboxes } from "../mailboxes";
-import { EventLine, GroupHead, QUEUE_GROUPS, ReplyPreview, groupClock, groupOf, type QueueGroup } from "./groups";
+import { EventLine, GroupHead, QUEUE_GROUPS, ReplyPreview, cardTime, groupOf, type QueueGroup } from "./groups";
+import { useAgentFaces } from "./faces";
 import { leftRows, prefersReducedMotion, withGhosts, type QueueMotion } from "./motion";
 // 1.20.20: who is replying on each row (lib/helpdesk/reply-lock).
 import { useQueueReplyLocks } from "../reply-lock/reply-lock";
-import { ReplyLockBadge } from "../reply-lock/ReplyLock";
+import { ReplyLockCardBar } from "../reply-lock/ReplyLock";
 
 export function TicketList({
   rows,
@@ -50,6 +55,7 @@ export function TicketList({
   groups,
   folded,
   onFold,
+  showAssignee = true,
 }: {
   rows: HdTicketListRow[] | null;
   error: string;
@@ -68,9 +74,12 @@ export function TicketList({
   groups?: HdQueueGroups | null;
   folded?: ReadonlySet<QueueGroup>;
   onFold?: (g: QueueGroup) => void;
+  /** 1.28.0: who has each ticket. Off where the view already says it (My open, Unassigned). */
+  showAssignee?: boolean;
 }) {
-  // 1.20.2: the address a ticket came in on, beside its requester, while more than one is listed.
-  const showAddress = useDeskMailboxes().length > 1;
+  // The desk's usual help address; null until known, or while there is only one (then no card names it).
+  const boxes = useDeskMailboxes();
+  const usual = boxes.length > 1 ? (boxes.find((b) => b.is_default)?.id ?? 0) : null;
   const ul = useRef<HTMLUListElement>(null);
   // Rows that just left, drawn until they have collapsed (only for an animated live reload).
   const [ghosts, setGhosts] = useState<{ row: HdTicketListRow; after: number | null }[]>([]);
@@ -87,7 +96,8 @@ export function TicketList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
   const locks = useQueueReplyLocks((rows ?? []).map((r) => r.number));
-  const { timezone: tz } = useAppSettings();
+  const face = useAgentFaces(showAssignee ? (rows ?? []).map((r) => r.assignee_id) : []);
+  const { timezone: tz, time_format } = useAppSettings();
   if (error && !rows) {
     return (
       <div className="px-4 py-6 text-sm">
@@ -112,27 +122,24 @@ export function TicketList({
   let under: QueueGroup = groups ? QUEUE_GROUPS.find((g) => groups[g] > 0 && !folded?.has(g)) ?? "rest" : "rest";
   const section = drawn.map((t) => (t.leaving ? under : (under = groupOf(t))));
   return (
-    <ul ref={ul} aria-label={`${title} tickets`}>
+    <ul ref={ul} aria-label={`${title} tickets`} className={groups ? "pt-1" : "pt-3"}>
       {(groups ? QUEUE_GROUPS : (["rest"] as const)).map((g) => (
         <Fragment key={g}>
         {groups && groups[g] > 0 && <GroupHead group={g} count={groups[g]} folded={!!folded?.has(g)} onToggle={() => onFold?.(g)} />}
         {drawn.filter((_, i) => !groups || section[i] === g).map((t) => {
         const on = t.number === selected;
         const leaving = !!t.leaving;
+        const picked = !!selection?.has(t.number);
         const chip = statusChip(t, true, { parked: true });
-        // Agent L's calendars: "Paused for Christmas Day, resumes Mon 09:00".
-        // 1.20.34: a parked ticket shows when it wakes and when its event is, in place of the (paused) due.
+        const lock = locks.get(t.number);
+        const time = cardTime(t, tz);
+        // One line under the person for what no single time can say: "Wakes Tue 3 Mar · event Sun 15 Mar", or why the clock is stopped.
         const parked = t.parked_until && t.status === "on_hold" ? `Wakes ${wakeDay(t.parked_until, tz)}${t.parked_event ? ` · event ${eventDay(t.parked_event, tz)}` : ""}` : null;
-        const clock = parked ?? t.clock_note ?? null;
-        // In a group, how long they have waited or when setup must be ready; the due only once it is close or missed.
-        const lead = parked ? null : groupClock(t, tz);
-        const due = !lead || t.sla_state === "breached" || t.sla_state === "warn" ? compactDue(t.due_label) : "";
-        // Agent O's contact cards: the requester is on the VIP list.
-        const vip = t;
+        const note = parked ?? t.clock_note ?? null;
         return (
           <li
             key={t.id}
-            className="relative border-b border-slate-100"
+            className="relative px-3 pb-2.5"
             data-number={t.number}
             data-leaving={leaving ? "" : undefined}
             aria-hidden={leaving || undefined}
@@ -143,61 +150,76 @@ export function TicketList({
               data-row
               href={ticketHref(t.number, qs)}
               aria-current={on ? "page" : undefined}
-              className={`relative block px-4 py-3 transition outline-offset-[-2px] ${selection ? "pl-11" : ""} ${
-                on
-                  ? "bg-compass-50 before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:bg-compass-600"
-                  : selection?.has(t.number)
-                    ? "bg-compass-50/60 hover:bg-compass-50"
-                    : "hover:bg-slate-50"
+              className={`block rounded-xl border shadow-xs transition ${
+                on ? "border-compass-600 bg-surface ring-1 ring-compass-600" : picked ? "border-compass-600 bg-compass-50" : "border-slate-200 bg-surface hover:border-slate-300 hover:shadow-sm"
               }`}
             >
-              <span className="flex items-center gap-2">
-                <span className={`h-2 w-2 shrink-0 rounded-full ${PRIORITY_DOT[t.priority]}`} aria-hidden />
-                <span className="sr-only">{priorityLabel(t.priority)}, </span>
-                <span className="text-xs text-slate-500">#{t.number}</span>
-                {t.parent_ticket_id && <span className="text-xs text-slate-500">· Task</span>}
-                <IncidentChip chip={t.incident} />
-                {locks.get(t.number) && <ReplyLockBadge lock={locks.get(t.number)!} className="ml-auto" />}
-                <span className={chipClass(chip.tone, "sm", locks.get(t.number) ? "" : "ml-auto")}>{chip.label}</span>
-              </span>
-              <span className="mt-1 block truncate text-sm font-semibold text-slate-900">{t.subject}</span>
-              {t.event && <EventLine event={t.event} tz={tz} />}
-              {t.reply && <ReplyPreview text={t.reply.preview} />}
-              <span className="mt-0.5 flex items-center justify-between gap-3 text-xs">
-                <span className="flex min-w-0 items-center gap-1.5 truncate text-slate-500">
-                  {vip.requester_vip && <VipChip inLink reason={vip.requester_vip_reason} />}
-                  <AutomatedChip inLink ticket={t} />
-                  <OutsideCustomerChip inLink ticket={t} />
-                  <ContactHoverCard ticket={t.number} userId={t.requester_id} name={t.requester_name} inLink className="truncate">
-                    {t.requester_name}
-                  </ContactHoverCard>
-                  {t.team_name && <span className="hidden sm:inline lg:hidden"> · {t.team_name}</span>}
-                  {showAddress && t.mailbox_address && (
-                    <span className="min-w-0 truncate" data-testid="ticket-address">
-                      <span aria-hidden>· </span>
-                      <span className="sr-only">, to </span>
-                      {t.mailbox_address}
+              <span className="block px-3.5 py-3">
+                <span className={`flex min-h-5 items-center gap-2 text-xs text-slate-500 ${selection ? "pl-6.5" : ""}`}>
+                  <span className="shrink-0">#{t.number}</span>
+                  {t.priority === "urgent" || t.priority === "high" ? (
+                    <span className={`shrink-0 font-semibold ${t.priority === "urgent" ? "text-red-600" : "ink-warn"}`}>
+                      {HD_PRIORITY_LABEL[t.priority]}
+                      <span className="sr-only"> priority</span>
+                    </span>
+                  ) : (
+                    <span className="sr-only">, {priorityLabel(t.priority)}</span>
+                  )}
+                  {chip.label === HD_STATUS_LABEL.open ? <span className="sr-only">, Open</span> : <span className={chipClass(chip.tone, "sm")}>{chip.label}</span>}
+                  {/* They wait for an answer and a deadline is missed too: the card's one time is the wait. */}
+                  {t.reply && t.due_state === "breached" && (
+                    <span className={chipClass("error", "sm")}>
+                      Overdue<span className="sr-only">, {t.due_label}</span>
+                    </span>
+                  )}
+                  {time && (
+                    <span className={`ml-auto inline-flex min-w-0 items-center gap-1 ${time.ink}`} data-testid="card-time">
+                      {time.event && <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                      <span className="truncate">{time.label}</span>
                     </span>
                   )}
                 </span>
-                {lead ? (
-                  <span className="shrink-0">
-                    <span className={lead.ink}>{lead.label}</span>
-                    {due && <span className={slaInk(t.sla_state)}> · {due}</span>}
+                <span className="mt-1 line-clamp-2 break-words text-base font-semibold leading-snug text-slate-900">{t.subject}</span>
+                <span className="mt-1 flex min-h-5 items-start gap-2 text-xs text-slate-600">
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
+                    <ContactHoverCard ticket={t.number} userId={t.requester_id} name={t.requester_name} inLink className="max-w-full truncate">
+                      {t.requester_name}
+                    </ContactHoverCard>
+                    {t.requester_vip && <VipChip inLink reason={t.requester_vip_reason} />}
+                    <AutomatedChip inLink ticket={t} />
+                    <OutsideCustomerChip inLink ticket={t} />
+                    <IncidentChip chip={t.incident} />
+                    {t.parent_ticket_id && <span className={chipClass("neutral", "sm")}>Task</span>}
+                    {t.team_name && <span className="hidden text-slate-500 sm:inline lg:hidden">{t.team_name}</span>}
+                    {/* 1.20.2: the address it came in on; since 1.28.0 only when that isn't the desk's usual one. */}
+                    {t.mailbox_address && usual !== null && t.mailbox_id !== usual && (
+                      <span className={chipClass("neutral", "sm", "max-w-full")} data-testid="ticket-address">
+                        <span className="sr-only">, to </span>
+                        <span className="min-w-0 truncate" aria-hidden={!!t.mailbox_name}>{t.mailbox_name || t.mailbox_address}</span>
+                        {t.mailbox_name && <span className="sr-only">{t.mailbox_address}</span>}
+                      </span>
+                    )}
                   </span>
-                ) : clock ? (
-                  <span className="min-w-0 max-w-[55%] truncate text-slate-500" data-tt={clock} data-testid={parked ? "parked-row-when" : undefined}>
-                    {clock}
+                  {showAssignee && !lock && (
+                    t.assignee_id === null ? (
+                      <span className="shrink-0 leading-5 text-slate-500">Unassigned</span>
+                    ) : (
+                      <span className="relative shrink-0" data-tt={`Assigned to ${t.assignee_name ?? "an agent"}`} data-testid="card-assignee">
+                        <UserAvatar name={t.assignee_name ?? "?"} avatar={face(t.assignee_id)} size="2xs" />
+                        <span className="sr-only">, assigned to {t.assignee_name ?? "an agent"}</span>
+                      </span>
+                    )
+                  )}
+                </span>
+                {t.event && <EventLine event={t.event} tz={tz} hour12={time_format === "12h"} dayShown={!!time?.event} />}
+                {note && (
+                  <span className="mt-1 block text-xs text-slate-500" data-testid={parked ? "parked-row-when" : undefined}>
+                    {note}
                   </span>
-                ) : (
-                  due && (
-                    <span className={`shrink-0 ${slaInk(t.sla_state)}`}>
-                      <span className="sr-only">{t.due_label}</span>
-                      <span aria-hidden>{due}</span>
-                    </span>
-                  )
                 )}
+                {t.reply && <ReplyPreview text={t.reply.preview} quiet={!!lock} />}
               </span>
+              {lock && <ReplyLockCardBar lock={lock} />}
             </Link>
           </li>
         );
@@ -217,7 +239,7 @@ function RowCheck({ t, selection }: { t: HdTicketListRow; selection: RowSelectio
       onChange={() => {}}
       onClick={(e) => selection.toggle(t.number, e.shiftKey)}
       aria-label={`Select #${t.number} ${t.subject}`}
-      className="absolute left-4 top-[2.15rem] z-10 h-4 w-4 cursor-pointer accent-compass-600 print:hidden"
+      className="absolute left-6.5 top-[0.9375rem] z-10 h-4 w-4 cursor-pointer accent-compass-600 print:hidden"
     />
   );
 }

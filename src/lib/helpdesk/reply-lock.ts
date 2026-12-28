@@ -390,7 +390,7 @@ export async function forceReleaseReplyLocks(target: { ticketId: number } | { us
 // --- Views -----------------------------------------------------------------------------------
 
 /** Each person's picture: the directory photo when there is one and the viewer may see photos, else their account picture. */
-async function photosFor(userIds: number[], viewer: { id: number; role: import("../types").Role }): Promise<Map<number, string>> {
+export async function photosFor(userIds: number[], viewer: { id: number; role: import("../types").Role }): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (!userIds.length) return out;
   const { userHolds } = await import("../access");
@@ -464,6 +464,20 @@ export async function mayTakeOver(viewer: import("../types").SessionUser, teamId
     if (holder && HD_ROLE_RANK[holder.role] >= HD_ROLE_RANK.manager) return false;
   }
   return true;
+}
+
+/** 1.28.0: the pictures of the agents on the queue's cards; ids that aren't an agent or an assignee are left out. */
+export async function agentFaces(viewer: { id: number; role: import("../types").Role }, userIds: number[]): Promise<Record<number, string>> {
+  if (!userIds.length) return {};
+  const agents = await hq<{ id: number }>(
+    `SELECT u.id FROM users u
+      WHERE u.id = ANY($1::int[])
+        AND (EXISTS (SELECT 1 FROM hd_team_members m WHERE m.user_id = u.id)
+          OR EXISTS (SELECT 1 FROM hd_agent_roles r WHERE r.user_id = u.id)
+          OR EXISTS (SELECT 1 FROM hd_tickets t WHERE t.assignee_id = u.id))`,
+    [userIds]
+  );
+  return Object.fromEntries(await photosFor(agents.map((a) => Number(a.id)), viewer));
 }
 
 /** The live locks among `numbers` the viewer works (the queue's row badges). */

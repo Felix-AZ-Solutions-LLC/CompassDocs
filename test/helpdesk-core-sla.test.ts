@@ -13,6 +13,7 @@ import {
   businessMinutesBetween,
   computeDues,
   dueLabel,
+  dueState,
   HD_NO_OPEN_HOURS_DUE,
   formatDuration,
   inBusinessHours,
@@ -155,6 +156,24 @@ describe("derived state and labels", () => {
       "met"
     );
     assert.equal(slaState({ ...base, first_reply_due: null, resolve_due: null }), null);
+  });
+
+  test("the due's own state is the clock its label names, not the ticket's whole record", () => {
+    // The first reply was 40 minutes late; the resolution has days left.
+    const late = { ...base, first_replied_at: iso("2026-11-09T13:40:00Z"), resolve_due: iso("2026-11-18T14:00:00Z") };
+    const now = at("2026-11-09T14:00:00Z");
+    assert.equal(slaState(late, now), "breached", "the ticket's record keeps the miss");
+    assert.equal(dueLabel(late, now, "Europe/London"), "Resolve due in 9d");
+    assert.equal(dueState(late, now), "ok", "so the queue doesn't color nine days left red");
+    assert.equal(dueState(late, at("2026-11-18T15:00:00Z")), "breached");
+    // On hold after a late first reply: the clock is stopped, and the label says so.
+    const held = { ...late, status: "on_hold" as const, sla_paused_at: iso("2026-11-09T13:50:00Z") };
+    assert.equal(dueState(held, now), "paused");
+    assert.equal(dueLabel(held, now, "Europe/London"), "Paused");
+    // With one clock, both agree.
+    for (const t of ["2026-11-09T10:00:00Z", "2026-11-09T12:30:00Z", "2026-11-09T13:25:00Z"]) assert.equal(dueState(base, at(t)), slaState(base, at(t)));
+    assert.equal(dueState({ ...late, status: "solved", solved_at: iso("2026-11-10T09:00:00Z") }, now), "breached", "a solved ticket keeps its result");
+    assert.equal(dueState({ ...base, first_reply_due: null, resolve_due: null }), null);
   });
 
   test("the queue's Due column reads like the preview", () => {

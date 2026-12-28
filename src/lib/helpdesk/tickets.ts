@@ -18,7 +18,7 @@ import { mdInline } from "./md-inline";
 import { HD_CHANGE_EVENT } from "./conversation-shared";
 import { afterTicketCreated, afterTicketUpdated } from "./events";
 import type { HdHookContext } from "./events";
-import { computeDues, dueLabel, nextDue, pausesSla, resumedDues, resumesSla, slaState } from "./sla";
+import { computeDues, dueLabel, dueState, nextDue, pausesSla, resumedDues, resumesSla, slaState } from "./sla";
 import { bankPausedBusiness, clockNotes, hoursForTeam, reprioritisedDues, slaPolicyForTeam, transferDues } from "./calendars";
 import { agentTeamIds, hasAgentAll } from "./access";
 import {
@@ -156,6 +156,7 @@ export function decorateTicket(row: JoinedRow, tz: string, now = Date.now()): Hd
     in_workflow,
     sla_state: slaState(row, now),
     due_label: dueLabel(row, now, tz),
+    due_state: dueState(row, now),
   };
 }
 
@@ -250,6 +251,7 @@ export function listRow(t: HdTicket): HdTicketListRow {
     in_workflow: t.in_workflow,
     sla_state: t.sla_state,
     due_label: t.due_label,
+    due_state: t.due_state,
     next_due: nextDue(t),
     created_at: t.created_at,
     updated_at: t.updated_at,

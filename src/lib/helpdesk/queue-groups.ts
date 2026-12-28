@@ -17,6 +17,7 @@
 import "server-only";
 import { hq } from "./db-core";
 import { MARKDOWN_PLAIN_SOURCE_MAX, markdownToPlain } from "./inbound-parse";
+import { withoutSignature } from "./reply-preview";
 import type { HdQueueGroups, HdTicketListRow } from "./types";
 
 /**
@@ -94,8 +95,8 @@ export async function groupedPage(whereSql: string, params: unknown[], sortSql: 
 
 const PREVIEW = 220;
 
-function previewOf(body: string, files: number): string {
-  const text = markdownToPlain(body).replace(/\s+/g, " ").trim();
+function previewOf(body: string, files: number, author: string): string {
+  const text = withoutSignature(markdownToPlain(body), author).replace(/\s+/g, " ").trim();
   if (text) return text.length > PREVIEW ? `${text.slice(0, PREVIEW - 1)}…` : text;
   if (!files) return "";
   return files === 1 ? "Sent a file" : `Sent ${files} files`;
@@ -111,8 +112,8 @@ export async function markGroups(rows: HdTicketListRow[], byId: Map<number, Grou
     if (g?.has_event) withEvent.push(r.id);
   }
   const bodies = replied.length
-    ? await hq<{ id: number; body: string; files: number }>(
-        `SELECT id, left(body, $2) AS body,
+    ? await hq<{ id: number; body: string; files: number; author_name: string | null }>(
+        `SELECT id, left(body, $2) AS body, author_name,
                 CASE WHEN jsonb_typeof(attachments) = 'array' THEN jsonb_array_length(attachments) ELSE 0 END AS files
            FROM hd_messages WHERE id = ANY($1::int[])`,
         [replied, Math.min(4000, MARKDOWN_PLAIN_SOURCE_MAX)]
@@ -133,7 +134,7 @@ export async function markGroups(rows: HdTicketListRow[], byId: Map<number, Grou
     if (g.since && g.last_id != null) {
       const b = body.get(Number(g.last_id));
       r.group = "reply";
-      r.reply = { since: new Date(g.since).toISOString(), preview: b ? previewOf(b.body, b.files) : "" };
+      r.reply = { since: new Date(g.since).toISOString(), preview: b ? previewOf(b.body, b.files, b.author_name ?? "") : "" };
     } else if (g.has_event) r.group = "event";
     const e = event.get(r.id);
     if (e) {
