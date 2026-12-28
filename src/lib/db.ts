@@ -25,6 +25,7 @@ import { HD_CANNED_SCHEMA } from "./helpdesk/canned-schema";
 import { HD_CHECKLISTS_SCHEMA } from "./helpdesk/checklists-schema";
 import { HD_INCIDENTS_SCHEMA } from "./helpdesk/incidents-schema";
 import { HD_WHATS_NEW_SCHEMA } from "./helpdesk/whats-new-schema";
+import { recordRunningVersion } from "./whats-new/state";
 import { HD_IMPORT_CHECK_SCHEMA } from "./helpdesk/import-check-schema";
 import { HD_STATUS_TEAMS_SCHEMA } from "./helpdesk/status-teams-schema";
 import { HD_ASSETS_SCHEMA } from "./helpdesk/assets-schema";
@@ -341,6 +342,7 @@ async function initialize(): Promise<void> {
     await migrateDirectoryRegistry(client);
     await migratePolicyAssignments(client);
     await migrateMailRoutes(client);
+    await recordRunningVersion(client);
     await seedIfEmpty(client);
     await migrateBreakGlassSeed(client);
     await migrateTempPasswordExpiry(client);
@@ -676,6 +678,9 @@ const SCHEMA_SQL = `
   -- The zone the person's browser last reported (BrowserZoneSync), which
   -- '' (Browser, automatic) reads, in the app and in emails to them.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS browser_timezone text NOT NULL DEFAULT '';
+  -- The newest version whose What's new the person has seen, or had nothing
+  -- in for them (lib/whats-new); '' until their first visit to a landing.
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS whats_new_seen text NOT NULL DEFAULT '';
   ALTER TABLE users ADD COLUMN IF NOT EXISTS date_format text NOT NULL DEFAULT 'auto';
   -- Small data: URL (client-resized to ~128px); empty = initials.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar text NOT NULL DEFAULT '';
