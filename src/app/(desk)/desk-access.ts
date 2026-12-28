@@ -142,6 +142,8 @@ export const SETTINGS_CAP: Record<string, string[]> = {
   "claude-desk": ["settings.manage"],
   // The reply lock (1.20.20, lib/helpdesk/reply-lock).
   "reply-lock": ["settings.manage"],
+  // The largest file a ticket takes (lib/helpdesk/attachments-shared).
+  attachments: ["settings.manage"],
 };
 
 /** May this person open that settings page? */

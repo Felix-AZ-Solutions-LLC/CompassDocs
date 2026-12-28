@@ -18,6 +18,9 @@
 // read on the server so the first paint is already in their order; an
 // explicit ?sort= wins for its list and is never saved; the Parked view keeps
 // its wake order and shows the Sort control off.
+//
+// 1.27.0 (./groups): every list but a parked one comes in groups, what needs
+// a reply first; the sort orders Everything else.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -30,7 +33,7 @@ import { railIconClass, railRowClass, RAIL_GROUP_TEXT } from "@/components/RailL
 import { Popover } from "@/components/Popover";
 import { Tooltip } from "@/components/Tooltip";
 import { PARKED_ORDER_LABEL, PARKED_ORDER_REASON, cleanQueueSort } from "@/lib/helpdesk/queue-sort-shared";
-import type { HdTicketListRow } from "@/lib/helpdesk/types";
+import type { HdQueueGroups, HdTicketListRow } from "@/lib/helpdesk/types";
 import { getJson, listOf } from "../api";
 import { useDeskCounts } from "../counts";
 import { useDeskKeys } from "../hotkeys";
@@ -55,6 +58,7 @@ import { ExportCsvButton } from "../views/ExportCsvButton";
 import { CustomFieldChips, withoutCustom } from "../views/CustomFieldChips";
 import { LiveCount } from "../LiveCount";
 import { useQueueMotion, type QueueMotion } from "./motion";
+import { useQueueGroups } from "./groups";
 
 interface QueueCtx {
   rows: HdTicketListRow[] | null;
@@ -86,6 +90,8 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   const binPage = (usePathname() ?? "").startsWith("/desk/recycle-bin");
   const { counts, refresh: refreshCounts, live = 0 } = useDeskCounts();
   const [rows, setRows] = useState<HdTicketListRow[] | null>(null);
+  const [counted, setCounted] = useState<HdQueueGroups | null>(null);
+  const { groups, folded, toggle: toggleGroup, visible } = useQueueGroups(rows, counted);
   // 1.20.8: every ticket the list holds (all pages), for Export CSV's cap question.
   const [total, setTotal] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -99,6 +105,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   const loadAgain = useRef(false);
 
   const listQs = sel.saved ? savedApiQs(sel, sv.list?.views) : apiQs(sel);
+  const grouped = !fixedOrder(sel);
   const savedGone = !!sel.saved && !!sv.list && !listQs;
   // 1.20.8: custom field conditions as chips under the filter strip.
   const cfFields = useDeskFilterFields();
@@ -114,12 +121,13 @@ export function QueueLayout({ children }: { children: ReactNode }) {
       return;
     }
     const key = listQs;
-    const req: Promise<void> = getJson(`/api/helpdesk/tickets?${key}`, "Couldn't load the tickets.")
+    const req: Promise<void> = getJson(`/api/helpdesk/tickets?${key}${grouped ? "&groups=1" : ""}`, "Couldn't load the tickets.")
       .then((d) => {
         if (loading.current !== req) return; // the list changed meanwhile: this answer is for another one
         if (shownKey.current === key) snapshotMotion(key);
         shownKey.current = key;
         setRows(listOf<HdTicketListRow>(d, "tickets", "rows"));
+        setCounted((d as { groups?: HdQueueGroups } | null)?.groups ?? null);
         const n = (d as { total?: unknown } | null)?.total;
         setTotal(typeof n === "number" ? n : null);
         setError("");
@@ -136,7 +144,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
         }
       });
     loading.current = req;
-  }, [listQs, savedGone, snapshotMotion]);
+  }, [listQs, savedGone, snapshotMotion, grouped]);
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -201,7 +209,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   };
   // Row selection and the bulk bar (1.19.1, agent V2, ../merge): x toggles the focused row.
   const selectable = can("tickets.bulk") || can("tickets.merge") || can("tickets.delete"); // 1.19.4: bulk delete (C7)
-  const selection = useRowSelection(rows);
+  const selection = useRowSelection(visible);
   useDeskKeys({
     j: () => move(1),
     k: () => move(-1),
@@ -382,13 +390,16 @@ export function QueueLayout({ children }: { children: ReactNode }) {
           )}
           {/* A followed Status page service in trouble (1.19.2, agent W6, ../team-status). */}
           {sel.team && !sel.drill && <TeamStatusBanner teamId={sel.team} />}
-          {selectable && <BulkBar selection={selection} shown={rows?.length ?? 0} onDone={refresh} />}
+          {selectable && <BulkBar selection={selection} shown={visible?.length ?? 0} onDone={refresh} />}
           {/* 1.20.19: the pill sits over the list; the browser's own scroll anchoring is off (./motion keeps the place). */}
           <div className="relative flex min-h-0 flex-1 flex-col">
             <NewAbovePill motion={motion} />
             <div ref={listRef} onScroll={motion.onScroll} className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
               <TicketList
-                rows={rows}
+                rows={visible}
+                groups={groups}
+                folded={folded}
+                onFold={toggleGroup}
                 error={error}
                 selected={selected}
                 qs={qs}

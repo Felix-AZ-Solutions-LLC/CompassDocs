@@ -106,7 +106,7 @@ describe("the page header goes where it went before, and only the proxy writes i
 
   test("the matcher covers the API and static files now, but not Next's own paths; /desk stays listed", () => {
     assert.ok(config.matcher.includes("/desk/:path*"));
-    const all = new RegExp(`^${config.matcher[0].replace("/((?!", "/(?!").replace(").*)", ").*")}$`);
+    const all = new RegExp(`^${(config.matcher[0] as string).replace("/((?!", "/(?!").replace(").*)", ").*")}$`);
     for (const p of ["/api/helpdesk/attachments/1", "/icon.png", "/desk/x", "/"]) assert.ok(all.test(p), p);
     for (const p of ["/_next/static/chunks/a.js", "/_next/image", "/_next/data/x.json"]) assert.ok(!all.test(p), p);
   });

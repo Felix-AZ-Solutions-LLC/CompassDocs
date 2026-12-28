@@ -4,6 +4,8 @@
 //          (default open; a search, q, without a view looks through every status)
 //        assignee: <user id>|me|none · requester: <user id> · requester_email
 //        sort: updated|created|due|priority|number
+//        groups=1 (1.27.0, the desk's queue): Needs a reply first, then Calendar events, then the rest in
+//        that sort (lib/helpdesk/queue-groups); also answers groups: { reply, event, rest }
 //        Report drill-downs (lib/helpdesk/analytics drillHref): request_type=<id>,
 //        channel=<channel or source>, tag, category, subcategory (1.20.6: a sub-category's name, or
 //        "Category › Sub-category"), department, office,
@@ -50,8 +52,8 @@ export async function GET(req: Request) {
   f.q = (f.q ?? "").slice(0, TICKET_LIMITS.q);
   f.limit = Number(p.get("limit")) || 50;
   f.offset = Number(p.get("offset")) || 0;
-  const { rows, total } = await listTickets(gate, f);
-  return NextResponse.json({ tickets: rows, total });
+  const { rows, total, groups } = await listTickets(gate, { ...f, groups: p.get("groups") === "1" });
+  return NextResponse.json({ tickets: rows, total, ...(groups ? { groups } : {}) });
 }
 
 export async function POST(req: Request) {

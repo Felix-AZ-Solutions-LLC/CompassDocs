@@ -10,7 +10,7 @@
 
 import { afterEach, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { forgetIdentifier, readRememberedIdentifier, rememberIdentifier } from "../src/lib/remembered-identifier";
+import { forgetIdentifier, readRemembered, readRememberedIdentifier, rememberIdentifier } from "../src/lib/remembered-identifier";
 
 const KEY = "compass-sign-in-identifier";
 const DAY = 24 * 60 * 60 * 1000;
@@ -185,6 +185,20 @@ describe("length and character guard", () => {
       assert.equal(readRememberedIdentifier(NOW), null, JSON.stringify(id));
       assert.equal(storage.data.has(KEY), false);
     }
+  });
+
+  test("whether it signed in with a password is remembered with it, and only until the next sign-in", () => {
+    rememberIdentifier("jane", NOW, true);
+    assert.deepEqual(readRemembered(NOW), { id: "jane", password: true });
+    assert.equal(readRememberedIdentifier(NOW), "jane");
+    assert.ok(!storage.data.get(KEY)!.includes("secret"));
+    rememberIdentifier("jane@acme.example", NOW);
+    assert.deepEqual(readRemembered(NOW), { id: "jane@acme.example", password: false });
+    // An entry from before this existed.
+    storage.data.set(KEY, JSON.stringify({ id: "jane", at: NOW }));
+    assert.deepEqual(readRemembered(NOW), { id: "jane", password: false });
+    forgetIdentifier();
+    assert.equal(readRemembered(NOW), null);
   });
 
   test("an empty identifier is never remembered", () => {

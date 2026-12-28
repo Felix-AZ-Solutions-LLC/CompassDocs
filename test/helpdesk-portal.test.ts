@@ -106,6 +106,7 @@ const sessionRoute = require("../src/app/(portal)/support/api/session/route") as
 const requestsRoute = require("../src/app/(portal)/support/api/requests/route") as typeof import("../src/app/(portal)/support/api/requests/route");
 const requestRoute = require("../src/app/(portal)/support/api/requests/[number]/route") as typeof import("../src/app/(portal)/support/api/requests/[number]/route");
 const replyRoute = require("../src/app/(portal)/support/api/requests/[number]/messages/route") as typeof import("../src/app/(portal)/support/api/requests/[number]/messages/route");
+const emailRoute = require("../src/app/(portal)/support/api/messages/[id]/original/route") as typeof import("../src/app/(portal)/support/api/messages/[id]/original/route");
 const filesRoute = require("../src/app/(portal)/support/api/files/[id]/route") as typeof import("../src/app/(portal)/support/api/files/[id]/route");
 const appRequestsRoute = require("../src/app/api/helpdesk/requests/route") as typeof import("../src/app/api/helpdesk/requests/route");
 const adminRoute = require("../src/app/api/helpdesk/admin/portal/route") as typeof import("../src/app/api/helpdesk/admin/portal/route");
@@ -858,6 +859,22 @@ describe("notices and email replies", () => {
       trustUnverified: false,
     });
     assert.equal(ok.body.outcome, "appended", JSON.stringify(ok.body));
+    // Their emails show as they sent them, to them alone; never an agent's.
+    const formatted = await inbound.processInboundEmail(
+      inboundEmail({ from: { email: addr, name: "Jordan" }, subject, text: "In bold.", html: "<p>In <b>bold</b>.</p>", auth: { dmarc: "pass" } } as never),
+      { outsideSenders: false, trustUnverified: false }
+    );
+    assert.equal(formatted.body.outcome, "appended");
+    await messages.addMessage(t.id, { kind: "public", body: "From the desk", author: { id: agent.id, name: "Priya Shah", email: "" }, via: "email" }, { silent: true });
+    const agentsId = (await pool().query("SELECT max(id) AS id FROM hd_messages WHERE ticket_id = $1", [t.id])).rows[0].id as number;
+    await pool().query("INSERT INTO hd_message_html (message_id, html, size) VALUES ($1, '<p>QUOTED desk-only text</p>', 30)", [agentsId]);
+    const read = await call(requestRoute.GET, `/support/api/requests/${t.number}`, { cookie }, { number: String(t.number) });
+    const flagged = read.body.request.messages.filter((m: any) => m.original);
+    assert.deepEqual(flagged.map((m: any) => m.body), ["In bold."]);
+    const frame = (id: number, c: string) => call(emailRoute.GET, `/support/api/messages/${id}/original?inline=1`, { cookie: c }, { id: String(id) });
+    assert.equal((await frame(flagged[0].id, cookie)).status, 200);
+    assert.equal((await frame(agentsId, cookie)).status, 404);
+    assert.equal((await frame(flagged[0].id, await signIn(`nosy@${OTHER}`))).status, 404);
     const stranger = await inbound.processInboundEmail(inboundEmail({ from: { email: `stranger@${OTHER}`, name: "" }, subject, text: "I'm not them.", auth: { dmarc: "pass" } } as never), {
       outsideSenders: false,
       trustUnverified: false,

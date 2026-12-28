@@ -36,6 +36,7 @@ import { mfaRequired } from "@/lib/api-auth";
 import { canWorkTicket, deskDuoBarsTicket, hdRateLimited, helpdeskGate, tooMany } from "@/lib/helpdesk/access";
 import { hqOne } from "@/lib/helpdesk/db-core";
 import { inlineRefusalPage, originalHeaders, originalInlineHeaders, originalView } from "@/lib/helpdesk/email-html";
+import { notTheFrame, requestHost } from "@/lib/helpdesk/email-html-own";
 import { originalPrintResponse, printQuery, repeatedPrintQuery } from "@/lib/helpdesk/email-html-print";
 import { HD_ORIGINAL_COPY } from "@/lib/helpdesk/email-html-shared";
 import { notFound } from "@/lib/helpdesk/routes";
@@ -72,10 +73,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
   const info = url.searchParams.get("format") === "info";
   if (inline && !info) {
-    const dest = req.headers.get("sec-fetch-dest");
-    const site = req.headers.get("sec-fetch-site");
-    // 1.20.11 security review: a frame reloaded from its own menu says Sec-Fetch-Site: none (the person did it).
-    if ((dest && dest !== "iframe") || (site && site !== "same-origin" && !(site === "none" && dest === "iframe"))) {
+    if (notTheFrame(req)) {
       // A plain page, as the frame would show it (never the JSON), marked refused: the desk shows the text.
       return new Response(inlineRefusalPage("not_here"), { status: 400, headers: originalHeaders(false) });
     }
@@ -98,15 +96,4 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return new Response(page, { status: view.status, headers: originalHeaders(false) });
   }
   return new Response(view.html, { status: 200, headers: originalHeaders(images) });
-}
-
-/** The desk's host name as the browser sees it, without a port (cookies are per host name; the inline variant drops pictures on it). */
-function requestHost(req: Request, url: URL): string {
-  const forwarded = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  const host = forwarded || req.headers.get("host") || url.host;
-  try {
-    return new URL(`http://${host}`).hostname.toLowerCase().replace(/\.+$/, "");
-  } catch {
-    return url.hostname.toLowerCase().replace(/\.+$/, "");
-  }
 }

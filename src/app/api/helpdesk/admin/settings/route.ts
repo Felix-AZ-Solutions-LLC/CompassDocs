@@ -1,7 +1,8 @@
 // GET   /api/helpdesk/admin/settings   → { settings, inbound_path }
 // PATCH /api/helpdesk/admin/settings   any of { timezone, days, start, end, holidays, outside_senders,
 //         inbound_address, csat_enabled, email_from_name, setup_steps_done, rotate_inbound_secret: true,
-//         trust_unverified_senders, trusted_senders, per_sender_limit }
+//         trust_unverified_senders, trusted_senders, per_sender_limit,
+//         attachment_max_mb (1-500, settings.manage) }
 //         → { settings, inbound_path }. Audited (helpdesk.settings.updated,
 //         changed keys only; helpdesk.inbound.secret_rotated for a new secret).
 //         1.20.2: inbound_address is the default mailbox's address: "" clears it, anything
@@ -31,6 +32,7 @@ import { hdAnyCapGate, hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
 import type { HdCap } from "@/lib/helpdesk/roles";
 import { getHelpdeskSettings, markSetupSteps, newInboundSecret, publicSettings, saveHelpdeskSettings, validTimezone } from "@/lib/helpdesk/settings";
 import type { HdSettings } from "@/lib/helpdesk/types";
+import { attachmentMbProblem } from "@/lib/helpdesk/attachments-shared";
 import { badRequest } from "@/lib/helpdesk/routes";
 import { mailboxAddressProblem } from "@/lib/helpdesk/mailboxes-shared";
 import { cleanTrustedSenders, perSenderLimitProblem } from "@/lib/helpdesk/inbound-senders-shared";
@@ -72,6 +74,7 @@ const KEY_CAP: Partial<Record<keyof HdSettings | "rotate_inbound_secret" | "trus
   trusted_senders: "channels.manage",
   per_sender_limit: "channels.manage",
   csat_enabled: "csat.manage",
+  attachment_max_mb: "settings.manage",
   setup_steps_done: "settings.manage",
 };
 const READERS: HdCap[] = ["settings.manage", "sla.manage", "channels.manage", "csat.manage"];
@@ -94,6 +97,7 @@ const KEYS: (keyof HdSettings)[] = [
   "csat_enabled",
   "email_from_name",
   "setup_steps_done",
+  "attachment_max_mb",
 ];
 
 export async function PATCH(req: Request) {
@@ -115,6 +119,7 @@ export async function PATCH(req: Request) {
   if (b.days !== undefined && (!Array.isArray(b.days) || !b.days.length || b.days.some((d) => !Number.isInteger(d) || d < 1 || d > 7))) {
     return badRequest("Working days are 1 (Monday) to 7 (Sunday).");
   }
+  if (b.attachment_max_mb !== undefined && attachmentMbProblem(b.attachment_max_mb)) return badRequest(attachmentMbProblem(b.attachment_max_mb));
   if (b.trust_unverified_senders !== undefined && typeof b.trust_unverified_senders !== "boolean") return badRequest("trust_unverified_senders is true or false.");
   if (b.trusted_senders !== undefined && !Array.isArray(b.trusted_senders)) return badRequest("trusted_senders is a list of addresses and @domains.");
   {

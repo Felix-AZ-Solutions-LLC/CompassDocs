@@ -130,6 +130,20 @@ export function proxy(req: NextRequest) {
   return res;
 }
 
+// A request that passes the proxy has its body copied in memory and cut, without
+// an error, at 10 MB (Next's proxyClientMaxBodySize, which is not raised: it
+// would hold that much for anyone who asks). So the routes that take larger
+// bodies are left out of the matcher (BIG_BODY_PATHS), and listed again for
+// just the requests the proxy has work to do on: a support session (or a
+// session cookie spelled some way ours never is), headers
+// only the proxy may write, a subresource another site asked for. They need no
+// page header. Next reads this block without running it: literals only, and
+// test/proxy-big-bodies.test.ts keeps the copies equal.
+
+/** The routes that take a body over 10 MB (each has its own cap). */
+export const BIG_BODY_PATHS =
+  "api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests";
+
 export const config = {
   matcher: [
     // Everything but Next's own paths (1.20.11: the API and static
@@ -138,7 +152,12 @@ export const config = {
     // desk rule reads the header to know a page is a desk page (lib/auth
     // requireUser), so "/desk/tickets/42.0" must not arrive with a header
     // the client wrote itself (1.20.5).
-    "/((?!_next/).*)",
+    "/((?!_next/|api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)",
     "/desk/:path*",
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "cookie", value: '.*compass_session *= *(?:sup_|[^;]*[%"]).*' }] },
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "x-compass-path" }] },
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "x-compass-prefetch" }] },
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "x-compass-support-activity" }] },
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "sec-fetch-dest", value: "([Ii]mage|[Aa]udio|[Vv]ideo|[Tt]rack|[Ff]ont|[Ss]tyle|[Ss]cript|[Oo]bject|[Ee]mbed)" }] },
   ],
 };

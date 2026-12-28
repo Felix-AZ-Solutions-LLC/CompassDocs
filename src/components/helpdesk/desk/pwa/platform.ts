@@ -108,17 +108,21 @@ export async function deskRegistration(): Promise<ServiceWorkerRegistration> {
  * device stops getting desk notices. Best effort and bounded (3 s): sign-out
  * never waits on it.
  */
-export async function forgetPushOnThisDevice(): Promise<void> {
+export async function forgetPushOnThisDevice(removedElsewhere?: () => void): Promise<void> {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   const work = (async () => {
     const reg = await navigator.serviceWorker.getRegistration(SW_SCOPE);
     const sub = await reg?.pushManager.getSubscription();
     if (!sub) return;
-    await fetch("/api/helpdesk/push/subscriptions", {
+    const gone = await fetch("/api/helpdesk/push/subscriptions", {
       method: "DELETE",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ endpoint: sub.endpoint }),
-    }).catch(() => null);
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    // Already gone while signed in: this device was removed from another one, so the next sign-in doesn't bring it back.
+    if (gone?.removed === false) removedElsewhere?.();
     await sub.unsubscribe().catch(() => false);
   })().catch(() => {});
   await Promise.race([work, new Promise<void>((r) => setTimeout(r, 3_000))]);

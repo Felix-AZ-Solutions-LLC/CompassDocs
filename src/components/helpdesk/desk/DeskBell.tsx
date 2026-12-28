@@ -4,17 +4,22 @@
 // (one /api/notifications, one NotificationRow), anchored for a top bar's
 // right-hand side (the sidebar bell hangs from its left edge, which would
 // run off the screen here). Its footer adds "Notification settings" for the
-// desk's own push and email choices (/desk/settings/notifications).
+// desk's own push and email choices (/desk/settings/notifications). While this
+// browser gets no push, the panel offers it with one button; one that had it
+// on gets it back by itself when the desk opens (./pwa/push restorePush).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell, BellRing, CheckCheck } from "lucide-react";
 import { Popover } from "@/components/Popover";
 import { LoadingRow } from "@/components/Spinner";
 import { SectionEmpty } from "@/components/form";
-import { iconButtonClass } from "@/components/Button";
+import { Button, iconButtonClass } from "@/components/Button";
+import { toast } from "@/components/Toasts";
 import { NotificationRow, type NotificationItem } from "@/components/NotificationRow";
+import { useDeskMe } from "./me";
+import { restorePush, subscribeHere, type PushHere } from "./pwa/push";
 
 export function DeskBell({ initialUnread }: { initialUnread: number }) {
   const [unread, setUnread] = useState(initialUnread);
@@ -22,6 +27,38 @@ export function DeskBell({ initialUnread }: { initialUnread: number }) {
   const [items, setItems] = useState<NotificationItem[] | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const router = useRouter();
+  const me = useDeskMe();
+  const [push, setPush] = useState<PushHere | null>(null);
+  const [turningOn, setTurningOn] = useState(false);
+
+  useEffect(() => {
+    if (!me.agent) return;
+    let live = true;
+    restorePush(me.id)
+      .then((s) => live && setPush(s))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [me.id, me.agent]);
+
+  async function turnOnPush() {
+    setTurningOn(true);
+    try {
+      const answer = await Notification.requestPermission();
+      if (answer === "granted") {
+        await subscribeHere(me.id);
+        setPush("on");
+        toast("ok", "Notifications are on for this device.");
+      } else if (answer === "denied") setPush("blocked");
+    } catch {
+      // The settings page says why, for this browser, with the way out.
+      setOpen(false);
+      router.push("/desk/settings/notifications");
+    } finally {
+      setTurningOn(false);
+    }
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -113,6 +150,23 @@ export function DeskBell({ initialUnread }: { initialUnread: number }) {
             </button>
           )}
         </div>
+        {(push === "off" || push === "blocked") && (
+          <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600" data-testid="push-offer">
+            <BellRing className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+            <span className="min-w-0 flex-1">
+              {push === "off" ? "This device doesn't show desk notifications." : "Your browser is blocking desk notifications."}
+            </span>
+            {push === "off" ? (
+              <Button size="sm" busy={turningOn} onClick={turnOnPush}>
+                Turn on
+              </Button>
+            ) : (
+              <Link href="/desk/settings/notifications" onClick={() => setOpen(false)} className="shrink-0 font-medium text-compass-600 hover:text-compass-700">
+                How to allow
+              </Link>
+            )}
+          </div>
+        )}
         <div className="max-h-96 overflow-y-auto">
           {items === null && <LoadingRow className="px-3 py-6" />}
           {items !== null && items.length === 0 && (

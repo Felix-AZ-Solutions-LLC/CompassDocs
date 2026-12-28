@@ -305,18 +305,20 @@ describe("quoted replies", () => {
 
 describe("attachment plan", () => {
   test("type, content, size and count limits", () => {
+    const MB10 = 10 * 1024 * 1024;
     const files = [
       { name: "shot.png", type: "image/png", data: PNG },
       { name: "virus.exe", type: "application/octet-stream", data: Buffer.from("MZ....") },
       { name: "fake.png", type: "image/png", data: Buffer.alloc(9000, 7) },
       { name: "page.txt", type: "text/plain", data: Buffer.from("<html><script>x</script>") },
       { name: "logo.png", type: "image/png", data: PNG.subarray(0, 100) },
-      { name: "big.pdf", type: "application/pdf", data: Buffer.concat([PDF, Buffer.alloc(INBOUND_LIMITS.fileBytes)]) },
+      { name: "big.pdf", type: "application/pdf", data: Buffer.concat([PDF, Buffer.alloc(MB10)]) },
       { name: "invoice.pdf", type: "text/html", data: PDF },
     ];
-    const plan = planAttachments(files);
+    const plan = planAttachments(files, "", MB10);
     assert.deepEqual(plan.accept.map((a) => [a.name, a.mime]), [
       ["shot.png", "image/png"],
+      ["logo.png", "image/png"],
       ["invoice.pdf", "application/pdf"],
     ]);
     assert.deepEqual(plan.refused, [
@@ -329,6 +331,41 @@ describe("attachment plan", () => {
     const p2 = planAttachments(many);
     assert.equal(p2.accept.length, INBOUND_LIMITS.files);
     assert.equal(p2.refused.length, 2);
+  });
+
+  test("a zip comes in, and so do the pictures phones and mail apps send under odd names", () => {
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(9000, 1)]);
+    const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(600)]);
+    const plan = planAttachments([
+      { name: "logs.zip", type: "application/x-zip-compressed", data: zip },
+      { name: "photo.jfif", type: "image/jpeg", data: jpeg },
+      { name: "image", type: "image/jpeg", data: jpeg },
+      { name: "not a zip.zip", type: "application/zip", data: Buffer.from("just words") },
+    ]);
+    assert.equal(plan.accept.length, 3, plan.refused.join());
+    assert.equal(plan.accept[0].name, "logs.zip");
+    assert.match(plan.accept[2].name, /\.jpg$/, "a picture with no ending gets one");
+    assert.deepEqual(plan.refused, ["not a zip.zip (the content is not a ZIP file)"]);
+  });
+
+  test("a small screenshot comes in; a spacer and a signature icon the email never names don't, silently", () => {
+    const small = (w: number, h: number) => {
+      const b = Buffer.concat([PNG.subarray(0, 33), Buffer.alloc(300)]);
+      b.writeUInt32BE(w, 16);
+      b.writeUInt32BE(h, 20);
+      return b;
+    };
+    const plan = planAttachments(
+      [
+        { name: "tiny shot.png", type: "image/png", data: small(120, 40) },
+        { name: "spacer.png", type: "image/png", data: small(1, 1) },
+        { name: "used.png", type: "image/png", data: small(20, 20), contentId: "used@x" },
+        { name: "unused.png", type: "image/png", data: small(20, 20), contentId: "unused@x" },
+      ],
+      '<p>Hi</p><img src="cid:used@x">'
+    );
+    assert.deepEqual(plan.accept.map((a) => a.name), ["tiny shot.png", "used.png"]);
+    assert.deepEqual(plan.refused, []);
   });
 
   test("1.20.28: an attached email (.eml, .msg) is taken when its content agrees", () => {

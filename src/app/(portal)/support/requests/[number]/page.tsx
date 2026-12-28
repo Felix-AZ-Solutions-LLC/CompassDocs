@@ -9,7 +9,7 @@
 // requests that were joined with it.
 
 import { notFound, redirect } from "next/navigation";
-import { ChevronLeft, Download, GitMerge } from "lucide-react";
+import { ChevronLeft, GitMerge } from "lucide-react";
 import Link from "next/link";
 import { chipClass } from "@/components/Chip";
 import { EYEBROW_TEXT } from "@/components/Heading";
@@ -17,14 +17,13 @@ import { contactRequestDetail, contactTicket, currentPortalContact, getPortalSet
 import { isPortalRating, portalJoinedNotices, portalSurveyState } from "@/lib/helpdesk/portal-csat";
 import { PortalSurvey } from "@/components/helpdesk/portal/PortalSurvey";
 import { PortalJoinedNotice } from "@/components/helpdesk/portal/PortalJoinedNotice";
+import { RequestMessage } from "@/components/helpdesk/help/RequestMessage";
 import { PortalReply } from "@/components/helpdesk/portal/PortalReply";
 import { PortalTime } from "@/components/helpdesk/portal/PortalTime";
 import { PortalScheduledChip } from "@/components/helpdesk/help/ScheduledChip";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Request" };
-
-const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 export default async function PortalRequest({
   params,
@@ -115,24 +114,20 @@ export default async function PortalRequest({
             key={m.id}
             className={`rounded-xl border border-slate-200 bg-surface p-4 shadow-xs ${m.mine ? "" : "border-l-3 border-l-compass-500"}`}
           >
-            <p className="text-xs text-slate-500">
-              <span className="font-semibold text-slate-800">{m.author}</span>
-              {m.team && ` · ${m.team}`} · <PortalTime value={m.created_at} />
-            </p>
-            {m.body && <p className="mt-1.5 whitespace-pre-line break-words text-sm text-slate-800">{m.body}</p>}
-            {m.attachments.length > 0 && (
-              <ul className="mt-2 flex flex-wrap gap-1.5">
-                {m.attachments.map((a) => (
-                  <li key={a.id}>
-                    <a href={`/support/api/files/${a.id}`} className={chipClass("neutral", "md", "max-w-full hover:bg-slate-200")}>
-                      <Download className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      <span className="truncate">{a.name}</span>
-                      <span className="text-slate-500">{size(a.size)}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <RequestMessage
+              id={m.id}
+              body={m.body}
+              original={m.original}
+              author={m.author}
+              files={m.attachments}
+              where="portal"
+              header={
+                <p className="text-xs text-slate-500">
+                  <span className="font-semibold text-slate-800">{m.author}</span>
+                  {m.team && ` · ${m.team}`} · <PortalTime value={m.created_at} />
+                </p>
+              }
+            />
           </li>
         ))}
       </ol>

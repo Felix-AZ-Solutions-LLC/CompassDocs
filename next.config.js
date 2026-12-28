@@ -192,6 +192,21 @@ const nextConfig = {
         ],
         headers: [{ key: "Content-Security-Policy", value: originalInlineCsp(true) }],
       },
+      // A requester's own email, in Get help and the customer portal (lib/helpdesk/email-html-own): the in-place variant only.
+      ...["/api/helpdesk/my-messages/:id/original", "/support/api/messages/:id/original"].flatMap((source) => [
+        {
+          source,
+          headers: [
+            { key: "Content-Security-Policy", value: originalInlineCsp(false) },
+            { key: "Referrer-Policy", value: "no-referrer" },
+          ],
+        },
+        {
+          source,
+          has: [{ type: "query", key: "images", value: "1" }],
+          headers: [{ key: "Content-Security-Policy", value: originalInlineCsp(true) }],
+        },
+      ]),
       // 1.20.9: the print view (?print=1, with or without images=1) has a policy of its own; last, so it wins.
       {
         source: "/api/helpdesk/messages/:id/original",

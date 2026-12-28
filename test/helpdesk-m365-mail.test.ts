@@ -1413,12 +1413,12 @@ describe("attachments", () => {
     assert.equal(fake.calls(`/attachments/a7/$value`).length, 1);
     assert.equal(fake.calls(`/attachments/a9/$value`).length, 0, "a link to a cloud file is never read");
     const note = (await pool().query("SELECT body FROM hd_messages WHERE ticket_id = $1 AND via = 'system' ORDER BY id", [t.id])).rows.map((r) => r.body).join("\n");
-    assert.match(note, /5 attachments were not added/);
-    assert.match(note, /huge\.pdf \(larger than 10 MB\)/);
+    assert.match(note, /6 attachments were not added/);
+    assert.match(note, /huge\.pdf \(larger than 50 MB\)/);
     assert.match(note, /run\.exe \(file type not allowed\)/);
     assert.match(note, /the content is not a PDF file/);
     assert.match(note, /Team lunch\.item \(file type not allowed\)/);
-    assert.match(note, /Budget on OneDrive\.item \(file type not allowed\)/);
+    assert.match(note, /Budget on OneDrive \(a link to a file in OneDrive or SharePoint, not the file itself/);
     assert.doesNotMatch(note, /the original/);
     assert.doesNotMatch(note, /\.\.\/|\u0000/);
     assert.equal((await seen(m.id)).outcome, "created");
@@ -1448,7 +1448,7 @@ describe("attachments", () => {
     assert.equal(fake.calls(`/attachments/e1/$value`).length, 0, "an 80 MB email is not downloaded to be refused");
     assert.deepEqual(saved, ["attached email.eml"]);
     const note = (await pool().query("SELECT body FROM hd_messages WHERE ticket_id = $1 AND via = 'system' ORDER BY id", [t.id])).rows.map((r) => r.body).join("\n");
-    assert.match(note, /RE Quarterly numbers\.eml \(larger than 10 MB\)/);
+    assert.match(note, /RE Quarterly numbers\.eml \(larger than 50 MB\)/);
     assert.equal((await seen(m.id)).outcome, "created");
     assert.equal(m365.emlName('FW: "Room" <booking>/confirmation?'), "FW Room booking confirmation.eml");
     assert.equal(m365.emlName("notes.eml"), "notes.eml");

@@ -1122,12 +1122,6 @@ export function emlName(name: string): string {
   return `${base || "attached email"}.eml`;
 }
 
-let oversize: Buffer | null = null;
-/** Stands in for a file that is too large to fetch: the pipeline refuses it by its length alone, in its own words. */
-function oversizeStub(limit: number): Buffer {
-  return (oversize ??= Buffer.alloc(limit + 1));
-}
-
 /**
  * Whether a failure says nothing about the message itself: no answer (a
  * timeout, the network), "try later" (429, 5xx), a sign-in or permission
@@ -1247,7 +1241,7 @@ async function inboxFolderId(c: M365Config, mb: MbRow): Promise<string> {
  * message back for good.
  */
 async function fetchFiles(c: M365Config, mb: MbRow, id: string, tolerant: boolean, missing: string[]): Promise<InboundFile[]> {
-  const { INBOUND_LIMITS } = await import("../inbound");
+  const { INBOUND_LIMITS, inboundFileBytes } = await import("../inbound");
   const base = `${who(mb)}/messages/${encodeURIComponent(id)}/attachments`;
   // 1.20.26: only the base attachment's own properties. contentId belongs to fileAttachment, and naming it in $select on
   // the attachments collection makes Graph refuse the whole list (400 BadRequest), which held back every message with an
@@ -1265,6 +1259,8 @@ async function fetchFiles(c: M365Config, mb: MbRow, id: string, tolerant: boolea
     throw e;
   }
   const files: InboundFile[] = [];
+  const fileBytes = await inboundFileBytes();
+  const tooLarge = (name: string, type: string): InboundFile => ({ name, type, data: Buffer.alloc(0), refuse: `larger than ${Math.round(fileBytes / 1024 / 1024)} MB` });
   let total = 0;
   for (const raw of (Array.isArray(list.value) ? list.value : []).slice(0, 30)) {
     const a = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
@@ -1276,15 +1272,21 @@ async function fetchFiles(c: M365Config, mb: MbRow, id: string, tolerant: boolea
     const kind = str(a["@odata.type"]).toLowerCase();
     // 1.20.28: an attached email (an itemAttachment holding a message) comes in as an .eml: Graph hands over the
     // message's MIME as the attachment's $value. A calendar item, a contact or a link to a cloud file is still not a
-    // file the desk stores: the pipeline lists it as not added.
+    // file the desk stores: the pipeline lists it as not added, and why.
     const attachedEmail = kind.endsWith("itemattachment") && (/^message\/rfc822\b/i.test(type) || !type);
     if (kind && !kind.endsWith("fileattachment") && !attachedEmail) {
-      files.push({ name: `${name}.item`, type, data: Buffer.from("x") });
+      if (kind.endsWith("referenceattachment")) files.push({ name, type, data: Buffer.alloc(0), refuse: "a link to a file in OneDrive or SharePoint, not the file itself: open it from the email" });
+      else files.push({ name: `${name}.item`, type, data: Buffer.from("x") });
       continue;
     }
     const fileName = attachedEmail ? emlName(str(a.name).slice(0, 300)) : name;
-    if (size > INBOUND_LIMITS.fileBytes * 1.4 || total > INBOUND_LIMITS.totalBytes + INBOUND_LIMITS.fileBytes) {
-      files.push({ name: fileName, type, data: oversizeStub(INBOUND_LIMITS.fileBytes) });
+    // Graph's size counts the file's encoding too (a third more).
+    if (size > fileBytes * 1.4) {
+      files.push(tooLarge(fileName, type));
+      continue;
+    }
+    if (total + size > INBOUND_LIMITS.totalBytes * 1.4) {
+      files.push({ name: fileName, type, data: Buffer.alloc(0), refuse: `over ${INBOUND_LIMITS.totalBytes / 1024 / 1024} MB in total` });
       continue;
     }
     if (attachedEmail) {
@@ -1293,7 +1295,7 @@ async function fetchFiles(c: M365Config, mb: MbRow, id: string, tolerant: boolea
         mime = await graph<Buffer>(creds(c), {
           path: `${base}/${encodeURIComponent(aid)}/$value`,
           as: "bytes",
-          maxBytes: INBOUND_LIMITS.fileBytes + 1,
+          maxBytes: fileBytes + 1,
           timeoutMs: 30_000 + Math.ceil(Math.max(0, size) / 50),
           prefer: [IMMUTABLE],
           what: "read an attached email",
@@ -1306,8 +1308,11 @@ async function fetchFiles(c: M365Config, mb: MbRow, id: string, tolerant: boolea
           files.push({ name: `${name}.item`, type, data: Buffer.from("x") });
           continue;
         }
-        if (e instanceof M365Error && e.kind === "too_large") mime = oversizeStub(INBOUND_LIMITS.fileBytes);
-        else if (tolerant && e instanceof M365Error && !accessProblem) {
+        if (e instanceof M365Error && e.kind === "too_large") {
+          files.push(tooLarge(fileName, type));
+          continue;
+        }
+        if (tolerant && e instanceof M365Error && !accessProblem) {
           missing.push(fileName);
           continue;
         } else throw e;
@@ -1324,30 +1329,35 @@ async function fetchFiles(c: M365Config, mb: MbRow, id: string, tolerant: boolea
     let data: Buffer;
     let inlineCid = "";
     try {
-      if (a.isInline === true) {
+      // Many mail apps send a pasted picture without marking it inline, so every picture is read the inline way.
+      if (a.isInline === true || /^image\//i.test(type) || /\.(?:png|jpe?g|jfif|gif|webp)$/i.test(name)) {
         // 1.20.26: an inline file (a signature picture, a pasted image) is read whole, so its contentId comes with it
         // and "View original" can draw it where the HTML names it (lib/helpdesk/email-html).
         const f = await graph<{ contentBytes?: unknown; contentId?: unknown }>(creds(c), {
           path: `${base}/${encodeURIComponent(aid)}`,
+          // The file as base64 inside JSON.
+          maxBytes: Math.ceil(fileBytes * 1.4) + 64 * 1024,
           timeoutMs: 30_000 + Math.ceil(Math.max(0, size) / 50),
           prefer: [IMMUTABLE],
           what: "read an attachment",
         });
         data = Buffer.from(str(f.contentBytes), "base64");
-        if (data.length > INBOUND_LIMITS.fileBytes) data = oversizeStub(INBOUND_LIMITS.fileBytes);
         inlineCid = str(f.contentId);
       } else data = await graph<Buffer>(creds(c), {
         path: `${base}/${encodeURIComponent(aid)}/$value`,
         as: "bytes",
-        maxBytes: INBOUND_LIMITS.fileBytes + 1,
+        maxBytes: fileBytes + 1,
         // Half a minute, plus what the file needs at 50 KB a second (the Graph client caps it at three minutes).
         timeoutMs: 30_000 + Math.ceil(Math.max(0, size) / 50),
         prefer: [IMMUTABLE],
         what: "read an attachment",
       });
     } catch (e) {
-      if (e instanceof M365Error && e.kind === "too_large") data = oversizeStub(INBOUND_LIMITS.fileBytes);
-      else if (tolerant && e instanceof M365Error && e.status !== 401 && e.status !== 403) {
+      if (e instanceof M365Error && e.kind === "too_large") {
+        files.push(tooLarge(name, type));
+        continue;
+      }
+      if (tolerant && e instanceof M365Error && e.status !== 401 && e.status !== 403) {
         missing.push(name);
         continue;
       } else throw e;

@@ -134,6 +134,7 @@ const tickets = require("../src/lib/helpdesk/tickets") as typeof import("../src/
 const apiTokens = require("../src/lib/helpdesk/api-tokens") as typeof import("../src/lib/helpdesk/api-tokens");
 const dbLib = require("../src/lib/db") as typeof import("../src/lib/db");
 const originalRoute = require("../src/app/api/helpdesk/messages/[id]/original/route") as typeof import("../src/app/api/helpdesk/messages/[id]/original/route");
+const ownRoute = require("../src/app/api/helpdesk/my-messages/[id]/original/route") as typeof import("../src/app/api/helpdesk/my-messages/[id]/original/route");
 const ticketRoute = require("../src/app/api/helpdesk/tickets/[number]/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/route");
 const mergeRoute = require("../src/app/api/helpdesk/tickets/merge/route") as typeof import("../src/app/api/helpdesk/tickets/merge/route");
 const v1TicketRoute = require("../src/app/api/helpdesk/v1/tickets/[number]/route") as typeof import("../src/app/api/helpdesk/v1/tickets/[number]/route");
@@ -376,7 +377,10 @@ describe("keeping the HTML part", () => {
     const full = await tickets.getTicketById(t.id);
     const mine = await detail.requestDetail(P.req, full!, "requester");
     assert.ok(mine.messages.length > 0);
-    for (const m of mine.messages) assert.equal("has_original_html" in m, false, "the requester's read never carries it");
+    assert.equal(mine.messages.find((m) => m.id === first.id)!.has_original_html, true, "their own email, as they sent it");
+    // Someone else reading the same request (a CC, an approver) is told of no original.
+    const theirs = await detail.requestDetail(P.agent, full!, "cc");
+    for (const m of theirs.messages) assert.equal("has_original_html" in m, false);
   });
 
   test("replies: the requester's (quoted history kept in the HTML, cut from the text), an agent's, and an agent's internal note by email", async () => {
@@ -391,6 +395,22 @@ describe("keeping the HTML part", () => {
     const msgs = await messagesOf(t.id);
     assert.equal(msgs.length, 4);
     const [, reqReply, agentReply, internal] = msgs;
+    // The requester reads the emails they sent as they sent them, in Get help's frame; nobody else's, and only there.
+    const own = (id: number, who: Person, query = "?inline=1", headers: Record<string, string> = {}) => {
+      const r = req(`/my-messages/${id}/original${query}`, who.session);
+      for (const [k, v] of Object.entries(headers)) r.headers.set(k, v);
+      return call(ownRoute.GET, r, { id: String(id) });
+    };
+    const mineDoc = await own(reqReply.id, P.req);
+    assert.equal(mineDoc.status, 200, mineDoc.text);
+    assert.match(mineDoc.text, /Still broken after the restart/);
+    assert.match(mineDoc.text, /<meta name="compass-email" content="ok"/);
+    assert.equal(mineDoc.headers.get("content-security-policy"), html.originalInlineHeaders(false)["Content-Security-Policy"]);
+    for (const m of [agentReply, internal]) assert.equal((await own(m.id, P.req)).status, 404, `not the agent's (${m.kind})`);
+    assert.equal((await own(internal.id, P.agent)).status, 404, "an internal note is never a requester's message");
+    assert.equal((await own(reqReply.id, P.agent)).status, 404, "someone else's");
+    for (const q of ["", "?format=info", "?print=1", "?inline=1&inline=1"]) assert.equal((await own(reqReply.id, P.req, q)).status, 404, q);
+    assert.equal((await own(reqReply.id, P.req, "?inline=1", { "sec-fetch-dest": "document" })).status, 400, "a frame on the page, never a page");
     assert.equal(reqReply.body, "Still broken after the restart.", "the text drops the quote");
     assert.match((await stored(reqReply.id)).html, /Please restart the laptop\./, "the HTML keeps it");
     assert.deepEqual([agentReply.kind, agentReply.author_id], ["public", P.agent.id]);

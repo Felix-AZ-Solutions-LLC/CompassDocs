@@ -1,5 +1,7 @@
 // POST   /api/helpdesk/push/subscriptions  turn push on for this browser
-//        { subscription: PushSubscriptionJSON, label?, brave?, touch_mac? }
+//        { subscription: PushSubscriptionJSON, label?, brave?, touch_mac?, restore? }
+//        restore: the desk turning it back on after a sign-in, with no click;
+//        409 when the person removed this device by hand.
 // DELETE /api/helpdesk/push/subscriptions  turn it off { endpoint }
 // Agents only, licence-gated, same-origin (Helpdesk 1.19.0).
 
@@ -8,7 +10,7 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE } from "@/lib/auth";
 import { sessionSid } from "@/lib/db";
 import { helpdeskGate, readJson } from "@/lib/helpdesk/access";
-import { pushRetryAfter, rememberPushOrigin, subscribePush, subscriptionProblem, unsubscribePush } from "@/lib/helpdesk/push";
+import { forgetRemoved, pushRestorable, pushRetryAfter, rememberPushOrigin, subscribePush, subscriptionProblem, unsubscribePush } from "@/lib/helpdesk/push";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +21,7 @@ export async function POST(req: Request) {
   if (wait) {
     return NextResponse.json({ error: "Too many devices turned on in an hour. Try again later." }, { status: 429, headers: { "Retry-After": String(wait) } });
   }
-  const body = await readJson<{ subscription?: unknown; label?: unknown; brave?: unknown; touch_mac?: unknown }>(req, 8 * 1024);
+  const body = await readJson<{ subscription?: unknown; label?: unknown; brave?: unknown; touch_mac?: unknown; restore?: unknown }>(req, 8 * 1024);
   if (!body) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   const problem = subscriptionProblem(body.subscription);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
@@ -30,6 +32,9 @@ export async function POST(req: Request) {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const sid = token ? sessionSid(token) : null;
   const sub = body.subscription as { endpoint: string; keys: { p256dh: string; auth: string } };
+  if (body.restore === true) {
+    if (!(await pushRestorable(gate.id, sub.endpoint))) return NextResponse.json({ error: "This device was removed." }, { status: 409 });
+  } else await forgetRemoved(gate.id, sub.endpoint);
   const device = await subscribePush(
     gate.id,
     { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },

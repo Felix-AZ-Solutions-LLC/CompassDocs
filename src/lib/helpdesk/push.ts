@@ -290,10 +290,46 @@ export async function subscribePush(
   return toDevice(row!);
 }
 
+const REMOVED_KEPT = 20;
+
+/** The browsers this person removed by hand, newest first (hd_notify_prefs, a key of its own beside the preferences). */
+async function removedDevices(userId: number): Promise<string[]> {
+  const r = await hqOne<{ v: unknown }>("SELECT prefs->'push_removed' AS v FROM hd_notify_prefs WHERE user_id = $1", [userId]);
+  return Array.isArray(r?.v) ? r.v.filter((x): x is string => typeof x === "string") : [];
+}
+
+async function saveRemoved(userId: number, list: string[]): Promise<void> {
+  await hq(
+    `INSERT INTO hd_notify_prefs (user_id, prefs) VALUES ($1, jsonb_build_object('push_removed', $2::jsonb))
+     ON CONFLICT (user_id) DO UPDATE
+       SET prefs = (CASE WHEN jsonb_typeof(hd_notify_prefs.prefs) = 'object' THEN hd_notify_prefs.prefs ELSE '{}'::jsonb END) || EXCLUDED.prefs`,
+    [userId, JSON.stringify(list.slice(0, REMOVED_KEPT))]
+  );
+}
+
+async function rememberRemoved(userId: number, fingerprint: string): Promise<void> {
+  const list = await removedDevices(userId);
+  if (!list.includes(fingerprint)) await saveRemoved(userId, [fingerprint, ...list]);
+}
+
+/** Whether a browser may turn itself back on after a sign-in: not one the person removed by hand. */
+export async function pushRestorable(userId: number, endpoint: string): Promise<boolean> {
+  return !(await removedDevices(userId)).includes(endpointFingerprint(endpoint));
+}
+
+/** Turned on by hand again: no longer one that was removed. */
+export async function forgetRemoved(userId: number, endpoint: string): Promise<void> {
+  const list = await removedDevices(userId);
+  const f = endpointFingerprint(endpoint);
+  if (list.includes(f)) await saveRemoved(userId, list.filter((x) => x !== f));
+}
+
 /** Remove one of the agent's devices, by id or by endpoint. True when a row went. */
 export async function unsubscribePush(userId: number, by: { id?: number; endpoint?: string }): Promise<boolean> {
   if (by.id !== undefined) {
-    const r = await hq("DELETE FROM hd_push_subscriptions WHERE id = $1 AND user_id = $2 RETURNING id", [by.id, userId]);
+    const r = await hq<{ endpoint: string }>("DELETE FROM hd_push_subscriptions WHERE id = $1 AND user_id = $2 RETURNING endpoint", [by.id, userId]);
+    // Removed by hand: that browser stays off until someone turns it on there (the desk otherwise turns a device back on after a sign-in).
+    if (r[0]) await rememberRemoved(userId, endpointFingerprint(r[0].endpoint));
     return r.length > 0;
   }
   if (by.endpoint) {
@@ -320,6 +356,8 @@ export async function renamePushDevice(userId: number, id: number, label: string
 export interface PushResponse {
   status: number;
   text: string;
+  /** Windows (Edge) accepts a notification and says in a header that it then threw it away. */
+  dropped?: string;
 }
 
 export type PushTransport = (endpoint: string, init: { headers: Record<string, string>; body: Buffer | null }) => Promise<PushResponse>;
@@ -334,7 +372,8 @@ const defaultTransport: PushTransport = async (endpoint, init) => {
     signal: AbortSignal.timeout(10_000),
   });
   const text = await res.text().catch(() => "");
-  return { status: res.status, text: text.slice(0, 300) };
+  const windows = (res.headers.get("x-wns-notificationstatus") ?? res.headers.get("x-wns-status") ?? "").toLowerCase();
+  return { status: res.status, text: text.slice(0, 300), ...(windows === "dropped" || windows === "channelthrottled" ? { dropped: windows } : {}) };
 };
 
 let transport: PushTransport = defaultTransport;
@@ -434,6 +473,10 @@ export async function sendPushToUser(userId: number, payload: HdPushPayload, opt
         const res = await transport(row.endpoint, { headers, body: req.body });
         status = res.status;
         detail = res.text;
+        if (status >= 200 && status < 300 && res.dropped) {
+          status = 0;
+          detail = res.dropped === "channelthrottled" ? "Windows is holding notifications back because there were too many. Try again later." : "Windows didn't show it. Allow your browser in Windows Settings → System → Notifications.";
+        }
       } catch (e) {
         detail = e instanceof Error ? e.message : String(e);
       }

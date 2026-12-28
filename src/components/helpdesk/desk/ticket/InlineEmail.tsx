@@ -74,7 +74,7 @@ interface Marked {
 }
 
 /** One message's email: its switch, its "Open in a window" control and its body. */
-export function useInlineEmail({ id, enabled, author, tinted, text, onOpenWindow }: {
+export function useInlineEmail({ id, enabled, author, tinted, text, onOpenWindow, base }: {
   id: number;
   /** The message has an original and the viewer works the ticket. */
   enabled: boolean;
@@ -83,7 +83,10 @@ export function useInlineEmail({ id, enabled, author, tinted, text, onOpenWindow
   tinted: boolean;
   /** The message's text body as the card shows it. */
   text: ReactNode;
-  onOpenWindow: () => void;
+  /** "Open in a window"; without it (a requester reading their own email) there is no such control. */
+  onOpenWindow?: () => void;
+  /** Where the frame reads from when it is not the desk's route; the switch is then not saved as a desk preference. */
+  base?: string;
 }): {
   controls: ReactNode;
   body: ReactNode;
@@ -99,8 +102,8 @@ export function useInlineEmail({ id, enabled, author, tinted, text, onOpenWindow
     const next: HdEmailView = view === "formatted" && state !== "text" ? "plain" : "formatted";
     if (state === "text") setState("waiting");
     setView(next);
-    rememberEmailView(next);
-  }, [state, view]);
+    rememberEmailView(next, base === undefined);
+  }, [state, view, base]);
 
   if (!enabled) return { controls: null, body: text, formatted: false };
 
@@ -120,25 +123,27 @@ export function useInlineEmail({ id, enabled, author, tinted, text, onOpenWindow
       >
         {plainShown || fellBack ? <MailOpen aria-hidden /> : <Type aria-hidden />}
       </button>
-      <button
-        type="button"
-        onClick={onOpenWindow}
-        aria-label={HD_INLINE_EMAIL_COPY.openWindow}
-        data-tt={HD_INLINE_EMAIL_COPY.openWindow}
-        data-testid="view-original"
-        className={iconButtonClass("quiet", "sm")}
-      >
-        <AppWindow aria-hidden />
-      </button>
+      {onOpenWindow && (
+        <button
+          type="button"
+          onClick={onOpenWindow}
+          aria-label={HD_INLINE_EMAIL_COPY.openWindow}
+          data-tt={HD_INLINE_EMAIL_COPY.openWindow}
+          data-testid="view-original"
+          className={iconButtonClass("quiet", "sm")}
+        >
+          <AppWindow aria-hidden />
+        </button>
+      )}
     </span>
   );
   const body = (
-    <InlineEmailBody id={id} author={author} tinted={tinted} text={text} formatted={view === "formatted"} state={state} setState={setState} />
+    <InlineEmailBody id={id} author={author} tinted={tinted} text={text} formatted={view === "formatted"} state={state} setState={setState} base={base} />
   );
   return { controls, body, formatted: view === "formatted" && state !== "text" };
 }
 
-function InlineEmailBody({ id, author, tinted, text, formatted, state, setState }: {
+function InlineEmailBody({ id, author, tinted, text, formatted, state, setState, base }: {
   id: number;
   author: string;
   tinted: boolean;
@@ -146,6 +151,7 @@ function InlineEmailBody({ id, author, tinted, text, formatted, state, setState 
   formatted: boolean;
   state: FrameState;
   setState: (s: FrameState) => void;
+  base?: string;
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -330,7 +336,7 @@ function InlineEmailBody({ id, author, tinted, text, formatted, state, setState 
             <iframe
               key={attempt}
               ref={frame}
-              src={originalInlineHref(id, images)}
+              src={originalInlineHref(id, images, base)}
               title={HD_INLINE_EMAIL_COPY.frameTitle(author)}
               sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
               referrerPolicy="no-referrer"

@@ -451,7 +451,7 @@ the build on a primary recipe written outside the module.
   icon (toolbars, table row actions, dense UI); keep icon + text where the
   action is rare or destructive.
 - **An alternate-path action** on a sign-in surface (1.16.0: "Use a password
-  instead", "Use single sign-on instead", "Use a recovery code", "Use your
+  instead" on a hand-off, "Use single sign-on instead", "Use a recovery code", "Use your
   authenticator app", "Back") is `<button type="button" className="link
   text-sm font-medium">`, or `<a className="link …">` when it goes to
   another address. It is the one link-styled text button in the product,
@@ -1664,6 +1664,14 @@ or username plus password, with today's DOM and **no lookup call, ever**;
 otherwise it asks for the email or username first and `POST
 /api/auth/lookup` says where it goes (`lib/sign-in-routing`).
 
+- **A local account never needs to know an address.** The first step
+  carries a second full-width button under Continue, **Sign in with a
+  password** (`secondary`, `lg`), with "SSO only" on too: it opens the
+  password form in place, and the server still decides who may use it. A
+  browser where an identifier last signed in with a password opens on that
+  account's password step (**Change** goes back). That is remembered in the
+  browser only; the lookup never answers that an account is local.
+
 - **One form, fixed DOM positions.** The identifier input stays mounted
   for the whole flow and is the only `autocomplete="username"` element;
   once locked it is hidden and `IdentifierRow` shows the value in the same
@@ -1807,7 +1815,10 @@ and `py-1.5` (`dense`) in the settings and account rails. Group labels
   which still read "New in 1.20.0" at 1.20.26): no chip, no strip.
 - **The desk bell's badge** (1.20.27, `DeskBell`) sits on the button's
   corner (`-right-1 -top-1`, `ring-2 ring-surface`), not over the bell,
-  which "99+" hid; under `sm` it reads "9+" past 9.
+  which "99+" hid; under `sm` it reads "9+" past 9. While this browser
+  shows no desk notifications (1.27.0), the panel's first row says so on
+  `bg-slate-50` with one primary `sm` **Turn on**, or, when the browser
+  blocks them, a **How to allow** link to the settings page.
 - The desk rail's badges (1.19.0, `DeskShell`): a `bg-compass-600` circle
   at the icon's top right, `text-3xs` white, "99+" past 99, `aria-hidden`
   while the link's `aria-label` says it in words ("Approvals, 2 approvals
@@ -3541,12 +3552,15 @@ Components live in `components/helpdesk/help`; the agents' side is
 - **The conversation** shows public messages as cards (someone else's
   with a `border-l-3 border-l-compass-500` edge, the requester's own as
   "You") and system events as one `text-xs text-slate-500` line with
-  `Stamp` or `Info`. Bodies are plain text (`whitespace-pre-line`), as
-  comments are. The reply box is a borderless `Textarea` in a card with
+  `Stamp` or `Info`. Bodies are Markdown (1.27.0, `help/RequestMessage`,
+  shared with the portal; a typed line break stays one), and an email the
+  reader sent themselves shows as they sent it, with the desk's quiet
+  Plain text / Formatted switch and no other control. The reply box is a borderless `Textarea` in a card with
   the paperclip (`AttachButton`, a bordered `md` icon button) and **Send**
   under a hairline. Attachments upload as they are picked and show as
   neutral chips with a remove `X`; a refusal (413 too big, 415 a type the
   store refuses) is a red `text-xs` line under them, never only a toast.
+  A file over 8 MB shows its percent on the chip while it goes up.
 - **A closed team says so, calmly.** When the team that will answer is
   out of office hours or on a holiday (`teamOpenState`, lib/helpdesk/
   calendars), the request form and an open request's page show the
@@ -3870,6 +3884,22 @@ open in its own tab beside CompassDocs. Components live in
   shown disabled (no pick before the list is known). Settings → Notifications has the same choice as a
   `Segmented` card, **Sorting the ticket list**, with a `ghost` `sm`
   **Reset to default** (`RotateCcw`) once the agent has chosen.
+- **The queue comes in groups** (1.27.0, `queue/groups`,
+  `lib/helpdesk/queue-groups`), in every list but a parked one: **Needs a
+  reply** (`Reply`, accent; longest wait first), **Calendar events**
+  (`CalendarDays`, violet; soonest first), **Everything else** (`List`,
+  slate; the agent's sort). Each heading is an `h3` in its own `li` holding
+  one full-width 36px button (44px for a finger): icon, name, a solid count
+  pill (`LiveCount`, the whole list's, not the page's) and a `ChevronDown`
+  that turns when it folds, with `aria-expanded`. An empty group has no
+  heading, and a list with neither of the first two has none at all. A
+  folded group's rows are not drawn, so `j` / `k`, the checkboxes and the
+  bulk bar never reach them; the fold is kept per browser. A reply row adds
+  the newest reply as plain text (`line-clamp-2`, `bg-compass-50`,
+  `rounded-lg`, a `Reply` icon) and reads "Waiting 52m" where the due was
+  (accent, `ink-warn` from an hour); an event row adds "Tue 29 Dec, 09:00 ·
+  Boardroom" in violet, or "Canceled · was …" in `ink-warn`, and reads
+  "Ready by 08:30". The due stays beside it once it is close or missed.
 - **An empty view says what will appear in it** (1.20.27, `VIEW_EMPTY`):
   "Nothing in My open right now. Tickets assigned to you appear here.",
   never "New tickets appear here" on a view new tickets never reach.
@@ -4042,8 +4072,8 @@ open in its own tab beside CompassDocs. Components live in
   remembered; a truncated email adds a `notice-warn` line. The footer says
   replies are still plain text and offers **Back to the conversation**
   beside the close button. Since 1.20.11 the control is **Open in a
-  window** (`AppWindow`, below); Get help, the portal and the print page
-  never show the email.
+  window** (`AppWindow`, below); the print page never shows the email, and
+  Get help and the portal only the reader's own.
 - **Email shows as sent** (1.20.11, `ticket/InlineEmail`): in the ticket
   pane, a message whose email had an HTML part shows that email in place of
   its text body, with no click. Its header row carries two quiet `sm` icon
@@ -5218,10 +5248,10 @@ account, so there is no preference to honor and no app shell.
   customer's list too (they reach it as a CC does).
 - **The conversation** is Get help's recipe: cards, someone else's with
   the `border-l-3 border-l-compass-500` edge, the customer's own as
-  "You", plain text bodies. Agents show by **first name and team** only
+  "You", the same bodies (`RequestMessage`). Agents show by **first name and team** only
   ("Priya · Support team"): never a surname, email, photo or contact card.
-  No system lines (they name people). Files are neutral chips that
-  download from `/support/api/files/[id]`.
+  No system lines (they name people). Files are the same links as Get
+  help's (`AttachmentLinks`), from `/support/api/files/[id]`.
 - **Files travel with the message** (`PortalFiles`): a bordered `md`
   paperclip icon button (`aria-label` and `data-tt` "Attach files") and
   neutral chips with a remove `X`; nothing uploads ahead. A refusal is the

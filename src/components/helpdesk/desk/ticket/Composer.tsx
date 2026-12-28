@@ -27,7 +27,8 @@ import { Spinner } from "@/components/Spinner";
 import { controlClass } from "@/components/form";
 import { toast } from "@/components/Toasts";
 import type { HdAttachment, HdMacro, HdStatus, HdSuggestedArticle } from "@/lib/helpdesk/types";
-import { itemOf, sendJson } from "../api";
+import { sendJson } from "../api";
+import { uploadHelpdeskFile } from "../../upload-file";
 import { bytesLabel, firstName } from "../ui";
 import { MacroPicker, fillMacro } from "./MacroPicker";
 import { ArticlePicker } from "./ArticlePicker";
@@ -77,7 +78,6 @@ const THEN: { status: HdStatus; label: string }[] = [
 ];
 
 const MAX_FILES = 10;
-const MAX_BYTES = 20 * 1024 * 1024;
 
 
 export const Composer = forwardRef<
@@ -153,6 +153,7 @@ export const Composer = forwardRef<
   const [text, setText] = useState("");
   const [files, setFiles] = useState<HdAttachment[]>(() => start?.files ?? []);
   const [uploading, setUploading] = useState(0);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [macro, setMacro] = useState<HdMacro | null>(() => start?.macro ?? null);
@@ -312,27 +313,20 @@ export const Composer = forwardRef<
     setUploadError("");
     const picked = Array.from(list).slice(0, MAX_FILES - files.length);
     for (const f of picked) {
-      if (f.size > MAX_BYTES) {
-        setUploadError(`${f.name} is larger than 20 MB, the limit for one file.`);
-        continue;
-      }
       setUploading((u) => u + 1);
       try {
-        const body = new FormData();
-        body.append("file", f);
-        const res = await fetch("/api/helpdesk/attachments", { method: "POST", body });
-        const data = await res.json().catch(() => ({}));
+        const res = await uploadHelpdeskFile(f, setUploadPercent);
         if (!res.ok) {
-          const server = (data as { error?: string }).error;
-          if (res.status === 413) throw new Error(server || `${f.name} is too large to attach.`);
-          if (res.status === 415) throw new Error(server || `${f.name} is a kind of file that can't be attached.`);
-          throw new Error(server || `Couldn't attach ${f.name}.`);
+          if (res.status === 413) throw new Error(`${f.name} is too large to attach. ${res.error}`.trim());
+          if (res.status === 415) throw new Error(res.error || `${f.name} is a kind of file that can't be attached.`);
+          throw new Error(res.error || `Couldn't attach ${f.name}.`);
         }
-        setFiles((prev) => [...prev, itemOf<HdAttachment>(data, "attachment")]);
+        setFiles((prev) => [...prev, res.attachment]);
       } catch (err) {
         setUploadError((err as Error).message);
       } finally {
         setUploading((u) => u - 1);
+        setUploadPercent(null);
       }
     }
     if (fileInput.current) fileInput.current.value = "";
@@ -562,7 +556,7 @@ export const Composer = forwardRef<
           ))}
           {uploading > 0 && (
             <li className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-              <Spinner size="sm" /> Uploading…
+              <Spinner size="sm" /> Uploading…{uploadPercent !== null && ` ${uploadPercent}%`}
             </li>
           )}
         </ul>

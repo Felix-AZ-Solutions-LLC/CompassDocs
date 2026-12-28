@@ -55,8 +55,12 @@ export const LIVE_LIMITS = {
 export const LIVE_HELLO_TIMEOUT_MS = 8_000;
 /** With no stream and no long poll, the desk reloads this often while visible. */
 export const LIVE_FALLBACK_POLL_MS = 30_000;
-/** A hidden desk tab closes its stream after this; showing it again reconnects and catches up. */
-export const LIVE_HIDDEN_CLOSE_MS = 60_000;
+/**
+ * A hidden desk tab closes its stream after this; showing it again reconnects and catches up. Short, and a tab opened
+ * in the background doesn't connect until it is shown: over HTTP/1.1 a browser gives a whole site six connections, so
+ * six tabs that each held one stopped every other request, in all of them.
+ */
+export const LIVE_HIDDEN_CLOSE_MS = 5_000;
 /** From a fallback, the desk tries the stream again after this, doubling per failure up to LIVE_RETRY_MAX_MS, ±50 %. */
 export const LIVE_RETRY_MIN_MS = 30_000;
 export const LIVE_RETRY_MAX_MS = 10 * 60_000;

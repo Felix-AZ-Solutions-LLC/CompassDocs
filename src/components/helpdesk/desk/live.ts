@@ -18,9 +18,12 @@
 //
 // Every run carries a generation number: pausing (a hidden tab), showing
 // again or a fallback starts a new generation and the old loops stop, so
-// two loops can never run side by side. A hidden tab keeps listening for a
-// minute, then closes; showing it again reconnects (after up to 1.5 s,
-// random) with the last cursor. A signal while hidden waits for the tab.
+// two loops can never run side by side. Only a tab on show listens: a hidden
+// one closes after five seconds, and one opened in the background connects
+// when it is first shown (each open stream takes one of the six connections
+// a browser gives a site over HTTP/1.1). Showing a tab reconnects (after up
+// to 1.5 s, random) with the last cursor. A signal while hidden waits for
+// the tab.
 
 import { useEffect, useRef } from "react";
 import {
@@ -200,7 +203,8 @@ export function useLiveSignal(enabled: boolean, onSignal: () => void): void {
       }
     };
 
-    begin();
+    if (document.visibilityState === "visible") begin();
+    else missed = true; // opened in the background: reload and connect when it is shown
     document.addEventListener("visibilitychange", onVis);
     return () => {
       disposed = true;

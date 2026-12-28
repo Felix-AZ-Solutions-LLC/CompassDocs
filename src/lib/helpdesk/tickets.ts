@@ -35,6 +35,7 @@ import {
 import type {
   HdAttachment,
   HdCounts,
+  HdQueueGroups,
   HdFormAnswers,
   HdMessageVia,
   HdNamedView,
@@ -1115,16 +1116,30 @@ export async function ticketListWhere(user: { id: number; role: Role }, f: Ticke
 /** The desk's queue: the caller's scope, a view, the filters. */
 export async function listTickets(
   user: { id: number; role: Role },
-  f: TicketListFilters = {}
-): Promise<{ rows: HdTicketListRow[]; total: number }> {
+  f: TicketListFilters & { groups?: boolean } = {}
+): Promise<{ rows: HdTicketListRow[]; total: number; groups?: HdQueueGroups }> {
   const { whereSql, params } = await ticketListWhere(user, f);
   const limit = Math.min(Math.max(1, f.limit ?? 50), TICKET_LIMITS.page);
   const offset = Math.max(0, f.offset ?? 0);
+  // 1.27.0: the desk's own list comes in groups (lib/helpdesk/queue-groups).
+  if (f.groups) {
+    const { groupedPage, markGroups } = await import("./queue-groups");
+    const page = await groupedPage(whereSql, params, sortSqlFor(f), WORK_SQL, limit, offset);
+    const found = page.ids.length ? await hq<JoinedRow>(`${TICKET_SELECT} WHERE t.id = ANY($1::int[]) ORDER BY array_position($1::int[], t.id)`, [page.ids]) : [];
+    const rows = await listRows(found);
+    await markGroups(rows, page.byId);
+    return { rows, total: page.total, groups: page.groups };
+  }
   const total = (await hqOne<{ n: number }>(`SELECT count(*)::int AS n FROM hd_tickets t WHERE ${whereSql}`, params))?.n ?? 0;
   if (f.countOnly) return { rows: [], total }; // saved views' counts (1.19.1, lib/helpdesk/saved-views)
   params.push(limit, offset);
   const sortSql = sortSqlFor(f);
   const rows = await hq<JoinedRow>(`${TICKET_SELECT} WHERE ${whereSql} ORDER BY ${sortSql} LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
+  return { rows: await listRows(rows), total };
+}
+
+/** The list's rows, with what each shows beside its ticket (VIP, parked event, incident). */
+async function listRows(rows: JoinedRow[]): Promise<HdTicketListRow[]> {
   const now = Date.now();
   const tz = await teamTimezones(rows);
   const out = await withClockNotes(
@@ -1169,7 +1184,7 @@ export async function listTickets(
   } catch (e) {
     console.error("[helpdesk] incident chips:", e);
   }
-  return { rows: out, total };
+  return out;
 }
 
 /** The view counts, the team counts and the headline tiles, for the caller's scope. */
@@ -1180,13 +1195,20 @@ export async function countViews(user: { id: number; role: Role }): Promise<HdCo
   const scope = scopeSql(teams, user.id, params);
   const views: HdNamedView[] = ["mine", "unassigned", "open", "overdue", "workflow", "waiting", "solved_week", "parked"];
   const cols = views.map((v) => `count(*) FILTER (WHERE ${viewSql(v, user.id, params, timezone)})::int AS ${v}`);
-  const row = (await hqOne<Record<HdNamedView, number>>(`SELECT ${cols.join(", ")} FROM hd_tickets t WHERE ${scope}`, params))!;
+  // Every desk reads this on every change, so it reads the tickets a view can hold and never the whole history: the
+  // open ones, and those solved since the week began (eight days covers any time zone's).
+  const row = (await hqOne<Record<HdNamedView, number>>(
+    `SELECT ${cols.join(", ")} FROM hd_tickets t WHERE ${scope} AND (${OPEN_SQL} OR t.solved_at > now() - interval '8 days')`,
+    params
+  ))!;
   const teamParams: unknown[] = teams === "all" ? [] : [teams];
   const teamScope = teams === "all" ? "TRUE" : "tm.id = ANY($1::int[])";
   const teamRows = await hq<{ team_id: number; name: string; icon: string; open: number }>(
     `SELECT tm.id AS team_id, tm.name, tm.icon,
-            (SELECT count(*)::int FROM hd_tickets t WHERE t.team_id = tm.id AND ${WORK_SQL} AND t.deleted_at IS NULL) AS open
-       FROM hd_teams tm WHERE ${teamScope} ORDER BY tm.position, tm.name`,
+            COALESCE(n.open, 0) AS open
+       FROM hd_teams tm
+            LEFT JOIN (SELECT t.team_id, count(*)::int AS open FROM hd_tickets t WHERE ${WORK_SQL} AND t.deleted_at IS NULL GROUP BY t.team_id) n ON n.team_id = tm.id
+      WHERE ${teamScope} ORDER BY tm.position, tm.name`,
     teamParams
   );
   const hp: unknown[] = [];
@@ -1196,7 +1218,7 @@ export async function countViews(user: { id: number; role: Role }): Promise<HdCo
               FILTER (WHERE t.first_replied_at IS NOT NULL AND t.created_at > now() - interval '30 days') AS median,
             count(*) FILTER (WHERE t.csat_score >= 4 AND t.csat_at > now() - interval '30 days')::int AS good,
             count(*) FILTER (WHERE t.csat_score IS NOT NULL AND t.csat_at > now() - interval '30 days')::int AS answered
-       FROM hd_tickets t WHERE ${hscope}`,
+       FROM hd_tickets t WHERE ${hscope} AND (t.created_at > now() - interval '30 days' OR t.csat_at > now() - interval '30 days')`,
     hp
   );
   let approvalsWaiting = 0;

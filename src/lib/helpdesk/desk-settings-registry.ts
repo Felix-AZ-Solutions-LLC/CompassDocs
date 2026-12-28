@@ -21,6 +21,7 @@ import {
   BellRing,
   BookOpen,
   Bot,
+  BotMessageSquare,
   Building2,
   CalendarClock,
   CalendarDays,
@@ -38,12 +39,13 @@ import {
   ListChecks,
   ListOrdered,
   LockKeyhole,
-  MailPlus,
   Mail,
+  MailPlus,
   Megaphone,
   MessageCircle,
   MessageSquareText,
   Package,
+  Paperclip,
   Phone,
   PhoneCall,
   Plug,
@@ -57,13 +59,12 @@ import {
   Star,
   TextCursorInput,
   Timer,
+  type LucideIcon,
   Upload,
   Users,
   UsersRound,
   Webhook,
   Zap,
-  BotMessageSquare,
-  type LucideIcon,
 } from "lucide-react";
 import { CHECKLIST_MANAGE_CAPS } from "./checklists-caps";
 import { MOVED_SETTINGS } from "./integrations-hub-shared";
@@ -201,6 +202,11 @@ export const DESK_SETTINGS_GROUPS: DeskSettingsGroup[] = [
               { anchor: "reply-lock", label: "Reply lock", keywords: "lock collision reply lock takeover take over on off" },
               { anchor: "reply-lock-idle", label: "When a lock lets go", keywords: "idle timeout minutes release expire away" },
               { anchor: "reply-lock-now", label: "Replies being written now", keywords: "release locks held stuck hoarding release all who is replying" },
+            ] },
+        ] },
+      { key: "attachments", label: "Attachments", icon: Paperclip, tabs: false, description: "How large a file on a ticket can be.", keywords: "attachments attachment file files size limit megabytes mb upload uploads zip pictures too large", pages: [
+          { href: `${S}/attachments`, label: "Attachments", icon: Paperclip, caps: ADMIN_CAPS, topics: [
+              { anchor: "attachment-size", label: "Largest file", keywords: "attachment size limit maximum mb megabytes upload email too large" },
             ] },
         ] },
       { key: "reply-targets", label: "Reply targets", icon: Clock, tabs: true, description: "Targets for each priority, and the office hours and holidays they are counted in.", keywords: "sla service level reply targets response time resolution due dates business hours calendars", pages: [

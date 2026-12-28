@@ -107,6 +107,9 @@ import {
   type InboundFile,
 } from "./inbound-parse";
 import { INBOUND_SENDER_LIMITS, clampPerSenderLimit, cleanTrustedSenders, perSenderLimitProblem, trustedSenderListed } from "./inbound-senders-shared";
+import { HD_FILE_TYPES, HD_IMAGE_EXTS, attachmentMaxBytes } from "./attachments";
+import { HD_ATTACHMENT_MB } from "./attachments-shared";
+import { cidKey } from "./email-html-sanitize";
 import type { HdAttachment, HdTicketRow } from "./types";
 import type { Role } from "../types";
 
@@ -114,10 +117,14 @@ import type { Role } from "../types";
 
 export const INBOUND_LIMITS = {
   files: 10,
-  fileBytes: 10 * 1024 * 1024,
-  totalBytes: 25 * 1024 * 1024,
-  /** Images smaller than this are signature logos and spacer pixels: skipped silently. */
+  /**
+   * All of one email's files together, and so the most one can be, whatever Desk settings → Attachments allows: the
+   * largest message Exchange Online can be set to take. An email's files are held in memory until they are stored.
+   */
+  totalBytes: 150 * 1024 * 1024,
+  /** Images smaller than this may be signature icons: see planAttachments. */
   tinyImageBytes: 4 * 1024,
+  tinyImages: 20,
   perMinute: 300,
   /** The default per-sender limit (1.20.25: Desk settings → Email changes it, INBOUND_SENDER_LIMITS). */
   perSender: INBOUND_SENDER_LIMITS.perSender,
@@ -127,33 +134,10 @@ export const INBOUND_LIMITS = {
 /** 1.20.25: a trusted sender's hard ceiling per INBOUND_LIMITS.perSenderWindowMs, in place of the per-sender limit. */
 export const INBOUND_TRUSTED_CEILING = INBOUND_SENDER_LIMITS.trustedCeiling;
 
-/** Extension -> the type it is stored and served as (never the sender's claim). */
-const ALLOWED: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".webp": "image/webp",
-  ".pdf": "application/pdf",
-  ".txt": "text/plain",
-  ".log": "text/plain",
-  ".csv": "text/csv",
-  ".md": "text/plain",
-  ".doc": "application/msword",
-  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ".xls": "application/vnd.ms-excel",
-  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  ".ppt": "application/vnd.ms-powerpoint",
-  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  ".odt": "application/vnd.oasis.opendocument.text",
-  ".ods": "application/vnd.oasis.opendocument.spreadsheet",
-  ".odp": "application/vnd.oasis.opendocument.presentation",
-  // 1.20.28: an attached email, as desk uploads allow (lib/helpdesk/attachments). Served as a download, never inline.
-  ".eml": "message/rfc822",
-  ".msg": "application/vnd.ms-outlook",
-};
-
-export const INBOUND_ALLOWED_EXTENSIONS = Object.keys(ALLOWED);
+/** The largest file taken from an email: the desk's limit, within what one email can carry. */
+export async function inboundFileBytes(): Promise<number> {
+  return Math.min(await attachmentMaxBytes(), INBOUND_LIMITS.totalBytes);
+}
 
 export interface AttachmentPlan {
   accept: { file: InboundFile; name: string; mime: string }[];
@@ -166,20 +150,47 @@ function extOf(name: string): string {
   return m ? m[0] : "";
 }
 
+/** A 1 or 2 pixel wide or high PNG or GIF: a tracking pixel or a spacer, never something a person sent. */
+function isSpacer(buf: Buffer): boolean {
+  const kind = sniffImage(buf)?.mime;
+  if (kind === "image/png" && buf.length >= 24) return Math.min(buf.readUInt32BE(16), buf.readUInt32BE(20)) <= 2;
+  if (kind === "image/gif" && buf.length >= 10) return Math.min(buf.readUInt16LE(6), buf.readUInt16LE(8)) <= 2;
+  return false;
+}
+
+/** What an operating system or a browser would run, whatever the file is called. */
+function looksRunnable(buf: Buffer): boolean {
+  const head = buf.subarray(0, 512).toString("latin1");
+  return /^(?:MZ|\x7fELF|#!)/.test(head) || /^\s*<(?:!doctype|html|script|svg|\?xml)/i.test(head);
+}
+
 /**
- * Which attachments to keep: an allowed extension whose content agrees
- * (images by their magic bytes, PDFs by "%PDF", Office files by their zip or
- * OLE header), within the count and size limits. Pure.
+ * Which attachments to keep: a type people may upload to a ticket (lib/helpdesk/attachments HD_FILE_TYPES) whose
+ * content agrees, within the count and size limits. A picture is known by its bytes, so one with no extension or an
+ * unusual one ("image", ".jfif") is kept and named for what it is. Everything left out is in `refused`, with the
+ * reason, for the ticket's note, except what nobody sent on purpose: a spacer pixel, and a signature icon (under
+ * 4 KB, with a Content-ID) the email's HTML never shows. `html` is the email's HTML part. Pure.
  */
-export function planAttachments(files: InboundFile[]): AttachmentPlan {
+export function planAttachments(files: InboundFile[], html = "", fileBytes: number = HD_ATTACHMENT_MB.usual * 1024 * 1024): AttachmentPlan {
   const plan: AttachmentPlan = { accept: [], refused: [] };
+  const shown = html.toLowerCase();
   let total = 0;
+  let tiny = 0;
   for (const f of files) {
-    const name = (f.name || "attachment").replace(/[\u0000-\u001f\\/]/g, "_").slice(0, 200);
-    const ext = extOf(name);
-    const mime = ALLOWED[ext];
-    const isImage = mime?.startsWith("image/");
-    if (isImage && f.data.length < INBOUND_LIMITS.tinyImageBytes) continue;
+    let name = (f.name || "attachment").replace(/[\u0000-\u001f\\/]/g, "_").slice(0, 200);
+    if (f.refuse) {
+      plan.refused.push(`${name} (${f.refuse})`);
+      continue;
+    }
+    let ext = extOf(name);
+    const image = sniffImage(f.data);
+    if (image && !HD_FILE_TYPES[ext]) {
+      ext = image.ext;
+      name = `${name.slice(0, 190)}${ext}`;
+    }
+    const mime = HD_FILE_TYPES[ext];
+    const small = !!image && f.data.length < INBOUND_LIMITS.tinyImageBytes;
+    if (small && (isSpacer(f.data) || (f.contentId && !shown.includes(`cid:${cidKey(f.contentId)}`)))) continue;
     if (!mime) {
       plan.refused.push(`${name} (file type not allowed)`);
       continue;
@@ -188,16 +199,17 @@ export function planAttachments(files: InboundFile[]): AttachmentPlan {
       plan.refused.push(`${name} (empty)`);
       continue;
     }
-    if (f.data.length > INBOUND_LIMITS.fileBytes) {
-      plan.refused.push(`${name} (larger than ${INBOUND_LIMITS.fileBytes / 1024 / 1024} MB)`);
+    if (f.data.length > fileBytes) {
+      plan.refused.push(`${name} (larger than ${Math.round(fileBytes / 1024 / 1024)} MB)`);
       continue;
     }
-    if (!contentAgrees(ext, mime, f.data)) {
+    if (!contentAgrees(ext, f.data)) {
       plan.refused.push(`${name} (the content is not a ${ext.slice(1).toUpperCase()} file)`);
       continue;
     }
-    if (plan.accept.length >= INBOUND_LIMITS.files) {
-      plan.refused.push(`${name} (more than ${INBOUND_LIMITS.files} attachments)`);
+    // A signature's icons don't use up the ten places for files.
+    if (small ? tiny >= INBOUND_LIMITS.tinyImages : plan.accept.length - tiny >= INBOUND_LIMITS.files) {
+      if (!small) plan.refused.push(`${name} (more than ${INBOUND_LIMITS.files} attachments)`);
       continue;
     }
     if (total + f.data.length > INBOUND_LIMITS.totalBytes) {
@@ -205,17 +217,25 @@ export function planAttachments(files: InboundFile[]): AttachmentPlan {
       continue;
     }
     total += f.data.length;
-    plan.accept.push({ file: f, name, mime: isImage ? sniffImage(f.data)!.mime : mime });
+    if (small) tiny++;
+    plan.accept.push({ file: f, name, mime: image && HD_IMAGE_EXTS.has(ext) ? image.mime : HD_IMAGE_EXTS.has(ext) ? "application/octet-stream" : mime });
   }
   return plan;
 }
 
-function contentAgrees(ext: string, mime: string, buf: Buffer): boolean {
-  if (mime.startsWith("image/")) return sniffImage(buf) !== null;
+const TEXT_EXTS = new Set([".txt", ".log", ".csv", ".md", ".json", ".rtf", ".eml"]);
+
+function contentAgrees(ext: string, buf: Buffer): boolean {
+  // A photo saved under another picture's name (an iPhone's HEIC called .jpg) is kept as a download, as an upload is.
+  if (HD_IMAGE_EXTS.has(ext)) return sniffImage(buf) !== null || (!looksRunnable(buf) && buf.subarray(4, 8).toString("latin1") === "ftyp");
   if (ext === ".pdf") return buf.subarray(0, 5).toString("latin1") === "%PDF-";
   if ([".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"].includes(ext)) return buf.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  // A zip: with files, empty, or the first part of a split one. Kept closed: the desk never opens it.
+  if (ext === ".zip") return buf.subarray(0, 2).toString("latin1") === "PK" && ["\x03\x04", "\x05\x06", "\x07\x08"].includes(buf.subarray(2, 4).toString("latin1"));
   // 1.20.28: an Outlook .msg is an OLE compound file, as the old Office formats are.
   if ([".doc", ".xls", ".ppt", ".msg"].includes(ext)) return buf.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+  // Photos the browser can't draw, sound and video: downloads only, so all that matters is that nothing would run them.
+  if (!TEXT_EXTS.has(ext)) return !looksRunnable(buf);
   // Text: no NUL bytes in the first 8 KB, and nothing that starts like markup a browser would run.
   const head = buf.subarray(0, 8192);
   if (head.includes(0)) return false;
@@ -933,7 +953,7 @@ async function keepFromEmail(email: InboundEmail, ticketId: number, messageId: n
 async function storeAttachments(email: InboundEmail, ticketId: number, messageId: number, userId: number | null): Promise<Map<string, number>> {
   const cids = new Map<string, number>();
   if (!email.files.length) return cids;
-  const plan = planAttachments(email.files);
+  const plan = planAttachments(email.files, email.html, await inboundFileBytes());
   const refused = [...plan.refused];
   const saved: number[] = [];
   const store = await attachmentStore();

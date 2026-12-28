@@ -100,7 +100,7 @@ test("the preview opens on the email-first step and says nothing is sent", async
     await expect(page.getByLabel("Email or username")).toBeFocused();
     // No password field on the first step, and the escape to it is there.
     await expect(password(page)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Use a password instead" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in with a password" })).toBeVisible();
 
     // An empty identifier is a field error, not a request.
     await page.getByRole("button", { name: "Continue" }).click();
@@ -255,7 +255,7 @@ test("Back from the identity provider, or Change, leaves no error or SSO hint fr
     await expect(ssoHint(page)).toBeVisible();
     await page.getByRole("button", { name: "Change email or username" }).click();
     await identifier(page).fill("bob");
-    await page.getByRole("button", { name: "Use a password instead" }).click();
+    await page.getByRole("button", { name: "Sign in with a password" }).click();
     await expect(heading(page)).toHaveText("Sign in with a password");
     await expect(ssoHint(page)).toHaveCount(0);
     await expect(alertWith(page, "Invalid username or password.")).toHaveCount(0);

@@ -255,7 +255,8 @@ export async function requestDetail(
     t.workflow_run_id ? progress(t.id, "requester") : Promise.resolve(null),
     getHelpdeskSettings(),
   ]);
-  const safe = requesterSafe(t, messages);
+  const safe = requesterSafe(t, messages, user.id);
+  const { markInlineAttachments } = await import("./email-html");
   const { answerRows } = await import("./request-types");
   const answers = form.length ? await answerRows(form, t.form_answers ?? {}) : [];
   const isRequester = t.requester_id === user.id;
@@ -275,7 +276,7 @@ export async function requestDetail(
     requester_name: t.requester_name,
     form,
     form_answers: t.form_answers ?? {},
-    messages: safe.messages,
+    messages: await markInlineAttachments(safe.messages),
     answers,
     workflow,
     csat_comment: isRequester ? t.csat_comment : "",

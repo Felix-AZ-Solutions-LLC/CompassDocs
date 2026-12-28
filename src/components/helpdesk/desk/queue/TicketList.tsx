@@ -8,14 +8,18 @@
 // 1.20.19: a live reload animates (./motion): new rows grow in and wear a
 // fading highlight, rows that left collapse out (kept here as inert,
 // aria-hidden ghosts for the length of it), moved rows glide to their place.
+//
+// 1.27.0: the rows come in groups (./groups), each under a heading that folds
+// it; a row that needs a reply shows the reply's first two lines and how long
+// it has waited, a calendar one its event.
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Inbox } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { LoadingRow } from "@/components/Spinner";
 import { SectionEmpty } from "@/components/form";
-import type { HdTicketListRow } from "@/lib/helpdesk/types";
+import type { HdQueueGroups, HdTicketListRow } from "@/lib/helpdesk/types";
 import { VipChip } from "@/components/helpdesk/contacts/VipChip";
 import { AutomatedChip } from "../intake/AutomatedChip";
 import { OutsideCustomerChip } from "../OutsideCustomerChip";
@@ -26,6 +30,7 @@ import { eventDay, wakeDay } from "@/lib/helpdesk/desk-calendar-park-shared";
 import type { RowSelection } from "../merge/selection";
 import { IncidentChip } from "../incidents/IncidentChip";
 import { useDeskMailboxes } from "../mailboxes";
+import { EventLine, GroupHead, QUEUE_GROUPS, ReplyPreview, groupClock, groupOf, type QueueGroup } from "./groups";
 import { leftRows, prefersReducedMotion, withGhosts, type QueueMotion } from "./motion";
 // 1.20.20: who is replying on each row (lib/helpdesk/reply-lock).
 import { useQueueReplyLocks } from "../reply-lock/reply-lock";
@@ -42,6 +47,9 @@ export function TicketList({
   selection,
   motion,
   listKey = "",
+  groups,
+  folded,
+  onFold,
 }: {
   rows: HdTicketListRow[] | null;
   error: string;
@@ -56,6 +64,10 @@ export function TicketList({
   /** 1.20.19: the live update's motion (QueueLayout's), and the list it belongs to. */
   motion?: QueueMotion;
   listKey?: string;
+  /** 1.27.0: each group's count, or null for a plain list; `rows` leaves the folded groups' out. */
+  groups?: HdQueueGroups | null;
+  folded?: ReadonlySet<QueueGroup>;
+  onFold?: (g: QueueGroup) => void;
 }) {
   // 1.20.2: the address a ticket came in on, beside its requester, while more than one is listed.
   const showAddress = useDeskMailboxes().length > 1;
@@ -87,7 +99,7 @@ export function TicketList({
     );
   }
   if (!rows) return <LoadingRow className="py-10" />;
-  if (rows.length === 0) {
+  if (rows.length === 0 && !groups) {
     return (
       <div className="px-4 py-10 text-center">
         <Inbox className="mx-auto h-8 w-8 text-slate-400" aria-hidden />
@@ -95,9 +107,16 @@ export function TicketList({
       </div>
     );
   }
+  const drawn = withGhosts(rows, ghosts);
+  // A row on its way out stays under the heading of the row above it.
+  let under: QueueGroup = groups ? QUEUE_GROUPS.find((g) => groups[g] > 0 && !folded?.has(g)) ?? "rest" : "rest";
+  const section = drawn.map((t) => (t.leaving ? under : (under = groupOf(t))));
   return (
     <ul ref={ul} aria-label={`${title} tickets`}>
-      {withGhosts(rows, ghosts).map((t) => {
+      {(groups ? QUEUE_GROUPS : (["rest"] as const)).map((g) => (
+        <Fragment key={g}>
+        {groups && groups[g] > 0 && <GroupHead group={g} count={groups[g]} folded={!!folded?.has(g)} onToggle={() => onFold?.(g)} />}
+        {drawn.filter((_, i) => !groups || section[i] === g).map((t) => {
         const on = t.number === selected;
         const leaving = !!t.leaving;
         const chip = statusChip(t, true, { parked: true });
@@ -105,7 +124,9 @@ export function TicketList({
         // 1.20.34: a parked ticket shows when it wakes and when its event is, in place of the (paused) due.
         const parked = t.parked_until && t.status === "on_hold" ? `Wakes ${wakeDay(t.parked_until, tz)}${t.parked_event ? ` · event ${eventDay(t.parked_event, tz)}` : ""}` : null;
         const clock = parked ?? t.clock_note ?? null;
-        const due = compactDue(t.due_label);
+        // In a group, how long they have waited or when setup must be ready; the due only once it is close or missed.
+        const lead = parked ? null : groupClock(t, tz);
+        const due = !lead || t.sla_state === "breached" || t.sla_state === "warn" ? compactDue(t.due_label) : "";
         // Agent O's contact cards: the requester is on the VIP list.
         const vip = t;
         return (
@@ -140,6 +161,8 @@ export function TicketList({
                 <span className={chipClass(chip.tone, "sm", locks.get(t.number) ? "" : "ml-auto")}>{chip.label}</span>
               </span>
               <span className="mt-1 block truncate text-sm font-semibold text-slate-900">{t.subject}</span>
+              {t.event && <EventLine event={t.event} tz={tz} />}
+              {t.reply && <ReplyPreview text={t.reply.preview} />}
               <span className="mt-0.5 flex items-center justify-between gap-3 text-xs">
                 <span className="flex min-w-0 items-center gap-1.5 truncate text-slate-500">
                   {vip.requester_vip && <VipChip inLink reason={vip.requester_vip_reason} />}
@@ -157,7 +180,12 @@ export function TicketList({
                     </span>
                   )}
                 </span>
-                {clock ? (
+                {lead ? (
+                  <span className="shrink-0">
+                    <span className={lead.ink}>{lead.label}</span>
+                    {due && <span className={slaInk(t.sla_state)}> · {due}</span>}
+                  </span>
+                ) : clock ? (
                   <span className="min-w-0 max-w-[55%] truncate text-slate-500" data-tt={clock} data-testid={parked ? "parked-row-when" : undefined}>
                     {clock}
                   </span>
@@ -173,7 +201,9 @@ export function TicketList({
             </Link>
           </li>
         );
-      })}
+        })}
+        </Fragment>
+      ))}
     </ul>
   );
 }

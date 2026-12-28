@@ -36,6 +36,14 @@ export async function saveUpload(buf: Buffer, ext: string): Promise<string> {
   return name;
 }
 
+/** The same from a file on this machine's disk, streamed: a large file is never held whole in memory. */
+export async function saveUploadFile(path: string, ext: string): Promise<string> {
+  const { createReadStream } = await import("node:fs");
+  const name = randomBytes(16).toString("hex") + (ext || "");
+  await fileStore().writeStream(name, createReadStream(path));
+  return name;
+}
+
 export function uploadReadStream(storedName: string, range?: { start: number; end: number }) {
   if (!isValidStoredName(storedName)) return null;
   return fileStore().readStream(storedName, range);
