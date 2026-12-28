@@ -3918,7 +3918,9 @@ open in its own tab beside CompassDocs. Components live in
   4. what the group adds: the event in violet ("10:00 · Boardroom", "Ready
      by 08:30" at the right; with the day when the card's time isn't the
      day; "Was …" once it is past; "Canceled · was …" in `ink-warn`), a
-     parked ticket's "Wakes …" or a stopped clock's reason in slate, and
+     parked ticket's "Wakes …" or a stopped clock's reason in slate ("Paused for Christmas Day…"; never
+     the everyday "Outside office hours", which every card would carry
+     each evening and the ticket itself shows), and
      the newest reply without its signature (`line-clamp-2`, `rounded-lg
      bg-compass-50`; `lib/helpdesk/reply-preview`);
   5. while an agent replies, the bar at its foot (§Helpdesk: the reply

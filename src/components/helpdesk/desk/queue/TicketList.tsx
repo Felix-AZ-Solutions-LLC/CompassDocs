@@ -34,7 +34,7 @@ import { eventDay, wakeDay } from "@/lib/helpdesk/desk-calendar-park-shared";
 import type { RowSelection } from "../merge/selection";
 import { IncidentChip } from "../incidents/IncidentChip";
 import { useDeskMailboxes } from "../mailboxes";
-import { EventLine, GroupHead, QUEUE_GROUPS, ReplyPreview, cardTime, groupOf, type QueueGroup } from "./groups";
+import { EventLine, GroupHead, QUEUE_GROUPS, ReplyPreview, cardNote, cardTime, groupOf, type QueueGroup } from "./groups";
 import { useAgentFaces } from "./faces";
 import { leftRows, prefersReducedMotion, withGhosts, type QueueMotion } from "./motion";
 // 1.20.20: who is replying on each row (lib/helpdesk/reply-lock).
@@ -135,7 +135,7 @@ export function TicketList({
         const time = cardTime(t, tz);
         // One line under the person for what no single time can say: "Wakes Tue 3 Mar · event Sun 15 Mar", or why the clock is stopped.
         const parked = t.parked_until && t.status === "on_hold" ? `Wakes ${wakeDay(t.parked_until, tz)}${t.parked_event ? ` · event ${eventDay(t.parked_event, tz)}` : ""}` : null;
-        const note = parked ?? t.clock_note ?? null;
+        const note = parked ?? cardNote(t);
         return (
           <li
             key={t.id}

@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { CalendarDays, ChevronDown, List, Reply } from "lucide-react";
 import type { HdQueueGroups, HdTicketListRow } from "@/lib/helpdesk/types";
+import { isNightlyNote } from "@/lib/helpdesk/calendars-shared";
 import { eventDay } from "@/lib/helpdesk/desk-calendar-park-shared";
 import { dayOf, readyByLabel, timeLabel } from "@/lib/helpdesk/desk-calendar-shared";
 import { LiveCount } from "../LiveCount";
@@ -118,8 +119,13 @@ export function cardTime(t: HdTicketListRow, tz: string, now = Date.now()): { la
   if (t.group === "event" && t.event && !t.event.canceled && !eventPast(t.event, tz, now)) {
     return { label: eventDay(t.event, tz, now), ink: "font-semibold text-violet-700 dark:text-violet-300", event: true };
   }
-  if (!due || t.clock_note) return null; // the note says why the clock is stopped
+  if (!due || cardNote(t)) return null; // the note says why the clock is stopped
   return { label: due, ink: dueInk(t.due_state) };
+}
+
+/** Why the clock is stopped, when it isn't just the evening ("Paused for Christmas Day, resumes Mon 09:00"). */
+export function cardNote(t: Pick<HdTicketListRow, "clock_note">): string | null {
+  return t.clock_note && !isNightlyNote(t.clock_note) ? t.clock_note : null;
 }
 
 /** "Fri 8 Jan, 10:00 · Room 4" and "Ready by 08:30"; without the day when the card's time is the day. */

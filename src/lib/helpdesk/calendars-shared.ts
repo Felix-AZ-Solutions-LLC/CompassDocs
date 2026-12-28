@@ -520,6 +520,13 @@ export interface ClockNoteFields {
   sla_paused_at: string | null;
 }
 
+const OUTSIDE_HOURS = "Outside office hours";
+
+/** The everyday note: every open ticket has it every evening, so the queue's cards leave it out (the ticket shows it). */
+export function isNightlyNote(note: string | null | undefined): boolean {
+  return !!note?.startsWith(OUTSIDE_HOURS);
+}
+
 /**
  * Why a running SLA clock is not moving right now: "Paused for Christmas
  * Day, resumes Mon 09:00", "Outside office hours, resumes tomorrow 09:00",
@@ -543,7 +550,7 @@ export function clockNoteWith(t: ClockNoteFields, hours: HdBusinessHours, now = 
   if (closure) return `Paused for ${closure.name}, resumes ${when}`;
   const names = closuresIn(now, opens, hours, 1);
   if (names.length) return `Paused for ${names[0]}, resumes ${when}`;
-  return `Outside office hours, resumes ${when}`;
+  return `${OUTSIDE_HOURS}, resumes ${when}`;
 }
 
 export interface HdTeamOpenState {
