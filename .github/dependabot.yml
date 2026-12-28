@@ -13,6 +13,10 @@ updates:
       tiptap-major:
         patterns: ["@tiptap/*"]
         update-types: ["major"]
+      # OpenTelemetry's packages only install as a matching set (its 1.x, 2.x
+      # and 0.x lines move together), so they get a PR of their own, majors too.
+      opentelemetry:
+        patterns: ["@opentelemetry/*", "@azure/monitor-opentelemetry-exporter"]
       minor-and-patch:
         update-types: ["minor", "patch"]
     open-pull-requests-limit: 5
