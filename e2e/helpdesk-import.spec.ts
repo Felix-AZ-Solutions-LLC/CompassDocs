@@ -113,6 +113,8 @@ test.describe("helpdesk import (licensed)", () => {
     await page.goto(`/desk/tickets/${vpn!.number}?team=${itTeam}`);
     await expect(page.getByRole("heading", { level: 2, name: "VPN drops every hour" })).toBeVisible();
     await expect(page.getByTestId("import-ref")).toHaveText(/Zoho #1201/);
-    await expect(page.getByText("Thanks Priya, we are looking at it.")).toBeVisible();
+    await expect(page.getByTestId("ticket-conversation-pane").getByText("Thanks Priya, we are looking at it.")).toBeVisible();
+    // An answer from before the move is the desk's: the ticket isn't waiting for one.
+    await expect(page.getByTestId("reply-preview").filter({ hasText: "Thanks Priya" })).toHaveCount(0);
   });
 });

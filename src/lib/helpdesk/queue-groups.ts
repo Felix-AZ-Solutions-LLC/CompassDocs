@@ -21,12 +21,15 @@ import type { HdQueueGroups, HdTicketListRow } from "./types";
 
 /**
  * A message by the requester's side: Get help, the portal, their connector,
- * and email from anyone who isn't an agent (or from the requester, agent or not).
+ * and email from anyone who isn't an agent (or from the requester, agent or
+ * not). An imported conversation can hold an agent who never had an account
+ * here ("Former agent …"), so there only the requester's own address counts.
  */
-const side = (m: string) => `(${m}.via IN ('portal', 'customer_portal', 'mcp')
-  OR (${m}.via = 'email' AND (${m}.author_id IS NULL OR ${m}.author_id = t.requester_id OR (
-    NOT EXISTS (SELECT 1 FROM hd_team_members gm WHERE gm.user_id = ${m}.author_id)
-    AND NOT EXISTS (SELECT 1 FROM hd_agent_roles ga WHERE ga.user_id = ${m}.author_id)))))`;
+const side = (m: string) => `COALESCE(${m}.via IN ('portal', 'customer_portal', 'mcp')
+  OR (${m}.via = 'email' AND (${m}.author_id = t.requester_id OR (${m}.author_id IS NULL AND (${m}.import_ref IS NULL OR lower(${m}.author_email) = lower(t.requester_email))) OR (
+    ${m}.author_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM hd_team_members gm WHERE gm.user_id = ${m}.author_id)
+    AND NOT EXISTS (SELECT 1 FROM hd_agent_roles ga WHERE ga.user_id = ${m}.author_id)))), FALSE)`;
 
 /** A public message that reached the other side. */
 const sent = (m: string) => `(${m}.kind = 'public' AND ${m}.via <> 'system' AND COALESCE(${m}.review_state, '') NOT IN ('pending', 'returned'))`;

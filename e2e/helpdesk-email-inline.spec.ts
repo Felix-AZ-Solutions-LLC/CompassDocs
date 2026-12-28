@@ -318,15 +318,17 @@ test.describe("Email shows as sent (licensed)", () => {
     expect(direct?.status()).toBe(400);
     await expect(page.getByText("This email shows in the ticket's conversation in the desk.")).toBeVisible();
 
-    // --- The requester's Get help view: text, no frame, no switch ---
+    // --- The requester's Get help view (1.27.0): their own emails as sent, from their own route ---
     const ctx = await browser.newContext();
     const rp = await ctx.newPage();
     try {
       await login(rp, REQUESTER);
       await rp.goto(`/help/requests/${opened.ticket}`);
-      await expect(rp.getByText("this morning")).toBeVisible({ timeout: 60_000 });
-      await expect(rp.locator("iframe")).toHaveCount(0);
-      await expect(rp.getByRole("button", { name: /Plain text|Formatted|Open in a window/ })).toHaveCount(0);
+      await expect(rp.locator("iframe").last().contentFrame().getByText("this morning")).toBeVisible({ timeout: 60_000 });
+      for (const f of await rp.locator("iframe").all()) await expect(f).toHaveAttribute("src", /^\/api\/helpdesk\/my-messages\/\d+\/original/);
+      await rp.getByRole("button", { name: "Plain text" }).last().click();
+      await expect(rp.getByText("this morning")).toBeVisible();
+      await expect(rp.getByRole("button", { name: /Open in a window/ })).toHaveCount(0);
       expect((await api(rp, `/api/helpdesk/messages/${msgId}/original?inline=1`)).status).toBe(403);
     } finally {
       await ctx.close();

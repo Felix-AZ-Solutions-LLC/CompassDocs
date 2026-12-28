@@ -575,6 +575,11 @@ describe("queues and counts", () => {
     const answered = await make("answered");
     await say(answered, "requester", "portal", "Hello?", 30);
     await say(answered, "agentA", "email", "Answered from my mailbox", 20);
+    // Imported: a former agent has no account here, and their email is still the desk's answer.
+    const imported = await make("imported, answered");
+    await say(imported, "requester", "email", "It drops every hour", 80);
+    await say(imported, null, "email", "Thanks, we are looking at it", 70);
+    await pool().query("UPDATE hd_messages SET import_ref = 'c:' || id, author_name = 'Former agent Tom' WHERE ticket_id = $1 AND kind = 'public'", [imported.id]);
     const later = await make("event later");
     await event(later, 3);
     const canceled = await make("event canceled");
@@ -594,10 +599,10 @@ describe("queues and counts", () => {
     const r = await get("&groups=1&sort=number");
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const rows = r.body.tickets as import("../src/lib/helpdesk/types").HdTicketListRow[];
-    assert.deepEqual(rows.map((t) => t.number), [twice.n, held.n, both.n, canceled.n, later.n, fresh.n, solved.n, parked.n, ready.n, answered.n]);
-    assert.deepEqual(rows.map((t) => t.group ?? "rest"), ["reply", "reply", "reply", "event", "event", "rest", "rest", "rest", "rest", "rest"]);
-    assert.deepEqual(r.body.groups, { reply: 3, event: 2, rest: 5 });
-    assert.equal(r.body.total, 10);
+    assert.deepEqual(rows.map((t) => t.number), [twice.n, held.n, both.n, canceled.n, later.n, fresh.n, solved.n, parked.n, ready.n, imported.n, answered.n]);
+    assert.deepEqual(rows.map((t) => t.group ?? "rest"), ["reply", "reply", "reply", "event", "event", "rest", "rest", "rest", "rest", "rest", "rest"]);
+    assert.deepEqual(r.body.groups, { reply: 3, event: 2, rest: 6 });
+    assert.equal(r.body.total, 11);
     assert.equal(rows[0].reply!.preview, "And now it beeps", "the newest reply, as plain text on one line");
     const waited = (Date.now() - Date.parse(rows[0].reply!.since)) / 60_000;
     assert.ok(waited > 49 && waited < 52, `waiting since the first unanswered one, not the newest (${waited})`);
@@ -609,7 +614,7 @@ describe("queues and counts", () => {
     // The counts are the whole list's, on any page.
     const page = await get("&groups=1&sort=number&limit=2&offset=2");
     assert.deepEqual((page.body.tickets as { number: number }[]).map((t) => t.number), [both.n, canceled.n]);
-    assert.deepEqual(page.body.groups, { reply: 3, event: 2, rest: 5 });
+    assert.deepEqual(page.body.groups, { reply: 3, event: 2, rest: 6 });
     // Not asked for (the API, exports, Claude's tools): the plain list as before.
     const plain = await get("&sort=number");
     assert.equal(plain.body.groups, undefined);
