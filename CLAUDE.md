@@ -13,6 +13,10 @@
 - **Releases follow [RELEASING.md](RELEASING.md)** — version bump in both
   package files, PR titled "X.Y.Z: summary", squash-merge, docker-publish,
   release.yml, then the enterprise image build.
+- **Every release needs a What's new entry** in `whats-new.json`, in plain
+  words for users, agents and admins, or `"nothing"` with a reason
+  (RELEASING.md step 1; `npm run check:whats-new`). People see it once after
+  the update, and the website shows it.
 - Accent/theming: `--compass-*`/`--slate-*` CSS vars are raw "R G B"
   triplets — always `rgb(var(--…))` in hand-written CSS; a bare var fails
   silently.
