@@ -48,35 +48,34 @@ function Request() {
 
 function Group({ label, count, accent = false }: { label: string; count: number; accent?: boolean }) {
   return (
-    <p className={`flex justify-between border-t border-slate-200 bg-canvas px-3 py-1.5 text-xs font-semibold ${accent ? "text-compass-700" : "text-slate-700"}`}>
+    <p className={`flex items-center gap-2 px-1 text-xs font-semibold ${accent ? "text-compass-700" : "text-slate-700"}`}>
       <span>{label}</span>
-      <span>{count}</span>
+      <span className="font-normal text-slate-500">{count}</span>
     </p>
   );
 }
 
-function Ticket({ subject, line, when }: { subject: string; line: string; when: string }) {
+function Ticket({ subject, who, line, when }: { subject: string; who: string; line?: string; when: string }) {
   return (
-    <div className="flex gap-2.5 border-t border-slate-200 px-3 py-2">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-slate-900">{subject}</p>
-        <p className="text-xs text-slate-500">{line}</p>
+    <div className="rounded-xl border border-slate-200 bg-surface px-3 py-2.5 shadow-xs">
+      <div className="flex items-baseline gap-2.5">
+        <p className="min-w-0 flex-1 text-sm font-semibold text-slate-900">{subject}</p>
+        <p className="whitespace-nowrap text-xs text-slate-500">{when}</p>
       </div>
-      <p className="whitespace-nowrap text-xs text-slate-500">{when}</p>
+      <p className="mt-0.5 text-xs text-slate-500">{who}</p>
+      {line && <p className="mt-2 rounded-lg bg-compass-50 px-2.5 py-1.5 text-xs text-slate-700">{line}</p>}
     </div>
   );
 }
 
 function Queue() {
   return (
-    <div className={`${PANEL} overflow-hidden`}>
-      <p className="px-3 py-2 text-sm font-bold text-slate-900">Open tickets</p>
+    <div className="space-y-2.5">
       <Group label="Needs a reply" count={2} accent />
-      <Ticket subject="VPN drops every ten minutes" line="“It happened again just now, right after I reconnected.”" when="2 h" />
-      <Ticket subject="Second monitor for the front desk" line="“Either size works. Friday would be great.”" when="40 min" />
+      <Ticket subject="VPN drops every ten minutes" who="Priya Shah" line="It happened again just now, right after I reconnected." when="Waiting 2h" />
+      <Ticket subject="Second monitor for the front desk" who="Marcus Bell" line="Either size works. Friday would be great." when="Waiting 40m" />
       <Group label="Calendar events" count={1} />
-      <Ticket subject="Board meeting setup" line="Conference room, ready by 8:00 AM" when="Jan 12" />
-      <Group label="Everything else" count={6} />
+      <Ticket subject="Board meeting setup" who="Conference room, ready by 8:00 AM" when="Jan 12" />
     </div>
   );
 }

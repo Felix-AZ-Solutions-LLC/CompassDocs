@@ -4,12 +4,30 @@
     {
       "version": "1.28.0",
       "date": "2026-12-29",
-      "title": "See what changed after an update",
+      "title": "A clearer queue, and what changed after each update",
       "items": [
         {
           "for": "everyone",
           "title": "This page, after each update",
           "text": "When an update changes something for you, What's new opens once and shows it. To read it again, choose your name in the sidebar, then What's new."
+        },
+        {
+          "for": "everyone",
+          "title": "Times show whole",
+          "text": "A time like 11:45 in a document or a ticket could show as 11, and an address like server:8080 as server. Both show in full now, in what's already written too."
+        },
+        {
+          "for": "agents",
+          "title": "Each ticket is its own card",
+          "text": "The queue has more room, and each card shows one time, who has the ticket and who is replying right now. Red means a deadline has passed, and only that.",
+          "picture": "queue",
+          "link": { "label": "Open the queue", "href": "/desk" },
+          "site": "/helpdesk/desk"
+        },
+        {
+          "for": "agents",
+          "title": "Replies without the signature",
+          "text": "The lines under a waiting ticket show what the person wrote, not their name, title and phone number."
         },
         {
           "for": "admins",

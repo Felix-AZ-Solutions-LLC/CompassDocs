@@ -4,9 +4,18 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.28.0] - 2026-12-29
+
+A queue you can read at a glance, and a page that says what changed for you
+after each update. Times and addresses with a colon show whole again.
 
 ### Added
+- **Each ticket in the queue is a card**, on the desk, in the desk app and
+  on phones: the number and status, one time, the subject on up to two
+  lines, who asked, and who has the ticket (their picture, or
+  "Unassigned"). While an agent is replying, a bar at the foot of the card
+  says who and for how long. The help address is named only when it isn't
+  your usual one, and the status only when it isn't Open.
 - **What's new, once after an update.** On their first visit to the
   dashboard or the desk after an update, each person sees a page with what
   changed for them: everyone, helpdesk agents and admins each get their own
@@ -22,6 +31,22 @@ All notable changes to CompassDocs are documented here. The format is based on
   workspace, no page waits for it, and without internet access the built-in
   text is shown. `COMPASSDOCS_WHATS_NEW_URL=off` stops it; another address
   reads your own copy.
+
+### Changed
+- **Color in the queue means someone has to act**: red for a missed
+  deadline, amber for one that is close or a reply that has waited an hour.
+  A ticket whose first reply was late no longer stays red while its next
+  deadline is days away.
+- **The reply in the queue leaves the signature out**, so the two lines show
+  what the person wrote.
+- Dependency updates.
+
+### Fixed
+- **Text after a colon no longer disappears.** "11:45" could show as "11",
+  "server:8080" as "server" and "key:value" as "key", in documents, tickets,
+  Get help and monitoring alerts. What is already written shows whole after
+  the update; an alert's description that arrived before it keeps what was
+  stored.
 
 ### Upgrade notes
 - One new column, `users.whats_new_seen`, and one settings row,
