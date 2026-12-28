@@ -8,7 +8,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronDown, ExternalLink, LogOut, UserRound } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Gift, LogOut, UserRound } from "lucide-react";
 import { Popover, MenuItem, MenuSeparator } from "@/components/Popover";
 import { forgetPushOnThisDevice } from "./pwa/platform";
 import { markPush } from "./pwa/push";
@@ -140,6 +140,9 @@ export function AvailabilityMenu({
         </MenuItem>
         <MenuItem icon={<UserRound />} onClick={() => { setOpen(false); window.open("/account", "_blank", "noopener"); }}>
           Your account
+        </MenuItem>
+        <MenuItem icon={<Gift />} onClick={() => { setOpen(false); window.open("/desk/whats-new", "_blank", "noopener"); }}>
+          What&apos;s new
         </MenuItem>
         <MenuItem icon={<LogOut />} onClick={signOut}>
           Sign out

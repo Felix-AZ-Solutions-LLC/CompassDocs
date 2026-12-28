@@ -47,7 +47,8 @@ because it is a greeting), the editor's sticky bar (the document title is
 the editable field), and the two mastheads — a space (its 48px icon tile)
 and a person (their photo) — where the tile or photo stands in for the
 24px lucide icon. Standalone surfaces outside the shell (setup, OAuth
-consent, error pages, the public site) keep their own titles. Sign-in, its
+consent, error pages, the public site, [What's new](#whats-new-the-page-after-an-update))
+keep their own titles. Sign-in, its
 admin preview and the forced password change (1.16.0) title themselves
 with `AuthHeading`, the one h1 of `AuthShell` (§Sign-in surfaces), and
 none of those pages writes an `<h1>` of its own.
@@ -176,7 +177,41 @@ one page that looks like an exception is not: the sign-in preview
 (`/login/preview`, 1.16.0), which an admin opens from Settings → Workspace →
 Sign-in page, is the sign-in page itself rendered with scripted answers, so
 it wears `AuthShell` like `/login` (§Sign-in surfaces), not a page shell of
-its own.
+its own. The one page that is an exception stands between signing in and the
+app: What's new, below.
+
+### What's new (the page after an update)
+
+`/whats-new` (`components/whats-new/WhatsNewView`; `/desk/whats-new` is the
+same page inside the installed desk's scope) opens once by itself, on the
+first visit to the dashboard or the desk's queue after an update, and says
+what changed for the person reading it. Its words are `whats-new.json`
+(RELEASING.md step 1).
+
+- **No app shell**: a header strip with `Brand`, then a `max-w-standalone`
+  column. One `lg` primary button on ("Continue to CompassDocs", "Continue
+  to the desk", or "Back to your account" when it was opened from there),
+  beside the title and full width under `sm`. No close icon, no "Don't show
+  again": it never comes back by itself.
+- **The h1 is the announcement** ("What's new in CompassDocs"), so it has no
+  icon and is a step larger than a document title: `text-3xl sm:text-4xl
+  font-bold tracking-tight`. A documented exception to `PageHeader`.
+- **One card per audience** (`CARD_CLASS p-5 sm:p-8`), only the ones the
+  person belongs to, in the order admins, helpdesk agents, everyone. The
+  audience is the `h2` (`text-sm font-semibold text-compass-700`); the lead
+  item is `text-xl font-bold` over `text-base`; the others are the card-title
+  size over `text-sm`, two columns from `sm`.
+- **A drawing** (`NewsPicture`) only beside the lead of the newest release: a
+  few lines of the app redrawn with its own tokens on `bg-compass-50`,
+  `aria-hidden`, never a screenshot (it would be one theme, one accent and
+  out of date) and never the only place something is said. Not printed.
+- **Reopening it.** "What's new" with lucide's `Gift`, everywhere: the last
+  row of the account rail, a row in the desk's own menu, and the command
+  palette. Opened by hand it adds "Earlier updates" (a `SectionHeading` over
+  one card per release). The closing line names the way back for where the
+  person is.
+- Not the desk settings rail's **New** chip (§Rails and navigation rows),
+  which marks single pages; `Sparkles` stays with that and with AI.
 
 ## Sections and cards
 
@@ -1433,6 +1468,8 @@ is a `Segmented` (1.9.3) — a radiogroup, so specs find it with
   shell: it is the second half of signing in, so since 1.16.0 it wears the
   sign-in shell (`AuthShell` and `AuthHeading`, §Sign-in surfaces) with
   the account in an `IdentifierRow` ("Signed in as", with Sign out).
+  The rail's last row, **What's new**, is not a section: it opens
+  `/whats-new`, which comes back here.
   Changing a password from Account → Security is unchanged.
 
 ## Sign-in surfaces

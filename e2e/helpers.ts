@@ -11,7 +11,7 @@ export async function login(page: Page, user: { username: string; password: stri
   await page.fill('input[autocomplete="username"]', user.username);
   await page.fill('input[autocomplete="current-password"]', user.password);
   await page.click('button[type="submit"]');
-  await page.waitForURL(/\/(account\/password)?$/);
+  await page.waitForURL(/\/(account\/password)?$|\/whats-new\?/);
 
   // Admin-created users must change their password on first login. Satisfy
   // the gate via the API, re-using the same value so credentials stay stable.
@@ -27,8 +27,15 @@ export async function login(page: Page, user: { username: string; password: stri
     if (status >= 400) throw new Error(`change-password gate failed (${status})`);
     await page.goto("/");
   }
-  await page.waitForURL("**/");
+  await page.waitForURL(/\/$|\/whats-new\?/);
   await expect(page.locator("h1")).toBeVisible();
+  // A rig that keeps its database across versions: What's new opens once per
+  // person (e2e/whats-new.spec tests that). A fresh database never shows it.
+  if (new URL(page.url()).pathname === "/whats-new") {
+    await page.goto("/");
+    await page.waitForURL("**/");
+    await expect(page.locator("h1")).toBeVisible();
+  }
 }
 
 /** Create a user via the admin API if it doesn't exist yet (idempotent). */

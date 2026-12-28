@@ -10,6 +10,7 @@ import {
   DatabaseBackup,
   FilePlus2,
   FolderPlus,
+  Gift,
   Headset,
   LifeBuoy,
   Stamp,
@@ -60,6 +61,7 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { id: "audit.open", label: "Audit log", icon: ScrollText, keywords: "security history who did what events", cap: "isAdmin", href: "/admin/audit" },
   { id: "license.open", label: "License", icon: KeyRound, keywords: "enterprise entitlements activate key", cap: "isAdmin", href: "/admin/license" },
   { id: "data.open", label: "Import & export", icon: Package, keywords: "markdown zip migrate confluence notion", cap: "isAdmin", href: "/admin/data" },
+  { id: "whatsnew.open", label: "What's new", icon: Gift, keywords: "release notes changes update version latest features changelog", cap: null, href: "/whats-new" },
   { id: "theme.toggle", label: "Toggle dark mode", icon: Moon, keywords: "theme light night appearance", cap: null },
   { id: "help.shortcuts", label: "Keyboard shortcuts", icon: Keyboard, keywords: "hotkeys keys bindings help cheatsheet", cap: null, keyHint: "?" },
 ];
