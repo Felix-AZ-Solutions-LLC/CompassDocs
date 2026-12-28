@@ -88,7 +88,7 @@ export function GroupHead({ group, count, folded, onToggle }: { group: QueueGrou
 export function ReplyPreview({ text }: { text: string }) {
   if (!text) return null;
   return (
-    <span className="mt-1.5 flex gap-2 rounded-lg bg-compass-50 px-2.5 py-1.5 text-xs text-slate-700" data-testid="reply-preview">
+    <span className="mb-1 mt-1.5 flex gap-2 rounded-lg bg-compass-50 px-2.5 py-1.5 text-xs text-slate-700" data-testid="reply-preview">
       <Reply className="mt-0.5 h-3.5 w-3.5 shrink-0 text-compass-600" aria-hidden />
       <span className="sr-only">Reply: </span>
       <span className="line-clamp-2 min-w-0 break-words">{text}</span>

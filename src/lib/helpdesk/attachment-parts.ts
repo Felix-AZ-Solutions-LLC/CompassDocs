@@ -210,5 +210,5 @@ export async function resetUploadsForTests(): Promise<void> {
   state.pending.clear();
   const dir = await state.dir;
   state.dir = null;
-  if (dir) await rm(dir, { recursive: true, force: true });
+  if (dir) await rm(/*turbopackIgnore: true*/ dir, { recursive: true, force: true });
 }

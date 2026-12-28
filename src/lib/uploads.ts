@@ -40,7 +40,7 @@ export async function saveUpload(buf: Buffer, ext: string): Promise<string> {
 export async function saveUploadFile(path: string, ext: string): Promise<string> {
   const { createReadStream } = await import("node:fs");
   const name = randomBytes(16).toString("hex") + (ext || "");
-  await fileStore().writeStream(name, createReadStream(path));
+  await fileStore().writeStream(name, createReadStream(/*turbopackIgnore: true*/ path));
   return name;
 }
 
