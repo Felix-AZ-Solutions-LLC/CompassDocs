@@ -4,6 +4,36 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **What's new, once after an update.** On their first visit to the
+  dashboard or the desk after an update, each person sees a page with what
+  changed for them: everyone, helpdesk agents and admins each get their own
+  card, and someone who skipped versions gets them together (the newest
+  five). Continue goes where they were going. A link to a document or a
+  ticket always opens what it names, new accounts and new installs are never
+  sent there, and an update with nothing for someone doesn't open it. Read it
+  again under your name → What's new, in the desk's own menu or with the
+  command palette; earlier updates are listed below.
+- **The text ships with each version** (`whats-new.json`), and the server
+  reads `https://compassdocs.io/whats-new.json` about every 6 hours, so the
+  wording can be corrected later. The request says nothing about your
+  workspace, no page waits for it, and without internet access the built-in
+  text is shown. `COMPASSDOCS_WHATS_NEW_URL=off` stops it; another address
+  reads your own copy.
+
+### Upgrade notes
+- One new column, `users.whats_new_seen`, and one settings row,
+  `whats_new_state` (the version that is running and since when), are added
+  on start. Nothing to configure. Everyone who already has an account sees
+  the page once after this update.
+- For contributors: every release needs an entry in `whats-new.json`, or
+  `"nothing"` with a reason (RELEASING.md step 1; `npm run
+  check:whats-new`, also in the e2e job and release.yml). release.yml
+  attaches the file to the GitHub release and, last, checks that the website
+  shows the release.
+
 ## [1.27.0] - 2026-12-28
 
 A queue that puts who is waiting on top, a desk that stays quick, files

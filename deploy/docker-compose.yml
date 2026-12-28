@@ -52,6 +52,9 @@ services:
       COMPASSDOCS_BASE_URL: ${COMPASSDOCS_BASE_URL:-}
       COMPASSDOCS_TRUSTED_PROXY_HOPS: ${COMPASSDOCS_TRUSTED_PROXY_HOPS:-}
       COMPASSDOCS_SETUP_TOKEN: ${COMPASSDOCS_SETUP_TOKEN:-}
+      # What's new after an update is read from here ("off" or empty: only the
+      # copy that came with the image). "-", not ":-": an empty value means off.
+      COMPASSDOCS_WHATS_NEW_URL: ${COMPASSDOCS_WHATS_NEW_URL-https://compassdocs.io/whats-new.json}
       # 1.20.27: the emergency switch for SSO only (set to 1 and restart if single sign-on breaks).
       COMPASSDOCS_SSO_ONLY_DISABLED: ${COMPASSDOCS_SSO_ONLY_DISABLED:-}
       # Optional off-site backup destinations (see deploy/.env.example).

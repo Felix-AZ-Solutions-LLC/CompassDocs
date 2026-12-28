@@ -223,6 +223,18 @@ Prefer to do it by hand? Grab [`deploy/docker-compose.yml`](./deploy/docker-comp
 and [`deploy/.env.example`](./deploy/.env.example), fill in the `.env`, and run
 `docker compose up -d`.
 
+**What's new.** After an update, each person's first visit opens a page with
+what changed for them (everyone, helpdesk agents, admins), once; it stays
+under your name → What's new. The text ships with every version. About every 6
+hours the server also reads `https://compassdocs.io/whats-new.json`, a public
+file, so the wording can be corrected after a release; the request says
+nothing about your workspace, and nobody ever waits for it. Without internet
+access nothing breaks: the built-in text is shown.
+
+| Variable | What it does |
+| --- | --- |
+| `COMPASSDOCS_WHATS_NEW_URL` | Another address for that file (your own mirror). `off`, or set but empty: never ask, show the built-in text only. An address on a private network also needs `COMPASSDOCS_FETCH_ALLOW_PRIVATE=1`. Goes through `HTTPS_PROXY` when one is set. |
+
 **Build from source instead of pulling an image** — for local development or a
 private fork, [`docker-compose.local.yml`](./docker-compose.local.yml) builds the
 app from this repo and runs it with Postgres, so no registry or auth is needed:
