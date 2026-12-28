@@ -11,6 +11,8 @@ import { useRouter } from "next/navigation";
 import { Check, ChevronDown, ExternalLink, LogOut, UserRound } from "lucide-react";
 import { Popover, MenuItem, MenuSeparator } from "@/components/Popover";
 import { forgetPushOnThisDevice } from "./pwa/platform";
+import { markPush } from "./pwa/push";
+import { useDeskMe } from "./me";
 import { initialsOf } from "@/components/UserAvatar";
 import { toast } from "@/components/Toasts";
 import { RoleChip } from "./roles/role-ui";
@@ -49,6 +51,7 @@ export function AvailabilityMenu({
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const router = useRouter();
+  const me = useDeskMe();
 
   async function choose(next: HdAvailability) {
     setOpen(false);
@@ -67,7 +70,7 @@ export function AvailabilityMenu({
 
   async function signOut() {
     // This device stops getting desk push notices once signed out.
-    await forgetPushOnThisDevice();
+    await forgetPushOnThisDevice(() => markPush(me.id, false));
     // 1.20.18: reply pop-outs close and this browser keeps no desk drafts or hand-offs (a shared computer).
     forgetDeskOnSignOut();
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);

@@ -382,6 +382,8 @@ export interface HdSettings extends HdBusinessHours {
   csat_enabled: boolean;
   setup_steps_done: HdSetupStep[];
   email_from_name: string;
+  /** The largest file a ticket takes, MB (lib/helpdesk/attachments-shared): uploads and email alike. */
+  attachment_max_mb: number;
   /** True once the starter set (or the first team) exists: the desk opens instead of /desk/setup. */
   setup_complete: boolean;
 }
@@ -883,6 +885,19 @@ export interface HdTicketListRow {
   /** 1.20.34 (lib/helpdesk/desk-calendar-park): parked until then (the Parked view shows it), and its event's start. */
   parked_until?: string | null;
   parked_event?: { starts_at: string; all_day: boolean; start_date: string | null } | null;
+  /** 1.27.0 (lib/helpdesk/queue-groups, ?groups=1 only): the group the row is in; absent = Everything else. */
+  group?: "reply" | "event";
+  /** Needs a reply: since when, and the newest reply's first words. */
+  reply?: { since: string; preview: string };
+  /** An event whose setup isn't complete, on a row of either group. */
+  event?: { starts_at: string; ready_at: string; all_day: boolean; start_date: string | null; place: string; canceled: boolean };
+}
+
+/** 1.27.0: how many tickets each group of the queue holds, over all its pages. */
+export interface HdQueueGroups {
+  reply: number;
+  event: number;
+  rest: number;
 }
 
 export interface HdCounts {

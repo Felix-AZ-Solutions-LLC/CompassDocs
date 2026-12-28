@@ -60,7 +60,7 @@ import { csvRows, csvLine } from "./import-csv";
 import { isZipFile, openZipEntry, readZipDirectory, readZipEntry, ZipError, type ZipEntry, type ZipSource } from "./import-zip";
 import { importBodyToMarkdown } from "./import-body";
 import { textToSafeMarkdown } from "./inbound-parse";
-import { AttachmentRejectedError, ATTACHMENT_LIMITS, classifyUpload, cleanFilename } from "./attachments";
+import { AttachmentRejectedError, ATTACHMENT_LIMITS, attachmentMaxBytes, classifyUpload, cleanFilename } from "./attachments";
 import { assignable, newTicketReplyToken, helpdeskTimezone } from "./tickets";
 import { computeDues } from "./sla";
 import { hoursForTeam, slaPolicyForTeam } from "./calendars";
@@ -973,10 +973,11 @@ async function checkAttachment(layout: Layout, name: string, ticketRef: string, 
   if (nth >= ATTACHMENT_LIMITS.perMessage) return { ok: false, reason: "refused", name: clean, why: `more than ${ATTACHMENT_LIMITS.perMessage} files on one message` };
   const entry = await findAttachment(layout, name, ticketRef, msgRef);
   if (!entry) return { ok: false, reason: "missing", name: clean, why: "not in the export" };
-  if (entry.size > ATTACHMENT_LIMITS.maxBytes) return { ok: false, reason: "refused", name: clean, why: "too large" };
+  const max = await attachmentMaxBytes();
+  if (entry.size > max) return { ok: false, reason: "refused", name: clean, why: "too large" };
   let buf: Buffer;
   try {
-    buf = await readZipEntry(layout.path, entry, ATTACHMENT_LIMITS.maxBytes);
+    buf = await readZipEntry(layout.path, entry, max);
     classifyUpload(buf, clean);
   } catch (e) {
     if (e instanceof AttachmentRejectedError || e instanceof ZipError) return { ok: false, reason: "refused", name: clean, why: e.message.replace(/\.$/, "").toLowerCase() };

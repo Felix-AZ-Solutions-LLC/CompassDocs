@@ -307,6 +307,8 @@ describe("files (pure)", () => {
   test("inline pictures are left out only while the email shows formatted", () => {
     const files = [a("logo.png", "image/png", { inline: true }), a("report.pdf", "application/pdf"), a("photo.jpg", "image/jpeg")];
     assert.deepEqual(listedFiles(files, true).map((f) => f.name), ["report.pdf", "photo.jpg"]);
+    assert.deepEqual(listedFiles(files, false).map((f) => f.name), ["report.pdf", "photo.jpg"], "a signature's icon isn't a file to list");
+    files[0].size = 5000;
     assert.deepEqual(listedFiles(files, false).map((f) => f.name), ["logo.png", "report.pdf", "photo.jpg"]);
   });
 });
@@ -469,7 +471,7 @@ describe("inline pictures on the desk's ticket read", () => {
     const d = await detail.ticketDetail({ id: U.agent.id, role: "viewer" }, (await tickets.getTicketById(t.id))!, true);
     const shown = d.messages.find((m) => m.id === opening.id)!;
     assert.deepEqual(listedFiles(shown.attachments, true).map((a) => a.name), ["photo.png", "agreement.pdf", "huge.png"]);
-    assert.equal(listedFiles(shown.attachments, false).length, 5);
+    assert.equal(listedFiles(shown.attachments, false).length, shown.attachments.filter((a) => a.inline !== true || a.size >= 4096).length);
     // 1.20.28 review: cid:img1 is not found inside cid:img10, and the budget is spent as the email's frame spends it
     // (on every mapped picture, named or not), so a named picture the frame would drop stays listed.
     const third = await messages.addMessage(t.id, { kind: "public", body: "Prefixes and budget.", author: { id: U.requester.id, name: U.requester.name, email: "" }, via: "email", asRequester: true, attachments: [] }, { silent: true });

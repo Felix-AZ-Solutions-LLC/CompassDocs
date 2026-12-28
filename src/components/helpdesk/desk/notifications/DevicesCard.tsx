@@ -20,7 +20,9 @@ import { toast } from "@/components/Toasts";
 import { useFormatDate } from "@/components/SettingsProvider";
 import { deviceLabel, type HdPushDevice } from "@/lib/helpdesk/push-shared";
 import { getJson, sendJson, listOf } from "../api";
-import { deskRegistration, detectBrave, fingerprintOf, readPlatform, urlBase64ToUint8Array, type DeskPlatform } from "../pwa/platform";
+import { detectBrave, readPlatform, type DeskPlatform } from "../pwa/platform";
+import { deviceHere, markPush, PushRefusedByBrowser, restorePush, subscribeHere } from "../pwa/push";
+import { useDeskMe } from "../me";
 import { openInstallDialog } from "../pwa/install-store";
 import { BRAVE_HINT, IOS_INSTALL_HINT, deniedSteps, systemHint } from "./PushHelp";
 
@@ -32,6 +34,8 @@ function mobile(d: Pick<HdPushDevice, "os">) {
 
 export function DevicesCard({ initial, onCount }: { initial: HdPushDevice[]; onCount: (n: number) => void }) {
   const fmt = useFormatDate();
+  const { id: userId } = useDeskMe();
+  const [tested, setTested] = useState(false);
   const [devices, setDevices] = useState<HdPushDevice[]>(initial);
   const [platform, setPlatform] = useState<DeskPlatform | null>(null);
   const [perm, setPerm] = useState<Perm>("default");
@@ -65,9 +69,12 @@ export function DevicesCard({ initial, onCount }: { initial: HdPushDevice[]; onC
       }
       setPerm(Notification.permission);
       try {
-        const reg = await navigator.serviceWorker.getRegistration("/desk");
-        const sub = await reg?.pushManager.getSubscription();
-        if (sub && live) setMine(await fingerprintOf(sub.endpoint));
+        await restorePush(userId); // the bell may be restoring too: the same subscription, registered once
+        const here = await deviceHere();
+        if (here && live) {
+          setMine(here.fingerprint);
+          setDevices((prev) => (prev.some((d) => d.id === here.id) ? prev : [here, ...prev]));
+        }
       } catch {
         /* no registration yet */
       }
@@ -75,7 +82,7 @@ export function DevicesCard({ initial, onCount }: { initial: HdPushDevice[]; onC
     return () => {
       live = false;
     };
-  }, []);
+  }, [userId]);
 
   const thisDevice = mine ? devices.find((d) => d.fingerprint === mine) ?? null : null;
 
@@ -90,34 +97,14 @@ export function DevicesCard({ initial, onCount }: { initial: HdPushDevice[]; onC
         if (answer === "denied") toast("error", "Notifications are blocked for this site. See how to allow them below.");
         return;
       }
-      const reg = await deskRegistration();
-      const { public_key } = await getJson<{ public_key: string }>("/api/helpdesk/push/vapid", "Couldn't prepare notifications.");
-      const key = urlBase64ToUint8Array(public_key);
-      let sub = await reg.pushManager.getSubscription();
-      // A subscription made with another key (keys reset) can't be used: replace it.
-      const oldKey = sub?.options.applicationServerKey;
-      if (sub && oldKey && !sameBytes(new Uint8Array(oldKey), key)) {
-        await sub.unsubscribe().catch(() => {});
-        sub = null;
+      let device: HdPushDevice;
+      try {
+        device = await subscribeHere(userId);
+      } catch (e) {
+        if (!(e instanceof PushRefusedByBrowser)) throw e;
+        setFailure(brave ? BRAVE_HINT : `Your browser couldn't set up push (${e.message}). Try again, or try another browser.`);
+        return;
       }
-      if (!sub) {
-        try {
-          sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-        } catch (e) {
-          setFailure(
-            brave
-              ? BRAVE_HINT
-              : `Your browser couldn't set up push (${(e as Error).message || "no reason given"}). Try again, or try another browser.`
-          );
-          return;
-        }
-      }
-      const { device } = await sendJson<{ device: HdPushDevice }>(
-        "/api/helpdesk/push/subscriptions",
-        "POST",
-        { subscription: sub.toJSON(), brave, touch_mac: platform.touchMac },
-        "Couldn't turn on notifications."
-      );
       setMine(device.fingerprint);
       await reload();
       toast("ok", "Notifications are on for this device.");
@@ -139,6 +126,7 @@ export function DevicesCard({ initial, onCount }: { initial: HdPushDevice[]; onC
       } else if (thisDevice) {
         await sendJson(`/api/helpdesk/push/devices/${thisDevice.id}`, "DELETE", undefined, "Couldn't turn off notifications.");
       }
+      markPush(userId, false);
       setMine(null);
       await reload();
       toast("ok", "Notifications are off for this device.");
@@ -154,6 +142,7 @@ export function DevicesCard({ initial, onCount }: { initial: HdPushDevice[]; onC
     try {
       await sendJson("/api/helpdesk/push/test", "POST", { device_id: d.id }, "Couldn't send a test notification.");
       toast("ok", `Test sent to ${d.label}.`);
+      setTested(d.fingerprint === mine);
     } catch (e) {
       toast("error", (e as Error).message);
       await reload();
@@ -229,6 +218,7 @@ export function DevicesCard({ initial, onCount }: { initial: HdPushDevice[]; onC
           onTurnOn={turnOn}
           onTurnOff={turnOffHere}
         />
+        {tested && platform && systemHint(platform) && <p className="mt-2 text-xs text-slate-500">Test sent. {systemHint(platform)}</p>}
       </div>
 
       <div className="mt-5">
@@ -289,12 +279,6 @@ export function DevicesCard({ initial, onCount }: { initial: HdPushDevice[]; onC
       </div>
     </Card>
   );
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }
 
 function ThisDeviceState({

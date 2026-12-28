@@ -690,8 +690,10 @@ export interface PortalMessage {
   /** The agent's team ("Support team"); null for the contact's own messages. */
   team: string | null;
   body: string;
+  /** An email the contact sent that had a formatted version (shown as they sent it). */
+  original: boolean;
   created_at: string;
-  attachments: { id: number; name: string; size: number }[];
+  attachments: HdAttachment[];
 }
 
 export interface PortalRequestDetail extends PortalRequestRow {
@@ -761,8 +763,11 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
     attachments: HdAttachment[];
     created_at: string;
     team_name: string | null;
+    has_original_html: boolean;
   }>(
     `SELECT m.id, m.author_id, m.author_name, m.author_email, m.body, m.attachments, m.created_at,
+            (m.author_id IS NULL AND lower(m.author_email) = $3 AND m.via = 'email'
+              AND EXISTS (SELECT 1 FROM hd_message_html h WHERE h.message_id = m.id)) AS has_original_html,
             CASE WHEN m.author_id IS NULL THEN NULL
                  ELSE (SELECT tm.name FROM hd_team_members mm JOIN hd_teams tm ON tm.id = mm.team_id
                         WHERE mm.user_id = m.author_id
@@ -771,8 +776,10 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
       WHERE m.ticket_id = $1 AND m.kind = 'public'
         AND COALESCE(m.review_state, '') NOT IN ('pending', 'returned')
       ORDER BY m.created_at, m.id LIMIT 1000`,
-    [t.id, t.team_id]
+    [t.id, t.team_id, contact.email.toLowerCase()]
   );
+  const { markInlineAttachments } = await import("./email-html");
+  const marked = await markInlineAttachments(msgs);
   const mineEmail = contact.email.toLowerCase();
   const st = portalStatus(t.status, !!t.run_state && (HD_ACTIVE_RUN_STATES as readonly string[]).includes(t.run_state), t.joined_into);
   const form = Array.isArray(t.form) ? t.form : [];
@@ -793,7 +800,7 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
       .filter((a) => a.value !== ""),
     // 1.20.6: Public custom fields only, and never a person's name (as the answers above leave people out).
     details: (await (await import("./custom-fields")).publicCustomDetails({ id: t.id, team_id: t.team_id }, { people: false }).catch(() => [])).map((d) => ({ label: d.label, value: d.value })),
-    messages: msgs.map((m) => {
+    messages: marked.map((m) => {
       const mine = m.author_id === null && m.author_email.toLowerCase() === mineEmail;
       return {
         id: m.id,
@@ -801,11 +808,29 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
         mine,
         team: mine || m.author_id === null ? null : m.team_name,
         body: m.body,
+        original: m.has_original_html === true,
         created_at: m.created_at,
-        attachments: (Array.isArray(m.attachments) ? m.attachments : []).map((a) => ({ id: Number(a.id), name: String(a.name), size: Number(a.size) || 0 })),
+        attachments: (Array.isArray(m.attachments) ? m.attachments : []).map((a) => ({
+          id: Number(a.id),
+          name: String(a.name),
+          size: Number(a.size) || 0,
+          type: String(a.type ?? ""),
+          ...(a.inline === true ? { inline: true } : {}),
+        })),
       };
     }),
   };
+}
+
+/** Whether a message is a public email this contact sent, on a request they can read (lib/helpdesk/email-html-own). */
+export async function contactOwnEmail(contact: Pick<PortalContact, "id" | "email">, messageId: number): Promise<boolean> {
+  return !!(await hqOne(
+    `SELECT 1 FROM hd_messages m JOIN hd_tickets t ON t.id = m.ticket_id
+      WHERE m.id = $1 AND t.id IN ${contactReachSql("$2::int")} AND t.parent_ticket_id IS NULL AND t.deleted_at IS NULL
+        AND m.kind = 'public' AND m.via = 'email' AND m.author_id IS NULL AND lower(m.author_email) = $3
+        AND COALESCE(m.review_state, '') NOT IN ('pending', 'returned')`,
+    [messageId, contact.id, contact.email.toLowerCase()]
+  ));
 }
 
 /** A file the contact may download: on their ticket, on a public message that was sent. */
@@ -847,10 +872,12 @@ export interface PortalFile {
 export async function checkPortalFiles(contactId: number, files: PortalFile[]): Promise<void> {
   if (!files.length) return;
   if (files.length > PORTAL_FILE_LIMITS.perMessage) throw new PortalRefusal(`Attach up to ${PORTAL_FILE_LIMITS.perMessage} files at a time.`);
-  const { classifyUpload, AttachmentRejectedError } = await import("./attachments");
+  const { attachmentMaxBytes, classifyUpload, AttachmentRejectedError } = await import("./attachments");
+  // The desk's own limit (Desk settings → Attachments) when it is the smaller.
+  const maxBytes = Math.min(PORTAL_FILE_LIMITS.maxBytes, await attachmentMaxBytes());
   let total = 0;
   for (const f of files) {
-    if (f.buf.length > PORTAL_FILE_LIMITS.maxBytes) throw new PortalRefusal(`“${f.name}” is too big. Files can be up to ${PORTAL_FILE_LIMITS.maxBytes / 1024 / 1024} MB.`, 413);
+    if (f.buf.length > maxBytes) throw new PortalRefusal(`“${f.name}” is too big. Files can be up to ${maxBytes / 1024 / 1024} MB.`, 413);
     try {
       classifyUpload(f.buf, f.name);
     } catch (e) {

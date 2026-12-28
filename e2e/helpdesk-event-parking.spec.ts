@@ -186,6 +186,12 @@ test.describe("hold until the event (licensed)", () => {
     await slow(page.getByTestId("parked-chip")).toHaveCount(0);
     expect((await ticketOf(page, n)).ticket.status).toBe("open");
 
+    // Back in the queue, under Calendar events with its day and place.
+    await page.goto(`/desk?team=${teamId}`);
+    await slow(page.locator('li[data-group="event"]').getByRole("button")).toContainText("Calendar events", { timeout: 120_000 });
+    await expect(page.locator(`li[data-number="${n}"]`).getByTestId("event-line")).toContainText("Room 4");
+    await expect(page.locator(`li[data-number="${n}"]`)).toContainText("Ready by");
+
     // Parked again, its wake time put in the past: the server's minute sweep wakes it.
     expect((await api(page, `/api/helpdesk/tickets/${n}/event/park`, { method: "POST", body: { action: "park" } })).status).toBe(200);
     await db.query("UPDATE hd_tickets SET parked_until = now() - interval '1 minute' WHERE number = $1", [n]);

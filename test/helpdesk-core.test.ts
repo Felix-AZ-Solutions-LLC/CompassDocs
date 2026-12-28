@@ -543,6 +543,86 @@ describe("queues and counts", () => {
     assert.equal((await call(GET, req("/api/helpdesk/tickets?view=nonsense", s("agentA")))).status, 400);
   });
 
+  test("the queue in groups: needs a reply (longest wait first), calendar events (soonest first), then the rest", async () => {
+    const { GET } = await routes.tickets();
+    const tag = `grp${STAMP.replace(/[^a-z0-9]/gi, "").slice(-8)}`;
+    const make = async (name: string, set = "") => {
+      const n = await newRequest(`${name} ${tag}`);
+      const r = await pool().query(`UPDATE hd_tickets SET tags = ARRAY[$2]${set} WHERE number = $1 RETURNING id`, [n, tag]);
+      return { n, id: r.rows[0].id as number };
+    };
+    type Who = "requester" | "agentA" | null;
+    const say = (t: { id: number }, who: Who, via: string, body: string, minutesAgo: number, kind = "public", review: string | null = null, files = "[]") =>
+      pool().query(
+        "INSERT INTO hd_messages (ticket_id, author_id, author_name, author_email, kind, body, via, review_state, attachments, created_at) VALUES ($1, $2, 'x', 'x@example.test', $3, $4, $5, $6, $7::jsonb, now() - make_interval(mins => $8))",
+        [t.id, who ? id(who) : null, kind, body, via, review, files, minutesAgo]
+      );
+    const event = (t: { id: number }, days: number, extra: { done?: boolean; canceled?: boolean } = {}) =>
+      pool().query(
+        `INSERT INTO hd_ticket_events (ticket_id, starts_at, ends_at, ready_at, place, setup_done_at, cancelled_at)
+         VALUES ($1, now() + make_interval(days => $2), now() + make_interval(days => $2, hours => 1), now() + make_interval(days => $2, mins => -30), 'Room 4', ${extra.done ? "now()" : "NULL"}, ${extra.canceled ? "now()" : "NULL"})`,
+        [t.id, days]
+      );
+    const twice = await make("wrote twice");
+    await say(twice, "agentA", "desk", "Try this", 90);
+    await say(twice, "requester", "email", "First **answer**, still broken", 50);
+    await say(twice, "agentA", "desk", "a note for the team", 40, "internal");
+    await say(twice, "requester", "portal", "And\n\nnow it beeps", 5);
+    const held = await make("answer held for review");
+    await say(held, null, "email", "", 10, "public", null, '[{"id":1},{"id":2}]');
+    await say(held, "agentA", "desk", "Waiting for a lead", 8, "public", "pending");
+    await say(held, null, "system", "An automatic line", 7);
+    const answered = await make("answered");
+    await say(answered, "requester", "portal", "Hello?", 30);
+    await say(answered, "agentA", "email", "Answered from my mailbox", 20);
+    // Imported: a former agent has no account here, and their email is still the desk's answer.
+    const imported = await make("imported, answered");
+    await say(imported, "requester", "email", "It drops every hour", 80);
+    await say(imported, null, "email", "Thanks, we are looking at it", 70);
+    await pool().query("UPDATE hd_messages SET import_ref = 'c:' || id, author_name = 'Former agent Tom' WHERE ticket_id = $1 AND kind = 'public'", [imported.id]);
+    const later = await make("event later");
+    await event(later, 3);
+    const canceled = await make("event canceled");
+    await event(canceled, 1, { canceled: true });
+    const both = await make("event and a reply");
+    await event(both, 2);
+    await say(both, "requester", "portal", "25 people now", 1);
+    const ready = await make("setup complete");
+    await event(ready, 1, { done: true });
+    const parked = await make("parked", ", status = 'on_hold', parked_until = now() + interval '5 days', parked_at = now()");
+    await event(parked, 9);
+    const solved = await make("solved", ", status = 'solved', solved_at = now()");
+    await say(solved, "requester", "portal", "Thanks", 2);
+    const fresh = await make("only just opened");
+
+    const get = (qs: string) => call(GET, req(`/api/helpdesk/tickets?view=all&tag=${tag}${qs}`, s("agentA")));
+    const r = await get("&groups=1&sort=number");
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const rows = r.body.tickets as import("../src/lib/helpdesk/types").HdTicketListRow[];
+    assert.deepEqual(rows.map((t) => t.number), [twice.n, held.n, both.n, canceled.n, later.n, fresh.n, solved.n, parked.n, ready.n, imported.n, answered.n]);
+    assert.deepEqual(rows.map((t) => t.group ?? "rest"), ["reply", "reply", "reply", "event", "event", "rest", "rest", "rest", "rest", "rest", "rest"]);
+    assert.deepEqual(r.body.groups, { reply: 3, event: 2, rest: 6 });
+    assert.equal(r.body.total, 11);
+    assert.equal(rows[0].reply!.preview, "And now it beeps", "the newest reply, as plain text on one line");
+    const waited = (Date.now() - Date.parse(rows[0].reply!.since)) / 60_000;
+    assert.ok(waited > 49 && waited < 52, `waiting since the first unanswered one, not the newest (${waited})`);
+    assert.equal(rows[1].reply!.preview, "Sent 2 files");
+    assert.equal(rows[2].event!.place, "Room 4", "an event ticket with a reply keeps its event");
+    assert.equal(rows[3].event!.canceled, true);
+    assert.ok(rows.slice(5).every((t) => !t.reply && !t.event));
+
+    // The counts are the whole list's, on any page.
+    const page = await get("&groups=1&sort=number&limit=2&offset=2");
+    assert.deepEqual((page.body.tickets as { number: number }[]).map((t) => t.number), [both.n, canceled.n]);
+    assert.deepEqual(page.body.groups, { reply: 3, event: 2, rest: 6 });
+    // Not asked for (the API, exports, Claude's tools): the plain list as before.
+    const plain = await get("&sort=number");
+    assert.equal(plain.body.groups, undefined);
+    assert.equal(plain.body.tickets[0].number, fresh.n);
+    assert.ok(plain.body.tickets.every((t: { group?: string; reply?: unknown }) => !t.group && !t.reply));
+    assert.deepEqual((await get("&groups=1&q=nothing-like-this")).body, { tickets: [], total: 0, groups: { reply: 0, event: 0, rest: 0 } });
+  });
+
   test("report drill-downs and search: every status, the filters, inside the caller's scope", async () => {
     const { GET } = await routes.tickets();
     const word = `drill${STAMP.replace(/[^a-z0-9]/gi, "").slice(-8)}`;
@@ -681,9 +761,58 @@ describe("attachments", () => {
     assert.equal(txt.res.headers.get("content-type"), "application/octet-stream");
   });
 
+  test("a file over 8 MB goes up in parts, up to the desk's own limit", async () => {
+    const start = await import("../src/app/api/helpdesk/attachments/parts/route");
+    const part = await import("../src/app/api/helpdesk/attachments/parts/[id]/route");
+    const { HD_PART_BYTES } = await import("../src/lib/helpdesk/attachments-shared");
+    const { saveHelpdeskSettings, getHelpdeskSettings } = await import("../src/lib/helpdesk/settings");
+    const { resetUploadsForTests } = await import("../src/lib/helpdesk/attachment-parts");
+    assert.equal((await getHelpdeskSettings()).attachment_max_mb, 50);
+    const url = "/api/helpdesk/attachments/parts";
+    const begin = (name: string, size: number, who: (typeof PEOPLE)[number] = "requester") => call(start.POST, req(url, s(who), { name, size }));
+    const put = (id: string, offset: number, bytes: Buffer, who: (typeof PEOPLE)[number] = "requester") =>
+      call(part.PUT, new Request(`http://localhost${url}/${id}?offset=${offset}`, { method: "PUT", headers: { cookie: `compass_session=${s(who)}` }, body: new Uint8Array(bytes) }), { id });
+    const file = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(HD_PART_BYTES * 2 + 1000, 7)]);
+    try {
+      const up = await begin("logs.zip", file.length);
+      assert.equal(up.status, 201, JSON.stringify(up.body));
+      const id = up.body.upload as string;
+      const a = file.subarray(0, HD_PART_BYTES);
+      assert.equal((await put(id, 0, a, "stranger")).status, 404, "only for the person who started it");
+      assert.equal((await put(id, 0, a.subarray(0, 100))).status, 400, "cut short on the way: refused, and sent again");
+      assert.deepEqual((await put(id, 0, a)).body, { got: HD_PART_BYTES });
+      const again = await put(id, 0, a);
+      assert.deepEqual([again.status, again.body.got], [409, HD_PART_BYTES], "sent twice: told where to go on from");
+      assert.equal((await put(id, HD_PART_BYTES, file.subarray(HD_PART_BYTES, 2 * HD_PART_BYTES))).status, 200);
+      const last = await put(id, 2 * HD_PART_BYTES, file.subarray(2 * HD_PART_BYTES));
+      assert.equal(last.status, 201, JSON.stringify(last.body));
+      assert.deepEqual([last.body.attachment.name, last.body.attachment.size], ["logs.zip", file.length]);
+      const row = (await pool().query("SELECT stored_name, size FROM hd_attachments WHERE id = $1", [last.body.attachment.id])).rows[0];
+      const { readFile } = await import("node:fs/promises");
+      assert.ok((await readFile(path.join(process.env.COMPASSDOCS_UPLOAD_DIR!, row.stored_name))).equals(file), "stored whole");
+      // The kind is checked when it is all there, and the size before anything is sent.
+      const exe = await begin("setup.exe", 100);
+      assert.equal((await put(exe.body.upload, 0, Buffer.from("MZ".padEnd(100, "x")))).status, 415);
+      const big = await begin("video.zip", 51 * 1024 * 1024);
+      assert.equal(big.status, 413);
+      assert.match(big.body.error, /50 MB/);
+      // The admin's number is the one that counts, for small files too.
+      const { PATCH } = await routes.settings();
+      for (const bad of [0, 501, 2.5, "50", null]) assert.equal((await call(PATCH, req("/api/helpdesk/admin/settings", s("hdAdmin"), { attachment_max_mb: bad }, "PATCH"))).status, 400, String(bad));
+      assert.equal((await call(PATCH, req("/api/helpdesk/admin/settings", s("agentA"), { attachment_max_mb: 100 }, "PATCH"))).status, 403);
+      assert.equal((await call(PATCH, req("/api/helpdesk/admin/settings", s("hdAdmin"), { attachment_max_mb: 500 }, "PATCH"))).body.settings.attachment_max_mb, 500);
+      assert.equal((await begin("video.zip", 499 * 1024 * 1024)).status, 201);
+      await saveHelpdeskSettings({ attachment_max_mb: 1 });
+      const { POST: upload } = await routes.upload();
+      assert.equal((await call(upload, uploadReq(s("requester"), "two.pdf", Buffer.concat([Buffer.from("%PDF-1.4"), Buffer.alloc(2 * 1024 * 1024)])))).status, 413);
+    } finally {
+      await saveHelpdeskSettings({ attachment_max_mb: 50 });
+      await resetUploadsForTests();
+    }
+  });
+
   test("size and type limits; unbound uploads are swept", async () => {
-    const { classifyUpload, ATTACHMENT_LIMITS, AttachmentRejectedError, sweepUnboundAttachments } = await import("../src/lib/helpdesk/attachments");
-    assert.throws(() => classifyUpload(Buffer.alloc(ATTACHMENT_LIMITS.maxBytes + 1, 1), "big.pdf"), AttachmentRejectedError);
+    const { classifyUpload, AttachmentRejectedError, sweepUnboundAttachments } = await import("../src/lib/helpdesk/attachments");
     assert.throws(() => classifyUpload(Buffer.from("MZ..."), "setup.exe"), AttachmentRejectedError);
     assert.throws(() => classifyUpload(Buffer.from("<html><script>1</script>"), "page.html"), AttachmentRejectedError);
     assert.throws(() => classifyUpload(Buffer.from("<svg onload=alert(1)>"), "pic.svg"), AttachmentRejectedError);

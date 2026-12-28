@@ -224,7 +224,10 @@ export function isPicture(a: Pick<HdAttachment, "type">): boolean {
   return /^image\/(png|jpeg|gif|webp)$/.test(a.type);
 }
 
-/** The files a message lists: its inline pictures are left out while its email shows formatted. */
+/**
+ * The files a message lists: its inline pictures are left out while its email shows formatted; as plain text only the
+ * ones too small to be more than a signature's icon are.
+ */
 export function listedFiles(attachments: HdAttachment[], formatted: boolean): HdAttachment[] {
-  return formatted ? attachments.filter((a) => a.inline !== true) : attachments;
+  return attachments.filter((a) => a.inline !== true || (!formatted && a.size >= 4096));
 }

@@ -1,6 +1,6 @@
 {
   "name": "compassdocs",
-  "version": "1.26.0",
+  "version": "1.27.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -94,6 +94,10 @@
   },
   "overrides": {
     "sharp": "^0.35.0",
-    "postcss": "$postcss"
+    "postcss": "$postcss",
+    "parse5": "^8.1.1",
+    "hast-util-raw": "^9.2.2",
+    "hast-util-from-html": "^2.1.0",
+    "es-toolkit": "^1.53.1"
   }
 }

@@ -47,7 +47,7 @@ import { canUseHelpdesk, hdRateLimited, isAgent, agentTeamIds, messagePostLimite
 import { hq, hqOne } from "../db-core";
 import { mdInline } from "../md-inline";
 import { helpdeskOrigin, hdLinks } from "../email";
-import { markdownToPlain } from "../inbound-parse";
+import { markdownToPlain, MARKDOWN_PLAIN_SOURCE_MAX } from "../inbound-parse";
 import { CHAT_LIMITS, HD_CHAT_APP_LABEL, HD_CHAT_APP_SHORT, type HdChatAbility, type HdChatApp, type HdChatChannel } from "../chat-shared";
 import { ChatHttpError } from "./http";
 import { appConnected, getChatSettings, type ChatSettings } from "./settings";
@@ -824,7 +824,7 @@ async function approvalCard(approvalId: number, userId: number, reminder: boolea
   const card = await getApprovalForUser({ id: userId }, approvalId);
   if (!card || !card.can_decide) return null;
   const rows: [string, string][] = card.answers.map((a) => [a.label, a.value]);
-  if (!rows.length && card.body) rows.push(["Request", markdownToPlain(card.body).replace(/\s+/g, " ").slice(0, 300)]);
+  if (!rows.length && card.body) rows.push(["Request", markdownToPlain(card.body.slice(0, MARKDOWN_PLAIN_SOURCE_MAX)).replace(/\s+/g, " ").slice(0, 300)]);
   return {
     kind: "approval",
     approvalId,
@@ -991,7 +991,7 @@ export async function sendDeskReply(ticketId: number, messageId: number): Promis
         const ref: ConvRef = dmRow ? { service_url: dmRow.service_url || undefined, conversation_id: dmRow.conversation_id, thread_id: dmRow.thread_id || undefined } : current;
         const files = (m.attachments ?? []).length;
         const link = await abs(hdLinks.request(t.number));
-        let body = markdownToPlain(m.body).trim();
+        let body = markdownToPlain(m.body.slice(0, MARKDOWN_PLAIN_SOURCE_MAX)).trim();
         if (body.length > 2500) body = `${body.slice(0, 2500).trimEnd()}…`;
         const text = [
           `**${m.author_name || "The helpdesk"}${t.team_name ? ` (${t.team_name})` : ""}** replied on #${t.number}:`,

@@ -12,6 +12,9 @@
 //                one provider → "Redirecting to Microsoft", straight there
 //                (after a ?sso_error it waits for a click instead)
 //                two providers → a choice
+//              "Sign in with a password" is a button on this step, "SSO only"
+//              included, and an identifier that last signed in with a
+//              password on this browser goes straight to the password step
 //   totp / recovery   the second factor, when the account has one
 //
 // SSO never sits beside a password field: on a password step it is behind
@@ -32,7 +35,7 @@ import { IdentifierRow } from "./IdentifierRow";
 import { ProviderMark, providerName } from "./ProviderMark";
 import { realTransport, type SignInProviderLink, type SignInTransport } from "@/lib/sign-in-transport";
 import { demoTransport } from "@/lib/sign-in-demo";
-import { forgetIdentifier, readRememberedIdentifier, rememberIdentifier } from "@/lib/remembered-identifier";
+import { forgetIdentifier, readRemembered, rememberIdentifier } from "@/lib/remembered-identifier";
 
 export type SignInMode = "combined" | "local" | "identify";
 type Step = "start" | "password" | "chosen" | "redirect" | "continue" | "choose" | "totp" | "recovery";
@@ -150,9 +153,15 @@ export function SignInFlow({
   // Hydration, the remembered identifier and the ?sso_error clean-up, once.
   useEffect(() => {
     setHydrated(true);
-    const r = readRememberedIdentifier();
+    const last = readRemembered();
+    const r = last?.id ?? null;
     setRemembered(r);
-    if (r && idRef.current && idRef.current.value === "") {
+    if (r && last?.password && mode === "identify" && !ssoError && !demo && idRef.current?.value === "") {
+      // A local account on its usual browser: its password is all that is asked.
+      idRef.current.value = r;
+      setIsRemembered(true);
+      toPassword(r);
+    } else if (r && idRef.current && idRef.current.value === "") {
       idRef.current.value = r;
       setIsRemembered(true);
       if (document.activeElement === idRef.current) idRef.current.select();
@@ -168,6 +177,7 @@ export function SignInFlow({
       }
     }
     return clearTimers;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page: the mode never changes on it
   }, [ssoError]);
 
   // Back from the identity provider (the page restored from the back-forward
@@ -215,8 +225,8 @@ export function SignInFlow({
   }, [focusTick]);
 
   // The preview never remembers what an admin types (it would prefill their real sign-in page).
-  const keep = useCallback((id: string) => {
-    if (!demo && id) rememberIdentifier(id);
+  const keep = useCallback((id: string, password = false) => {
+    if (!demo && id) rememberIdentifier(id, Date.now(), password);
   }, [demo]);
   // The locked identifier, or what is in the field while it is editable.
   const remember = useCallback(() => {
@@ -233,6 +243,15 @@ export function SignInFlow({
     },
     [demo, remember]
   );
+
+  /** The password step under `id`, locked. */
+  function toPassword(id: string) {
+    setIdentifier(id);
+    setPwStep("password");
+    setStep("password");
+    setAnnounce(`Enter the password for ${id}.`);
+    goFocus("pw");
+  }
 
   function startProvider(p: SignInProviderLink, id: string) {
     if (!p.start.startsWith("/api/ee/")) {
@@ -266,6 +285,8 @@ export function SignInFlow({
       return;
     }
     setIdError("");
+    const last = demo ? null : readRemembered();
+    if (last?.password && last.id === id && !hadSsoError.current) return toPassword(id);
     inFlight.current = true;
     setBusy("lookup");
     const ac = new AbortController();
@@ -283,12 +304,8 @@ export function SignInFlow({
     }
     if (ac.signal.aborted) return;
     setIdentifier(id);
-    if (r.kind === "password") {
-      setPwStep("password");
-      setStep("password");
-      setAnnounce(`Enter the password for ${id}.`);
-      goFocus("pw");
-    } else if (r.kind === "sso") {
+    if (r.kind === "password") toPassword(id);
+    else if (r.kind === "sso") {
       const list = r.providers.filter((p) => p.start.startsWith("/api/ee/"));
       if (list.length === 0) {
         setFormError(BAD_START);
@@ -358,7 +375,7 @@ export function SignInFlow({
     // Back, the code switch, Change or a restore from the back-forward cache took over.
     if (abort.current !== ac || ac.signal.aborted) return;
     if (r.kind === "ok") {
-      keep(id);
+      keep(id, true);
       if (demo) {
         inFlight.current = false;
         setBusy(null);
@@ -430,10 +447,7 @@ export function SignInFlow({
     setFormError("");
     if (step === "redirect" || step === "continue" || step === "choose") {
       if (step === "redirect") window.stop();
-      setPwStep("password");
-      setStep("password");
-      setAnnounce(`Enter the password for ${identifier}.`);
-      goFocus("pw");
+      toPassword(identifier);
       return;
     }
     setPwStep("chosen");
@@ -482,8 +496,11 @@ export function SignInFlow({
   if (step === "start" && mode === "local") {
     title = "Sign in with a password";
     subtitle = "For administrators and accounts that don't use single sign-on.";
-  } else if (step === "chosen") title = "Sign in with a password";
-  else if (step === "password") title = "Enter your password";
+  } else if (step === "chosen") {
+    title = "Sign in with a password";
+    subtitle = ssoOnly ? "Only for accounts your administrator lets sign in without single sign-on." : "For accounts that don't use single sign-on.";
+  }
+  if (step === "password") title = "Enter your password";
   else if (step === "redirect") title = vendor ? `Redirecting to ${vendor}` : "Redirecting to single sign-on";
   else if (step === "continue" && p0) title = p0.label;
   else if (step === "choose") {
@@ -515,14 +532,6 @@ export function SignInFlow({
   const bannerShown = Boolean(banner) && (step === "start" || step === "chosen");
   const showOtherWays = anyProviders && ((passwordStep && step !== "start") || (step === "start" && mode === "local") || (step === "start" && mode === "identify" && limited));
   const footer: React.ReactNode[] = [];
-  const passwordEscape = !ssoOnly && anyProviders;
-  if (step === "start" && mode === "identify" && passwordEscape) {
-    footer.push(
-      <button key="pw" type="button" className="link text-sm font-medium" onClick={usePassword}>
-        Use a password instead
-      </button>
-    );
-  }
   if (step === "start" && mode === "local") {
     footer.push(
       <a key="sso" className="link text-sm font-medium" href={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`}>
@@ -530,7 +539,7 @@ export function SignInFlow({
       </a>
     );
   }
-  if ((step === "redirect" || step === "continue" || step === "choose") && !ssoOnly) {
+  if (step === "redirect" || step === "continue" || step === "choose") {
     footer.push(
       <button key="pw" type="button" className="link text-sm font-medium" onClick={usePassword}>
         Use a password instead
@@ -750,6 +759,12 @@ export function SignInFlow({
           >
             {spin && <Spinner />}
             {submitLabel}
+          </button>
+        )}
+
+        {step === "start" && mode === "identify" && anyProviders && (
+          <button type="button" className={buttonClass("secondary", "lg", "w-full")} disabled={!hydrated} onClick={usePassword}>
+            Sign in with a password
           </button>
         )}
 

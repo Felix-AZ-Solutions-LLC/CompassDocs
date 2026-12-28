@@ -15,7 +15,7 @@ import { iconButtonClass } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
 import { Spinner } from "@/components/Spinner";
 import type { HdAttachment } from "@/lib/helpdesk/types";
-import { fetchJson } from "./shared";
+import { uploadHelpdeskFile } from "../upload-file";
 
 /** One message carries at most this many files (the API's own cap is the authority). */
 export const MAX_FILES = 10;
@@ -25,6 +25,8 @@ interface Item {
   name: string;
   /** Set once the upload has landed. */
   attachment?: HdAttachment;
+  /** How much of a large file has gone up. */
+  percent?: number;
 }
 
 export interface Uploads {
@@ -60,21 +62,12 @@ export function useUploads(): Uploads {
     for (const file of picked) {
       const key = `u${++seq}`;
       setItems((xs) => [...xs, { key, name: file.name }]);
-      const form = new FormData();
-      form.append("file", file);
-      void fetchJson<HdAttachment & { attachment?: HdAttachment }>(
-        "/api/helpdesk/attachments",
-        { method: "POST", body: form },
-        ""
-      ).then((res) => {
-        // The route answers the attachment itself; tolerate a wrapped one.
-        const attachment = res.ok ? (res.data.attachment ?? (typeof res.data.id === "number" ? res.data : undefined)) : undefined;
-        if (attachment) {
-          const a: HdAttachment = { id: attachment.id, name: attachment.name, size: attachment.size, type: attachment.type };
-          setItems((xs) => xs.map((x) => (x.key === key ? { ...x, attachment: a } : x)));
-        } else {
+      const percent = (p: number) => setItems((xs) => xs.map((x) => (x.key === key ? { ...x, percent: p } : x)));
+      void uploadHelpdeskFile(file, percent).then((res) => {
+        if (res.ok) setItems((xs) => xs.map((x) => (x.key === key ? { ...x, attachment: res.attachment } : x)));
+        else {
           setItems((xs) => xs.filter((x) => x.key !== key));
-          setError(res.ok ? `Couldn't attach “${file.name}”.` : uploadError(res.status, res.error, file.name));
+          setError(uploadError(res.status, res.error, file.name));
         }
       });
     }
@@ -138,6 +131,7 @@ export function AttachmentChips({ uploads }: { uploads: Uploads }) {
         <li key={x.key} className={chipClass("neutral", "md", "max-w-full gap-1.5 py-1 pl-2.5 pr-1")}>
           {x.attachment ? <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden /> : <Spinner size="sm" label={`Uploading ${x.name}`} />}
           <span className="min-w-0 truncate">{x.name}</span>
+          {!x.attachment && x.percent !== undefined && <span className="shrink-0 tabular-nums text-slate-500">{x.percent}%</span>}
           <button
             type="button"
             onClick={() => uploads.remove(x.key)}
@@ -156,14 +150,14 @@ export function AttachmentChips({ uploads }: { uploads: Uploads }) {
 }
 
 /** A sent file, as a download link (the route checks the viewer may see the ticket). */
-export function AttachmentLinks({ files }: { files: HdAttachment[] }) {
+export function AttachmentLinks({ files, base = "/api/helpdesk/attachments" }: { files: HdAttachment[]; base?: string }) {
   if (!files?.length) return null;
   return (
     <ul className="mt-2 flex flex-wrap gap-2">
       {files.map((f) => (
         <li key={f.id}>
           <a
-            href={`/api/helpdesk/attachments/${f.id}`}
+            href={`${base}/${f.id}`}
             className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-slate-200 bg-surface px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />

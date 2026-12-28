@@ -26,7 +26,8 @@ import { AssignedAgentCard } from "../contacts/AssignedAgentCard";
 import { ProgressTracker } from "./ProgressTracker";
 import { RequestPeopleCard } from "./RequestPeopleCard";
 import { TeamClosedNotice } from "./TeamClosedNotice";
-import { AttachButton, AttachmentChips, AttachmentLinks, useUploads } from "./attachments";
+import { RequestMessage } from "./RequestMessage";
+import { AttachButton, AttachmentChips, useUploads } from "./attachments";
 import { RequestStatusChip, fetchJson, formatAnswer } from "./shared";
 
 const REPLY_MAX = 10000;
@@ -199,18 +200,25 @@ function Conversation({ messages, viewerId }: { messages: HdMessage[]; viewerId:
             key={m.id}
             className={`${CARD_CLASS} px-4 py-3.5 ${m.author_id !== viewerId ? "border-l-3 border-l-compass-500" : ""}`}
           >
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <UserAvatar name={m.author_name || "?"} className="h-6.5! w-6.5! text-2xs!" />
-              <span className="text-sm font-semibold text-slate-900">{m.author_id === viewerId ? "You" : m.author_name}</span>
-              <span className="text-xs text-slate-500">
-                {m.via === "email" ? "by email · " : ""}
-                <RelativeTime value={m.created_at} />
-              </span>
-            </div>
-            <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed text-slate-700 sm:ml-8.5">{m.body}</p>
-            <div className="sm:ml-8.5">
-              <AttachmentLinks files={m.attachments} />
-            </div>
+            <RequestMessage
+              id={m.id}
+              body={m.body}
+              original={m.has_original_html === true}
+              author={m.author_name || "you"}
+              files={m.attachments}
+              where="help"
+              className="sm:ml-8.5"
+              header={
+                <>
+                  <UserAvatar name={m.author_name || "?"} className="h-6.5! w-6.5! text-2xs!" />
+                  <span className="text-sm font-semibold text-slate-900">{m.author_id === viewerId ? "You" : m.author_name}</span>
+                  <span className="text-xs text-slate-500">
+                    {m.via === "email" ? "by email · " : ""}
+                    <RelativeTime value={m.created_at} />
+                  </span>
+                </>
+              }
+            />
           </li>
         )
       )}

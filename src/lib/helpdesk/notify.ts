@@ -31,7 +31,7 @@ import { hq, hqOne } from "./db-core";
 import { getHelpdeskSettings } from "./settings";
 import { zoneAbbr } from "../zone";
 import { hdLinks, helpdeskOrigin, sendHelpdeskTemplate, userEmails, type HelpdeskThread } from "./email";
-import { markdownToPlain } from "./inbound-parse";
+import { markdownToPlain, MARKDOWN_PLAIN_SOURCE_MAX } from "./inbound-parse";
 import { csatBlock } from "./csat";
 import { HD_PRIORITY_LABEL } from "./types";
 import type { HdPriority, HdSource, HdStatus } from "./types";
@@ -234,7 +234,7 @@ export async function teamMemberIds(teamId: number | null, opts: { leadsOnly?: b
 }
 
 const excerpt = (s: string, n = 280) => {
-  const t = markdownToPlain(s).replace(/\s+/g, " ").trim();
+  const t = markdownToPlain(s.slice(0, MARKDOWN_PLAIN_SOURCE_MAX)).replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 
@@ -465,7 +465,7 @@ export const notifyReply = guarded(
     const fromRequester =
       (t.requester_id != null && m.author_id === t.requester_id) ||
       (t.requester_id == null && !!t.requester_email && m.author_email.toLowerCase() === t.requester_email.toLowerCase());
-    const vars = { ...baseVars(t), author_name: author, message: markdownToPlain(m.body).slice(0, 8000) };
+    const vars = { ...baseVars(t), author_name: author, message: markdownToPlain(m.body.slice(0, MARKDOWN_PLAIN_SOURCE_MAX)).slice(0, 8000) };
 
     if (m.kind === "internal") {
       if (!t.assignee_id || t.assignee_id === m.author_id) return;
@@ -766,7 +766,7 @@ export const notifyWorkflowMessage = guarded(
     const t = await loadTicket(ticketId);
     if (!t) return;
     ctx = { ...ctx, origin: await helpdeskOrigin(ctx.origin) };
-    const vars = { ...baseVars(t), title: title.slice(0, 200), message: markdownToPlain(markdown).slice(0, 8000) };
+    const vars = { ...baseVars(t), title: title.slice(0, 200), message: markdownToPlain(markdown.slice(0, MARKDOWN_PLAIN_SOURCE_MAX)).slice(0, 8000) };
     if (to === "requester") {
       await toRequester(t, title || `Update on #${t.number}`, excerpt(markdown), "hd_workflow_notify", vars, { ...ctx, actorId: null });
       return;

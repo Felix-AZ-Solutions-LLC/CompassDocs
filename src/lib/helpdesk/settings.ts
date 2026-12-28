@@ -10,6 +10,7 @@ import { getSetting } from "../db";
 import { openSecret } from "../secretbox";
 import { withTx } from "./db-core";
 import type { HdQueryable } from "./db-core";
+import { HD_ATTACHMENT_MB, attachmentMbProblem } from "./attachments-shared";
 import { HD_SETUP_STEPS } from "./types";
 import type { HdBusinessHours, HdSettings, HdSetupStep } from "./types";
 
@@ -32,11 +33,18 @@ export const HD_DEFAULT_SETTINGS: HdSettings = {
   csat_enabled: true,
   setup_steps_done: [],
   email_from_name: "Helpdesk",
+  attachment_max_mb: HD_ATTACHMENT_MB.usual,
   setup_complete: false,
 };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Until an admin saves a size: COMPASSDOCS_HD_ATTACHMENT_MAX_MB when the server sets it, else the usual one. */
+function envAttachmentMb(): number {
+  const n = Number(process.env.COMPASSDOCS_HD_ATTACHMENT_MAX_MB);
+  return attachmentMbProblem(n) ? HD_ATTACHMENT_MB.usual : n;
+}
 
 export function validTimezone(tz: string): boolean {
   if (!tz || tz.length > 64) return false;
@@ -84,6 +92,7 @@ export function normalizeSettings(raw: unknown, fallbackZone?: string | null): H
     csat_enabled: v.csat_enabled === undefined ? d.csat_enabled : v.csat_enabled === true,
     setup_steps_done: [...new Set(steps)],
     email_from_name: str(v.email_from_name, d.email_from_name, 80) || d.email_from_name,
+    attachment_max_mb: attachmentMbProblem(v.attachment_max_mb) ? envAttachmentMb() : Number(v.attachment_max_mb),
     setup_complete: v.setup_complete === true,
   };
 }

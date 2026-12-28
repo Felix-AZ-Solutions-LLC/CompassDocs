@@ -79,7 +79,11 @@ export const INLINE_EMAIL_MAX_HEIGHT = 2400;
 /** Never taller than this, even after "Show the rest": past it the email scrolls inside its frame. */
 export const INLINE_EMAIL_HARD_MAX = 20_000;
 
-/** The inline variant's address (the desk conversation's frame). */
-export function originalInlineHref(id: number, images: boolean): string {
-  return `/api/helpdesk/messages/${id}/original?inline=1${images ? "&images=1" : ""}`;
+/** Where someone reads the emails they sent themselves (lib/helpdesk/email-html-own): signed in, and in the customer portal. */
+export const OWN_EMAIL_BASE = "/api/helpdesk/my-messages";
+export const PORTAL_EMAIL_BASE = "/support/api/messages";
+
+/** The inline variant's address (the desk conversation's frame, or a requester's own email with their base). */
+export function originalInlineHref(id: number, images: boolean, base: string = "/api/helpdesk/messages"): string {
+  return `${base}/${id}/original?inline=1${images ? "&images=1" : ""}`;
 }

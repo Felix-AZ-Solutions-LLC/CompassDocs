@@ -890,7 +890,7 @@ describe("everywhere else the text body", () => {
     assert.equal(m.has_original_html, true);
     const full = await tickets.getTicketById(t.id);
     const mine = await detail.requestDetail(P.req, full!, "requester");
-    assert.ok(mine.messages.every((x) => !("has_original_html" in x) && !String(x.body).includes("<b>")));
+    assert.ok(mine.messages.every((x) => !String(x.body).includes("<b>")));
   });
 });
 

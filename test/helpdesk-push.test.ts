@@ -177,7 +177,7 @@ interface Delivery {
   body: Buffer | null;
 }
 let deliveries: Delivery[] = [];
-const answers = new Map<string, number>();
+const answers = new Map<string, number | "dropped">();
 
 // --- Fixtures ----------------------------------------------------------------------
 
@@ -231,7 +231,8 @@ before(async () => {
   await pool().query("INSERT INTO hd_team_members (team_id, user_id) VALUES ($1, $3), ($2, $3)", [teamA, teamB, users.agent]);
   push.setPushTransportForTests(async (endpoint, init) => {
     deliveries.push({ endpoint, headers: init.headers, body: init.body });
-    const status = answers.get(endpoint) ?? 201;
+    if (answers.get(endpoint) === "dropped") return { status: 201, text: "", dropped: "dropped" };
+    const status = (answers.get(endpoint) as number | undefined) ?? 201;
     return { status, text: status >= 400 ? "push service says no" : "" };
   });
   prefsMod.setAgentEmailSenderForTests(async (userId, template) => {
@@ -519,6 +520,18 @@ describe("subscriptions and sending", () => {
     await push.unsubscribePush(users.agent2, { id: left[0].id });
   });
 
+  test("Edge on Windows: accepted and then thrown away is not a delivery, and the device says what to check", async () => {
+    const edge = fakeBrowser("wns2-by3p.notify.windows.com");
+    await push.subscribePush(users.agent2, edge.sub, {});
+    const res = await push.sendTestPush(users.agent2);
+    assert.equal(res.sent, 1);
+    answers.set(edge.sub.endpoint, "dropped");
+    assert.deepEqual(await push.sendTestPush(users.agent2), { attempted: 1, sent: 0, removed: 0, failed: 1 });
+    const [d] = await push.listPushDevices(users.agent2);
+    assert.match(d.last_error, /Windows Settings/);
+    await push.unsubscribePush(users.agent2, { id: d.id });
+  });
+
   test("an agent keeps at most 20 devices; the least recently used go first", async () => {
     const first = fakeBrowser();
     await push.subscribePush(users.agent2, first.sub, {});
@@ -719,6 +732,30 @@ describe("routes", () => {
     assert.equal((await call(() => subsRoute.DELETE(del), del)).body.removed, true);
     const none = req("/api/helpdesk/push/test", sessions.routes, {});
     assert.equal((await call(() => testRoute.POST(none), none)).status, 404);
+  });
+
+  test("the desk turns a device back on after a sign-in, but never one the person removed", async () => {
+    const b = fakeBrowser();
+    const post = (extra: Record<string, unknown> = {}) => {
+      const r = req("/api/helpdesk/push/subscriptions", sessions.routes, { subscription: b.sub, ...extra });
+      return call(() => subsRoute.POST(r), r);
+    };
+    const first = await post();
+    assert.equal(first.status, 201);
+    // A sign-out drops it, and the desk brings it back.
+    await push.unsubscribePush(users.routes, { endpoint: b.sub.endpoint });
+    const back = await post({ restore: true });
+    assert.equal(back.status, 201);
+    // Removed by hand from another device: it stays off until someone turns it on there.
+    const id = String(back.body.device.id);
+    const del = req(`/api/helpdesk/push/devices/${id}`, sessions.routes, undefined, "DELETE");
+    assert.equal((await call(() => deviceRoute.DELETE(del, { params: Promise.resolve({ id }) }), del)).status, 200);
+    assert.equal((await post({ restore: true })).status, 409);
+    assert.equal((await push.listPushDevices(users.routes)).length, 0);
+    assert.equal((await post()).status, 201);
+    await push.unsubscribePush(users.routes, { endpoint: b.sub.endpoint });
+    assert.equal((await post({ restore: true })).status, 201, "turned on by hand again, it is no longer a removed one");
+    await push.unsubscribePush(users.routes, { endpoint: b.sub.endpoint });
   });
 
   test("test sends are rate-limited", async () => {

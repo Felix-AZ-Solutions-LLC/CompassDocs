@@ -49,6 +49,8 @@ export interface InboundFile {
   data: Buffer;
   /** 1.20.8: the part's Content-ID, without angle brackets, when the provider gives it (an inline picture the HTML names as cid:…). */
   contentId?: string;
+  /** Set by an intake that already knows the file can't come in: the reason the ticket's note gives. */
+  refuse?: string;
 }
 
 export interface InboundEmail {
@@ -717,7 +719,7 @@ export function htmlToText(html: string, opts: { dropQuotes?: boolean } = {}): s
   };
   const trimSpaces = () => {
     while (parts.length && parts[parts.length - 1].endsWith(" ")) {
-      const last = parts[parts.length - 1].replace(/ +$/, "");
+      const last = trimEndOf(parts[parts.length - 1], false);
       if (last) parts[parts.length - 1] = last;
       else parts.pop();
       seq++;
@@ -794,10 +796,21 @@ export function htmlToText(html: string, opts: { dropQuotes?: boolean } = {}): s
   return parts
     .join("")
     .split("\n")
-    .map((l) => l.replace(/[ \t]+$/g, ""))
+    .map((l) => trimEndOf(l, true))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/**
+ * `s` without its trailing spaces (and tabs, with `tabs`). Read from the
+ * end: the pattern `[ \t]+$` re-reads a long run of spaces that something
+ * follows once per space (a <pre> of spaces in a sender's HTML).
+ */
+function trimEndOf(s: string, tabs: boolean): string {
+  let end = s.length;
+  while (end > 0 && (s.charCodeAt(end - 1) === 32 || (tabs && s.charCodeAt(end - 1) === 9))) end--;
+  return end === s.length ? s : s.slice(0, end);
 }
 
 function textOf(node: HastNode): string {
@@ -881,27 +894,37 @@ const SAFE_WWW = /^www\.[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?:[/?#][
 const SAFE_ADDRESS = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
 const SAFE_MAILTO = /^mailto:([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24})$/i;
 
-/** Split "(https://x.example/a)." into its leading punctuation, the core and its trailing punctuation. */
+/**
+ * Split "(https://x.example/a)." into its leading punctuation, the core and
+ * its trailing punctuation. The parentheses are counted once and the end is
+ * walked back by index (security review, input F3: recounting them for
+ * every closing one made "a" and 59,999 ")" take 54 seconds).
+ */
 function splitWord(w: string): [string, string, string] {
   const lead = w.match(/^[(<"'\[]*/)![0];
-  let core = w.slice(lead.length);
-  let trail = "";
-  for (;;) {
-    const m = core.match(/[.,;:!?"'>\]]$/);
-    if (m) {
-      trail = m[0] + trail;
-      core = core.slice(0, -1);
+  let opens = 0;
+  let closes = 0;
+  for (let i = lead.length; i < w.length; i++) {
+    const c = w.charCodeAt(i);
+    if (c === 40) opens++;
+    else if (c === 41) closes++;
+  }
+  let end = w.length;
+  while (end > lead.length) {
+    const ch = w[end - 1];
+    if (".,;:!?\"'>]".includes(ch)) {
+      end--;
       continue;
     }
     // A closing parenthesis the core does not open belongs to the sentence.
-    if (core.endsWith(")") && (core.match(/\(/g)?.length ?? 0) < (core.match(/\)/g)?.length ?? 0)) {
-      trail = ")" + trail;
-      core = core.slice(0, -1);
+    if (ch === ")" && opens < closes) {
+      closes--;
+      end--;
       continue;
     }
     break;
   }
-  return [lead, core, trail];
+  return [lead, w.slice(lead.length, end), w.slice(end)];
 }
 
 /**
@@ -962,16 +985,153 @@ export function textToSafeMarkdown(text: string): string {
 }
 
 /**
+ * The first place at or after `from` where `re` (a /g pattern of one
+ * character) matches, or the text's length. It remembers its last answer,
+ * so candidates that ask from rising positions cost one pass over the text
+ * between them, however many of them fail.
+ */
+function finder(s: string, re: RegExp): (from: number) => number {
+  let asked = -1;
+  let found = -1;
+  return (from) => {
+    if (asked !== -1 && from >= asked && from <= found) return found;
+    re.lastIndex = from;
+    const m = re.exec(s);
+    asked = from;
+    found = m ? m.index : s.length;
+    return found;
+  };
+}
+
+/**
+ * Where a link label that starts at `from` ends: the first "]" no backslash
+ * escapes, or -1 when the text ends first or a backslash stands before a
+ * line break (a label is escaped pairs and plain characters, nothing else).
+ * Remembered like finder's answer.
+ */
+function labelEnds(s: string): (from: number) => number {
+  let asked = -1;
+  let stop = -1;
+  let found = -1;
+  return (from) => {
+    if (asked !== -1 && from >= asked && from <= stop) return found;
+    let j = from;
+    found = -1;
+    for (; j < s.length; j++) {
+      const c = s.charCodeAt(j);
+      if (c === 93) {
+        found = j;
+        break;
+      }
+      if (c !== 92) continue;
+      const next = s.charCodeAt(j + 1);
+      if (Number.isNaN(next) || next === 10 || next === 13 || next === 0x2028 || next === 0x2029) break;
+      j++;
+    }
+    asked = from;
+    stop = j;
+    return found;
+  };
+}
+
+/** `![alt](target)` as its alt text. One pass: a "![" that never closes costs nothing twice. */
+function imagesToAlt(s: string): string {
+  if (!s.includes("![")) return s;
+  const close = finder(s, /\]/g);
+  const targetEnd = finder(s, /[)>]/g);
+  let out = "";
+  let last = 0;
+  let i = 0;
+  while (i < s.length) {
+    const c = s.charCodeAt(i);
+    if (c === 92) {
+      i += 2;
+      continue;
+    }
+    if (c === 33 && s.charCodeAt(i + 1) === 91) {
+      const b = close(i + 2);
+      if (s.charCodeAt(b + 1) === 40) {
+        const t = targetEnd(b + 2);
+        const end = s.charCodeAt(t) === 41 ? t : s.charCodeAt(t) === 62 && s.charCodeAt(t + 1) === 41 ? t + 1 : -1;
+        if (end !== -1) {
+          out += s.slice(last, i) + s.slice(i + 2, b);
+          i = last = end + 1;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  return last === 0 ? s : out + s.slice(last);
+}
+
+/**
+ * `[label](<url>)` (angle) or `[label](url "title")` as "label (url)". One
+ * pass from the left: an escaped "[" opens nothing, and the label end, the
+ * URL end and the closing parenthesis are each looked for once per stretch
+ * of text, not once per "[" (the patterns this replaces re-read the rest of
+ * the text for every candidate, and the second of them twice over).
+ */
+function linksToText(s: string, angle: boolean): string {
+  if (!s.includes("](")) return s;
+  const labelEnd = labelEnds(s);
+  const urlEnd = finder(s, angle ? /[>\s]/g : /[)\s]/g);
+  const paren = finder(s, /\)/g);
+  let out = "";
+  let last = 0;
+  let i = 0;
+  while (i < s.length) {
+    const c = s.charCodeAt(i);
+    if (c === 92) {
+      i += 2;
+      continue;
+    }
+    if (c === 91) {
+      const e = labelEnd(i + 1);
+      if (e > i + 1 && s.charCodeAt(e + 1) === 40) {
+        let end = -1;
+        let url = "";
+        if (angle) {
+          const u = s.charCodeAt(e + 2) === 60 ? urlEnd(e + 3) : -1;
+          if (u > e + 3 && s.charCodeAt(u) === 62 && s.charCodeAt(u + 1) === 41) {
+            url = s.slice(e + 3, u);
+            end = u + 1;
+          }
+        } else {
+          const u = urlEnd(e + 2);
+          const p = u > e + 2 ? paren(u) : s.length;
+          if (p < s.length) {
+            url = s.slice(e + 2, u);
+            end = p;
+          }
+        }
+        if (end !== -1) {
+          out += s.slice(last, i) + linkText(s.slice(i + 1, e), url);
+          i = last = end + 1;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  return last === 0 ? s : out + s.slice(last);
+}
+
+/**
  * Markdown (an agent's reply, or a body textToSafeMarkdown wrote) as the
  * plain text a notification email quotes: escapes undone, links written
  * "label (url)", emphasis and code markers dropped. The result goes into a
  * template's `text` tag, which escapes it again for the html part.
+ *
+ * Linear in the text's length (security review, input F2): images and links
+ * are read by the one-pass scanners above, and every pattern left here
+ * either matches one character class or fails for good at the first
+ * opening marker a line (or the text) never closes. A caller that keeps
+ * only the start of the answer passes only the start of the body
+ * (MARKDOWN_PLAIN_SOURCE_MAX).
  */
 export function markdownToPlain(md: string): string {
-  return md
-    .replace(/!\[([^\]]*)\]\(<?([^)>]*)>?\)/g, "$1")
-    .replace(/\[((?:\\.|[^\]\\])+)\]\(<([^>\s]+)>\)/g, (_m, label: string, url: string) => linkText(label, url))
-    .replace(/\[((?:\\.|[^\]\\])+)\]\(([^)\s]+)[^)]*\)/g, (_m, label: string, url: string) => linkText(label, url))
+  return linksToText(linksToText(imagesToAlt(md), true), false)
     .replace(/<((?:https?:\/\/|mailto:)[^<>\s]+|[^<>\s@\\]+@[^<>\s@\\]+)>/gi, "$1")
     .replace(/(^|[^\\])(\*\*|__)(.+?)\2/g, "$1$3")
     .replace(/(^|[^\\`])`([^`]+)`/g, "$1$2")
@@ -980,6 +1140,13 @@ export function markdownToPlain(md: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+/**
+ * How much of a stored body a caller hands markdownToPlain when it keeps at
+ * most 8,000 characters of the answer: twice that, since a body that is all
+ * escapes halves.
+ */
+export const MARKDOWN_PLAIN_SOURCE_MAX = 16_000;
 
 function linkText(label: string, url: string): string {
   const plainLabel = label.replace(/\\([!-/:-@[-`{-~])/g, "$1");

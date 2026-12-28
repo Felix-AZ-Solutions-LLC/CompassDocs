@@ -9,7 +9,7 @@
 //   inbound email saves with the ticket already known (ticketId), then binds
 //     to the message it created.
 //
-// Limits: a size cap (COMPASSDOCS_HD_ATTACHMENT_MAX_MB, default 25 MB) and an
+// Limits: a size cap (Desk settings → Attachments, usually 50 MB) and an
 // extension allowlist (documents, images, archives, media; nothing a browser
 // or an OS would run: no html, svg, scripts or executables). Images are
 // identified by their bytes (sniffImage), never by the claimed type; every
@@ -25,16 +25,25 @@ import type { HdAttachment } from "./types";
 export class AttachmentRejectedError extends Error {}
 
 export const ATTACHMENT_LIMITS = {
-  /** Per file, bytes. */
-  maxBytes: (Number(process.env.COMPASSDOCS_HD_ATTACHMENT_MAX_MB) || 25) * 1024 * 1024,
   perMessage: 10,
   filename: 200,
   /** Unbound uploads are claimable (and kept) for this long. */
   unboundMs: 24 * 3_600_000,
 } as const;
 
-/** Allowed extensions → the type a download is labelled with (images are sniffed instead). */
-const ALLOWED: Record<string, string> = {
+/** The largest file a ticket takes, bytes: Desk settings → Attachments. */
+export async function attachmentMaxBytes(): Promise<number> {
+  const { getHelpdeskSettings } = await import("./settings");
+  return (await getHelpdeskSettings()).attachment_max_mb * 1024 * 1024;
+}
+
+export const tooLargeSentence = (maxBytes: number) => `Files can be up to ${Math.round(maxBytes / 1024 / 1024)} MB.`;
+
+/**
+ * Allowed extensions → the type a download is labelled with (images are sniffed instead). The one list for files
+ * people upload and files that arrive by email (lib/helpdesk/inbound).
+ */
+export const HD_FILE_TYPES: Readonly<Record<string, string>> = {
   ".pdf": "application/pdf",
   ".txt": "text/plain",
   ".log": "text/plain",
@@ -59,7 +68,13 @@ const ALLOWED: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
+  // What Windows and iPhones also call a photo or a scan: .jfif is a JPEG; the rest are kept as downloads.
+  ".jfif": "image/jpeg",
   ".heic": "image/heic",
+  ".heif": "image/heif",
+  ".bmp": "image/bmp",
+  ".tif": "image/tiff",
+  ".tiff": "image/tiff",
   ".mp4": "video/mp4",
   ".mov": "video/quicktime",
   ".webm": "video/webm",
@@ -67,7 +82,7 @@ const ALLOWED: Record<string, string> = {
   ".m4a": "audio/mp4",
   ".wav": "audio/wav",
 };
-const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
+export const HD_IMAGE_EXTS: ReadonlySet<string> = new Set([".png", ".jpg", ".jpeg", ".jfif", ".gif", ".webp"]);
 
 interface Row {
   id: number | string;
@@ -95,26 +110,24 @@ export function cleanFilename(raw: string): string {
 }
 
 /**
- * Decide what to store: refuses an empty, oversized or disallowed file.
- * Pure (for tests): the stored type and extension.
+ * Decide what to store: refuses an empty or disallowed file. `buf`: the
+ * file, or its first 512 bytes or more. Pure: the stored type and extension.
+ * The size is the caller's to check (attachmentMaxBytes).
  */
 export function classifyUpload(buf: Buffer, filename: string): { mime: string; ext: string } {
   if (!buf.length) throw new AttachmentRejectedError("The file is empty.");
-  if (buf.length > ATTACHMENT_LIMITS.maxBytes) {
-    throw new AttachmentRejectedError(`Files can be up to ${Math.round(ATTACHMENT_LIMITS.maxBytes / 1024 / 1024)} MB.`);
-  }
   const ext = safeExt(filename);
   const sniffed = sniffImage(buf);
   if (sniffed) return { mime: sniffed.mime, ext: sniffed.ext };
-  if (!ext || !ALLOWED[ext]) throw new AttachmentRejectedError("That kind of file can't be attached.");
+  if (!ext || !HD_FILE_TYPES[ext]) throw new AttachmentRejectedError("That kind of file can't be attached.");
   // A file named like an image that is not one is stored as an opaque download.
-  if (IMAGE_EXTS.has(ext)) return { mime: "application/octet-stream", ext };
+  if (HD_IMAGE_EXTS.has(ext)) return { mime: "application/octet-stream", ext };
   // Anything that looks like markup is refused whatever it is called.
   const head = buf.subarray(0, 512).toString("latin1").trimStart().toLowerCase();
   if (/^(<!doctype html|<html|<svg|<\?xml|<script)/.test(head) && ext !== ".txt" && ext !== ".log" && ext !== ".md") {
     throw new AttachmentRejectedError("That kind of file can't be attached.");
   }
-  return { mime: ALLOWED[ext], ext };
+  return { mime: HD_FILE_TYPES[ext], ext };
 }
 
 /** Store a file and its row. Unbound unless ticketId is given (inbound email). */
@@ -128,15 +141,20 @@ export async function saveHelpdeskAttachment(input: {
   const filename = cleanFilename(input.filename);
   const { mime, ext } = classifyUpload(input.buf, filename);
   const stored = await saveUpload(input.buf, ext);
+  return recordAttachment({ stored, filename, mime, size: input.buf.length, ticketId: input.ticketId, userId: input.userId });
+}
+
+/** The row of a file already stored (removed again when the row can't be written). */
+export async function recordAttachment(input: { stored: string; filename: string; mime: string; size: number; ticketId?: number | null; userId?: number | null }): Promise<HdAttachment> {
   try {
     const row = await hqOne<Row>(
       `INSERT INTO hd_attachments (stored_name, filename, mime_type, size, ticket_id, uploaded_by)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${COLS}`,
-      [stored, filename, mime, input.buf.length, input.ticketId ?? null, input.userId ?? null]
+      [input.stored, input.filename, input.mime, input.size, input.ticketId ?? null, input.userId ?? null]
     );
     return toAttachment(row!);
   } catch (e) {
-    await deleteUpload(stored);
+    await deleteUpload(input.stored);
     throw e;
   }
 }

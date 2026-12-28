@@ -224,7 +224,7 @@ export async function canSeeTicket(user: U, ticket: TicketRef): Promise<boolean>
  * (review_state 'pending' / 'returned', lib/helpdesk/review). The review
  * columns are agent-side and are stripped.
  */
-export function requesterMessages(messages: HdMessage[]): HdMessage[] {
+export function requesterMessages(messages: HdMessage[], viewerId?: number): HdMessage[] {
   return messages
     .filter((m) => m.kind === "public" || m.kind === "system")
     .filter((m) => {
@@ -232,7 +232,9 @@ export function requesterMessages(messages: HdMessage[]): HdMessage[] {
       return state !== "pending" && state !== "returned";
     })
     .map((m) => {
-      // 1.20.8: has_original_html is agent-side too ("View original" is the desk's alone).
+      // 1.20.8: has_original_html is agent-side too, but for an email the viewer sent: they read their own as they sent
+      // it (lib/helpdesk/email-html-own). Never an agent's: its quoted history can hold what the reply's text left out.
+      const own = viewerId !== undefined && m.author_id === viewerId && m.kind === "public" && m.via === "email" && m.has_original_html === true;
       // 1.20.32: mail_delivery (where the reply's email stands) is the desk's too.
       const { review_state: _s, reviewed_by: _b, reviewed_at: _a, review_note: _n, event: _e, has_original_html: _h, mail_delivery: _d, ...rest } = m as HdMessage & {
         review_state?: unknown;
@@ -240,7 +242,7 @@ export function requesterMessages(messages: HdMessage[]): HdMessage[] {
         reviewed_at?: unknown;
         review_note?: unknown;
       };
-      return { ...(rest as HdMessage), email_message_id: null };
+      return { ...(rest as HdMessage), email_message_id: null, ...(own ? { has_original_html: true } : {}) };
     });
 }
 
@@ -263,9 +265,10 @@ export function requesterSafe(
     | "solved_at"
     | "csat_score"
   >,
-  messages: HdMessage[]
+  messages: HdMessage[],
+  viewerId?: number
 ): { summary: HdRequestSummary; messages: HdMessage[] } {
-  const safe = requesterMessages(messages);
+  const safe = requesterMessages(messages, viewerId);
   const lastPublic = [...safe].reverse().find((m) => m.kind === "public");
   return {
     summary: {

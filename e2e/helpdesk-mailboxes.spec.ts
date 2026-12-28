@@ -362,7 +362,8 @@ test.describe("help addresses (licensed)", () => {
     await reply(`Anything else we can do ${stamp}?`);
     const fromHelp = await mailTo(customer, `Anything else we can do ${stamp}?`);
     expect(header(fromHelp.data, "From")).toMatch(new RegExp(`Acme Help.*<${SMTP_FROM.replace(/[.+]/g, "\\$&")}>`));
-    expect(fromHelp.from).toBe(SMTP_FROM);
+    // 1.25.0: bounces come back to the help address the email is about.
+    expect(fromHelp.from).toBe(HELP);
     expect(header(fromHelp.data, "Reply-To")).toMatch(new RegExp(`^help-${stamp}\\+hd-[a-z0-9]{16}@acme\\.example$`));
     const audit = await db.query("SELECT details FROM audit_log WHERE action = 'helpdesk.ticket.mailbox_changed' AND details->>'number' = $1", [String(toBilling.ticket)]);
     expect(audit.rows.map((r) => r.details)).toEqual([{ number: toBilling.ticket, from: BILLING, to: HELP }]);

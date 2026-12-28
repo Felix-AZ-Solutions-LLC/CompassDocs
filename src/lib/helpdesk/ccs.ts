@@ -758,11 +758,12 @@ export async function notifyFollowers(ticketId: number, change: FollowedChange, 
       }
     }
     const author = m.author_name || "Someone";
-    const { markdownToPlain } = await import("./inbound-parse");
-    const plain = markdownToPlain(m.body).replace(/\s+/g, " ").trim();
+    const { markdownToPlain, MARKDOWN_PLAIN_SOURCE_MAX } = await import("./inbound-parse");
+    const message = markdownToPlain(m.body.slice(0, MARKDOWN_PLAIN_SOURCE_MAX));
+    const plain = message.replace(/\s+/g, " ").trim();
     title = m.kind === "internal" ? `${author} added a note on #${t.number} (following)` : `${author} replied on #${t.number} (following)`;
     body = plain.length > 280 ? `${plain.slice(0, 279)}…` : plain;
-    const vars = { ticket_number: String(t.number), subject: t.subject, author_name: author, message: markdownToPlain(m.body).slice(0, 8000), ticket_url: url };
+    const vars = { ticket_number: String(t.number), subject: t.subject, author_name: author, message: message.slice(0, 8000), ticket_url: url };
     email = { template: m.kind === "internal" ? "hd_internal_note" : "hd_reply", vars };
   } else {
     // The requester's (or a CC's) reply reopening it: the message notice says so.

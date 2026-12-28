@@ -4,6 +4,69 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.27.0] - 2026-12-28
+
+A queue that puts who is waiting on top, a desk that stays quick, files
+that arrive, and an easier way in for local accounts. Zips and pictures no longer go missing from emailed tickets, the
+largest file is yours to set (50 MB, up to 500), people read their own
+requests formatted, desktop notifications come back by themselves after a
+sign-in, and anyone without single sign-on has a button on the sign-in page.
+
+### Added
+- **The queue in three groups.** **Needs a reply** comes first: open
+  tickets where the requester wrote last, longest wait first, with a count
+  and the first two lines of what they said. A new ticket isn't one; an
+  answer from anyone on the desk, or solving it, takes it out. Then
+  **Calendar events**: tickets with an event still to set up, back from
+  Parked or never parked, soonest first, with the day, the place and when
+  it must be ready. Then **Everything else**, in your own sort. Click a
+  heading to fold it. Lists without either of the first two look as before,
+  and so do Parked, exports and the API.
+- **Desk settings → Attachments**: the largest file a ticket takes, one
+  number for files people attach and files that arrive by email. 50 MB to
+  start with, 1 to 500. Files over 8 MB go up in parts with their progress
+  shown, so a large one no longer stops at 10 MB. A mail system's own limit
+  still applies to email, and the customer portal takes up to 10 MB a file.
+  `COMPASSDOCS_HD_ATTACHMENT_MAX_MB` is used until an admin saves the page.
+- **Requesters read their requests formatted**, in Get help and the customer
+  portal: replies with their lists, links and emphasis, and the emails they
+  sent themselves as they sent them, with a Plain text switch. An agent's
+  email shows as its text: its quoted history can hold more than the reply.
+- **Sign in with a password** is a button on the sign-in page, single
+  sign-on only included, so nobody needs to know `/local`. A browser that
+  last signed in with a password opens on the password step.
+- **The desk's bell offers notifications** on a device that doesn't show
+  them, with one button.
+
+### Fixed
+- **The desk slowing down.** Every open desk counted the whole ticket
+  history on each change; it now counts open and recent tickets only.
+  Every desk tab held a connection open, and a browser allows a site six
+  over HTTP/1.1, so with six tabs open everything in all of them stopped:
+  now only the tab on show holds one. And some long emails could hold up
+  the whole server while their text was read; that work no longer grows
+  with the square of their length.
+- **Zip files on emailed tickets** were refused though the desk's own
+  attach button took them. Email and the desk now take the same kinds.
+- **Missing pictures on emailed tickets**: pictures under 4 KB were left
+  out without a word, and ones named .jfif, .heif, .bmp or .tiff, or with no
+  ending at all, were refused. They come in; only spacers and a signature's
+  unused icons are left out. A picture an email doesn't mark as inline is
+  drawn in it all the same.
+- **A OneDrive or SharePoint link in an email** is named as one, with what
+  to do, not as "file type not allowed".
+- **Desktop notifications stayed off after signing out and in.** Signing
+  out still stops them; the next sign-in on that browser turns them back on.
+  A device removed by hand stays off until it is turned on there.
+- **Send test on Edge** says when Windows accepted a notification and then
+  threw it away, and where to allow it.
+- Imports, inbound email and document attachments over 10 MB were cut short
+  at 10 MB on their way in.
+
+### Security
+- parse5 8.1.1 and es-toolkit 1.54.0, for CVE-2026-133245 (a malformed page
+  could tie the server up) and CVE-2026-144776.
+
 ## [1.26.0] - 2026-12-12
 
 Bounces, and renewing the desk's Microsoft 365 secret in one step. An email

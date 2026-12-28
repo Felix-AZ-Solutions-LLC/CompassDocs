@@ -144,6 +144,42 @@ test.describe("live queue (licensed)", () => {
     }
   });
 
+  test("a requester's reply moves the ticket under Needs a reply with its first lines; folded, it goes; answered, it leaves", async ({ page, browser }) => {
+    await openQueue(page);
+    const head = page.locator('li[data-group="reply"]');
+    await expect(page.locator("li[data-group]")).toHaveCount(0);
+    const admin = await asAdmin(browser);
+    try {
+      const n = await create(admin, teamA, `Scanner sends blank pages ${stamp}`);
+      await expect(row(page, n)).toBeVisible({ timeout: N });
+      // A new ticket is not one waiting for a reply.
+      await expect(page.locator("li[data-group]")).toHaveCount(0);
+      const said = await api(admin, `/api/helpdesk/requests/${n}/messages`, { method: "POST", body: { body: "It is **every** page now, not only the first." } });
+      expect(said.status, JSON.stringify(said.body)).toBe(201);
+      await expect(head.getByRole("button")).toContainText("Needs a reply", { timeout: N });
+      await expect(head.locator("[data-live-count]")).toHaveText("1");
+      await expect(row(page, n).getByTestId("reply-preview")).toContainText("It is every page now, not only the first.");
+      await expect(row(page, n)).toContainText(/Just replied|Waiting \d+m/);
+      // First in the list, whatever the sort.
+      await expect(page.locator("li[data-number]:not([data-leaving])").first()).toHaveAttribute("data-number", String(n));
+
+      await head.getByRole("button").click();
+      await expect(head.getByRole("button")).toHaveAttribute("aria-expanded", "false");
+      await expect(row(page, n)).toHaveCount(0);
+      await page.reload();
+      await expect(head.getByRole("button")).toHaveAttribute("aria-expanded", "false", { timeout: 60_000 });
+      await head.getByRole("button").click();
+      await expect(row(page, n)).toBeVisible();
+
+      const answered = await api(page, `/api/helpdesk/tickets/${n}/messages`, { method: "POST", body: { kind: "public", body: "Thanks, a new glass is on its way." } });
+      expect(answered.status, JSON.stringify(answered.body)).toBe(201);
+      await expect(head).toHaveCount(0, { timeout: N });
+      await expect(row(page, n)).toBeVisible();
+    } finally {
+      await admin.close();
+    }
+  });
+
   test("a ticket in a team the agent can't see changes nothing", async ({ page, browser }) => {
     await openQueue(page);
     const un = await num(page, "Unassigned");
