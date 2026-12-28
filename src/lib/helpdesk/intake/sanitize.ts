@@ -107,6 +107,9 @@ interface MdNode {
   ordered?: boolean | null;
   start?: number | null;
   depth?: number;
+  /** A directive's own. */
+  name?: string;
+  attributes?: Record<string, unknown> | null;
   children?: MdNode[];
 }
 
@@ -177,7 +180,8 @@ function rebuildMarkdown(src: string): string {
             return url ? link(label, url) : safeText(label);
           }
           case "textDirective":
-            return safeText(textOf(n));
+            // "11:45" and "db01:5432" parse as one: the bare name is text. With a label or attributes only the label is kept.
+            return n.children?.length || Object.keys(n.attributes ?? {}).length ? safeText(textOf(n)) : safeText(`:${n.name ?? ""}`);
           default:
             return safeText(textOf(n));
         }
@@ -221,6 +225,7 @@ function rebuildMarkdown(src: string): string {
         // Reference definitions are resolved where they are used; a leaf
         // directive (::embed, ::video) is dropped, a container's content is
         // kept as plain blocks.
+        if (n.type === "leafDirective" && n.name && !/^(video|embed)$/i.test(n.name) && !n.children?.length && !Object.keys(n.attributes ?? {}).length) return safeText(`::${n.name}`);
         return n.type === "containerDirective" ? blocks(n.children) : "";
       case "html":
         return safeText(n.value ?? "");

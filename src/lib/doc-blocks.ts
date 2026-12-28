@@ -46,10 +46,72 @@ function asDiv(node: any, className: string, data: Record<string, string> = {}):
   };
 }
 
-/** Remark plugin: turn supported directives into md-* divs. Unknown directives
- * are left alone (they render as their literal text, like before). */
+/**
+ * An inline or one-line directive nobody meant as one, back as the text the
+ * author wrote. The parser takes any ":name" for one, digits included, so
+ * "11:45", "server:8080", "key:value" and a line of "::1" all arrive here,
+ * and a directive node without a renderer draws as nothing: until 1.28.0
+ * those lost everything after the colon. A label keeps its formatting.
+ */
+function literalNodes(node: any, src: string): any[] {
+  const from = node.position?.start?.offset;
+  const to = node.position?.end?.offset;
+  const kids: any[] = node.children ?? [];
+  const colons = node.type === "leafDirective" ? "::" : ":";
+  if (typeof from !== "number" || typeof to !== "number" || !src) return [{ type: "text", value: `${colons}${node.name ?? ""}` }, ...kids];
+  const text = (a: number, b: number) => ({ type: "text", value: src.slice(a, b) });
+  const first = kids[0]?.position?.start?.offset;
+  const last = kids[kids.length - 1]?.position?.end?.offset;
+  if (typeof first !== "number" || typeof last !== "number") return [text(from, to)];
+  return [text(from, first), ...kids, text(last, to)];
+}
+
+/** Side-by-side text nodes joined, so "11" + ":45" is one word again. */
+function joinText(nodes: any[]): any[] {
+  const out: any[] = [];
+  for (const n of nodes) {
+    const prev = out[out.length - 1];
+    if (n.type === "text" && prev?.type === "text") {
+      out[out.length - 1] = {
+        ...prev,
+        value: prev.value + n.value,
+        ...(prev.position && n.position ? { position: { start: prev.position.start, end: n.position.end } } : { position: undefined }),
+      };
+    } else out.push(n);
+  }
+  return out;
+}
+
+/** Whether an inline or one-line directive is one of ours; everything else is text. */
+function isOurs(node: any): boolean {
+  const name = String(node.name || "").toLowerCase();
+  if (name !== "video" && name !== "embed") return false;
+  // On its own line it is a block even without an address (it says so there); inside a sentence, "audio:video" is words.
+  return node.type === "leafDirective" || !!node.attributes?.src;
+}
+
+function restoreText(parent: any, src: string): void {
+  if (!Array.isArray(parent.children)) return;
+  let changed = false;
+  const next: any[] = [];
+  for (const child of parent.children) {
+    restoreText(child, src);
+    if ((child.type === "textDirective" || child.type === "leafDirective") && !isOurs(child)) {
+      changed = true;
+      const literal = literalNodes(child, src);
+      if (child.type === "leafDirective") next.push({ type: "paragraph", children: joinText(literal), position: child.position });
+      else next.push(...literal);
+    } else next.push(child);
+  }
+  if (changed) parent.children = joinText(next);
+}
+
+/** Remark plugin: turn supported directives into md-* divs. Any other inline
+ * or one-line directive is its literal text ("11:45"); an unknown container
+ * keeps its contents. */
 export function remarkDocBlocks() {
-  return (tree: any) => {
+  return (tree: any, file?: any) => {
+    restoreText(tree, file ? String(file) : "");
     visit(tree, (node: any) => {
       const isContainer = node.type === "containerDirective";
       const isLeaf = node.type === "leafDirective" || node.type === "textDirective";
