@@ -142,12 +142,12 @@ test("the Record tab: Show filters, the people filter count, the All confirmatio
     // The count is read from the control, not from the rows on the page:
     // the roster pages at 50 and a rig with leftover accounts outgrows it,
     // while the ListFilter counts the whole audience.
-    const countText = (await main.getByText(/^\d+ people$/).textContent()) ?? "";
+    const countText = (await main.getByText(/^\d+ (?:people|person)$/).textContent()) ?? "";
     const total = Number(countText.match(/^\d+/)![0]);
     expect(total).toBeGreaterThanOrEqual(1);
     expect(await rows.count()).toBeLessThanOrEqual(total);
     await filter.fill(ADMIN.username);
-    await expect(main.getByText(new RegExp(`^1 of ${total} people$`))).toBeVisible();
+    await expect(main.getByText(new RegExp(`^1 of ${total} (?:people|person)$`))).toBeVisible();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Confirmed");
     // The rows whose Version cell reads exactly this: a row's text runs its
@@ -171,11 +171,11 @@ test("the Record tab: Show filters, the people filter count, the All confirmatio
     await expect(withVersion("v2")).toHaveCount(1);
     await expect(withVersion("v1"), "the superseded confirmation is on the record").toHaveCount(1);
     await expect(main.getByRole("columnheader", { name: "IP" })).toBeVisible();
-    await expect(main.getByText(new RegExp(`^2 of \\d+ people$`))).toBeVisible();
+    await expect(main.getByText(new RegExp(`^2 of \\d+ (?:people|person)$`))).toBeVisible();
     // Escape clears the filter; the count agrees.
     await filter.press("Escape");
     await expect(filter).toHaveValue("");
-    await expect(main.getByText(/^\d+ people$/)).toBeVisible();
+    await expect(main.getByText(/^\d+ (?:people|person)$/)).toBeVisible();
     await view.getByRole("radio", { name: "Current version" }).click();
     await expect(main.getByRole("radiogroup", { name: "Show" })).toBeVisible();
 
