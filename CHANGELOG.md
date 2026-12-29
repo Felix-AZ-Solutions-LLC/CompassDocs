@@ -62,6 +62,10 @@ CompassDocs at a time.
 - Moving a published document, or one with a publish date, into a space where
   you may not publish now waits for review there. A bulk move skips it and
   says so. The same goes for moves and scheduled drafts changed by Claude.
+- An address with an id that can't exist ("/doc/abc") says the page wasn't
+  found, instead of "Something went wrong".
+- **Open the queue** at the end of an import opens every open ticket, not
+  only yours.
 - The support access log lists only the pages CompassDocs support opened, and
   an article in the Help Center isn't counted as read before anyone opens it.
 
