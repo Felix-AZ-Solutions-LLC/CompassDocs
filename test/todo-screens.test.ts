@@ -17,6 +17,7 @@ import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { DialogHost } from "../src/components/Dialog";
 import { ToastHost } from "../src/components/Toasts";
+import { MoreMenu } from "../src/components/MoreMenu";
 import { TodoList } from "../src/components/todo/TodoList";
 import { DoneList } from "../src/components/todo/DoneList";
 import { NextTodo } from "../src/components/todo/NextTodo";
@@ -240,6 +241,18 @@ describe("a quiz keeps its answers", () => {
     await button("Exit");
     assert.deepEqual(calls, []);
   });
+});
+
+test("a More menu that explains its choices: each item is called by its label and described by its line", async () => {
+  await arrive(
+    "/compliance/policies",
+    React.createElement(MoreMenu, { name: "Travel", items: [{ key: "stop", label: "Stop requiring", description: "Nobody is asked anymore. Confirmations are kept." }, { key: "x", label: "Retire policy…", danger: true }] })
+  );
+  await button("More actions for Travel");
+  const [stop, retire] = document.querySelectorAll('[role="menuitem"]');
+  assert.equal(stop.getAttribute("aria-label"), "Stop requiring");
+  assert.equal(document.getElementById(stop.getAttribute("aria-describedby")!)!.textContent, "Nobody is asked anymore. Confirmations are kept.");
+  assert.equal(retire.getAttribute("aria-describedby"), null);
 });
 
 describe("remind everyone overdue", () => {

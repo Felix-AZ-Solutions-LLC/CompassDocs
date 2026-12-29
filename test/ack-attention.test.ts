@@ -433,12 +433,16 @@ describe("the KPI extras (F1)", () => {
     const { id, v1 } = await policy(`${STAMP} extras`);
     await setRow(id, anaId, "due_at = now() + interval '3 days'");
     assert.equal((await extras([id])).due_7d, 1);
+    assert.equal((await docRow(id)).due_7d, 1, "the policy's own row, for the list behind the tile");
     await setRow(id, benId, "due_at = now() + interval '10 days'");
     assert.equal((await extras([id])).due_7d, 1, "ten days out is not inside the week");
+    assert.equal((await docRow(id)).due_7d, 1, "the policy's own row, for the list behind the tile");
     await setRow(id, calId, "due_at = now() - interval '1 day'");
     assert.equal((await extras([id])).due_7d, 1, "a passed deadline is overdue or in its grace, not due in seven days");
+    assert.equal((await docRow(id)).due_7d, 1, "the policy's own row, for the list behind the tile");
     await recordAcknowledgement(id, anaId, "", v1);
     assert.equal((await extras([id])).due_7d, 0, "a confirmed row is not due");
+    assert.equal((await docRow(id)).due_7d, 0, "the policy's own row, for the list behind the tile");
 
     await setRow(id, benId, "escalated_at = now()");
     await setRow(id, calId, "snoozed_until = now() + interval '2 days'");
