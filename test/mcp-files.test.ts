@@ -236,7 +236,7 @@ async function grant(userId: number, perms: string[], tag: string): Promise<void
 }
 
 async function newDoc(title: string, status: "draft" | "published" = "published", content = "# Steps\n\nFirst things first."): Promise<number> {
-  return (await createDocument({ space_id: space, title: `${STAMP} ${title}`, type: "article", status, content, summary: "", tags: [], author: "test" })).id;
+  return (await createDocument({ space_id: space, title: `${STAMP} ${title}`, type: "knowledge", status, content, summary: "", tags: [], author: "test" })).id;
 }
 const textOf = async (id: number) => (await getDocument(id))!.content;
 
