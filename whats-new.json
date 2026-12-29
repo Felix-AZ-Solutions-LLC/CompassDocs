@@ -39,7 +39,7 @@
         {
           "for": "admins",
           "title": "You set the time to undo",
-          "text": "8 seconds to start with, in Desk settings under Reply lock. 0 turns it off."
+          "text": "8 seconds to start with, in Desk settings under Reply lock. You can also turn it off."
         }
       ]
     },

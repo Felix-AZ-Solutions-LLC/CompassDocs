@@ -151,7 +151,8 @@ export function FollowButton({ number, state }: { number: number; state: TicketP
       onClick={toggle}
       data-tt={p.following ? "Stop getting updates on this ticket" : "Get updates on new replies, notes and status"}
     >
-      {p.following ? "Unfollow" : "Follow"}
+      {/* A phone's row has room for the icon only; the name stays for screen readers. */}
+      <span className="max-sm:sr-only">{p.following ? "Unfollow" : "Follow"}</span>
     </Button>
   );
 }
