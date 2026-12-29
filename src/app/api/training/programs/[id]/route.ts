@@ -11,6 +11,8 @@ import {
   expandTrainingAudience,
 } from "@/lib/db";
 import { notifyTrainingAssigned } from "@/lib/training";
+import { assignmentDue, parseAssignExtras } from "@/lib/training-assign";
+import { getAppSettings } from "@/lib/settings-store";
 import { audit, actorFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
 
@@ -81,6 +83,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     user_ids?: number[];
     group_ids?: number[];
     everyone?: boolean;
+    /** 1.29.10: one due date for every deck in it (YYYY-MM-DD), and a note for the people it goes to. */
+    due_date?: unknown;
+    note?: unknown;
   };
   const userIds = Array.isArray(body.user_ids) ? body.user_ids.filter(Number.isInteger) : [];
   const groupIds = Array.isArray(body.group_ids) ? body.group_ids.filter(Number.isInteger) : [];
@@ -92,6 +97,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "This program has no decks." }, { status: 400 });
   }
 
+  const parsed = parseAssignExtras(body, (await getAppSettings()).timezone || "UTC");
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const { note } = parsed.extras;
+
   // Assign every deck; notify each person once about the program rather than
   // once per deck (a six-deck program should not mean six emails).
   const source = body.everyone ? "everyone" : groupIds.length ? "group" : "manual";
@@ -100,15 +109,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   for (const d of program.decks) {
     const deck = await getTrainingDeck(d.id);
     if (!deck || deck.archived_at || deck.active === 0) continue;
-    const dueAt = deck.due_days
-      ? new Date(Date.now() + deck.due_days * 86_400_000).toISOString()
-      : null;
+    const dueAt = assignmentDue(parsed.extras, deck.due_days);
     const assigned = await assignTraining(
       deck.id,
       audience,
       user.name || user.username,
       source,
-      dueAt
+      dueAt,
+      note
     );
     newAssignments += assigned.length;
     for (const uid of assigned) notifiedIds.add(uid);
@@ -118,16 +126,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     void notifyTrainingAssigned({
       userIds: [...notifiedIds],
       deckTitle: `${program.name} (${program.decks.length} decks)`,
-      dueAt: null,
+      // One date only when one was chosen: without it each deck has its own.
+      dueAt: parsed.extras.dueAt ?? null,
       assignerName: user.name || user.username,
       origin: await mailOrigin(),
+      note,
     });
   }
   await audit({
     actor: actorFrom(user),
     action: "training.program_assigned",
     targetLabel: program.name,
-    details: { new_assignments: newAssignments, audience: audience.length, source },
+    details: { new_assignments: newAssignments, audience: audience.length, source, ...(parsed.extras.dueAt ? { due_at: parsed.extras.dueAt } : {}), ...(note ? { note } : {}) },
   });
   return NextResponse.json({ ok: true, assigned: newAssignments, people: notifiedIds.size });
 }

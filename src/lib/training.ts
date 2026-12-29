@@ -22,6 +22,7 @@ import { mailConfigured } from "@/lib/mail-config";
 import { getAppSettings } from "@/lib/settings-store";
 import { featureEnabled } from "@/lib/ee";
 import { formatDue } from "@/lib/format";
+import { createHash } from "node:crypto";
 
 export interface DeckSlides {
   slides: string[];
@@ -49,6 +50,11 @@ export function publicQuiz(quizzes: QuizQuestion[][]): { text: string; options: 
   return quizzes.map((qs) =>
     qs.map((q) => ({ text: q.text, options: q.options, multi: q.correct.length > 1 }))
   );
+}
+
+/** Names the questions a set of ticks belongs to (never the answers): an edited quiz gets a new one, and old ticks are not carried over. */
+export function quizSha(content: string): string {
+  return createHash("sha256").update(JSON.stringify(publicQuiz([deckQuestions(content)])[0])).digest("hex");
 }
 
 const DEFAULT_COMPLIANCE =
@@ -216,13 +222,18 @@ export async function notifyTrainingAssigned(input: {
   dueAt: string | null;
   assignerName: string;
   origin: string;
+  /** 1.29.10: what the assigner wrote, already cleaned (lib/training-shared cleanNote). Plain text everywhere it shows. */
+  note?: string;
 }): Promise<void> {
   if (!input.userIds.length) return;
   const settings = await getAppSettings();
+  const note = input.note ? `Note from ${input.assignerName}: ${input.note}` : "";
+  const dueSentence = input.dueAt ? `Due by ${formatDue(input.dueAt, settings)}.` : "";
+  const body = [dueSentence, note].filter(Boolean).join(" ");
   void notify(input.userIds, {
     kind: "training_assigned",
     title: `Training assigned: ${input.deckTitle}`,
-    body: input.dueAt ? `Due by ${formatDue(input.dueAt, settings)}.` : "",
+    body,
     link: "/training",
     actorName: input.assignerName,
   });
@@ -241,13 +252,14 @@ export async function notifyTrainingAssigned(input: {
       assigner_name: input.assignerName,
       deck_title: input.deckTitle,
       due_line: input.dueAt ? ` It's due by ${formatDue(input.dueAt, settings)}.` : "",
+      note,
       training_url: `${origin}/training`,
     },
     origin
   );
   for (const u of users) {
     await gate
-      .route(u.id, { title: `Training assigned: ${input.deckTitle}`, body: input.dueAt ? `Due by ${formatDue(input.dueAt, settings)}.` : "", link: "/training" }, () =>
+      .route(u.id, { title: `Training assigned: ${input.deckTitle}`, body, link: "/training" }, () =>
         sendMail([u.email], subject, text, html, undefined, undefined, { kind: "training" })
       )
       .catch(() => {});
@@ -312,48 +324,59 @@ export async function remindAssignmentsNow(
   actorName: string
 ): Promise<number[]> {
   const { trainingDeckStatus } = await import("@/lib/db");
-  const settings = await getAppSettings();
   const wanted = new Set(assignmentIds);
   const rows = (await trainingDeckStatus(deck.id)).filter(
     (r) => wanted.has(r.assignment_id) && !r.completed_at
   );
-  if (!rows.length) return [];
+  await sendTrainingReminders(rows.map((r) => ({ user_id: r.user_id, email: r.email, title: deck.title, due_at: r.due_at })), actorName);
+  return rows.map((r) => r.assignment_id);
+}
 
+/**
+ * The reminder itself, for a manager's Remind, a lead's, and "Remind
+ * everyone overdue" (1.29.10): the bell at once and one email per training,
+ * where the person's own choices allow it. Who is on the list, and how often,
+ * is the caller's rule.
+ */
+export async function sendTrainingReminders(
+  rows: { user_id: number; email: string; title: string; due_at: string | null }[],
+  actorName: string
+): Promise<void> {
+  if (!rows.length) return;
+  const settings = await getAppSettings();
   for (const r of rows) {
     void notify([r.user_id], {
       kind: "training_due",
-      title: `Reminder: ${deck.title}`,
+      title: `Reminder: ${r.title}`,
       body: r.due_at ? `Due ${formatDue(r.due_at, settings)}.` : "Please complete this training.",
       link: "/training",
       actorName,
     });
   }
 
-  if (await mailConfigured()) {
-    const { emailGate } = await import("@/lib/notify-policy");
-    const gate = await emailGate(rows.map((r) => r.user_id), "training_due");
-    const origin = await mailOrigin();
-    for (const r of rows) {
-      if (!r.email) continue;
-      if (!gate.allows(r.user_id)) continue;
-      const { subject, text, html } = await renderEmail(
-        "training_due",
-        {
-          deck_title: deck.title,
-          due_date: r.due_at ? formatDue(r.due_at, settings) : "soon",
-          training_url: `${origin}/training`,
-        },
-        origin,
-        { recipientUserId: r.user_id }
-      );
-      await gate
-        .route(r.user_id, { title: `Reminder: ${deck.title}`, body: r.due_at ? `Due ${formatDue(r.due_at, settings)}.` : "", link: "/training" }, () =>
-          sendMail([r.email], subject, text, html, undefined, undefined, { kind: "training" })
-        )
-        .catch(() => {});
-    }
+  if (!(await mailConfigured())) return;
+  const { emailGate } = await import("@/lib/notify-policy");
+  const gate = await emailGate(rows.map((r) => r.user_id), "training_due");
+  const origin = await mailOrigin();
+  for (const r of rows) {
+    if (!r.email) continue;
+    if (!gate.allows(r.user_id)) continue;
+    const { subject, text, html } = await renderEmail(
+      "training_due",
+      {
+        deck_title: r.title,
+        due_date: r.due_at ? formatDue(r.due_at, settings) : "soon",
+        training_url: `${origin}/training`,
+      },
+      origin,
+      { recipientUserId: r.user_id }
+    );
+    await gate
+      .route(r.user_id, { title: `Reminder: ${r.title}`, body: r.due_at ? `Due ${formatDue(r.due_at, settings)}.` : "", link: "/training" }, () =>
+        sendMail([r.email], subject, text, html, undefined, undefined, { kind: "training" })
+      )
+      .catch(() => {});
   }
-  return rows.map((r) => r.assignment_id);
 }
 
 /**

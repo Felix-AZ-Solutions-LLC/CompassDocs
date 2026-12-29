@@ -21,6 +21,8 @@ import {
 } from "@/lib/db";
 import { notifyTrainingAssigned, remindAssignmentsNow } from "@/lib/training";
 import { deckQuestionStats } from "@/lib/training-audit";
+import { assignmentDue, parseAssignExtras } from "@/lib/training-assign";
+import { getAppSettings } from "@/lib/settings-store";
 import { audit, actorFrom } from "@/lib/audit";
 import { scopeAllows, spaceScopeFor } from "@/lib/access";
 import type { SessionUser } from "@/lib/types";
@@ -169,6 +171,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     extend_days?: number;
     reopen_assignment_id?: number;
     reopen_completed?: boolean;
+    /** 1.29.10: this assignment's own due date (YYYY-MM-DD) and a note for the people it goes to. */
+    due_date?: unknown;
+    note?: unknown;
   };
   const idList = (v: unknown): number[] =>
     Array.isArray(v) ? v.map(Number).filter(Number.isInteger) : [];
@@ -316,11 +321,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
   }
 
-  const dueAt = deck.due_days
-    ? new Date(Date.now() + deck.due_days * 86_400_000).toISOString()
-    : null;
+  const parsed = parseAssignExtras(body, (await getAppSettings()).timezone || "UTC");
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const { note } = parsed.extras;
+  const dueAt = assignmentDue(parsed.extras, deck.due_days);
   const source = body.everyone ? "everyone" : groupIds.length ? "group" : "manual";
-  const assigned = await assignTraining(deck.id, audience, user.name || user.username, source, dueAt);
+  const assigned = await assignTraining(deck.id, audience, user.name || user.username, source, dueAt, note);
 
   if (assigned.length) {
     void notifyTrainingAssigned({
@@ -329,6 +335,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       dueAt,
       assignerName: user.name || user.username,
       origin: await mailOrigin(),
+      note,
     });
   }
   await audit({
@@ -337,7 +344,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     targetType: "document",
     targetId: deck.document_id,
     targetLabel: deck.title,
-    details: { newly_assigned: assigned.length, audience: audience.length, source },
+    details: { newly_assigned: assigned.length, audience: audience.length, source, ...(parsed.extras.dueAt ? { due_at: dueAt } : {}), ...(note ? { note } : {}) },
   });
   return NextResponse.json({ ok: true, assigned: assigned.length, already: audience.length - assigned.length });
 }

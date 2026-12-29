@@ -7,8 +7,11 @@ import {
   setTrainingProgress,
   setTrainingQuizScore,
   completeTraining,
+  saveQuizDraft,
+  dropQuizDraft,
 } from "@/lib/db";
-import { gradeQuiz, deckQuestions } from "@/lib/training";
+import { gradeQuiz, deckQuestions, publicQuiz, quizSha } from "@/lib/training";
+import { fitAnswers } from "@/lib/training-shared";
 import { verifyAttestation, signedNameFrom } from "@/lib/attestation";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
@@ -44,6 +47,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (body.action === "progress") {
     await setTrainingProgress(assignment.assignment_id, user.id, Number(body.slide) || 0);
     return NextResponse.json({ ok: true });
+  }
+
+  // The ticks of a quiz that isn't handed in yet (1.29.10), kept for this
+  // person only: never graded, never in a report. A quiz has a bounded
+  // number of questions and options, and only those fit (fitAnswers).
+  if (body.action === "answers") {
+    const [asked] = publicQuiz([deckQuestions(assignment.content)]);
+    if (!asked.length) return NextResponse.json({ error: "This deck has no quiz." }, { status: 400 });
+    const kept = await saveQuizDraft(assignment.assignment_id, user.id, quizSha(assignment.content), fitAnswers(body.answers, asked));
+    return NextResponse.json({ ok: true, kept });
   }
 
   // Quiz: grade server-side against the doc (the answer key never leaves the
@@ -165,6 +178,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       signedName,
     });
     if (!done) return NextResponse.json({ ok: true, already: true });
+    // The record holds the result; the ticks behind it are nobody's to keep.
+    await dropQuizDraft(assignment.assignment_id).catch(() => {});
     await audit({
       actor: actorFrom(user),
       action: "training.completed",
@@ -181,5 +196,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     return NextResponse.json({ ok: true });
   }
-  return NextResponse.json({ error: "action must be progress, quiz, or confirm." }, { status: 400 });
+  return NextResponse.json({ error: "action must be progress, answers, quiz, or confirm." }, { status: 400 });
 }
