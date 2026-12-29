@@ -20,6 +20,7 @@ import type { HdEmailView } from "@/lib/helpdesk/email-html-shared";
 import type { HdTicketOrder } from "@/lib/helpdesk/conversation-shared";
 import type { HdQueueSort } from "@/lib/helpdesk/queue-sort-shared";
 import { useQueueSortSync } from "./queue/queue-sort";
+import { TicketTabs } from "./tabs/TicketTabs";
 import { DeskBell } from "./DeskBell";
 import { DeskSearch } from "./DeskSearch";
 import { WorkspaceAddressBanner } from "./WorkspaceAddressNotice";
@@ -316,6 +317,8 @@ export function DeskShell({
             </div>
           </div>
         </header>
+        {/* 1.29.8: the installed app's open tickets; nothing in a browser tab. */}
+        <TicketTabs userId={user.id} />
         {addressWarning && <WorkspaceAddressBanner userId={user.id} canSet={addressWarning.canSet} />}
         {caps.agent && !bare && <DeskMailHoldBanner initial={mailHold} />}
         <div className="flex min-h-0 flex-1">

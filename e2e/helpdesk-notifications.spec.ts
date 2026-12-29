@@ -25,6 +25,11 @@ test.describe("desk web app", () => {
     expect(manifest.ok()).toBeTruthy();
     const m = await manifest.json();
     expect(m).toMatchObject({ name: "CompassDocs Desk", short_name: "Desk", scope: "/desk", display: "standalone" });
+    // 1.29.8: a computer's app window has Back and Reload (and real tabs where the browser has them); a phone's is as it was.
+    expect(m.display_override).toEqual(["tabbed", "minimal-ui", "standalone"]);
+    const phone = await (await request.get("/desk.webmanifest", { headers: { "user-agent": "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36" } })).json();
+    expect(phone.id).toBe(m.id);
+    expect(phone.display_override).toBeUndefined();
     expect(m.start_url.startsWith("/desk")).toBeTruthy();
     const purposes = m.icons.map((i: { purpose?: string }) => i.purpose);
     expect(purposes).toContain("maskable");

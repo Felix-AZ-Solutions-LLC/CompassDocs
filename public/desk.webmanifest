@@ -6,6 +6,8 @@
   "start_url": "/desk?source=pwa",
   "scope": "/desk",
   "display": "standalone",
+  "display_override": ["tabbed", "minimal-ui", "standalone"],
+  "tab_strip": { "new_tab_button": { "url": "/desk" } },
   "orientation": "any",
   "background_color": "#f8fafc",
   "theme_color": "#2e75bd",

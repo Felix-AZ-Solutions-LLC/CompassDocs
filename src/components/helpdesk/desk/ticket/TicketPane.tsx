@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDownUp, ArrowLeft, ChevronDown, CircleCheck, Inbox, ShieldOff, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDownUp, ArrowLeft, ChevronDown, CircleCheck, Inbox, PanelTop, ShieldOff, Trash2, TriangleAlert } from "lucide-react";
 import { MenuItem, MenuSeparator } from "@/components/Popover";
 import { MoreMenu } from "@/components/MoreMenu";
 import { useRouter } from "next/navigation";
@@ -78,6 +78,8 @@ import { popoutAllowed, useReplyElsewhere } from "../popout/useReplyPopout";
 import { ReplyElsewhere } from "../popout/ReplyElsewhere";
 import { clearHandoff, readDraft, writeDraft, type PopoutMode } from "../popout/reply-popout";
 import { DeleteTicketsDialog } from "../recycle-bin/DeleteTicketsDialog";
+// 1.29.8: tabs in the installed app.
+import { openTicketTab, useTicketTabTitle, useTicketTabsOn } from "../tabs/TicketTabs";
 // 1.20.21: Start a workflow from the desk (lib/helpdesk/workflow-start).
 import { useStartWorkflowMenu } from "../workflow-start/StartWorkflow";
 
@@ -242,6 +244,8 @@ export function TicketPane({ number }: { number: number }) {
   }
 
   const t = d?.ticket;
+  // 1.29.8: its tab in the installed app (../tabs) shows the subject.
+  useTicketTabTitle(number, t?.subject);
   const can = !!d?.can_work;
   const closed = t?.status === "solved" || t?.status === "closed";
   // A merged ticket is read-only: no composer, no status menu (1.19.1; the routes refuse too).
@@ -473,6 +477,7 @@ export function TicketPane({ number }: { number: number }) {
               <TicketMoreMenu
                 ticket={t}
                 number={t.number}
+                href={`/desk/tickets/${t.number}${qs}`}
                 canDelete={can$("tickets.delete")}
                 mergeFrom={canMergeFrom(t, can$) ? t : null}
                 onMerged={(keep) => { void load(true); refreshQueue(); if (keep !== t.number) router.push(`/desk/tickets/${keep}${qs}`); }}
@@ -593,6 +598,7 @@ function canMergeFrom(t: HdTicketDetail["ticket"], can$: (cap: string) => boolea
 function TicketMoreMenu({
   ticket,
   number,
+  href,
   onDeleted,
   canDelete = true,
   mergeFrom = null,
@@ -603,6 +609,8 @@ function TicketMoreMenu({
 }: {
   ticket: HdTicketDetail["ticket"];
   number: number;
+  /** Its address with the list it was opened from. */
+  href: string;
   onDeleted: () => void;
   canDelete?: boolean;
   mergeFrom?: MergeCandidate | null;
@@ -621,13 +629,19 @@ function TicketMoreMenu({
   const workflow = useStartWorkflowMenu(ticket, { onStarted: onWorkflowStarted });
   // 1.19.4 (C7): "Delete ticket…" moves it to the recycle bin (../recycle-bin DeleteTicketsDialog, mock-up v1).
   const [deleting, setDeleting] = useState(false);
-  if (!share.any && !canDelete && !mergeFrom && !incident.any && !workflow.any) return null;
+  const tabs = useTicketTabsOn();
+  if (!share.any && !canDelete && !mergeFrom && !incident.any && !workflow.any && !tabs) return null;
   return (
     <div>
       <MoreMenu name={`ticket #${number}`} variant="bordered" size="md" width="w-64">
         {(close) => (
           <>
             {/* 1.19.4 order (mock-up u1): share, copy link, print (C6) | incidents | start a workflow (1.20.21) | merge | delete (C7). */}
+            {tabs && (
+              <MenuItem icon={<PanelTop />} onClick={() => { close(); openTicketTab(href, ticket.subject); }}>
+                Open in a new tab
+              </MenuItem>
+            )}
             {share.items(close)}
             {(incident.any || workflow.any || mergeFrom || canDelete) && <MenuSeparator />}
             {incident.items(close)}

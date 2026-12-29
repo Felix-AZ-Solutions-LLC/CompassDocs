@@ -148,6 +148,7 @@ export function TicketList({
             {selection && <RowCheck t={t} selection={selection} />}
             <Link
               data-row
+              data-ticket-name={t.subject}
               href={ticketHref(t.number, qs)}
               aria-current={on ? "page" : undefined}
               className={`block rounded-xl border shadow-xs transition ${

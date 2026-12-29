@@ -363,7 +363,8 @@ const deskKeys = (): string[] => storeKeys(DESK_KEY_PREFIX);
 
 /** The agent id a desk key belongs to (the part after the name), or null for a key from before 1.20.18. */
 export function deskKeyOwner(key: string): number | null {
-  const m = /^compass-desk-[a-z-]+:(\d+):\d+(?::(?:public|internal))?$/.exec(key);
+  // 1.29.8: the app's open tickets (../tabs/desk-tabs tabsKey) belong to no one ticket.
+  const m = /^compass-desk-[a-z-]+:(\d+):\d+(?::(?:public|internal))?$/.exec(key) ?? /^compass-desk-tabs:(\d+)$/.exec(key);
   return m ? Number(m[1]) : null;
 }
 
