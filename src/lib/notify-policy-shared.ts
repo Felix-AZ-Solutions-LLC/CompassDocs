@@ -263,6 +263,9 @@ export const NOTIFY_EVENTS: readonly NotifyEventDef[] = [
   { id: "review_due", section: "documents", label: "Review reminders", hint: "A document you steward is due for review", channels: BWE, digest: true, audience: "Approvers", templates: ["review_due"] },
   { id: "weekly_digest", section: "documents", label: "Weekly digest", hint: "A Monday summary of your subscribed spaces, reviews and the most-read documents", channels: { email: false }, digest: false },
   { id: "service_status", section: "documents", label: "Service status", hint: "A tracked SaaS tool goes down or recovers", channels: BW, digest: false },
+  // 1.29.12 (lib/directory-corrections): somebody says a profile is wrong, and what came of it.
+  { id: "directory_correction", section: "documents", label: "Suggested corrections", hint: "Someone says a detail in the Directory is wrong", channels: BW, digest: false, audience: "People who edit the directory" },
+  { id: "directory_corrected", section: "documents", label: "Your corrections", hint: "A correction you suggested to the Directory is made or answered", channels: BW, digest: false },
   // 1.20.29 (lib/domain-flow): a custom domain that waited for its DNS passed its check and was switched on.
   { id: "domain_live", section: "documents", label: "Custom domain live", hint: "A custom domain that was waiting for DNS passes its check and goes live", channels: { bell: true }, digest: false, audience: "Administrators" },
   // 1.20.32 (lib/mail-outbox): email through Microsoft 365 is paused by a refusal, or messages failed.

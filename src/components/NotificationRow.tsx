@@ -16,6 +16,8 @@ import {
   ClipboardCheck,
   ClipboardClock,
   ShieldAlert,
+  UserPen,
+  UserCheck,
 } from "lucide-react";
 import { timeAgo } from "@/lib/ui";
 import { CONFIRM_SECTION_ID } from "@/lib/use-reached-end";
@@ -38,6 +40,8 @@ const KIND_ICON: Record<string, React.ReactNode> = {
   handbook_published: <BookOpen className="h-4 w-4" aria-hidden />,
   cr_submitted: <GitPullRequest className="h-4 w-4" aria-hidden />,
   cr_resolved: <CheckCircle2 className="h-4 w-4" aria-hidden />,
+  directory_correction: <UserPen className="h-4 w-4" aria-hidden />,
+  directory_corrected: <UserCheck className="h-4 w-4" aria-hidden />,
   review_due: <CalendarClock className="h-4 w-4" aria-hidden />,
   ack_requested: <ClipboardCheck className="h-4 w-4" aria-hidden />,
   ack_due: <ClipboardClock className="h-4 w-4" aria-hidden />,

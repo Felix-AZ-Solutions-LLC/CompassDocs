@@ -537,6 +537,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "directory.person_added": "Added person",
   "directory.person_updated": "Updated person",
   "directory.person_deleted": "Deleted person",
+  "directory.correction_suggested": "Suggested a correction",
+  "directory.correction_answered": "Answered a suggested correction",
   "directory.photo_set": "Set photo",
   "directory.photo_cleared": "Cleared photo",
   "directory.field_added": "Added directory field",
