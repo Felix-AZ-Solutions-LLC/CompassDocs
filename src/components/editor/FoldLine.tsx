@@ -4,7 +4,7 @@
 // what it is set to now (1.29.4; STYLEGUIDE §Folded lines). Open it by itself
 // where something in it is wrong or has to be filled in.
 
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import { ChevronRight } from "lucide-react";
 
 export function FoldLine({
@@ -13,6 +13,7 @@ export function FoldLine({
   open,
   onToggle,
   className = "",
+  triggerRef,
   children,
 }: {
   label: string;
@@ -21,12 +22,15 @@ export function FoldLine({
   open: boolean;
   onToggle: () => void;
   className?: string;
+  /** The line's button: where the focus goes when what is inside is folded away. */
+  triggerRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
 }) {
   const id = useId();
   return (
     <div className={className}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={onToggle}
         aria-expanded={open}

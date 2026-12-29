@@ -8,9 +8,13 @@
 // first is on, so it is left out until then (STYLEGUIDE §Settings pages).
 // A server refusal of these fields (or of Publish) for a handbook holding
 // documents its editor can't add from is the card's FormError, at its foot.
+//
+// On a handbook that exists the card is folded into one line saying who reads
+// it and whether they confirm it (1.29.9): people come back for the contents.
 
 import { useEffect, useRef } from "react";
-import { Card } from "@/components/Card";
+import { Card, CARD_CLASS } from "@/components/Card";
+import { FoldLine } from "@/components/editor/FoldLine";
 import { EntityPicker } from "@/components/EntityPicker";
 import { Field, FormError, Select, TextInput, Textarea, Toggle } from "@/components/form";
 import { Segmented } from "@/components/Segmented";
@@ -28,6 +32,7 @@ export function DetailsCard({
   introRef,
   groupsRef,
   itemNoun = "policy",
+  fold,
 }: {
   details: DraftDetails;
   options: HandbookOptions;
@@ -47,6 +52,8 @@ export function DetailsCard({
    * policies only (the 1.18.0 words), "SOP" for SOPs only, else "document".
    */
   itemNoun?: string;
+  /** On a handbook that exists the card is one line until it is opened (1.29.9, §Folded lines). */
+  fold?: { open: boolean; onToggle: () => void; line: string; triggerRef?: React.Ref<HTMLButtonElement> };
 }) {
   const ownerSpace = details.owner === "" ? null : options.spaces.find((s) => String(s.id) === details.owner);
   // An owner the person can no longer choose (a workspace handbook opened by
@@ -59,8 +66,8 @@ export function DetailsCard({
     if (refusal) refusalRef.current?.scrollIntoView({ block: "nearest" });
   }, [refusal]);
 
-  return (
-    <Card title="Details" id="handbook-details" className="scroll-mt-6">
+  const fields = (
+    <>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Title" error={errors.title}>
           <TextInput
@@ -170,6 +177,21 @@ export function DetailsCard({
       <div ref={refusalRef} className="scroll-mb-24">
         <FormError className="mt-4">{refusal}</FormError>
       </div>
-    </Card>
+    </>
+  );
+  if (!fold) {
+    return (
+      <Card title="Details" id="handbook-details" className="scroll-mt-6">
+        {fields}
+      </Card>
+    );
+  }
+  return (
+    // CARD_CLASS: the groups picker's list hangs below the card.
+    <section id="handbook-details" aria-label="Details" className={`${CARD_CLASS} scroll-mt-6 px-5 py-2`}>
+      <FoldLine label="Details" value={fold.line} open={fold.open} onToggle={fold.onToggle} triggerRef={fold.triggerRef}>
+        <div className="pb-3">{fields}</div>
+      </FoldLine>
+    </section>
   );
 }

@@ -4,10 +4,16 @@
 // /handbooks/new and /handbooks/[id]/edit. The page header carries the
 // handbook's title, its status chip and the named status actions (Preview,
 // Publish handbook / Unpublish; STYLEGUIDE §Status chips: status is shown,
-// changing it is an action); under it the Details and Contents cards beside
-// the sticky "Add documents" panel, one SaveRow for the whole page (the
-// editor's explicit-save pattern, Ctrl/⌘+S included, with the leave guard)
-// and the danger zone's Delete.
+// changing it is an action). Under it (1.29.9, "Library and handbook") the
+// details folded into one line, then two columns: your documents on the left,
+// the handbook's contents on the right, one dragged into the other. Below lg
+// the contents have the page and the library opens over it. One SaveRow for
+// the whole page (the editor's explicit-save pattern, Ctrl/⌘+S included, with
+// the leave guard) and the danger zone's Delete.
+//
+// Readers are told only when the editor says so: Publish asks, with how many
+// people it reaches (PublishDialog), and a Save on a published handbook has a
+// tick for it that starts off every time.
 //
 // A new handbook has no id for the candidate search to scope by, so
 // /handbooks/new shows the Details card alone and "Create handbook" takes
@@ -33,48 +39,58 @@
 // Details card (scrolled into view), on a Save and on Publish alike, never a
 // toast; the page keeps its edits.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
-import { BookOpen, Eye, RefreshCw, Send, Undo2 } from "lucide-react";
+import { BookOpen, Copy, Eye, RefreshCw, Send, Undo2, Users } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Chip } from "@/components/Chip";
 import { confirmDialog } from "@/components/Dialog";
 import { DangerAction, DangerZone, FormError } from "@/components/form";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { SaveRow } from "@/components/SaveRow";
 import { toast } from "@/components/Toasts";
-import type { Handbook, HandbookCandidate, HandbookOptions } from "@/lib/handbooks";
+import { duplicateHandbook } from "@/components/handbooks/duplicate";
+import { HandbookPeopleDialog } from "@/components/handbooks/HandbookPeopleDialog";
+import type { Handbook, HandbookCandidate, HandbookOptions, HandbookSummary } from "@/lib/handbooks";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { DraftKept, DraftNotice, keptLeavePrompt } from "@/components/drafts/DraftNotice";
 import { useDraft } from "@/components/drafts/use-draft";
 import { versionMark } from "@/lib/drafts";
 import * as api from "./api";
-import { AddPoliciesPanel } from "./AddPoliciesPanel";
 import { ContentsCard } from "./ContentsCard";
 import { DetailsCard } from "./DetailsCard";
+import { LibraryDialog, LibraryPanel, useLibrary } from "./LibraryPanel";
+import { PublishDialog } from "./PublishDialog";
 import {
-  addItem,
   addSection,
+  hasDoc,
   contentsPayload,
   withSectionIds,
   detailsErrors,
   detailsFromHandbook,
+  detailsLine,
   detailsPayload,
   findModeChanges,
   itemCount,
   itemFromCandidate,
   moveItem,
+  placeItems,
+  placeSection,
   removeItem,
   removeSection,
   renameSection,
   sectionsFromHandbook,
   setFindMode,
   type DraftDetails,
+  type DraftItem,
   type DraftSection,
+  type Place,
   draftTypeCounts,
   itemsNoun,
 } from "./model";
-import { handbookKind, kindNoun } from "@/lib/handbook-shared";
+import { handbookKind, kindNoun, peopleLabel } from "@/lib/handbook-shared";
 
 /** What Save compares against: the form's values as they would be sent. */
 function snapshotOf(details: DraftDetails, sections: DraftSection[]): string {
@@ -95,16 +111,22 @@ function parseDetails(raw: unknown): DraftDetails | null {
   return d && typeof d === "object" && typeof d.title === "string" && typeof d.introduction === "string" && Array.isArray(d.group_ids) ? d : null;
 }
 
-const SUBTITLE = "Pick the policies and SOPs that make up this handbook, put them in order and group them into sections.";
+const SUBTITLE = "Put your policies and SOPs in order, in sections, for people to read as one.";
 const NEW_SUBTITLE = "Name the handbook and choose who owns and reads it. You add its policies and SOPs next.";
+
+/** Tailwind's lg: from here the library stands beside the contents. */
+const WIDE = "(min-width: 64rem)";
 
 export function HandbookEditor({
   initial,
   options,
+  people = null,
 }: {
   /** null on /handbooks/new. */
   initial: Handbook | null;
   options: HandbookOptions;
+  /** Whose names this person may open for its confirmations (lib/handbook-people withPeopleAccess). */
+  people?: HandbookSummary["people"];
 }) {
   const router = useRouter();
   const [saved, setSaved] = useState<Handbook | null>(initial);
@@ -122,6 +144,21 @@ export function HandbookEditor({
   const [conflict, setConflict] = useState<string | null>(null);
   /** The 403 for foreign contents (a save of who reads or owns it, or Publish): the Details card's FormError. */
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const foldRef = useRef<HTMLButtonElement>(null);
+  // --- The library ---
+  const library = useLibrary(saved?.id ?? null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  /** The section ticked documents go to; "" the last one. */
+  const [target, setTarget] = useState("");
+  const [incoming, setIncoming] = useState<DraftItem[] | null>(null);
+  const [said, setSaid] = useState("");
+  // --- Telling readers ---
+  const [publishing, setPublishing] = useState<{ id: number; title: string } | null>(null);
+  const [showPeople, setShowPeople] = useState(false);
+  const [reach, setReach] = useState<number | null>(null);
+  const [tell, setTell] = useState(false);
 
   const snapshot = useMemo(() => snapshotOf(details, sections), [details, sections]);
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(snapshot);
@@ -136,6 +173,7 @@ export function HandbookEditor({
     parse: parseDetails,
     onRestore: (d) => {
       markDirty();
+      setDetailsOpen(true);
       const mayOwn = d.owner === "" ? options.can_create_workspace : options.spaces.some((s) => String(s.id) === d.owner);
       setDetails((now) => ({
         ...now,
@@ -157,6 +195,17 @@ export function HandbookEditor({
   const published = saved?.status === "published";
   const working = busy !== "";
   const spaceHandbook = details.owner !== "";
+
+  // How many the tick beside Save would tell: asked once there is something to save.
+  const publishedId = published ? saved?.id : undefined;
+  useEffect(() => {
+    if (!dirty || publishedId === undefined || reach !== null) return;
+    let gone = false;
+    void api.readersToTell(publishedId).then((r) => !gone && r.ok && setReach(r.value.people));
+    return () => {
+      gone = true;
+    };
+  }, [dirty, publishedId, reach]);
 
   function editDetails(patch: Partial<DraftDetails>) {
     markDirty();
@@ -184,6 +233,8 @@ export function HandbookEditor({
     // The errors are inline and announced (Field's role="alert"); the first
     // one's control, in the card's order, takes focus, which also brings it
     // into view: the title, the introduction, then the groups picker's box.
+    // The folded card is opened first, so there is something to focus.
+    flushSync(() => setDetailsOpen(true));
     if (errors.title) titleRef.current?.focus();
     else if (errors.introduction) introRef.current?.focus();
     else if (errors.groups) groupsRef.current?.querySelector<HTMLInputElement>("input:not([type=hidden])")?.focus();
@@ -253,10 +304,16 @@ export function HandbookEditor({
     // Details card's: each FormError announces itself (an alert), so no
     // toast says it a second time.
     if (r.conflict) setConflict(r.error);
-    else if (r.foreign) setRefusal(r.error);
+    else if (r.foreign) refuse(r.error);
     else toast("error", r.error);
     setSaved(latest);
     return null;
+  }
+
+  /** The Details card's own refusal, on screen: the card opens for it. */
+  function refuse(error: string) {
+    setDetailsOpen(true);
+    setRefusal(error);
   }
 
   /** Loads the handbook as it is now; asks first when that would discard edits. */
@@ -283,34 +340,67 @@ export function HandbookEditor({
     if (!h) return;
     adopt(h);
     draft.clear();
+    const telling = tell && published;
+    // Every save asks afresh: a tick left on would tell people about the next typo.
+    setTell(false);
+    setReach(null);
     toast("ok", "Handbook saved.");
     router.refresh();
+    if (telling) await tellReaders(h.id, reach);
   }
 
-  async function publish() {
+  /** The note about what was just saved. Who reads it may have been part of that, so the number is checked. */
+  async function tellReaders(id: number, shown: number | null) {
+    const now = await api.readersToTell(id);
+    if (now.ok && now.value.people !== shown) {
+      if (now.value.people === 0) return void toast("ok", "Nobody else can open this handbook, so nobody was told.");
+      const ok = await confirmDialog({
+        title: `Tell ${peopleLabel(now.value.people)}?`,
+        body: "Who reads this handbook changed with your save. They hear that it changed by bell and email, as each person has chosen.",
+        confirmLabel: "Tell them",
+      });
+      if (ok !== true) return;
+    }
+    const r = await api.tellReaders(id);
+    if (!r.ok) toast("error", r.error);
+    else if (r.value.people > 0) toast("ok", `Telling ${peopleLabel(r.value.people)}.`);
+  }
+
+  /** What is on the page is saved first, so the dialog counts the readers it will have. */
+  async function askPublish() {
     if (!saved || working) return;
     if (invalid()) return;
     if (itemCount(sections) === 0) {
       toast("error", "Add at least one document before publishing.");
       return;
     }
-    setBusy("publish");
     setRefusal(null);
-    const h = dirty ? await persist() : saved;
-    if (!h) {
-      setBusy("");
-      return;
-    }
-    const r = await api.setPublished(h.id, true);
+    if (!dirty) return setPublishing({ id: saved.id, title: saved.title });
+    setBusy("publish");
+    const h = await persist();
     setBusy("");
+    if (!h) return;
+    adopt(h);
+    draft.clear();
+    setPublishing({ id: h.id, title: h.title });
+    router.refresh();
+  }
+
+  async function publish(notify: boolean) {
+    if (!publishing || working) return;
+    setBusy("publish");
+    const r = await api.setPublished(publishing.id, true, notify);
+    setBusy("");
+    setPublishing(null);
     if (!r.ok) {
-      adopt(h);
-      if (r.foreign) setRefusal(r.error);
+      if (r.foreign) refuse(r.error);
       else toast("error", r.error);
       return;
     }
     adopt(r.value.handbook); // publishing moves updated_at: the next save's token
-    toast("ok", "Handbook published.");
+    const told = r.value.told;
+    if (notify && told === null) toast("error", "Handbook published, but its readers couldn't be told.");
+    else toast("ok", told ? `Handbook published. Telling ${peopleLabel(told)}.` : "Handbook published.");
     router.refresh();
   }
 
@@ -361,9 +451,59 @@ export function HandbookEditor({
     router.push("/handbooks");
   }
 
-  function toggleCandidate(c: HandbookCandidate, on: boolean) {
-    editSections((s) => (on ? addItem(s, itemFromCandidate(c)) : removeItem(s, c.id)));
+  async function duplicate() {
+    if (!saved || working) return;
+    if (dirty) {
+      toast("error", "Save your changes first: the copy is made from the saved handbook.");
+      return;
+    }
+    const id = await duplicateHandbook(saved);
+    if (id !== null) router.push(`/handbooks/${id}/edit`);
   }
+
+  // --- The library into the contents ---
+
+  const waiting = library.picked.filter((c) => !hasDoc(sections, c.id));
+
+  function place(items: DraftItem[], at?: Place) {
+    const next = placeItems(sections, items, at);
+    if (next === sections) return;
+    editSections(() => next);
+    const fresh = items.filter((i) => !hasDoc(sections, i.doc_id) && hasDoc(next, i.doc_id));
+    // A move is announced by the card, which knows where it went.
+    if (!fresh.length) return;
+    fresh.forEach((i) => library.tick({ id: i.doc_id } as HandbookCandidate, false));
+    const home = next.find((s) => s.items.some((i) => i.doc_id === fresh[0].doc_id));
+    setSaid(`Added ${fresh.length === 1 ? fresh[0].title : `${fresh.length} documents`} to ${home?.title ?? "the handbook"}.`);
+  }
+
+  function addTicked(key: string) {
+    if (!waiting.length) return;
+    place(
+      waiting.map(itemFromCandidate),
+      key ? { key, index: Infinity } : undefined
+    );
+    library.clear();
+  }
+
+  /** Add here: what is ticked goes in; with nothing ticked, the library is opened for that section. */
+  function addHere(key: string) {
+    if (waiting.length) return addTicked(key);
+    setTarget(key);
+    if (window.matchMedia?.(WIDE).matches) searchRef.current?.focus();
+    else setLibraryOpen(true);
+    setSaid(`Tick documents to add to ${sections.find((s) => s.key === key)?.title ?? "the handbook"}.`);
+  }
+
+  const panel = {
+    library,
+    sections,
+    spaces: spaceHandbook ? options.spaces : options.visible_spaces,
+    spaceHandbook,
+    disabled: working,
+    target: sections.some((s) => s.key === target) ? target : "",
+    onTarget: setTarget,
+  };
 
   const title = isNew ? "New handbook" : saved.title || "Untitled handbook";
 
@@ -403,16 +543,26 @@ export function HandbookEditor({
                   Unpublish
                 </Button>
               ) : (
-                <Button icon={<Send />} busy={busy === "publish"} disabled={working} onClick={publish} className="print:hidden">
+                <Button icon={<Send />} busy={busy === "publish"} disabled={working} onClick={() => void askPublish()} className="print:hidden">
                   Publish handbook
                 </Button>
               )}
+              <MoreMenu
+                name={saved.title}
+                variant="bordered"
+                size="md"
+                disabled={working}
+                items={[
+                  people && published && saved.confirm_whole && { key: "people", label: "Who has to confirm", icon: <Users />, onClick: () => setShowPeople(true) },
+                  { key: "duplicate", label: "Duplicate…", icon: <Copy />, onClick: () => void duplicate() },
+                ]}
+              />
             </>
           )
         }
       />
 
-      <DraftNotice draft={draft} focusRef={titleRef} className="mb-4" />
+      <DraftNotice draft={draft} focusRef={isNew || detailsOpen ? titleRef : foldRef} className="mb-4" />
 
       {isNew ? (
         <div className="space-y-6">
@@ -429,42 +579,68 @@ export function HandbookEditor({
         </div>
       ) : (
         <>
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-            <div className="flex min-w-0 flex-col gap-6">
-              <DetailsCard
-                details={details}
-                options={options}
-                errors={shownErrors}
-                refusal={refusal}
-                disabled={working}
-                onChange={editDetails}
-                titleRef={titleRef}
-                introRef={introRef}
-                groupsRef={groupsRef}
-                itemNoun={kindNoun(handbookKind(draftTypeCounts(sections)))}
-              />
-              <ContentsCard
-                sections={sections}
-                published={published}
-                disabled={working}
-                emptyHint="No documents yet. Tick them in Add documents to put them here."
-                onAddSection={(t) => editSections((s) => addSection(s, t))}
-                onRenameSection={(key, t) => editSections((s) => renameSection(s, key, t))}
-                onRemoveSection={(key) => editSections((s) => removeSection(s, key))}
-                onMove={(doc, dir) => editSections((s) => moveItem(s, doc, dir))}
-                onRemove={(doc) => editSections((s) => removeItem(s, doc))}
-                onFindMode={(doc, mode) => editSections((s) => setFindMode(s, doc, mode))}
-              />
-            </div>
-            <AddPoliciesPanel
-              handbookId={saved.id}
+          <DetailsCard
+            details={details}
+            options={options}
+            errors={shownErrors}
+            refusal={refusal}
+            disabled={working}
+            onChange={editDetails}
+            titleRef={titleRef}
+            introRef={introRef}
+            groupsRef={groupsRef}
+            itemNoun={kindNoun(handbookKind(draftTypeCounts(sections)))}
+            fold={{ open: detailsOpen, onToggle: () => setDetailsOpen((o) => !o), line: detailsLine(details, options), triggerRef: foldRef }}
+          />
+          <div className="mt-6 grid items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]">
+            <LibraryPanel
+              {...panel}
+              className="hidden lg:flex"
+              searchRef={searchRef}
+              onDrag={(c) => setIncoming(c && c.map(itemFromCandidate))}
+              onAdd={() => {
+                addTicked(target);
+                // The button it was pressed on has nothing left to add.
+                searchRef.current?.focus();
+              }}
+            />
+            <ContentsCard
               sections={sections}
-              spaces={spaceHandbook ? options.spaces : options.visible_spaces}
-              spaceHandbook={spaceHandbook}
+              published={published}
               disabled={working}
-              onToggle={toggleCandidate}
+              said={said}
+              onSay={setSaid}
+              incoming={incoming}
+              ticked={waiting.length}
+              emptyHint="No documents yet. Drag them in from your documents, or tick them and press Add."
+              onAddHere={addHere}
+              onOpenLibrary={() => setLibraryOpen(true)}
+              onPlace={place}
+              onPlaceSection={(key, index) => editSections((s) => placeSection(s, key, index))}
+              onAddSection={(t) => editSections((s) => addSection(s, t))}
+              onRenameSection={(key, t) => editSections((s) => renameSection(s, key, t))}
+              onRemoveSection={(key) => editSections((s) => removeSection(s, key))}
+              onMove={(doc, dir) => editSections((s) => moveItem(s, doc, dir))}
+              onRemove={(doc) => editSections((s) => removeItem(s, doc))}
+              onFindMode={(doc, mode) => editSections((s) => setFindMode(s, doc, mode))}
             />
           </div>
+          <LibraryDialog
+            {...panel}
+            open={libraryOpen}
+            onClose={() => setLibraryOpen(false)}
+            onAdd={() => {
+              addTicked(target);
+              setLibraryOpen(false);
+            }}
+          />
+          <PublishDialog
+            handbook={publishing}
+            busy={busy === "publish"}
+            onPublish={(notify) => void publish(notify)}
+            onClose={() => setPublishing(null)}
+          />
+          <HandbookPeopleDialog handbook={showPeople ? saved : null} onClose={() => setShowPeople(false)} />
 
           <SaveRow dirty={dirty} busy={busy === "save"} onSave={save} disabled={working && busy !== "save"} flush className="mt-6">
             {/* order-first basis-full: its own line, above Save, in the pinned row. */}
@@ -478,6 +654,12 @@ export function HandbookEditor({
                 </>
               )}
             </FormError>
+            {dirty && published && reach !== null && reach > 0 && (
+              <label className="inline-flex items-center gap-2 text-sm text-slate-600">
+                <input type="checkbox" className="h-4 w-4 shrink-0" checked={tell} disabled={working} onChange={(e) => setTell(e.target.checked)} />
+                Tell its readers ({peopleLabel(reach)})
+              </label>
+            )}
           </SaveRow>
 
           <div className="mt-10">

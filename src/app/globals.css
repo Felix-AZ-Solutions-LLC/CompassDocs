@@ -382,6 +382,15 @@ mark {
   color: #fef3c7;
 }
 
+/* The words a "Find in this handbook" result pointed at (components/handbooks/reader/HandbookFind). */
+::highlight(handbook-find) {
+  background-color: rgb(253 224 71 / 0.55);
+  color: inherit;
+}
+:root[data-theme="dark"] ::highlight(handbook-find) {
+  background-color: rgb(202 138 4 / 0.45);
+}
+
 /* Rendered markdown ("prose") styling — self-contained, no plugin needed. */
 .doc-prose {
   /* 1rem, not 16px: the body must follow the root scale with the UI. */

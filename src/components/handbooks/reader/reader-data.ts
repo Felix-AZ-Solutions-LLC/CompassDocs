@@ -15,6 +15,7 @@ import "server-only";
 import { cache } from "react";
 import { canManage, getHandbook, getHandbookPolicy, handbookSignatureRequired, mayConfirmPolicy } from "@/lib/handbooks";
 import type { Handbook, HandbookItem, HandbookPolicy } from "@/lib/handbooks";
+import { continueAt, handbookPlace } from "@/lib/handbook-place";
 import { requireUser } from "@/lib/auth";
 import type { SessionUser } from "@/lib/types";
 import type { AppSettings } from "@/lib/settings";
@@ -141,6 +142,24 @@ export async function loadReaderBase(user: SessionUser, handbook: Handbook, fmt:
     subtitle,
     mix,
     confirmWhole: ackLicensed && handbook.confirm_whole,
+  };
+}
+
+/**
+ * Where "Continue" takes this reader (1.29.9, lib/handbook-place): the place
+ * they stopped, whether or not anything here asks for a confirmation; null at
+ * the beginning. Their place in a document this handbook no longer shows them
+ * is dropped.
+ */
+export async function readerResume(user: SessionUser, base: ReaderBase): Promise<{ docId: number; heading: string; href: string; title: string } | null> {
+  const at = continueAt(base.items, base.states, await handbookPlace(user.id, base.handbook.id));
+  const item = at && base.items.find((i) => i.doc_id === at.doc_id);
+  if (!at || !item) return null;
+  return {
+    docId: item.doc_id,
+    heading: at.heading,
+    href: `${policyHref(base.handbook.id, item.doc_id)}${at.heading ? `#${encodeURIComponent(at.heading)}` : ""}`,
+    title: item.title,
   };
 }
 

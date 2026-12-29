@@ -14,14 +14,21 @@
 // link once they exist. Policies are links (one URL each, so a policy can
 // be bookmarked and shared); the one on screen carries aria-current="page"
 // and a heading being read aria-current="location".
+//
+// Since 1.29.9 the rail opens with "Find in this handbook" (HandbookFind),
+// whose results stand in the list's place, and it remembers the heading being
+// read as this person's place (useKeptPlace).
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronDown, TableOfContents } from "lucide-react";
+import { headingIds } from "@/lib/heading-slug";
 import { RAIL_GROUP_TEXT } from "@/components/RailLink";
 import { CARD_CLASS } from "@/components/Card";
 import type { DocType } from "@/lib/types";
 import { handbookKind, handbookPositionLabel, handbookTypeCounts, itemKind, kindNoun, kindNounTitle } from "@/lib/handbook-shared";
+import { HandbookFind, useFoundWords } from "./HandbookFind";
+import { useKeptPlace } from "./use-kept-place";
 
 export interface ContentsItem {
   docId: number;
@@ -47,17 +54,6 @@ interface Heading {
   level: number;
 }
 
-function slugify(text: string): string {
-  return (
-    text
-      .toLowerCase()
-      .trim()
-      .replace(/[^\p{L}\p{N}\s-]/gu, "")
-      .replace(/\s+/g, "-")
-      .slice(0, 80) || "section"
-  );
-}
-
 /** Clear of the page top; the offset headings scroll to. */
 const TOP_OFFSET_PX = 96;
 
@@ -73,7 +69,7 @@ function usePolicyHeadings(key: number | null): { items: Heading[]; active: stri
       setItems([]);
       return;
     }
-    const seen = new Map<string, number>();
+    const idFor = headingIds();
     const found: Heading[] = [];
     // Every level: the body's headings are shifted under the policy's h2
     // (MarkdownView headingOffset, an authored h1 is an h3 here), and the
@@ -81,12 +77,7 @@ function usePolicyHeadings(key: number | null): { items: Heading[]; active: stri
     article.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6").forEach((h) => {
       const text = (h.textContent || "").trim();
       if (!text) return;
-      if (!h.id) {
-        const base = slugify(text);
-        const n = seen.get(base) ?? 0;
-        seen.set(base, n + 1);
-        h.id = n === 0 ? base : `${base}-${n + 1}`;
-      }
+      if (!h.id) h.id = idFor(text);
       h.style.scrollMarginTop = "5rem";
       found.push({ id: h.id, text, level: Number(h.tagName[1]) });
     });
@@ -143,6 +134,8 @@ function usePolicyHeadings(key: number | null): { items: Heading[]; active: stri
 }
 
 export function HandbookContents({
+  handbookId,
+  keepPlace,
   sections,
   activeDocId,
   introHref,
@@ -151,6 +144,9 @@ export function HandbookContents({
   inShortId,
   progress,
 }: {
+  handbookId: number;
+  /** Remember where they are: a published handbook, not a draft its editor looks through. */
+  keepPlace: boolean;
   sections: ContentsSection[];
   /** The policy on screen; null on the introduction. */
   activeDocId: number | null;
@@ -170,6 +166,8 @@ export function HandbookContents({
   const flat = sections.flatMap((s) => s.items);
   const activeItem = flat.find((i) => i.docId === activeDocId) ?? null;
   const mix = handbookTypeCounts(flat);
+  useFoundWords(activeDocId);
+  useKeptPlace(keepPlace ? handbookId : null, activeDocId, active, flat[0]?.docId === activeDocId);
   const pct = progress && progress.total > 0 ? Math.round((progress.confirmed / progress.total) * 100) : 0;
 
   // A phone closes the panel after a jump, so the policy is what it shows.
@@ -177,135 +175,137 @@ export function HandbookContents({
 
   return (
     <nav aria-label="Handbook contents" className={`${CARD_CLASS} px-2 py-3 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto print:hidden`}>
-      <button
-        type="button"
-        className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm font-medium text-slate-700 lg:hidden"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <TableOfContents className="h-4 w-4 text-slate-400" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">
-          Contents
-          {activeItem ? ` · ${handbookPositionLabel(mix, activeItem.number, total)}` : ""}
-          {progress ? ` · ${progress.confirmed} of ${progress.total} confirmed` : ""}
-        </span>
-        <ChevronDown className={`h-4 w-4 text-slate-400 transition ${open ? "rotate-180" : ""}`} aria-hidden />
-      </button>
+      <HandbookFind handbookId={handbookId} noun={handbookKind(mix)}>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm font-medium text-slate-700 lg:hidden"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <TableOfContents className="h-4 w-4 text-slate-400" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">
+            Contents
+            {activeItem ? ` · ${handbookPositionLabel(mix, activeItem.number, total)}` : ""}
+            {progress ? ` · ${progress.confirmed} of ${progress.total} confirmed` : ""}
+          </span>
+          <ChevronDown className={`h-4 w-4 text-slate-400 transition ${open ? "rotate-180" : ""}`} aria-hidden />
+        </button>
 
-      <div id={listId} className={`${open ? "mt-2 block" : "hidden"} lg:mt-0 lg:block`}>
-        {progress && progress.total > 0 && (
-          <div className="px-2 pb-2">
-            <div className={RAIL_GROUP_TEXT}>Your progress</div>
-            <div className="mt-1.5 flex justify-between text-sm text-slate-700">
-              <span>
-                {progress.confirmed} of {progress.total} confirmed
-              </span>
-              <span>{pct}%</span>
-            </div>
-            <div
-              className="mt-1.5 h-1.5 rounded-full bg-slate-100"
-              role="progressbar"
-              aria-label={`${kindNounTitle(handbookKind(mix), 2)} confirmed`}
-              aria-valuemin={0}
-              aria-valuemax={progress.total}
-              aria-valuenow={progress.confirmed}
-              aria-valuetext={`${progress.confirmed} of ${progress.total} confirmed`}
-            >
-              <div className="h-1.5 rounded-full bg-compass-600" style={{ width: `${pct}%` }} />
-            </div>
-          </div>
-        )}
-
-        {hasIntroduction && (
-          <Link
-            href={introHref}
-            onClick={close}
-            aria-current={introActive ? "page" : undefined}
-            className={`mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition ${
-              introActive
-                ? "bg-compass-50 font-semibold text-compass-700"
-                : "text-slate-600 hover:bg-slate-100 hover:text-slate-800"
-            }`}
-          >
-            <span className="w-4 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1">Introduction</span>
-          </Link>
-        )}
-
-        {sections.map((s) => (
-          <div key={s.id}>
-            {/* A group label, not a heading: the policy's title is the
-                page's h2, and the rail should not compete in the outline. */}
-            {s.title && (
-              <div id={`${listId}-s${s.id}`} className={`${RAIL_GROUP_TEXT} px-2 pb-1 pt-3`}>
-                {s.number} · {s.title}
+        <div id={listId} className={`${open ? "mt-2 block" : "hidden"} lg:mt-0 lg:block`}>
+          {progress && progress.total > 0 && (
+            <div className="px-2 pb-2">
+              <div className={RAIL_GROUP_TEXT}>Your progress</div>
+              <div className="mt-1.5 flex justify-between text-sm text-slate-700">
+                <span>
+                  {progress.confirmed} of {progress.total} confirmed
+                </span>
+                <span>{pct}%</span>
               </div>
-            )}
-            <ol className={s.title ? "" : "pt-2"} aria-labelledby={s.title ? `${listId}-s${s.id}` : undefined}>
-              {s.items.map((it) => {
-                const on = it.docId === activeDocId;
-                return (
-                  <li key={it.docId}>
-                    <Link
-                      href={it.href}
-                      onClick={close}
-                      aria-current={on ? "page" : undefined}
-                      className={`flex items-start gap-2 rounded-lg px-2 py-1.5 text-sm transition ${
-                        on ? "bg-compass-50 font-semibold text-compass-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-800"
-                      }`}
-                    >
-                      <span className="w-4 shrink-0 font-normal tabular-nums text-slate-500">{it.number}</span>
-                      <span className="min-w-0 flex-1">{it.title}</span>
-                      {it.confirmed && (
-                        <>
-                          <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
-                          <span className="sr-only">(confirmed)</span>
-                        </>
-                      )}
-                    </Link>
-                    {on && (inShortId || headings.length > 0) && (
-                      <ol aria-label={`On this ${kindNoun(itemKind(it.type))}`} className="mb-1 mt-0.5">
-                        {inShortId && (
-                          <li>
-                            <a
-                              href={`#${inShortId}`}
-                              onClick={close}
-                              className="block py-0.5 pl-10 pr-2 text-xs text-slate-500 hover:text-compass-700"
-                            >
-                              In short
-                            </a>
-                          </li>
+              <div
+                className="mt-1.5 h-1.5 rounded-full bg-slate-100"
+                role="progressbar"
+                aria-label={`${kindNounTitle(handbookKind(mix), 2)} confirmed`}
+                aria-valuemin={0}
+                aria-valuemax={progress.total}
+                aria-valuenow={progress.confirmed}
+                aria-valuetext={`${progress.confirmed} of ${progress.total} confirmed`}
+              >
+                <div className="h-1.5 rounded-full bg-compass-600" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          )}
+
+          {hasIntroduction && (
+            <Link
+              href={introHref}
+              onClick={close}
+              aria-current={introActive ? "page" : undefined}
+              className={`mt-1 flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition ${
+                introActive
+                  ? "bg-compass-50 font-semibold text-compass-700"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+              }`}
+            >
+              <span className="w-4 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">Introduction</span>
+            </Link>
+          )}
+
+          {sections.map((s) => (
+            <div key={s.id}>
+              {/* A group label, not a heading: the policy's title is the
+                  page's h2, and the rail should not compete in the outline. */}
+              {s.title && (
+                <div id={`${listId}-s${s.id}`} className={`${RAIL_GROUP_TEXT} px-2 pb-1 pt-3`}>
+                  {s.number} · {s.title}
+                </div>
+              )}
+              <ol className={s.title ? "" : "pt-2"} aria-labelledby={s.title ? `${listId}-s${s.id}` : undefined}>
+                {s.items.map((it) => {
+                  const on = it.docId === activeDocId;
+                  return (
+                    <li key={it.docId}>
+                      <Link
+                        href={it.href}
+                        onClick={close}
+                        aria-current={on ? "page" : undefined}
+                        className={`flex items-start gap-2 rounded-lg px-2 py-1.5 text-sm transition ${
+                          on ? "bg-compass-50 font-semibold text-compass-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+                        }`}
+                      >
+                        <span className="w-4 shrink-0 font-normal tabular-nums text-slate-500">{it.number}</span>
+                        <span className="min-w-0 flex-1">{it.title}</span>
+                        {it.confirmed && (
+                          <>
+                            <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                            <span className="sr-only">(confirmed)</span>
+                          </>
                         )}
-                        {headings.map((h) => {
-                          const cur = h.id === active;
-                          const indent = h.level > Math.min(...headings.map((x) => x.level)) ? "pl-13" : "pl-10";
-                          return (
-                            <li key={h.id}>
+                      </Link>
+                      {on && (inShortId || headings.length > 0) && (
+                        <ol aria-label={`On this ${kindNoun(itemKind(it.type))}`} className="mb-1 mt-0.5">
+                          {inShortId && (
+                            <li>
                               <a
-                                href={`#${h.id}`}
+                                href={`#${inShortId}`}
                                 onClick={close}
-                                aria-current={cur ? "location" : undefined}
-                                className={`block py-0.5 pr-2 text-xs transition ${indent} ${
-                                  cur
-                                    ? "font-semibold text-compass-700 shadow-[inset_2px_0_0_rgb(var(--compass-600))]"
-                                    : "text-slate-500 hover:text-compass-700"
-                                }`}
+                                className="block py-0.5 pl-10 pr-2 text-xs text-slate-500 hover:text-compass-700"
                               >
-                                {h.text}
+                                In short
                               </a>
                             </li>
-                          );
-                        })}
-                      </ol>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
-        ))}
-      </div>
+                          )}
+                          {headings.map((h) => {
+                            const cur = h.id === active;
+                            const indent = h.level > Math.min(...headings.map((x) => x.level)) ? "pl-13" : "pl-10";
+                            return (
+                              <li key={h.id}>
+                                <a
+                                  href={`#${h.id}`}
+                                  onClick={close}
+                                  aria-current={cur ? "location" : undefined}
+                                  className={`block py-0.5 pr-2 text-xs transition ${indent} ${
+                                    cur
+                                      ? "font-semibold text-compass-700 shadow-[inset_2px_0_0_rgb(var(--compass-600))]"
+                                      : "text-slate-500 hover:text-compass-700"
+                                  }`}
+                                >
+                                  {h.text}
+                                </a>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          ))}
+        </div>
+      </HandbookFind>
     </nav>
   );
 }

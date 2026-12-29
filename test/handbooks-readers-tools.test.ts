@@ -163,11 +163,11 @@ before(async () => {
   await hb.setHandbookContents(user("boss"), handbook, {
     sections: [
       { id: h.sections[0].id, title: "Time", doc_ids: [doc.Leave, doc.Draft] },
-      { id: null, title: "Place", doc_ids: [doc.Remote] },
+      { title: "Place", doc_ids: [doc.Remote] },
     ],
   });
   // Unpublished after it was added: it keeps its place, and no reader sees it.
-  await db.updateDocument(doc.Draft, { status: "draft" }, "test");
+  await db.updateDocument(doc.Draft, { status: "draft" });
 });
 
 after(async () => {
@@ -438,7 +438,7 @@ describe("a copy", () => {
 
   test("an editor copies only documents they could add themselves", async () => {
     // edA's own handbook, into which the workspace's manager put a document of space B.
-    const h = await hb.createHandbook(user("edA"), input({ title: `${STAMP} A's`, space_id: spaceA, audience: "space", group_ids: [], confirm_whole: false }));
+    const h = await hb.createHandbook(user("edA"), input({ title: `${STAMP} A's`, space_id: spaceA, audience: "all", group_ids: [], confirm_whole: false }));
     await fixtureQuery("INSERT INTO handbook_items (handbook_id, section_id, document_id, position) VALUES ($1, $2, $3, 0), ($1, $2, $4, 1)", [h.id, h.sections[0].id, doc.Leave, doc.Remote]);
     const r = await hb.duplicateHandbook(user("edA"), h.id, { title: `${STAMP} A's copy` });
     assert.deepEqual(r.handbook.sections[0].items.map((i) => i.doc_id), [doc.Leave]);
