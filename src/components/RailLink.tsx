@@ -1,26 +1,24 @@
-// The one navigation-row recipe for the three rails (sidebar, settings rail,
+// The one navigation-row recipe for the three lists (the sidebar's panel, settings rail,
 // account rail): one radius, one icon tone, one label size, one current-page
 // marker. Before 1.5.1 each rail had its own copy and the differences showed
 // whenever two of them sat side by side on a settings page.
 //
-// Server-safe: no hooks. The sidebar keeps its own <Link> (tooltips, badges,
-// the collapsed rail) and composes the class helpers; the settings and account
-// rails render <RailLink> directly.
+// Server-safe: no hooks. The sidebar's panel (nav/SidebarPanel) keeps its own
+// <Link> and composes the class helpers; the settings and account rails render
+// <RailLink> directly. The sidebar's icon rail is a shape of its own
+// (SidebarClient, STYLEGUIDE §The sidebar).
 
 import Link from "next/link";
 import type { ComponentType, ReactNode } from "react";
 import { LinkPending } from "./PendingLink";
 
-/** The row box. `dense` is the settings/account rails' tighter row (py-1.5);
- *  the sidebar keeps py-2. `collapsed` centres the icon in the 4rem rail. */
-export function railRowClass(
-  active: boolean,
-  { dense = false, collapsed = false }: { dense?: boolean; collapsed?: boolean } = {}
-) {
+/** The row box. `dense` is the tighter row (py-1.5) of the sidebar's panel
+ *  and the settings and account rails. */
+export function railRowClass(active: boolean, { dense = false }: { dense?: boolean } = {}) {
   return [
     "flex items-center rounded-lg text-sm font-medium transition",
     dense ? "py-1.5" : "py-2",
-    collapsed ? "justify-center px-0" : "gap-2 px-3",
+    "gap-2 px-3",
     active ? "bg-compass-50 text-compass-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-800",
   ].join(" ");
 }

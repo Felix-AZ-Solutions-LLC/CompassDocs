@@ -24,11 +24,15 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight,
+  BookOpen,
   ChevronRight,
   Clock,
   ExternalLink,
   FileText,
   FolderKanban,
+  Search,
+  Settings,
+  Star,
   UserRound,
 } from "lucide-react";
 import type { PaletteItem, PaletteKind } from "@/lib/palette-types";
@@ -47,6 +51,11 @@ const KIND_ICON: Record<PaletteKind, LucideIcon> = {
   person: UserRound,
   space: FolderKanban,
   link: ExternalLink,
+  page: ChevronRight,
+  favorite: Star,
+  handbook: BookOpen,
+  setting: Settings,
+  fallback: Search,
 };
 
 // PaletteItem carries no icon (a LucideIcon reference can't ride along in the

@@ -152,11 +152,13 @@ test.describe("handbook editor", () => {
       const editor = await editorCtx.newPage();
       await login(editor, EDITOR);
       await editor.goto("/spaces/engineering");
-      const card = editor.getByRole("link").filter({ hasText: titleA });
+      // In the page: the sidebar lists the space's pages too.
+      const inPage = editor.locator("#main").getByRole("link");
+      const card = inPage.filter({ hasText: titleA });
       await expect(card).toHaveCount(1);
       await expect(card).toContainText("Handbook only");
       await expect(card).toContainText(`In ${name}`);
-      await expect(editor.getByRole("link").filter({ hasText: titleB }).first()).not.toContainText("Handbook only");
+      await expect(inPage.filter({ hasText: titleB }).first()).not.toContainText("Handbook only");
       const notice = editor.getByRole("note").filter({ hasText: "handbook only" });
       await expect(notice).toContainText("because you edit this space");
       await expect(notice.getByRole("link", { name })).toHaveAttribute("href", `/handbooks/${id}`);
@@ -200,9 +202,9 @@ test.describe("handbook editor", () => {
     made.handbooks.push(id);
     await page.goto(`/handbooks/${id}/edit`);
     await expect(page.getByRole("heading", { name: /^Contents/ })).toBeVisible();
-    // Hydrated: on a phone the shell has folded the sidebar to its rail.
+    // On a phone the shell is the sidebar's rail alone…
     await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
-    // …and its width transition has finished.
+    // …and nothing of its panel takes room.
     await expect.poll(() => page.locator("aside[data-app-sidebar]").evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(80);
     const spill = await page.evaluate(() => {
       const w = document.documentElement.clientWidth;

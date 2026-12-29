@@ -61,12 +61,14 @@
   --container-standalone: clamp(56rem, 52vw, 76rem);
 
   /* Shell widths, defined once so the sidebar and the settings/account rails
-   * grow together with the interface scale: w-sidebar, w-sidebar-rail (the
-   * collapsed icon rail — the right-placed tooltip offset in [data-tt-pos]
-   * assumes 4rem), w-rail. */
-  --container-sidebar: 16rem;
+   * grow together with the interface scale: w-sidebar-rail (the desk's icon
+   * rail, and the app's on a phone; the right-placed tooltip offset in
+   * [data-tt-pos] assumes 4 to 4.5rem), w-rail. */
   --container-sidebar-rail: 4rem;
   --container-rail: 13rem;
+  /* 1.29.2: the app sidebar's icon rail (md and up; w-sidebar-rail on a phone) and the panel beside it. */
+  --container-nav-rail: 4.5rem;
+  --container-nav-panel: 15rem;
 
   /* Three elevation tiers (STYLEGUIDE §Overlays): a resting card, a
    * floating panel (menu, popover, dropdown, toast), a modal. Four menu
@@ -970,21 +972,38 @@ table {
 [data-tt][data-tt-align="start"]:focus-visible::after {
   transform: translateX(var(--tt-shift, 0px)) translateY(0);
 }
-/* The collapsed sidebar rail: the tooltip is the only label, and the rail is
+/* An icon rail (the sidebar's, the desk's): the tooltip is the only label, and the rail is
  * a scroll container that clips an absolute bubble. position: fixed escapes
  * every overflow ancestor (the aside has no transform), and with auto offsets
  * the bubble takes its static position — centred on the icon as the sole
- * flex item — so one transform slides it to the right of the 4rem rail. */
+ * flex item — so one transform slides it to the right of the rail (4 to 4.5rem). */
 [data-tt][data-tt-pos="right"]::after {
   position: fixed;
   bottom: auto;
   top: auto;
   left: auto;
-  transform: translate(calc(50% + 2.25rem), -0.25rem) translateX(-0.125rem);
+  transform: translate(calc(50% + 2.5rem), -0.25rem) translateX(-0.125rem);
 }
 [data-tt][data-tt-pos="right"]:hover::after,
 [data-tt][data-tt-pos="right"]:focus-visible::after {
-  transform: translate(calc(50% + 2.25rem), -0.25rem);
+  transform: translate(calc(50% + 2.5rem), -0.25rem);
+}
+/* The app sidebar's rail (1.29.2, components/SidebarClient) is compass-800 in
+ * light and dark. The shared controls in it (Search, the bell, the theme, Sign
+ * out) take its white ink; the bell's panel is a surface of its own and keeps
+ * the page's colours. White focus ring for the same reason. */
+.nav-rail :is(button, a)[data-tt]:not([role="dialog"] *) {
+  color: rgb(255 255 255 / 0.85);
+}
+.nav-rail :is(button, a)[data-tt]:not([role="dialog"] *):hover {
+  background-color: rgb(255 255 255 / 0.12);
+  color: #fff;
+}
+.nav-rail :focus-visible:not([role="dialog"] *) {
+  outline-color: #fff;
+}
+.nav-rail-list {
+  scrollbar-width: none;
 }
 /* Long labels (the editor's format painter) wrap instead of becoming a
  * 450px one-line pill. */

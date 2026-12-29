@@ -1,6 +1,7 @@
 // Server wrapper: fetches the sidebar's data and hands it to the client
-// component, which owns the collapse/expand state (persisted per browser).
+// component, which owns what is open.
 
+import { cookies } from "next/headers";
 import {
   listSpaces,
   listActiveAnnouncementsFor,
@@ -11,29 +12,29 @@ import {
   countPendingAcksFor,
 } from "@/lib/db";
 import { spaceScopeFor } from "@/lib/access";
-import { featureEnabled } from "@/lib/ee";
 import { getAppSettings } from "@/lib/settings-store";
-import type { NavCapabilities } from "@/lib/nav-capabilities";
+import { allowedNavHrefs, type NavCapabilities } from "@/lib/nav-capabilities";
+import { NAV_COOKIE, readNavPrefs } from "@/lib/nav-sections";
 import type { SessionUser } from "@/lib/types";
 import { SidebarClient } from "./SidebarClient";
 import { helpBadgeCount } from "./helpdesk/help/badge";
 
-// `caps` comes from the layout, which already resolved it for the command
-// palette. Recomputing here is how the sidebar and the palette used to be
-// able to disagree about the same user.
+// `caps` and `handbooks` come from the layout, which already resolved them
+// for the command palette. Recomputing here is how the sidebar and the
+// palette used to be able to disagree about the same user.
 export async function Sidebar({
   user,
   caps,
   reviewCount,
-  trashCount,
+  handbooks,
 }: {
   user: SessionUser;
   caps: NavCapabilities;
   reviewCount: number;
-  trashCount: number;
+  handbooks: { id: number; title: string; draft: boolean }[];
 }) {
   const scope = await spaceScopeFor(user);
-  const [spaces, settings, announcements, freshNewsletters, unreadNotifications, statusProblems] =
+  const [spaces, settings, announcements, freshNewsletters, unreadNotifications, statusProblems, helpCount, trainingCount, pendingAckCount, jar] =
     await Promise.all([
       listSpaces(scope),
       getAppSettings(),
@@ -41,37 +42,35 @@ export async function Sidebar({
       listDashboardNewslettersFor(user.id),
       unreadNotificationCount(user.id),
       listStatusProblems().catch(() => []),
+      // Counted only when the item shows: approvals waiting for this person
+      // plus their requests waiting on them; open assignments; the policies
+      // to confirm (B4).
+      caps.showHelp ? helpBadgeCount(user) : 0,
+      caps.showTraining ? countMyOpenTraining(user.id) : 0,
+      caps.showCompliance ? countPendingAcksFor(user.id, scope) : 0,
+      cookies(),
     ]);
 
   return (
     <SidebarClient
       user={user}
       spaces={spaces.map((s) => ({ id: s.id, slug: s.slug, name: s.name, icon: s.icon }))}
+      handbooks={handbooks}
       companyName={settings.company_name}
       logoUrl={settings.logo_url || undefined}
-      reviewCount={reviewCount}
-      trashCount={trashCount}
-      announcementCount={announcements.length + freshNewsletters.length}
+      prefs={readNavPrefs(jar.get(NAV_COOKIE)?.value)}
+      allowed={allowedNavHrefs(caps)}
+      badges={{
+        "/": { count: announcements.length + freshNewsletters.length, label: "new announcements" },
+        "/status": { count: statusProblems.length, label: "service problems" },
+        "/help": { count: helpCount, label: "waiting on you" },
+        "/training": { count: trainingCount, label: "open assignments" },
+        "/compliance": { count: pendingAckCount, label: "policies to confirm" },
+        "/review": { count: reviewCount, label: "pending reviews" },
+      }}
       unreadNotifications={unreadNotifications}
-      statusProblemCount={statusProblems.length}
-      showNewsletter={caps.showNewsletter}
-      showAnnouncements={caps.showAnnouncements}
-      showCompliance={caps.showCompliance}
-      showTraining={caps.showTraining}
-      showHandbooks={caps.showHandbooks}
-      showHelp={caps.showHelp}
-      showDesk={caps.showDesk}
-      // Get help (1.19.0): approvals waiting for this person plus their
-      // requests waiting on them, counted only when the item shows.
-      helpCount={caps.showHelp ? await helpBadgeCount(user) : 0}
-      trainingCount={caps.showTraining ? await countMyOpenTraining(user.id) : 0}
-      // The policies to confirm (B4): counted only when the item shows, the
-      // way the training badge follows its capability.
-      pendingAckCount={caps.showCompliance ? await countPendingAcksFor(user.id, scope) : 0}
       isEditor={caps.isEditor}
-      isApprover={caps.isApprover}
       isAdmin={caps.isAdmin}
-      nestedPages={settings.nested_pages_enabled}
     />
   );
 }

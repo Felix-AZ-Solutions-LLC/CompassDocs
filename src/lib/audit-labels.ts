@@ -587,6 +587,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
   // Status page
   "status.service_added": "Added status service",
+  "status.service_updated": "Changed status service",
   "status.service_removed": "Removed status service",
   "status.incident_declared": "Declared incident",
   "status.incident_resolved": "Resolved incident",

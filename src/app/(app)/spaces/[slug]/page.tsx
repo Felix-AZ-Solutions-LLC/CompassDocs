@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { buttonClass } from "@/components/Button";
+import { buttonClass, iconButtonClass } from "@/components/Button";
+import { SpacePageCommands } from "@/components/nav/DocPageCommands";
+import { FavoriteButton } from "@/components/nav/Favorites";
 import { notFound } from "next/navigation";
 import { FileText, Plus } from "lucide-react";
 import {
@@ -95,6 +97,8 @@ export default async function SpacePage({ params }: { params: Promise<{ slug: st
         {/* No shrink-0: on a phone this group wraps below the title instead of
             sliding the "New in …" button off the right edge. */}
         <div className="flex flex-wrap items-center gap-2">
+          <SpacePageCommands id={space.id} slug={space.slug} name={space.name} canCreate={isEditor && canAuthor} />
+          <FavoriteButton kind="space" id={space.id} className={iconButtonClass("bordered", "md")} />
           <SubscribeButton
             spaceId={space.id}
             initialState={sub.state}

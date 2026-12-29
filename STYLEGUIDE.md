@@ -354,9 +354,11 @@ footer flush className>`.
   columns): the type badge, the space and the person move to a line under
   the title. An initials avatar in a cell is a 22px `bg-compass-100
   text-compass-700` circle; times are `RelativeTime`.
-- **Layout**: the greeting and Ask, the status strip, the pinned blocks
-  (announcements, newsletters, Needs your attention, Pick up where you
-  left off), then the tiles in two columns inside an `@container`: from
+- **Layout** (1.29.2: what needs you comes before the news): the greeting
+  and the Ask box (a real text box, Enter opens `/search`), a **critical**
+  announcement if there is one, Needs your attention, the status strip, the
+  other announcements and newsletters, Pick up where you left off (three
+  drafts, then "All N drafts"), then the tiles in two columns inside an `@container`: from
   `@4xl` (a 56rem content column, where the old grid split; Wide and Full
   at a desktop, never Normal) a `minmax(0,1fr)` left column and a 19rem
   right one, as a flex row (`@4xl:flex-row`, right column
@@ -520,12 +522,12 @@ focus):
 
 - `data-tt="Label"` on the element itself; `data-tt-pos="bottom"` when the
   element sits near the top of the viewport or under a sticky bar (the
-  sidebar header, the editor toolbar); `data-tt-pos="right"` in the collapsed
-  sidebar rail, where the bubble is the only label and must escape the
-  rail's scroll container (it is `position: fixed` there);
-  `data-tt-align="start"` on an element flush with the left edge of the
-  viewport (the sidebar brand) so a long label grows rightwards instead of
-  running off-screen; `data-tt-wrap`
+  sidebar panel's header, the editor toolbar); `data-tt-pos="right"` on the
+  icon-only controls of the sidebar's rail and the desk's, where the bubble
+  is the only label and must escape the rail (it is `position: fixed`
+  there); `data-tt-align="start"` on an element flush with the left edge of
+  the viewport so a long label grows rightwards instead of running
+  off-screen; `data-tt-wrap`
   on a label longer than a few words so it wraps instead of becoming a
   450px pill. One tooltip per control: never add a hand-rolled hover span
   beside `data-tt`. A control with `aria-expanded="true"` shows no tooltip
@@ -1895,25 +1897,26 @@ otherwise it asks for the email or username first and `POST
 
 ## Rails and navigation rows
 
-The sidebar, the settings rail and the account rail share one row recipe,
+The sidebar's panel, the settings rail and the account rail share one row recipe,
 `components/RailLink`: `rounded-lg px-3 text-sm font-medium`, current page
 `bg-compass-50 text-compass-700` with `aria-current="page"`, otherwise
 `text-slate-600 hover:bg-slate-100 hover:text-slate-800`; the icon is
 `h-4 w-4`, `text-compass-600` when current and `text-slate-400` otherwise; the
-label truncates (`min-w-0 flex-1 truncate`). Two sizes: `py-2` in the sidebar
-and `py-1.5` (`dense`) in the settings and account rails. Group labels
+label truncates (`min-w-0 flex-1 truncate`); rows are `dense` (`py-1.5`). Group labels
 (`RailGroupLabel`, or `RAIL_GROUP_TEXT` on a heading) are
 `text-2xs font-semibold uppercase tracking-wider text-slate-500`.
 
 - Settings and account rails render `<RailLink href icon label active>`; the
-  sidebar composes `railRowClass(active, { collapsed })` and
-  `railIconClass(active)` because its rows also carry tooltips, badges and
-  the collapsed layout. Never write a fourth recipe.
-- Shell widths are tokens in `globals.css` (`--container-sidebar` 16rem,
-  `--container-sidebar-rail` 4rem, `--container-rail` 13rem → `w-sidebar`,
-  `w-sidebar-rail`, `w-rail`, or `var(--container-rail)` in a grid template),
-  so the sidebar and the rails grow together with the interface scale. The
-  collapsed rail's right-placed tooltip offset assumes the 4rem token.
+  sidebar's panel composes `railRowClass(active, { dense: true })` and
+  `railIconClass(active)` because its rows also carry badges. Never write a
+  fourth recipe.
+- Shell widths are tokens in `globals.css` (`--container-nav-rail` 4.5rem,
+  `--container-nav-panel` 15rem, `--container-sidebar-rail` 4rem for the
+  sidebar's rail on a phone and the desk's rail, `--container-rail` 13rem →
+  `w-nav-rail`, `w-nav-panel`, `w-sidebar-rail`, `w-rail`, or
+  `var(--container-rail)` in a grid template), so the sidebar and the rails
+  grow together with the interface scale. The right-placed tooltip's offset
+  assumes a rail of 4 to 4.5rem.
 - **A rail row's badge** (1.19.2) goes in `RailLink`'s `badge` slot, never
   in the label: it sits at the row's end and the label wraps beside it
   (no truncation while a badge shows). The desk settings rail's **New**
@@ -1944,11 +1947,64 @@ and `py-1.5` (`dense`) in the settings and account rails. Group labels
   waiting for you"). The **Calendar** icon's (1.20.24) counts today's timed
   events that haven't ended ("Calendar, 3 events left today"); see
   §Helpdesk: the event calendar.
-- A destination behind the sidebar's More fold that carries a badge is
-  rendered with the fold open and the toggle hidden, exactly as the current
-  page is: the accent pill means work waiting for you, and it is never
-  behind a fold (1.12.0; the Compliance entry's "policies to confirm" badge
-  is the first).
+- Work waiting is never behind a fold: the sidebar's folded **Manage** group
+  holds no page that carries a badge, and a badge on a page behind **More**
+  is counted on the More icon while the panel is closed (§The sidebar).
+
+### The sidebar
+
+One slim **rail** of icons for the sections and, beside it, one **panel** with
+what belongs to the section you're in (1.29.2, `components/SidebarClient`,
+`components/nav/SidebarPanel`; the map is `lib/nav-sections`, held to
+`NAV_ITEMS` by `test/nav-sections.test.ts`). The desk has its own shell.
+
+- **The rail** (`nav` "Main") is `bg-compass-800` in light and dark. An entry
+  is a 1.25rem lucide icon over its **visible** name (`text-2xs`, `text-3xs`
+  on a phone), never an icon alone: Dashboard, Ask (its accessible name is
+  "Ask {Company}"), Spaces, Handbooks, Get help, Desk, More, Settings. The
+  current one is a `bg-surface text-compass-700` tile with `aria-current`.
+  Spaces and More have no page of their own, so they are buttons with
+  `aria-expanded`. Under them the bell and, only while the panel is closed,
+  New document, the avatar, the theme and Sign out: icon-only, so `data-tt`
+  with `data-tt-pos="right"` and an `aria-label`. Their white ink and focus
+  ring come from `.nav-rail` in `globals.css`; don't color them by hand.
+- **A badge on the rail** is a `bg-amber-400 text-black` circle at the icon's
+  corner, "99+" past 99, with its noun for screen readers.
+- **The panel** starts with the company's name in full (two lines at most),
+  the search box, then **Favorites**, then the section's own list: the pages
+  without an icon, grouped by what people do (Everyday, Your work, and
+  **Manage**, folded); the spaces, each opening its page tree; the handbooks;
+  or Get help's pages. Every list is a named `nav` with a `RAIL_GROUP_TEXT`
+  heading. Settings and Account have a list of their own on the page, so
+  they open without a panel.
+- **A new page** goes in `NAV_ITEMS` and in exactly one place of
+  `lib/nav-sections`: a group, or the rail when people open it every day. The
+  rail stays at eight.
+- **What is remembered** (the panel open or closed, Manage unfolded) is one
+  cookie the server reads (`compass-nav`), so the first paint is right; never
+  read it in an effect. Only Collapse and Expand change it. A panel opened
+  from Spaces or More is there until the next page.
+- **On a phone** (under `md`) the rail stays, and the panel is a drawer beside
+  it over the scrim (`role="dialog"`, "Main navigation", `useModalOverlay`):
+  it closes on Escape, on the scrim and on arriving somewhere. Which of the
+  two is drawn is CSS (`hidden md:flex`), never a script.
+- **The page tree** reads one level when it is opened, at most 100 rows, with
+  "See all in {space}" under a longer one (`GET /api/spaces/[id]/tree`).
+  Never load a whole space for the sidebar. A document's pages render
+  `<NavPlace>`, which opens its parents and marks its row; call
+  `pagesChanged()` after moving, trashing or reordering pages.
+
+### Favorites
+
+A person's starred spaces and documents (1.29.2, `components/nav/Favorites`,
+`lib/favorites`): first in the sidebar's panel and in Ctrl K. The star is
+`FavoriteButton`, an icon button beside a page's other actions
+(`aria-pressed`, named "Favorite", `data-tt` "Add to favorites" / "Remove
+from favorites", filled amber when on). Removing one is `toastUndo`, which puts
+it back in its place. With none, the panel says how to get one ("Star a page
+or a space to keep it here."). The list is asked for again whenever it is
+shown: a title someone can no longer open never appears. **Pin** is the other
+word, for a link on the dashboard (`/links`, Quick links); don't mix them.
 
 ## Color and theming
 
@@ -3306,6 +3362,18 @@ per-route variants:
   shortcut must go through the palette's hotkey layer so the switch
   covers it.
 
+- **Ctrl K knows the page you're on** (1.29.2). A page registers what can be
+  done there with `usePageCommands(key, commands)`
+  (`components/nav/DocPageCommands` for a document and a space); they are the
+  first group, "On this page", with their own icons, and Copy link and Print
+  come after them on every page. Register only what the server said the
+  person may do, and let the action ask the server again. A question it needs
+  is `promptDialog` (its `options` make a list to choose from).
+- **Ctrl K never ends in nothing** (1.29.2): "All" always closes with "Keep
+  looking" (Search everything for “…”, Ask {Company}: “…”), and a mode shows
+  the two when it found nothing. Never add a source whose empty state is a
+  dead end. Settings pages and handbooks are found only by people who may
+  open them.
 - Bindings live in `lib/nav-items` (`g` chords) and `lib/palette-commands`;
   guards live in `lib/hotkeys`. Never add a bare `keydown` listener without
   `blockBareKey`/`blockModKey`.
@@ -3432,6 +3500,20 @@ Rules:
 - A panel carrying long-form prose is a smell. Callouts are one to three
   sentences by convention; if one grows into an essay, the fix is to promote it
   out of the callout, not to re-narrow the panel.
+
+## Links and Status
+
+- **Links** (`components/LinksBoard`): a `ListFilter` over title, description
+  and address, and on every card a pin (`Pin`, `iconButtonClass`,
+  `aria-pressed`, named "Pin {title}", filled when on) at the top right,
+  beside the card's link and never inside it. Pins are the dashboard's Quick
+  links; unpinning is `toastUndo` and goes back to its place.
+- **Status** (`components/StatusBoard`): the board reads itself again every
+  minute while it is on screen, and when the window comes back, and says when
+  ("updated …"). What someone is typing is never touched. **Mark resolved**
+  asks for an optional closing note, the last thing people read about it.
+  **Edit** (`Pencil`, before the trash can on a service's row) changes a
+  service in place, so its incidents stay.
 
 ## Handbooks
 
@@ -3781,8 +3863,8 @@ printed page names who produced it and from which build.
 ## Accessibility
 
 - **Landmarks are named.** Every `<nav>` and `<aside>` carries a unique
-  `aria-label` ("Main", "Spaces", "Sidebar", "Settings sections",
-  "Breadcrumb"); breadcrumb separators are `aria-hidden`; a lone back link is
+  `aria-label` ("Main", "Favorites", "Spaces", "Sidebar", "Settings
+  sections", "Breadcrumb"); breadcrumb separators are `aria-hidden`; a lone back link is
   a `<div>`, not a navigation landmark. `<main id="main">` is focusable
   (`tabIndex={-1}`) so the skip link really lands.
 - **Badges have a noun.** A count badge carries a visually hidden noun
@@ -3894,13 +3976,12 @@ Components live in `components/helpdesk/help`; the agents' side is
   the error is inline under the box and focus goes to it. The others wait
   as one-line cards with **Open**. A decision removes the card and moves
   focus to the next.
-- **Sidebar.** **Get help** (`LifeBuoy`) follows Handbooks for anyone
+- **Sidebar.** On the rail (§The sidebar), **Get help** (`LifeBuoy`) follows Handbooks for anyone
   with `helpdesk.request` when licensed; its badge counts approvals
   waiting for the person plus their requests waiting on them ("waiting on
   you"). **Desk** (`Headset`) follows it for agents, helpdesk admins and
-  report readers: a plain anchor with `target="_blank"`, a 14px
-  `ExternalLink` after the label and "(opens in a new tab)" for screen
-  readers, because the desk is a workspace that stays open in its own
+  report readers: a plain anchor with `target="_blank"` and "(opens in a new
+  tab)" for screen readers, because the desk is a workspace that stays open in its own
   tab. The palette marks it "opens in a new tab" and opens it there.
 - **Dashboard.** Needs your attention gains "N requests need your
   approval" (`Stamp`, to `/help/approvals`) and "N of your requests are

@@ -26,7 +26,7 @@ import path from "node:path";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
-import { pool, getSetting, createApiToken, createSession, createSpace, createDocument, getDocument } from "../src/lib/db";
+import { pool, guardAddColumns, guardCreateIndexes, getSetting, createApiToken, createSession, createSpace, createDocument, getDocument } from "../src/lib/db";
 import { newToken } from "../src/lib/password";
 import { fixtureQuery } from "./support/retry";
 
@@ -827,14 +827,17 @@ describe("the connector and the upgrade", () => {
     const c = await pool().connect();
     try {
       await c.query("BEGIN");
+      // The table as it was, but for its foreign keys: making and dropping those
+      // locks users and documents, and other test files are using them.
       await c.query(
         `CREATE TABLE image_upload_tickets (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, token text NOT NULL UNIQUE,
-           document_id integer NOT NULL REFERENCES documents(id) ON DELETE CASCADE, created_by integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           document_id integer NOT NULL, created_by integer NOT NULL,
            insert_mode text NOT NULL DEFAULT 'none', alt text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now(),
            expires_at timestamptz NOT NULL, used_at timestamptz, attachment_id integer)`
       );
       await c.query("INSERT INTO image_upload_tickets (token, document_id, created_by, insert_mode, expires_at) VALUES ($1, $2, $3, 'top', now() + interval '30 minutes')", [token, id, P.author.id]);
-      await c.query(schema.FILE_REQUESTS_SCHEMA);
+      // As the boot runs it (lib/db initialize): an unguarded ALTER locks attachments even when there is nothing to add.
+      await c.query(guardCreateIndexes(guardAddColumns(schema.FILE_REQUESTS_SCHEMA)));
       assert.equal((await c.query("SELECT to_regclass('image_upload_tickets') AS t")).rows[0].t, null);
       await c.query("COMMIT");
     } catch (e) {

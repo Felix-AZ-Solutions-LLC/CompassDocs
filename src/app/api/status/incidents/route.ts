@@ -15,6 +15,7 @@ import type { SessionUser } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 const SEVERITIES = ["outage", "degraded", "maintenance"];
+const NOTE_MAX = 2000;
 
 // Manual incident comms (approvers and admins): declare an outage, post
 // updates as it unfolds, resolve it when it's over. Declare + resolve alert
@@ -89,7 +90,10 @@ export async function POST(req: Request) {
   }
 
   if (action === "resolve") {
-    const resolved = await resolveStatusIncident(incidentId, author);
+    // The closing note (1.29.2, optional): the incident's last update, and the notice's text.
+    const note = typeof body?.note === "string" ? body.note.trim() : "";
+    if (note.length > NOTE_MAX) return NextResponse.json({ error: `Keep the note under ${NOTE_MAX} characters.` }, { status: 400 });
+    const resolved = await resolveStatusIncident(incidentId, author, note);
     if (!resolved) {
       return NextResponse.json({ error: "Unknown or already-resolved incident." }, { status: 404 });
     }
@@ -116,6 +120,7 @@ export async function POST(req: Request) {
       title: resolved.title,
       severity: "outage",
       resolved: true,
+      note,
       origin: await mailOrigin(),
       serviceId: service?.id,
     }).catch(() => {});

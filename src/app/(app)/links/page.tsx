@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { buttonClass } from "@/components/Button";
-import { ExternalLink, Plus, SquareArrowOutUpRight, Link2 } from "lucide-react";
+import { Plus, SquareArrowOutUpRight, Link2 } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { listLinkCategories, listLinksVisibleTo } from "@/lib/db";
 import type { QuickLink } from "@/lib/db";
@@ -9,9 +9,9 @@ import { EmptyState } from "@/components/form";
 import { SettingsLink } from "@/components/SettingsLink";
 import { PageContainer } from "@/components/PageWidth";
 import { PageHeader } from "@/components/PageHeader";
-import { TrackedLink } from "@/components/TrackedLink";
+import { LinksBoard } from "@/components/LinksBoard";
+import { getPinnedQuickLinks } from "@/lib/quick-links";
 import { helpTrigger } from "@/components/helpdesk/help/trigger-server";
-import { BrokenLinkButton } from "@/components/helpdesk/help/triggers";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Links" };
@@ -19,14 +19,16 @@ export const metadata = { title: "Links" };
 // The Quick links launchpad: admin-curated external shortcuts, grouped by
 // category and filtered to what the signed-in user's groups may see. Each
 // card keeps the link's real href; TrackedLink records the click (1.17.0).
+// The filter and the pins are LinksBoard's (1.29.2).
 export default async function LinksPage() {
   const user = await requireUser();
-  const [categories, links, settings, broken] = await Promise.all([
+  const [categories, links, settings, broken, pinned] = await Promise.all([
     listLinkCategories(),
     listLinksVisibleTo(user.role === "admin" ? "all" : user.id),
     getAppSettings(),
     // "This link is broken" (Helpdesk 1.19.0), when the person may raise a request.
     helpTrigger(user, "link"),
+    getPinnedQuickLinks(user),
   ]);
 
   const byCategory = new Map<number | null, QuickLink[]>();
@@ -77,68 +79,23 @@ export default async function LinksPage() {
         />
       )}
 
-      {sections.map((section) => (
-        <section key={section.name} className="mb-8">
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            {section.name}
-          </h2>
-          <div className="card-grid gap-3 [--card-min:16rem]">
-            {section.links.map((l) => (
-              // The report control sits beside the card's link, never inside it.
-              <div key={l.id} className="group/card relative">
-              <TrackedLink
-                linkId={l.id}
-                href={l.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group flex h-full items-start gap-3 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs transition hover:border-compass-300 hover:shadow-sm"
-              >
-                <LinkIcon link={l} brandLogo={settings.logo_url} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5 font-semibold text-slate-800 group-hover:text-compass-700">
-                    <span className="truncate">{l.title}</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-compass-400" />
-                  </span>
-                  {l.description && (
-                    <span className="mt-0.5 block text-sm text-slate-500 line-clamp-2">
-                      {l.description}
-                    </span>
-                  )}
-                </span>
-              </TrackedLink>
-              {broken && (
-                <BrokenLinkButton
-                  linkId={l.id}
-                  title={l.title}
-                  url={l.url}
-                  type={broken.type}
-                  className="absolute bottom-2 right-2 opacity-0 transition-opacity focus-visible:opacity-100 group-hover/card:opacity-100 [@media(hover:none)]:opacity-100"
-                />
-              )}
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
+      {sections.length > 0 && (
+        <LinksBoard
+          sections={sections.map((s) => ({
+            name: s.name,
+            links: s.links.map((l) => ({ id: l.id, title: l.title, url: l.url, description: l.description, image: imageOf(l, settings.logo_url) })),
+          }))}
+          pins={pinned.flatMap((p) => (p.pinId === null ? [] : [{ pinId: p.pinId, linkId: p.linkId ?? null }]))}
+          broken={broken}
+        />
+      )}
     </PageContainer>
   );
 }
 
 // Icon precedence: cached favicon / custom upload → workspace logo (brand) →
-// a letter tile in the accent colour.
-function LinkIcon({ link, brandLogo }: { link: QuickLink; brandLogo?: string }) {
-  const cls = "h-10 w-10 shrink-0 rounded-lg object-contain bg-white ring-1 ring-slate-100";
-  if (link.icon_file && link.icon_mime) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={`/api/links/icon/${link.id}`} alt="" className={cls} />;
-  }
-  if (link.icon_type === "brand" && brandLogo) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={brandLogo} alt="" className={cls} />;
-  }
-  return (
-    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-compass-100 text-lg font-bold text-compass-700">
-      {(link.title.trim()[0] || "?").toUpperCase()}
-    </span>
-  );
+// none (LinksBoard draws a letter tile in the accent colour).
+function imageOf(link: QuickLink, brandLogo?: string): string | undefined {
+  if (link.icon_file && link.icon_mime) return `/api/links/icon/${link.id}`;
+  return link.icon_type === "brand" && brandLogo ? brandLogo : undefined;
 }

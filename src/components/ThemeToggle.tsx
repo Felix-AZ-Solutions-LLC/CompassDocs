@@ -20,8 +20,12 @@ export function applyThemePref(pref: Pref) {
   document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
 }
 
+/** Chosen in this tab: newer than the account value the page was drawn with. */
+let chosen: Pref | null = null;
+
 /** Persist a preference locally (the no-flash boot script reads this key). */
 export function storeThemePref(pref: Pref) {
+  chosen = pref;
   try {
     localStorage.setItem(KEY, pref);
   } catch {}
@@ -51,7 +55,7 @@ export function ThemeToggle({
   useEffect(() => {
     const stored = (localStorage.getItem(KEY) as Pref | null) ?? "system";
     const local = ORDER.includes(stored) ? stored : "system";
-    const effective = accountPref && ORDER.includes(accountPref) ? accountPref : local;
+    const effective = chosen ?? (accountPref && ORDER.includes(accountPref) ? accountPref : local);
     setPref(effective);
     if (effective !== local) {
       try {
@@ -75,9 +79,7 @@ export function ThemeToggle({
   function cycle() {
     const next = ORDER[(ORDER.indexOf(pref) + 1) % ORDER.length];
     setPref(next);
-    try {
-      localStorage.setItem(KEY, next);
-    } catch {}
+    storeThemePref(next);
     apply(next);
     if (accountPref !== undefined) {
       void fetch("/api/account/preferences", {

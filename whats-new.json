@@ -2,6 +2,39 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.2",
+      "date": "2026-12-29",
+      "title": "Find your way faster",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "A new sidebar",
+          "text": "Every part of CompassDocs has an icon with its name. Pick one, and the panel beside it shows what's inside: press Spaces to see your pages. The button at the top of the panel puts it away."
+        },
+        {
+          "for": "everyone",
+          "title": "Star what you use often",
+          "text": "Press the star on a document or a space and it stays at the top of your sidebar. Only you see your favorites."
+        },
+        {
+          "for": "everyone",
+          "title": "Ctrl K does more",
+          "text": "On a document, press Ctrl K (Cmd K on a Mac) to edit it, move it, copy its link or print it. It finds handbooks too."
+        },
+        {
+          "for": "everyone",
+          "title": "The dashboard starts with you",
+          "text": "What needs your attention comes first. All your drafts and everything due for review now have pages of their own, under More."
+        },
+        {
+          "for": "admins",
+          "title": "Settings, services and incidents",
+          "text": "Find any settings page with Ctrl K. On the Status page, edit a service in place and close an incident with a note people can read.",
+          "link": { "label": "Open Status", "href": "/status" }
+        }
+      ]
+    },
+    {
       "version": "1.29.1",
       "date": "2026-12-29",
       "title": "Claude adds the file itself",

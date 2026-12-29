@@ -1,7 +1,20 @@
 // Shared shapes for the command palette. Isomorphic: no server-only imports,
 // no React — safe from both server components and client bundles.
 
-export type PaletteKind = "doc" | "person" | "space" | "nav" | "command" | "recent" | "link";
+export type PaletteKind =
+  | "page"
+  | "favorite"
+  | "doc"
+  | "handbook"
+  | "person"
+  | "space"
+  | "nav"
+  | "command"
+  | "recent"
+  | "link"
+  | "setting"
+  /** Search everything and Ask: what is offered whatever was typed, always last. */
+  | "fallback";
 
 /** Which slice of the world the palette is searching right now. */
 export type PaletteMode = "all" | "commands" | "people" | "spaces" | "help";
@@ -34,29 +47,54 @@ export interface PaletteItem {
 }
 
 export const GROUP_ORDER: PaletteKind[] = [
+  "page",
+  "favorite",
   "recent",
   "command",
   "nav",
   "doc",
+  "handbook",
   "person",
   "space",
   "link",
+  "setting",
+  "fallback",
 ];
 
+/** Below this, a match is only letters in the right order: a word of a name scores 650 (lib/palette-score), one of its keywords 0.55 of that. */
+export const LOOSE_BELOW = 350;
+
+/**
+ * The groups of a typed query, in GROUP_ORDER, with those that hold only
+ * loose matches after the rest: "sing" offers Single sign-on in Settings
+ * before "Keyboard shortcuts". Results that come from the server carry no
+ * score and always count as real matches.
+ */
+export function looseLast<G extends { items: Pick<PaletteItem, "score">[] }>(groups: G[], query: string): G[] {
+  if (!query.trim()) return groups;
+  const loose = (g: G) => g.items.every((i) => i.score !== undefined && i.score < LOOSE_BELOW);
+  return [...groups.filter((g) => !loose(g)), ...groups.filter(loose)];
+}
+
 export const GROUP_LABEL: Record<PaletteKind, string> = {
+  page: "On this page",
+  favorite: "Favorites",
   recent: "Recent",
   command: "Actions",
   nav: "Go to",
   doc: "Documents",
+  handbook: "Handbooks",
   person: "People",
   space: "Spaces",
   link: "Links",
+  setting: "Settings",
+  fallback: "Keep looking",
 };
 
 /** Which modes show which groups. "all" shows everything. */
 export const MODE_GROUPS: Record<PaletteMode, PaletteKind[] | null> = {
   all: null,
-  commands: ["command"],
+  commands: ["page", "command"],
   people: ["person"],
   spaces: ["space"],
   help: [],

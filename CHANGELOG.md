@@ -4,6 +4,50 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.2] - 2026-12-29
+
+Getting around: one labeled row of icons, a panel for the part you're in,
+favorites, and a Ctrl K that works on the page you have open.
+
+### Added
+- **Favorites.** Star a document or a space and it stays at the top of the
+  sidebar and in Ctrl K. Up to 50 each; only you see yours.
+- **Ctrl K works on the page you're on**: edit, move, add to favorites,
+  version history, copy link, print. It also finds handbooks and settings
+  pages you can open, and always offers to search everything or ask.
+- **My drafts** and **Due for review**: every document, with a filter.
+- **Links**: a filter, and pin or unpin right on the card.
+- **Status**: edit a tracked service in place, and close an incident with a
+  note about what happened.
+
+### Changed
+- **The sidebar** is a row of icons with their names, and a panel beside it
+  for the part you're in: your spaces with their pages, the handbooks, Get
+  help, or everything else under **More**. Put the panel away and it stays
+  away. The company name shows in full. On a phone the panel slides over the
+  page.
+- **The dashboard** starts with what needs you. Only a critical announcement
+  comes before it.
+- The dashboard's search is a box you type in.
+- The Status page keeps itself up to date while it is open.
+- The page tree loads as you open it, so large workspaces stay quick.
+
+### Fixed
+- "7 documents due" opened only the first one, and only three of your drafts
+  could be reached from the dashboard.
+- Ctrl K no longer stops at "No matches", and puts a real match before one
+  that only shares a few letters.
+- My drafts and Due for review leave out documents in spaces you can no
+  longer open.
+- A page width chosen right before you leave or reload the page is saved.
+- A menu you move through with the keyboard no longer jumps back to its first
+  item when the page behind it refreshes.
+- Desk settings, Categories: **Publish changes** pressed right after **Save
+  draft** did nothing and didn't say so.
+
+### Upgrade notes
+- Nothing to configure. One small table is added by itself at start.
+
 ## [1.29.1] - 2026-12-29
 
 Claude puts files into CompassDocs itself: no upload link to open first.

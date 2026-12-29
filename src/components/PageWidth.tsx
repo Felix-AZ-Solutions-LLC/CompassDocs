@@ -44,8 +44,10 @@ export function WidthProvider({
   function setWidth(w: Width) {
     setWidthState(w);
     // Persist to the account (fire-and-forget; the UI already updated).
+    // keepalive: a reload or a click away right after choosing still saves it.
     void fetch("/api/account/preferences", {
       method: "PATCH",
+      keepalive: true,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ page_width: w }),
     }).catch(() => {});

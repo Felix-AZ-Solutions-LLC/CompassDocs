@@ -41,7 +41,7 @@ export function UserMenu({ user, collapsed = false }: { user: SessionUser; colla
 
   if (collapsed) {
     return (
-      <div className="flex flex-col items-center gap-1 border-t border-slate-100 py-3">
+      <div className="flex flex-col items-center gap-1 pt-1">
         <Link
           href="/account"
           data-tt="Manage account"

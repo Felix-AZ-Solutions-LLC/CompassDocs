@@ -313,3 +313,11 @@ export function settingsMetadata(href: string, sub?: string): { title: string } 
   const label = settingsSection(href)?.label ?? "Settings";
   return { title: sub ? `${sub} · ${label}` : label };
 }
+
+/** May the viewer open this row's page? A page with a permission of its own asks for that one. */
+export function canOpenEntry(reachable: Iterable<string>, e: SettingsIndexEntry): boolean {
+  if (e.kind === "section") return canOpenSection(reachable, e.section);
+  const page = e.kind === "page" ? e.section.pages?.find((p) => p.href === e.href) : undefined;
+  if (page) return canOpenPage(reachable, e.section, page);
+  return (reachable instanceof Set ? (reachable as Set<string>) : new Set(reachable)).has(e.section.href);
+}

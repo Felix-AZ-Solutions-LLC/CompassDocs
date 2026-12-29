@@ -774,6 +774,18 @@ export async function listHandbooks(user: HandbookUser, opts: { readableDocIds?:
   return out;
 }
 
+/**
+ * The handbooks this person may read, by title and nothing more: the
+ * sidebar's panel and Ctrl K (1.29.2). The same rule as listHandbooks.
+ */
+export async function readableHandbookTitles(user: HandbookUser, limit = 200): Promise<{ id: number; title: string; draft: boolean }[]> {
+  const v = await viewerFor(user);
+  return (await listHandbookRows())
+    .filter((r) => readsRow(v, r))
+    .slice(0, limit)
+    .map((r) => ({ id: r.id, title: r.title, draft: r.status !== "published" }));
+}
+
 /** May the person see the Handbooks nav item: can create one, or reads at least one. */
 export async function seesHandbooks(user: HandbookUser): Promise<boolean> {
   const v = await viewerFor(user);

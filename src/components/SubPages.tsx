@@ -10,6 +10,7 @@ import { buttonClass } from "@/components/Button";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, ChevronUp, FileText, ListTree, Plus } from "lucide-react";
+import { pagesChanged } from "@/components/nav/nav-place";
 import { usePanelCollapse } from "@/lib/use-panel-collapse";
 import { SectionEmpty } from "@/components/form";
 
@@ -56,6 +57,7 @@ export function SubPages({
       [next[idx], next[other]] = [next[other], next[idx]];
       setPages(next);
       router.refresh();
+      pagesChanged();
     }
     setBusy(false);
   }

@@ -4,7 +4,7 @@
 // commands while it is mounted. Uses the same window-CustomEvent idiom as
 // components/Toasts — no second React context around the whole app.
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { PaletteMode } from "@/lib/palette-types";
 import type { LucideIcon } from "lucide-react";
 
@@ -64,16 +64,23 @@ export function onPageCommandsChange(fn: () => void): () => void {
  * the set instead of accumulating.
  */
 export function usePageCommands(key: string, commands: PageCommand[]): void {
-  // The command list is rebuilt every render by callers; comparing ids keeps
-  // us from publishing (and re-rendering the palette) on every keystroke.
-  const signature = commands.map((c) => c.id).join("|");
+  // The command list is rebuilt every render by callers; comparing what is
+  // shown keeps us from publishing (and re-rendering the palette) on every
+  // keystroke. What runs is always the newest render's own function.
+  const signature = commands.map((c) => `${c.id}:${c.label}:${c.hotkey ?? ""}`).join("|");
+  const latest = useRef(commands);
   useEffect(() => {
-    pageCommands.set(key, commands);
+    latest.current = commands;
+  });
+  useEffect(() => {
+    pageCommands.set(
+      key,
+      latest.current.map((c) => ({ ...c, run: () => latest.current.find((l) => l.id === c.id)?.run() }))
+    );
     publish();
     return () => {
       pageCommands.delete(key);
       publish();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, signature]);
 }

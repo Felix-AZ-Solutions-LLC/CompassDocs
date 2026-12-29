@@ -75,8 +75,8 @@ export function CategoriesSettings() {
   const [focusId, setFocusId] = useState<number | null>(null);
   const asked = useRef(false);
 
-  const reload = useCallback(() => {
-    getJson<{ categories: HdCategoryAdmin[]; draft?: HdCategoryDraft | null }>(API, "Couldn't load the categories.")
+  const reload = useCallback((): Promise<void> => {
+    return getJson<{ categories: HdCategoryAdmin[]; draft?: HdCategoryDraft | null }>(API, "Couldn't load the categories.")
       .then((d) => {
         const cats = Array.isArray(d.categories) ? d.categories : [];
         setList(cats);
@@ -99,7 +99,7 @@ export function CategoriesSettings() {
       })
       .catch((e: Error) => setError(e.message));
   }, []);
-  useEffect(() => reload(), [reload]);
+  useEffect(() => void reload(), [reload]);
   /** Rows the draft renames or adds to (their chip). */
   const touched = useMemo(() => {
     const ids = new Set<number>();
@@ -249,7 +249,7 @@ export function CategoriesSettings() {
           draft={draft}
           onDone={() => {
             forgetDeskCategories();
-            reload();
+            return reload();
           }}
         />
       )}
@@ -463,7 +463,7 @@ function RowMenu({
  * (naming the draft shown: a newer one from Claude is refused), Discard
  * changes drops them. The list itself is untouched until then.
  */
-function CategoryDraftReview({ draft, onDone }: { draft: HdCategoryDraft; onDone: () => void }) {
+function CategoryDraftReview({ draft, onDone }: { draft: HdCategoryDraft; onDone: () => Promise<void> }) {
   const [changes, setChanges] = useState<HdCategoryDraftChange[]>(() => draft.changes.map((c) => ({ ...c, ...(c.kind === "add_category" ? { subcategories: [...c.subcategories] } : {}) }) as HdCategoryDraftChange));
   const [busy, setBusy] = useState<"" | "save" | "publish" | "discard">("");
   const [problem, setProblem] = useState("");
@@ -502,7 +502,8 @@ function CategoryDraftReview({ draft, onDone }: { draft: HdCategoryDraft; onDone
             : { changes, draft_at: draft.draft_at };
       await sendJson(`${API}/draft`, "PUT", body, kind === "discard" ? "Couldn't discard the changes." : kind === "publish" ? "Couldn't publish the changes." : "Couldn't save the draft.");
       toast("ok", kind === "discard" ? "Changes discarded. The list is unchanged." : kind === "publish" ? "Changes published. Agents can pick them now." : "Draft saved. The list is unchanged.");
-      onDone();
+      // Busy until the new draft is on the page: until then this one's time is out of date, and a publish would be refused.
+      await onDone();
     } catch (e) {
       setProblem((e as Error).message);
     } finally {

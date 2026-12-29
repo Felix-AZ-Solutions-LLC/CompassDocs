@@ -10,6 +10,7 @@ import { getAppSettings } from "@/lib/settings-store";
 import { formatDateTime, settingsForUser } from "@/lib/format";
 import { timeAgo } from "@/lib/ui";
 import { PageContainer } from "@/components/PageWidth";
+import { NavPlace } from "@/components/nav/NavPlace";
 import { VersionHistory } from "@/components/VersionHistory";
 
 import type { Metadata } from "next";
@@ -84,6 +85,7 @@ export default async function HistoryPage({
 
   return (
     <PageContainer>
+      <NavPlace user={user} doc={doc} />
       <PageHeader
         back={{ href: `/doc/${doc.id}`, label: doc.title }}
         icon={<History />}

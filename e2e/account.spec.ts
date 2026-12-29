@@ -17,8 +17,10 @@ test("account pages keep the shell and the width choice re-flows at once", async
 
   const container = page.locator("[data-page-width]").first();
   const group = page.getByRole("radiogroup", { name: "Page width preference" });
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/account/preferences") && r.request().method() === "PATCH");
   await group.getByRole("radio", { name: "Normal" }).click();
   await expect(container).toHaveAttribute("data-page-width", "normal");
+  expect((await saved).ok()).toBe(true);
   // Persisted to the account, not just this render.
   await page.reload();
   await expect(page.locator("[data-page-width]").first()).toHaveAttribute("data-page-width", "normal");
