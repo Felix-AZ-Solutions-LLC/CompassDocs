@@ -1531,6 +1531,12 @@ wherever sent or attached files are listed, never a hand-written `<a>`.
   script, so it follows the device's light or dark setting. What it shows is
   decided from the bytes, never the name, and never widened without reading
   the reasons at the top of that file. The plain address stays a download.
+- **Pictures on a ticket open over it** (`PictureViewer`, on the house
+  `Lightbox` with `steps`): every picture of the messages on screen, in their
+  order, with ← and → or the two chevrons, "2 of 5" beside the name, zoom,
+  **Open in a new tab** and **Download**. Esc closes it and focus goes back
+  to the name that opened it. The name is still a link, so Ctrl, Shift or the
+  middle button opens the tab.
 
 ### The editor's tools
 
@@ -4668,8 +4674,21 @@ open in its own tab beside CompassDocs. Components live in
   status is changed through a **status pill menu** (a `PickMenu`
   trigger tinted with the status tone, with a `ChevronDown`, §Status
   chips "A choice is a pill menu button"), never a `<select>`; Solve is
-  the named action beside it.
-- **Keyboard.** `j` / `k` move real focus through the list, `Enter` opens
+  the primary action beside it, a split button since 1.29.8.
+- **After solving** (1.29.8, `ticket/after-solve`): the chevron beside Solve
+  is a `PickMenu`, "Stay on the ticket" (the default), "Open the next ticket"
+  or "Go back to the list". It is a choice, not an action: picking one solves
+  nothing, it is kept on the account (`after_solve`), and it holds for Solve,
+  `e`, the status menu and Send and set Solved. Claude's Apply never moves
+  the agent. Undo from the next ticket goes back to the one that was solved.
+- **Previous and Next** (1.29.8) are two quiet `md` icon buttons
+  (`ChevronUp`, `ChevronDown`) left of the status, and the small line reads
+  "#4127 · 2 of 14". They walk the list the ticket was opened from, in its
+  order, and are links (a middle click opens a tab); at an end the arrow stays,
+  disabled. A ticket that has left the list (solved, answered) keeps its place
+  without the count. A ticket opened from a link that isn't in the list has
+  neither.
+- **Keyboard.** `[` / `]` the previous and next ticket (1.29.8). `j` / `k` move real focus through the list, `Enter` opens
   the focused row, `r` reply, `n` internal note, `e` solve, `a` assign to
   me, `/` the search, `Shift+O` pop the reply out (1.20.18; while it is out,
   `r`, `n` and `Shift+O` bring its window forward). Every key goes through `useDeskKeys`
@@ -4883,7 +4902,24 @@ open in its own tab beside CompassDocs. Components live in
   A newbie's button reads **Send for review**. Drafts are kept per ticket
   and message type and are simply there when the ticket is opened again
   (`desk/popout/reply-popout`, plain text two windows share; storage and
-  the 30 days are §Kept drafts').
+  the 30 days are §Kept drafts'). The files added and the macro picked stay
+  with them for a day (1.29.8); a file still uploading as the agent leaves is
+  named in a notice.
+- **The composer's tools** (1.29.8, `FormatBar`): one quiet row on top of the
+  box, Bold (Ctrl or ⌘ B), Italic (I), List, Link and Attach files, icon
+  buttons with names, and **Preview** as a text button at the right end. They
+  write the Markdown the box already took, and the same four come through in
+  the email (`lib/helpdesk/reply-format`); nothing else does, so no more
+  buttons go into the row. Preview is a dialog with the reply as the portal
+  shows it and the email under it, made by the same code as the send
+  (`POST …/reply-preview`); it sends nothing.
+- **On hold until…** (1.29.8, `HoldMenu`): a `secondary` `sm` button with
+  `CalendarClock` left of Send. A `Popover` dialog says what will happen, then
+  Tomorrow, Monday and In a week, each with its day and time (moved past days
+  the team is shut, in the agent's zone), then "Or a date" with Set. With text
+  in the box it sends the reply too. The ticket's header says "On hold until
+  Tue 3 Mar, 09:00" in the Parked chip's place, with **Reopen now** and
+  **Change the day**.
 - **The reply pop-out** (1.20.18, `desk/popout`): the composer's header
   row ends with **Pop out**, a quiet `sm` icon button
   (`SquareArrowOutUpRight`, `aria-label` "Pop out the reply", `data-tt`
@@ -5189,7 +5225,14 @@ components in `components/helpdesk/desk/workflow-start`, rules in
   Closing the window keeps everything in it (1.29.0): opened again it says
   "This is the ticket you hadn't finished." with **Start over**, and only
   creating the ticket empties it. Files and the kept draft follow
-  §Attaching files and §Kept drafts.
+  §Attaching files and §Kept drafts. **They don't have an account** (1.29.8,
+  a `link` under the requester) swaps the picker for a bordered group, Their
+  name, Email (optional) and Phone (optional), and back again. A phone number
+  goes into an internal note. With no address the ticket says so over the
+  reply box: nothing written there reaches them by email.
+- **The search box** shows six tickets and ends them with **See all N
+  tickets** (1.29.8), the last option of the group: the same search as a
+  filtered list, every status, newest change first.
 
 ## Helpdesk: saved views
 
@@ -6954,6 +6997,11 @@ composer's picker), `desk/settings/CannedSettings.tsx` and
   hairline: "Inserts text at the cursor. Canned responses never change the
   ticket; use a macro for that." From the button, the search row is a real
   `role="combobox"` input.
+- **Save this text** (1.29.8, `SaveCanned`): with text in the reply box the
+  picker opened from its button ends in "Save this text as a canned
+  response", a small dialog with Name, Text (the requester's first name turned
+  back into its placeholder) and Shared with. Who may share with whom is the
+  library's own rule and route.
 - **Placeholders as chips.** In the library editor the text is a
   `role="textbox" aria-multiline` contenteditable in the house control
   recipe (`controlClass`) where each `{{tag}}` is a neutral `Chip`
@@ -8410,8 +8458,20 @@ hours, `CalendarClock`).
   its ticket, reachable by Tab, with a `data-tt` summary. Under `md` every
   view is the list fallback: one bordered card per day with rows of time,
   subject and one facts line. An empty range is the page-tier
-  `EmptyState` ("Nothing on the calendar this week"); an empty day in the
-  list is a `SectionEmpty` line.
+  `EmptyState` ("Nothing on the calendar this week") on a phone; from `md` the
+  empty grid stays under one line of text, because its days can be clicked.
+  An empty day in the list is a `SectionEmpty` line.
+- **Adding and moving** (1.29.8). **Add an event** is the page's primary
+  action. A click on a day's free space (in Day and Week, on a half hour)
+  opens the same thing there: `AddEvent` finds the ticket (`TicketFinder`, the
+  one Merge uses) or starts a new one, then the ticket's own event dialog
+  opens on that day. A ticket has one event: picking one that has it already
+  says so and moves it. An event drags to another day, and in Day and Week to
+  another quarter hour, with a line showing the new time; it keeps its length,
+  place and setup time, and the notice has Undo. Neither needs a mouse: each
+  day has a small `Plus` ("Add an event on Tuesday 3 March") and each event a
+  `Pencil` ("Change the event on #1047") that shows on hover, on focus and
+  always on touch. Canceled events and closed tickets don't move.
 - **Paper** (`/desk/calendar/print`, the `(print)` group, the handbook's
   sheet and `@page` margin boxes). Day is a portrait **day sheet**: a
   table of tick box, Time, Event, Place, Owner, Setup by. Week and Month

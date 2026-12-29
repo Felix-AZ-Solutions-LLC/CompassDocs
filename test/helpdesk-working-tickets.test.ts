@@ -65,20 +65,19 @@ const tickets = require("../src/lib/helpdesk/tickets") as typeof import("../src/
 const roles = require("../src/lib/helpdesk/roles") as typeof import("../src/lib/helpdesk/roles");
 const notify = require("../src/lib/helpdesk/notify") as typeof import("../src/lib/helpdesk/notify");
 const email = require("../src/lib/helpdesk/email") as typeof import("../src/lib/helpdesk/email");
+const shutdown = require("../src/lib/shutdown") as typeof import("../src/lib/shutdown");
 const undoSend = require("../src/lib/helpdesk/undo-send") as typeof import("../src/lib/helpdesk/undo-send");
 const settings = require("../src/lib/helpdesk/settings") as typeof import("../src/lib/helpdesk/settings");
 const messages = require("../src/lib/helpdesk/messages") as typeof import("../src/lib/helpdesk/messages");
-const attachments = require("../src/lib/helpdesk/attachments") as typeof import("../src/lib/helpdesk/attachments");
-const bin = require("../src/lib/helpdesk/recycle-bin") as typeof import("../src/lib/helpdesk/recycle-bin");
-const shutdown = require("../src/lib/shutdown") as typeof import("../src/lib/shutdown");
 const holdRoute = require("../src/app/api/helpdesk/tickets/[number]/hold/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/hold/route");
 const previewRoute = require("../src/app/api/helpdesk/tickets/[number]/reply-preview/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/reply-preview/route");
 const ticketsRoute = require("../src/app/api/helpdesk/tickets/route") as typeof import("../src/app/api/helpdesk/tickets/route");
 const requesterChange = require("../src/lib/helpdesk/requester-change") as typeof import("../src/lib/helpdesk/requester-change");
 const park = require("../src/lib/helpdesk/desk-calendar-park") as typeof import("../src/lib/helpdesk/desk-calendar-park");
 const replyFormat = require("../src/lib/helpdesk/reply-format") as typeof import("../src/lib/helpdesk/reply-format");
-const pendingRoute = require("../src/app/api/helpdesk/pending-sends/[id]/route") as typeof import("../src/app/api/helpdesk/pending-sends/[id]/route");
 const ticketRoute = require("../src/app/api/helpdesk/tickets/[number]/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/route");
+const prefsRoute = require("../src/app/api/helpdesk/me/notification-prefs/route") as typeof import("../src/app/api/helpdesk/me/notification-prefs/route");
+const eventRoute = require("../src/app/api/helpdesk/tickets/[number]/event/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/event/route");
 const messagesRoute = require("../src/app/api/helpdesk/tickets/[number]/messages/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/messages/route");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -87,6 +86,9 @@ import type { HdTicket } from "../src/lib/helpdesk/types";
 import { insertLink, linkAddress, toggleList, toggleMark } from "../src/components/helpdesk/desk/ticket/format";
 import { holdChoices, readHoldUntil } from "../src/lib/helpdesk/hold-until-shared";
 import { withNamePlaceholder } from "../src/lib/helpdesk/canned-shared";
+import { placeIn } from "../src/components/helpdesk/desk/ticket/after-solve";
+import { canMove, movedTimes, spotStart, timesOf, type CalItem } from "../src/components/helpdesk/desk/calendar/calendar-model";
+import { defaultPrefs, resolvePrefs } from "../src/lib/helpdesk/notify-prefs-shared";
 
 type AnyHandler = (req: Request, ctx?: any) => Promise<Response>;
 
@@ -166,13 +168,8 @@ async function raise(teamId: number, subject: string): Promise<HdTicket> {
   return (await tickets.getTicketById(t.id))!;
 }
 
-const load = (who: Person, n: number) => call(ticketRoute.GET as AnyHandler, req(`/api/helpdesk/tickets/${n}`, who.session), { number: String(n) });
 const post = (who: Person, n: number, body: Record<string, unknown>) =>
   call(messagesRoute.POST as AnyHandler, req(`/api/helpdesk/tickets/${n}/messages`, who.session, body), { number: String(n) });
-const patch = (who: Person, n: number, body: Record<string, unknown>) =>
-  call(ticketRoute.PATCH as AnyHandler, req(`/api/helpdesk/tickets/${n}`, who.session, body, "PATCH"), { number: String(n) });
-const undo = (who: Person, id: number) => call(pendingRoute.DELETE as AnyHandler, req(`/api/helpdesk/pending-sends/${id}`, who.session, undefined, "DELETE"), { id: String(id) });
-const look = (who: Person, id: number) => call(pendingRoute.GET as AnyHandler, req(`/api/helpdesk/pending-sends/${id}`, who.session), { id: String(id) });
 /** The wait is over. */
 const later = () => new Date(Date.now() + 60_000);
 const mailed = async () => {
@@ -180,11 +177,8 @@ const mailed = async () => {
   return mails.filter((m) => m.to.includes(P.req.email)).length;
 };
 const statusOf = async (id: number) => (await tickets.getTicketById(id))!.status;
-const row = async (id: number) => (await pool().query("SELECT * FROM hd_pending_sends WHERE id = $1", [id])).rows[0];
 const customer = (id: number, body = "Still broken here.") =>
   messages.addMessage(id, { kind: "public", body, author: { id: P.req.id, name: P.req.name, email: P.req.email }, via: "portal", asRequester: true });
-const countMessages = async (ticketId: number) => Number((await pool().query("SELECT count(*)::int AS n FROM hd_messages WHERE ticket_id = $1", [ticketId])).rows[0].n);
-const lastId = async (ticketId: number) => Number((await pool().query("SELECT max(id) AS id FROM hd_messages WHERE ticket_id = $1", [ticketId])).rows[0].id);
 
 before(async () => {
   await getSetting("__schema_bootstrap__");
@@ -234,7 +228,6 @@ after(async () => {
   await pool().query("DELETE FROM users WHERE id = ANY($1)", [personIds]);
   await pool().end();
 });
-
 
 const hold = (who: Person, n: number, until: unknown) => call(holdRoute.POST as AnyHandler, req(`/api/helpdesk/tickets/${n}/hold`, who.session, { until }), { number: String(n) });
 const lastLine = async (id: number) => (await pool().query("SELECT kind, body FROM hd_messages WHERE ticket_id = $1 ORDER BY id DESC LIMIT 1", [id])).rows[0];
@@ -441,4 +434,66 @@ describe("a call from someone without an account", () => {
     assert.equal((await raiseFor({ name: "A" }, { requester_id: P.req.id })).status, 400);
   });
 });
-void [load, undo, look, row, attachments, bin, patch, countMessages, lastId];
+
+describe("the next ticket", () => {
+  test("the ticket's place in its list, and once it has left it", () => {
+    assert.deepEqual(placeIn([5, 9, 2], 9, null), { prev: 5, next: 2, at: 2, of: 3 });
+    assert.deepEqual(placeIn([5, 9, 2], 5, null), { prev: null, next: 9, at: 1, of: 3 });
+    // Solved and gone: what moved up into its place is next.
+    assert.deepEqual(placeIn([5, 2], 9, 1), { prev: 5, next: 2, at: null, of: 2 });
+    assert.deepEqual(placeIn([5, 9], 2, 2), { prev: 9, next: null, at: null, of: 2 });
+    // Opened from a link, never in the list; or the last one solved.
+    assert.equal(placeIn([5, 9], 77, null), null);
+    assert.equal(placeIn([], 9, 0), null);
+  });
+
+  test("where Solve leaves the agent is theirs, and saved", async () => {
+    assert.equal(defaultPrefs().after_solve, "stay");
+    assert.equal(resolvePrefs({ after_solve: "sideways" }).after_solve, "stay");
+    const put = (body: unknown) => call(prefsRoute.PUT as AnyHandler, req("/api/helpdesk/me/notification-prefs", P.sam.session, body, "PUT"));
+    assert.equal((await put({ after_solve: "next" })).status, 200);
+    const got = await call(prefsRoute.GET as AnyHandler, req("/api/helpdesk/me/notification-prefs", P.sam.session));
+    assert.equal(got.body.prefs.after_solve, "next");
+    assert.equal((await put({ after_solve: "home" })).status, 400);
+  });
+});
+
+describe("events on the calendar", () => {
+  const tz = "America/New_York";
+  const item = (over: Partial<CalItem>): CalItem =>
+    ({ kind: "event", key: "e1", number: 1, title: "Room", cancelled: false, status: "open", allDay: false, startDate: null, endDate: null, start: Date.parse("2026-03-06T19:10:00Z"), end: Date.parse("2026-03-06T20:40:00Z"), ready: 0, ...over }) as CalItem;
+
+  test("a move keeps the length, the time of day across a clock change, and quarter hours", () => {
+    // 14:10 on Friday to the same time on Monday, after the clocks went forward.
+    assert.deepEqual(movedTimes(item({}), 3, 0, tz), { all_day: false, starts_at: "2026-03-09T18:10:00.000Z", ends_at: "2026-03-09T19:40:00.000Z" });
+    // Down an hour and a bit: 15:15.
+    assert.deepEqual(movedTimes(item({}), 0, 67, tz), { all_day: false, starts_at: "2026-03-06T20:15:00.000Z", ends_at: "2026-03-06T21:45:00.000Z" });
+    // Off the top of the day stops at midnight.
+    assert.equal((movedTimes(item({}), 0, -2000, tz) as { starts_at: string }).starts_at, "2026-03-06T05:00:00.000Z");
+    assert.equal(movedTimes(item({}), 0, 4, tz), null, "a shaky click moves nothing");
+    const days = item({ allDay: true, startDate: "2026-03-30", endDate: "2026-04-01" });
+    assert.deepEqual(movedTimes(days, 2, 400, tz), { all_day: true, start_date: "2026-04-01", end_date: "2026-04-03" });
+    assert.equal(movedTimes(days, 0, 400, tz), null);
+    assert.deepEqual([canMove(item({})), canMove(item({ cancelled: true })), canMove(item({ status: "closed" })), canMove(item({ kind: "due" }))], [true, false, false, false]);
+  });
+
+  test("an added event starts where the calendar was clicked", () => {
+    const now = Date.parse("2026-03-06T19:10:00Z");
+    assert.equal(spotStart({ day: "2026-03-10", minutes: 630 }, tz, now), Date.parse("2026-03-10T14:30:00Z"));
+    assert.equal(spotStart({ day: "2026-03-10", minutes: null }, tz, now), Date.parse("2026-03-10T13:00:00Z"));
+    assert.equal(spotStart({ day: "2026-03-06", minutes: null }, tz, now), Date.parse("2026-03-06T20:00:00Z"));
+  });
+
+  test("what a drag sends leaves the place and the setup time alone, and moves back exactly; another team's ticket is not found", async () => {
+    const t = await raise(A, "Room setup");
+    const put = (who: Person, body: unknown) => call(eventRoute.PUT as AnyHandler, req(`/api/helpdesk/tickets/${t.number}/event`, who.session, body, "PUT"), { number: String(t.number) });
+    const made = await put(P.sam, { starts_at: "2026-11-20T14:00:00Z", ends_at: "2026-11-20T15:30:00Z", place: "Boardroom", setup_minutes: 45 });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const at = item({ start: Date.parse("2026-11-20T14:00:00Z"), end: Date.parse("2026-11-20T15:30:00Z") });
+    const moved = await put(P.sam, movedTimes(at, 4, 60, "UTC"));
+    assert.deepEqual([moved.body.event.starts_at, moved.body.event.ends_at, moved.body.event.place, moved.body.event.setup_minutes], ["2026-11-24T15:00:00.000Z", "2026-11-24T16:30:00.000Z", "Boardroom", 45]);
+    const back = await put(P.sam, timesOf(at));
+    assert.deepEqual([back.body.event.starts_at, back.body.event.ready_at], ["2026-11-20T14:00:00.000Z", "2026-11-20T13:15:00.000Z"]);
+    assert.ok([403, 404].includes((await put(P.req, timesOf(at))).status));
+  });
+});
