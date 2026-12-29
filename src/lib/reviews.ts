@@ -49,31 +49,6 @@ export async function markReviewed(docId: number, reviewerName: string): Promise
   return (r.rowCount ?? 0) > 0;
 }
 
-export interface ReviewDueDoc {
-  id: number;
-  title: string;
-  review_due_at: string;
-  space_name: string;
-  space_slug: string;
-  space_icon: string;
-}
-
-/** Published, live documents whose review is due, oldest due first. */
-export async function listReviewsDue(scope: number[] | "all", limit = 20): Promise<ReviewDueDoc[]> {
-  const scopeFilter = scope === "all" ? "" : "AND d.space_id = ANY($2)";
-  return q<ReviewDueDoc>(
-    `SELECT d.id, d.title, d.review_due_at,
-            s.name AS space_name, s.slug AS space_slug, s.icon AS space_icon
-     FROM documents d JOIN spaces s ON s.id = d.space_id
-     WHERE d.review_due_at IS NOT NULL AND d.review_due_at <= now()
-       AND d.deleted_at IS NULL AND d.branch_of IS NULL AND d.status = 'published'
-       ${scopeFilter}
-     ORDER BY d.review_due_at
-     LIMIT $1`,
-    scope === "all" ? [limit] : [limit, scope]
-  );
-}
-
 /**
  * Email approvers/admins about reviews that just came due (one email per
  * document, sent once per due-cycle). Driven by the hourly scheduler tick.
