@@ -38,7 +38,7 @@ const OLD_MORE = "compass_sidebar_more";
 // moves when the interface scales (STYLEGUIDE §Scaling).
 const PHONE = "(max-width: 767px)";
 
-const RAIL_ITEM = "relative flex w-full flex-col items-center gap-0.5 rounded-lg px-0.5 py-1.5 text-center text-3xs font-medium leading-tight transition md:text-2xs";
+const RAIL_ITEM = "relative flex w-full flex-col items-center gap-0.5 rounded-lg py-1.5 text-center text-3xs font-medium leading-tight tracking-tight transition md:text-2xs";
 const railItem = (active: boolean) => `${RAIL_ITEM} ${active ? "bg-surface text-compass-700" : "text-white/85 hover:bg-white/10 hover:text-white"}`;
 
 export function SidebarClient({
@@ -185,7 +185,7 @@ export function SidebarClient({
         }}
         className={`flex shrink-0 print:hidden ${overlay ? "relative z-40" : ""}`}
       >
-        <div className="nav-rail flex w-sidebar-rail shrink-0 flex-col items-center gap-1 bg-compass-800 px-1 py-2 md:w-nav-rail">
+        <div className="nav-rail flex w-sidebar-rail shrink-0 flex-col items-center gap-1 bg-compass-800 px-0.5 py-2 md:w-nav-rail md:px-1">
           <Link href="/" data-tt={companyName} data-tt-pos="right" aria-label={companyName} className="mb-1 rounded-xl">
             <BrandTile logoUrl={logoUrl} className="h-9 w-9" />
           </Link>

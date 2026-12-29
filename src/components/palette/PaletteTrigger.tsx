@@ -6,7 +6,6 @@
 
 import { Search } from "lucide-react";
 import { openPalette } from "./palette-store";
-import { MODE_PLACEHOLDER } from "@/lib/palette-types";
 import { Kbd } from "./Kbd";
 
 export function PaletteTrigger({ collapsed = false }: { collapsed?: boolean }) {
@@ -31,8 +30,7 @@ export function PaletteTrigger({ collapsed = false }: { collapsed?: boolean }) {
       className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500 transition hover:border-compass-300 hover:text-slate-600"
     >
       <Search className="h-4 w-4 shrink-0" aria-hidden />
-      {/* The palette's own default placeholder: one phrasing for one search. */}
-      <span className="flex-1 truncate text-left">{MODE_PLACEHOLDER.all}</span>
+      <span className="flex-1 truncate text-left">Search</span>
       <Kbd keys={["Mod", "K"]} />
     </button>
   );

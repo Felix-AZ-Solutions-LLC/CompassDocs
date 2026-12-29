@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { getAppSettings } from "@/lib/settings-store";
 import { PageContainer } from "@/components/PageWidth";
-import { askLabel } from "@/lib/nav-items";
 import {
   listRecentlyViewedBy,
   listPendingAcksFor,
@@ -145,7 +144,7 @@ export default async function DashboardPage({
               autoComplete="off"
               enterKeyHint="search"
               aria-label="Ask a question or search by keyword"
-              placeholder={`${askLabel(appSettings.company_name)} anything, or search…`}
+              placeholder="Ask or search…"
               className="py-3 pl-10"
             />
           </span>

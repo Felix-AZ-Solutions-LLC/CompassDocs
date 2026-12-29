@@ -21,6 +21,7 @@ import {
   MODE_GROUPS,
   MODE_LABEL,
   MODE_PLACEHOLDER,
+  looseLast,
   type PaletteItem,
   type PaletteKind,
   type PaletteMode,
@@ -271,9 +272,12 @@ export function CommandPaletteClient({
       link: linkItems(ctx),
     };
     const allowedKinds = MODE_GROUPS[mode];
-    const found = GROUP_ORDER.filter((k) => !allowedKinds || allowedKinds.includes(k))
-      .map((kind) => ({ kind, items: all[kind] }))
-      .filter((g) => g.items.length > 0);
+    const found = looseLast(
+      GROUP_ORDER.filter((k) => !allowedKinds || allowedKinds.includes(k))
+        .map((kind) => ({ kind, items: all[kind] }))
+        .filter((g) => g.items.length > 0),
+      query
+    );
     // Never a dead end: in "All" the way on is always the last thing offered; a mode offers it when it found nothing.
     const onward = mode === "all" || (mode !== "help" && found.length === 0) ? fallbackItems(ctx) : [];
     return onward.length ? [...found, { kind: "fallback" as const, items: onward }] : found;
