@@ -4,6 +4,48 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.11] - 2026-12-29
+
+News: announcements and newsletters in one place, for the people they are for.
+
+### Added
+- **News**: every announcement and newsletter that was meant for you, newest first,
+  also after you dismiss it.
+- **Announcements for chosen groups.** The groups decide who sees it on the
+  dashboard, in News and by email.
+- **Schedule an announcement**, and change its time, post it early or cancel it
+  until it goes.
+- **Edit an announcement** after it is posted. Nobody is emailed again, and
+  readers see that it was edited.
+- **Bold, lists and links** in an announcement, with a preview. The email looks
+  the same.
+- **"This emails 214 people"**: before an announcement or a newsletter goes out you
+  are asked with the real number.
+
+### Changed
+- A newsletter shows **one next step**: Submit for review, Approve or Send. While
+  it is a draft it saves by itself.
+- The list of announcements shows what is live first, with Scheduled and Past
+  beside it. The form opens with New announcement.
+- Announcements and Newsletters are now tabs of News. g then n opens News.
+- A newsletter sent to chosen groups can be opened only by them, its author, the
+  approvers and admins. Ones sent before this stay open to everyone.
+
+### Fixed
+- Nobody gets the same announcement or newsletter twice, not even after a double
+  click or a restart.
+- Readers of a sent newsletter could look up which addresses it did not reach and
+  who approved it.
+- The part of a long list of chosen groups past 300 characters was lost.
+- An announcement went to at most 500 people by email, and a newsletter to 1,000,
+  without saying so.
+
+### Upgrade notes
+- Nothing to configure. Two tables and some columns are added by themselves at
+  start. Announcements posted before this stay visible to everyone.
+- Before going back to an older version, take down announcements that are for
+  groups or still scheduled: an older version shows them to everyone.
+
 ## [1.29.10] - 2026-12-29
 
 Policies and training: one list of what waits on you, and reminders for

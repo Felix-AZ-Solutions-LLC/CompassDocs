@@ -2,6 +2,28 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.11",
+      "date": "2026-12-29",
+      "title": "News",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "News",
+          "text": "Announcements and newsletters meant for you, also after you dismiss them. Open it from the sidebar."
+        },
+        {
+          "for": "admins",
+          "title": "Announcements for chosen groups",
+          "text": "Send one to some groups, schedule it, or fix a typo without emailing anyone again."
+        },
+        {
+          "for": "admins",
+          "title": "See the number before you send",
+          "text": "\"This emails 214 people\": you are asked first, for announcements and newsletters."
+        }
+      ]
+    },
+    {
       "version": "1.29.10",
       "date": "2026-12-29",
       "title": "Policies and training",
