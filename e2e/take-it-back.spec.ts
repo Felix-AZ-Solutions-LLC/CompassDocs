@@ -175,7 +175,7 @@ test.describe("documents", () => {
   });
 });
 
-test("announcements: the list comes first, posting is behind a button, Archive offers Undo", async ({ page }) => {
+test("announcements: the list comes first, posting is behind a button, Take down offers Undo", async ({ page }) => {
   await login(page, ADMIN);
   const title = `E2E Tib notice ${s}`;
   try {
@@ -186,13 +186,14 @@ test("announcements: the list comes first, posting is behind a button, Archive o
     await page.getByLabel("Title", { exact: true }).fill(title);
     await page.getByLabel("Message").fill("Body.");
     await page.getByRole("button", { name: "Post announcement" }).click();
-    await expect(notice(page, /^Posted to every dashboard/)).toBeVisible();
+    await expect(notice(page, "Posted to the dashboards.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Post announcement" })).toHaveCount(0);
 
-    await page.getByRole("button", { name: `Archive ${title}` }).click();
-    await notice(page, `"${title}" is off every dashboard.`).getByRole("button", { name: "Undo" }).click();
-    await expect(notice(page, "Back on the dashboards.")).toBeVisible();
-    await expect(page.getByRole("button", { name: `Archive ${title}` })).toBeVisible();
+    await page.getByRole("button", { name: `More actions for ${title}` }).click();
+    await page.getByRole("menuitem", { name: "Take down" }).click();
+    await notice(page, `"${title}" is off the dashboards and out of News.`).getByRole("button", { name: "Undo" }).click();
+    await expect(notice(page, "Put back.")).toBeVisible();
+    await expect(page.getByRole("button", { name: `Edit ${title}` })).toBeVisible();
   } finally {
     const all = await api(page, "/api/admin/announcements");
     for (const a of all.body?.announcements ?? []) {

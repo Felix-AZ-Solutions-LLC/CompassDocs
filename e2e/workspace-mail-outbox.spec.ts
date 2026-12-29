@@ -67,7 +67,9 @@ test.describe("Workspace email outbox through Microsoft 365 (fake Microsoft)", (
   /** An announcement emailed to this spec's group: one email per person, through the outbox. */
   const announce = async (page: Page, title: string) => {
     announcementTitles.push(title);
-    const r = await api(page, "/api/admin/announcements", { method: "POST", body: { title, body: "From the outbox spec.", level: "info", email_mode: "groups", email_group_ids: [groupId] } });
+    // 1.29.11: the number that was asked about is said back with the post.
+    const { emails } = (await api(page, `/api/admin/announcements/reach?audience=groups&groups=${groupId}`)).body;
+    const r = await api(page, "/api/admin/announcements", { method: "POST", body: { title, body: "From the outbox spec.", level: "info", audience: "groups", group_ids: [groupId], email: true, email_people: emails } });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     return r.body.emailed as number;
   };

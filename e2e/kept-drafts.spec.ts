@@ -166,9 +166,10 @@ test("a newsletter saved by someone else meanwhile is not overwritten, and the t
     const subject = page.getByLabel("Subject").first();
     await see(subject).toBeVisible();
     await page.waitForTimeout(1_500);
-    await subject.fill("My subject");
+    // Theirs first: since 1.29.11 a draft here saves by itself two seconds after the typing stops.
     const other = await api(page, `/api/newsletter/${id}`, { method: "PATCH", body: { subject: "Their subject" } });
     expect(other.status, JSON.stringify(other.body)).toBe(200);
+    await subject.fill("My subject");
     await page.keyboard.press("Control+s");
     await see(page.getByText(/Someone else saved this newsletter/)).toBeVisible();
     await expect(subject).toHaveValue("My subject");

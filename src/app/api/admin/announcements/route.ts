@@ -24,6 +24,10 @@ export async function POST(req: Request) {
   if (gate instanceof NextResponse) return gate;
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  // A tab left open from before 1.29.11 asks in its own words. It never asked how many people it emails: don't guess.
+  if (typeof body.email_mode === "string") {
+    return NextResponse.json({ error: "CompassDocs was updated since you opened this page. Copy your text, reload the page and post it there. Nothing was posted." }, { status: 409 });
+  }
   try {
     const r = await postAnnouncement(gate as SessionUser, body, req);
     return NextResponse.json(r, { status: r.already ? 200 : 201 });
