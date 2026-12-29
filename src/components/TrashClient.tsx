@@ -165,7 +165,7 @@ export function TrashClient({
     if (
       !(await confirmDialog({
         title: `Permanently delete "${d.title}"?`,
-        body: `Its versions, comments and files go too. This can't be undone.${d.ack_count > 0 ? ` ${KEPT}` : ""}`,
+        body: `Its versions, comments and files go too.${d.ack_count > 0 ? ` ${KEPT}` : ""} This cannot be undone.`,
         confirmLabel: "Delete permanently",
         danger: true,
       }))
@@ -183,9 +183,9 @@ export function TrashClient({
     const confirmed = [...picked.values()].filter((p) => p.confirmed).length;
     const ok = await confirmDialog({
       title: `Permanently delete ${documents(ids.length)}?`,
-      body: `Their versions, comments and files go too. This can't be undone.${
+      body: `Their versions, comments and files go too.${
         confirmed ? ` ${confirmed.toLocaleString("en-US")} of them ${confirmed === 1 ? "has" : "have"} read confirmations. ${KEPT}` : ""
-      }`,
+      } This cannot be undone.`,
       confirmLabel: "Delete permanently",
       danger: true,
       typeToConfirm: "DELETE",

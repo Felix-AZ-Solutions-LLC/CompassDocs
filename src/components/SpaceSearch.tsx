@@ -1,11 +1,16 @@
 "use client";
 
 // Search box scoped to a single space: results replace the document grid
-// while a query is active, and clearing the box brings the grid back.
+// while a query is active, and clearing the box brings the grid back. The
+// words are in the address (1.29.0), so Back from a result finds them again;
+// arriving with words waits for the results instead of drawing the grid first
+// (1.29.5), and a search that fails says so and keeps the grid.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { text, useListParam } from "@/lib/use-list-state";
+import { Button } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
+import { LoadingRow } from "@/components/Spinner";
 import Link from "next/link";
 import { Search, SearchX, X } from "lucide-react";
 import { TypeBadge } from "./Badges";
@@ -44,31 +49,40 @@ export function SpaceSearch({
   const [query, setQuery] = useListParam("q", text());
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // Came with words in the address: no list to keep on screen meanwhile.
+  const [arriving, setArriving] = useState(() => query.trim() !== "");
 
   useEffect(() => {
-    if (timer.current) clearTimeout(timer.current);
     const q = query.trim();
+    setFailed(false);
     if (!q) {
       setHits(null);
       setBusy(false);
+      setArriving(false);
       return;
     }
     setBusy(true);
-    timer.current = setTimeout(async () => {
+    const stop = new AbortController();
+    const timer = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `/api/search?q=${encodeURIComponent(q)}&space_id=${spaceId}&limit=25`
-        );
-        if (res.ok) setHits((await res.json()).hits);
-      } finally {
-        setBusy(false);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&space_id=${spaceId}&limit=25`, { signal: stop.signal });
+        if (!res.ok) throw new Error();
+        setHits((await res.json()).hits);
+      } catch {
+        if (stop.signal.aborted) return;
+        setHits(null);
+        setFailed(true);
       }
+      setBusy(false);
+      setArriving(false);
     }, 250);
     return () => {
-      if (timer.current) clearTimeout(timer.current);
+      clearTimeout(timer);
+      stop.abort();
     };
-  }, [query, spaceId]);
+  }, [query, spaceId, attempt]);
 
   return (
     <>
@@ -93,7 +107,17 @@ export function SpaceSearch({
         )}
       </div>
 
-      {hits === null ? (
+      {failed && (
+        <div role="alert" className="notice-error mb-4 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1">Couldn&rsquo;t search {spaceName}.</span>
+          <Button variant="secondary" size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {arriving && hits === null && !failed ? (
+        <LoadingRow>Searching…</LoadingRow>
+      ) : hits === null ? (
         children
       ) : (
         <div>

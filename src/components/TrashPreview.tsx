@@ -47,7 +47,7 @@ export function TrashPreview({
       open
       onClose={onClose}
       labelledBy="trash-preview-title"
-      className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-xl"
+      className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-modal"
     >
       <div className="flex items-start gap-3 border-b border-slate-200 px-5 py-3">
         <div className="min-w-0 flex-1">

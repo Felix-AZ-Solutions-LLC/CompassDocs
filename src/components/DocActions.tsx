@@ -19,6 +19,8 @@ import {
   LayoutTemplate,
   Link2,
   Pencil,
+  Pin,
+  PinOff,
   Printer,
   Share2,
   ShieldCheck,
@@ -35,6 +37,7 @@ import { toastUndo } from "./toast-undo";
 import { promptDialog } from "./Dialog";
 import { AckSettings, ACK_SETTINGS_TITLE } from "./AckSettings";
 import type { AckSettingsProps } from "./AckSettings";
+import { useSpaceFront } from "./space/use-space-front";
 import { chooseSpace, useMoveDocument, type SpaceChoice } from "./doc/use-move-document";
 
 /** The read confirmation panel's item (A5). */
@@ -50,6 +53,7 @@ export function DocActions({
   canDownload = true,
   duplicate = null,
   moveTargets = [],
+  pin = null,
   isPublished,
   isBranch = false,
   ack,
@@ -78,6 +82,8 @@ export function DocActions({
   duplicate?: "here" | SpaceChoice[] | null;
   /** Spaces they may move it to; none hides the item. */
   moveTargets?: SpaceChoice[];
+  /** The space's front page (1.29.5), for whoever looks after it; null hides the item. */
+  pin?: { spaceId: number; pinned: boolean } | null;
   isPublished: boolean;
   /** Branches can't be branched again. */
   isBranch?: boolean;
@@ -115,6 +121,7 @@ export function DocActions({
     setPanel(null);
   }, []);
   const move = useMoveDocument(id, moveTargets);
+  const front = useSpaceFront(pin?.spaceId ?? 0);
 
   /** One request at a time; the answer's own sentence when it refuses. */
   async function ask(url: string, init: RequestInit, fallback: string): Promise<any | null> {
@@ -242,6 +249,10 @@ export function DocActions({
             },
             !isBranch && duplicate && { key: "duplicate", label: duplicate === "here" ? "Duplicate" : "Duplicate…", icon: <Copy />, tt: "A copy with its files, as a draft", separated: true, onClick: onDuplicate },
             moveTargets.length > 0 && { key: "move", label: "Move to…", icon: <FolderInput />, onClick: move },
+            pin &&
+              (pin.pinned
+                ? { key: "pin", label: "Unpin from the space's page", icon: <PinOff />, onClick: () => void front.unpin(id, title) }
+                : { key: "pin", label: "Pin to the space's page", icon: <Pin />, tt: "Under Start here, where the space opens", onClick: () => void front.pin(id, title) }),
             canEdit && !isBranch && { key: "branch", label: "New draft branch", icon: <GitBranch />, tt: "A working copy to edit and merge back", onClick: onBranch },
             canSaveAsTemplate && !isBranch && { key: "template", label: "Save as template…", icon: <LayoutTemplate />, onClick: onSaveAsTemplate },
             !!sharePanel && { key: "share", label: "Share link…", icon: <Share2 />, separated: true, onClick: () => setPanel("share") },

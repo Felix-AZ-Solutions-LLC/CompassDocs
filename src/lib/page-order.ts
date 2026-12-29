@@ -43,14 +43,21 @@ export function pageTree<T extends OrderedPage>(pages: T[]): PageTree<T> {
 /** Where a dragged page would go, relative to the page under the pointer. */
 export type DropWhere = "before" | "under" | "after";
 
-/** The request a drop is (POST /api/documents/[id]/move), or null where it can't go: under itself, or past the third level. */
-export function dropAt<T extends OrderedPage>(
-  tree: PageTree<T>,
-  moving: T,
-  over: T,
-  where: DropWhere
-): { parent_id: number | null; before?: number; after?: number } | null {
+/** A place, as POST /api/documents/[id]/move takes it. */
+export interface MoveTo {
+  parent_id: number | null;
+  before?: number;
+  after?: number;
+}
+
+/**
+ * The request a drop is, or null where it can't go: under itself, past the
+ * third level, or beside a page whose own parent isn't in the list (there is
+ * no telling what else is there).
+ */
+export function dropAt<T extends OrderedPage>(tree: PageTree<T>, moving: T, over: T, where: DropWhere): MoveTo | null {
   if (moving.id === over.id) return null;
+  if (where !== "under" && over.parent_id !== null && tree.roots.includes(over)) return null;
   const height = (id: number): number => 1 + Math.max(0, ...(tree.kids.get(id) ?? []).map((k) => height(k.id)));
   const byId = new Map([...tree.roots, ...[...tree.kids.values()].flat()].map((p) => [p.id, p]));
   const up = (p: T | undefined): number[] => {
@@ -64,4 +71,27 @@ export function dropAt<T extends OrderedPage>(
   if (depth + height(moving.id) - 1 > MAX_PAGE_DEPTH) return null;
   if (where === "under") return { parent_id: over.id };
   return { parent_id: over.parent_id, [where]: over.id };
+}
+
+/** The pages beside this one, itself included, in order. */
+export function siblingsOf<T extends OrderedPage>(tree: PageTree<T>, page: T): T[] {
+  return (page.parent_id === null || tree.roots.includes(page) ? tree.roots : tree.kids.get(page.parent_id) ?? []).filter((p) => p.parent_id === page.parent_id);
+}
+
+/** Past the page before or after it; null at the end of the list. */
+export function stepBy<T extends OrderedPage>(tree: PageTree<T>, page: T, dir: -1 | 1): MoveTo | null {
+  const level = siblingsOf(tree, page);
+  const other = level[level.indexOf(page) + dir];
+  return other ? { parent_id: page.parent_id, [dir === -1 ? "before" : "after"]: other.id } : null;
+}
+
+/** The list as it will be once the server has moved it, so the row doesn't jump back while the page is read again. */
+export function applyMove<T extends OrderedPage>(pages: T[], id: number, to: MoveTo): T[] {
+  const moving = pages.find((p) => p.id === id);
+  if (!moving) return pages;
+  const level = pages.filter((p) => p.id !== id && p.parent_id === to.parent_id).sort(comparePages);
+  const beside = level.findIndex((p) => p.id === (to.before ?? to.after));
+  level.splice(beside < 0 ? level.length : to.before === undefined ? beside + 1 : beside, 0, moving);
+  const at = new Map(level.map((p, i) => [p.id, i + 1]));
+  return pages.map((p) => (at.has(p.id) ? { ...p, parent_id: p.id === id ? to.parent_id : p.parent_id, position: at.get(p.id)! } : p));
 }

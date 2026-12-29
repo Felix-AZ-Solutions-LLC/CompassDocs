@@ -49,6 +49,7 @@ import { DocToc } from "@/components/DocToc";
 import { DocLayout } from "@/components/DocLayout";
 import { TypeBadge, StatusBadge, Tag } from "@/components/Badges";
 import { DocActions } from "@/components/DocActions";
+import { canManageFront, isPinned } from "@/lib/space-front";
 import { DocPageCommands } from "@/components/nav/DocPageCommands";
 import { NavPlace } from "@/components/nav/NavPlace";
 import { SuggestBox } from "@/components/SuggestBox";
@@ -463,6 +464,8 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     canDownload: canEdit || !isDeck,
     duplicate,
     moveTargets: moveTargets.map((s) => ({ id: s.id, name: s.name })),
+    pin:
+      doc.branch_of === null && (await canManageFront(user, doc.space_id)) ? { spaceId: doc.space_id, pinned: await isPinned(doc.space_id, doc.id) } : null,
     isPublished: doc.status === "published",
     isBranch: doc.branch_of !== null,
   };

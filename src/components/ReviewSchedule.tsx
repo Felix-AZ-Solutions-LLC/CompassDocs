@@ -12,7 +12,7 @@ import { controlClass, SELECT_EXTRA } from "@/components/form";
 import { useRouter } from "next/navigation";
 import { CalendarClock } from "lucide-react";
 
-const INTERVAL_LABEL: Record<number, string> = {
+export const INTERVAL_LABEL: Record<number, string> = {
   30: "Every month",
   60: "Every 2 months",
   90: "Every quarter",
