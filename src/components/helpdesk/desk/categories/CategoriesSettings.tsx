@@ -19,6 +19,7 @@
 // Claude" chip. ?id=<entry> scrolls to that row and tints it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Folder, FolderTree, GitMerge, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { CARD_CLASS } from "@/components/Card";
@@ -67,7 +68,7 @@ interface Entry {
 export function CategoriesSettings() {
   const [list, setList] = useState<HdCategoryAdmin[] | null>(null);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useListParam("q", text());
   const [merge, setMerge] = useState<MergeSource | null>(null);
   // 1.20.16: Claude's draft, and the person's edits to it on this page.
   const [draft, setDraft] = useState<HdCategoryDraft | null>(null);

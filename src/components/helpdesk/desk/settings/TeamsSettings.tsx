@@ -7,7 +7,8 @@
 // expanded card held now lives. "Add team" creates the team and opens its
 // page. An old "#team-<id>" address opens that team's page.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, ChevronRight, Plus, Users } from "lucide-react";
@@ -54,7 +55,7 @@ export function TeamsSettings() {
   const depts = useDeskDepartmentChoices("macros");
   const deptNames = depts && depts.departments.length > 1 ? depts.departments : null;
   const { refresh: refreshCounts } = useDeskCounts();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useListParam("q", text());
 
   // "#team-12" (a link from before the team pages) opens that team's page.
   useEffect(() => {

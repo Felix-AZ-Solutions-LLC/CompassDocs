@@ -17,6 +17,7 @@
 // change tells any open picker cache to drop (deskDepartmentsChanged).
 
 import { useEffect, useId, useState } from "react";
+import { matching, useListParam } from "@/lib/use-list-state";
 import { Building2 } from "lucide-react";
 import { Chip } from "@/components/Chip";
 import { Field, Select } from "@/components/form";
@@ -117,6 +118,14 @@ export function DeskDepartmentSelect({
       </Select>
     </Field>
   );
+}
+
+/** The filter's value, in the address as ?dept= (1.29.0). */
+export function useDeskDepartmentFilter(choices: HdDeskDepartmentChoices | null): [string, (v: string) => void] {
+  const [picked, setPicked] = useListParam("dept", matching(/^(all|\d+)$/));
+  // An old link's department, or one from someone who sees more of them, filters nothing.
+  const known = !choices || (choices.filter && (picked === ALL_DEPTS || choices.departments.some((d) => String(d.id) === picked)));
+  return [known ? picked : "", setPicked];
 }
 
 /** The list's filter: every department this person sees, and All departments. Hidden when they see one department only. */

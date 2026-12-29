@@ -13,6 +13,8 @@
 // grids; on a narrower screen a list stands in for them.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { oneOf, whole } from "@/lib/list-params";
+import { useSearchParams } from "next/navigation";
 import { CalendarDays, ChevronLeft, ChevronRight, Printer, Rss } from "lucide-react";
 import { Button, buttonClass, iconButtonClass } from "@/components/Button";
 import { EmptyState, Select } from "@/components/form";
@@ -22,6 +24,7 @@ import { Segmented } from "@/components/Segmented";
 import { useAppSettings } from "@/components/SettingsProvider";
 import { LoadingRow } from "@/components/Spinner";
 import {
+  HD_CALENDAR_VIEWS,
   parseDay,
   stepDay,
   viewRange,
@@ -37,6 +40,7 @@ import { abbreviate, calendarItems, teamSlots } from "./calendar-model";
 import { AgendaList, MonthGrid, TimeGrid, type ViewProps } from "./CalendarViews";
 import { FeedLinksDialog } from "./FeedLinks";
 import styles from "./Calendar.module.css";
+import { ScrollPane } from "@/components/ScrollPane";
 
 const VIEW_WORD: Record<HdCalendarView, string> = { day: "day", week: "week", month: "month" };
 const STATUS_KEY: [string, string, string][] = [
@@ -48,12 +52,25 @@ const STATUS_KEY: [string, string, string][] = [
   ["Closed", "rgb(var(--slate-300))", "Closed"],
 ];
 
+/** Where the address says to open the calendar; what it leaves out, or gets wrong, comes from the server's answer. */
+function placeIn(params: Pick<URLSearchParams, "get"> | null, initial: HdCalendarPrefs & { day: string }): { view: HdCalendarView; day: string; teamId: number } {
+  return {
+    view: oneOf(HD_CALENDAR_VIEWS, initial.view).read(params?.get("view")),
+    day: parseDay(params?.get("date") ?? undefined) ? params!.get("date")! : initial.day,
+    teamId: whole(initial.team_id).read(params?.get("team")),
+  };
+}
+
 export function CalendarPage({ today, initial }: { /** Today's date in the viewer's zone, from the server. */ today: string; initial: HdCalendarPrefs & { day: string } }) {
   const { timezone: tz, time_format } = useAppSettings();
   const h12 = time_format === "12h";
-  const [view, setView] = useState<HdCalendarView>(initial.view);
-  const [day, setDay] = useState(initial.day);
-  const [teamId, setTeamId] = useState(initial.team_id);
+  // 1.29.0: the address first. On Back this page comes from the browser's memory with the `initial` it first opened
+  // on, and the address says where the person had got to.
+  const params = useSearchParams();
+  const [asked] = useState(() => placeIn(params, initial));
+  const [view, setView] = useState<HdCalendarView>(asked.view);
+  const [day, setDay] = useState(asked.day);
+  const [teamId, setTeamId] = useState(asked.teamId);
   const [colour, setColour] = useState<HdCalendarColour>(initial.colour);
   const [layers, setLayers] = useState<HdCalendarLayer[]>(initial.layers);
   const [data, setData] = useState<HdCalendarData | null>(null);
@@ -74,10 +91,11 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
   useEffect(() => {
     if (shownInitial.current === initial) return;
     shownInitial.current = initial;
-    if (initial.view !== chosen.current.view || initial.team_id !== chosen.current.teamId) skipPrefs.current = true;
-    setView(initial.view);
-    setDay(initial.day);
-    setTeamId(initial.team_id);
+    const to = placeIn(new URLSearchParams(window.location.search), initial);
+    if (to.view !== chosen.current.view || to.teamId !== chosen.current.teamId) skipPrefs.current = true;
+    setView(to.view);
+    setDay(to.day);
+    setTeamId(to.teamId);
   }, [initial]);
 
   const range = useMemo(() => viewRange(view, day), [view, day]);
@@ -85,9 +103,8 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
 
   // The address follows the view, without a server round trip.
   useEffect(() => {
-    const q = new URLSearchParams({ view, date: day });
-    if (teamId) q.set("team", String(teamId));
-    window.history.replaceState(window.history.state, "", `/desk/calendar?${q}`);
+    const q = new URLSearchParams({ view, date: day, team: String(teamId) });
+    if (window.location.search !== `?${q}`) window.history.replaceState(null, "", `/desk/calendar?${q}`);
   }, [view, day, teamId]);
 
   const seq = useRef(0);
@@ -151,7 +168,7 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
   }, [items]);
 
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto print:overflow-visible">
+    <ScrollPane className="min-h-0 min-w-0 flex-1 overflow-y-auto print:overflow-visible">
       <PageContainer>
         <PageHeader
           icon={<CalendarDays />}
@@ -293,6 +310,6 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
         </div>
       </PageContainer>
       {feeds && <FeedLinksDialog onClose={() => setFeeds(false)} />}
-    </div>
+    </ScrollPane>
   );
 }

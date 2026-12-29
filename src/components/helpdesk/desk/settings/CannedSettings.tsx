@@ -13,6 +13,7 @@
 // Shared with, the list's filter and chip (DeskDepartmentField).
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { matching, text, useListParam } from "@/lib/use-list-state";
 import { Eye, Folder, MessageSquareText, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { Card, CARD_CLASS } from "@/components/Card";
@@ -37,7 +38,7 @@ import {
   deptPayload,
   deptValue,
   deskDepartmentsChanged,
-  useDeskDepartmentChoices,
+  useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "./DeskDepartmentField";
 import type { HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
 
@@ -58,11 +59,11 @@ export function CannedSettings() {
   // Managers only: deactivated people who still own personal responses (who and how many, never the text).
   const [inactive, setInactive] = useState<InactiveOwner[]>([]);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("all");
-  const [q, setQ] = useState("");
+  const [pickedTab, setTab] = useListParam("tab", matching(/^(workspace|mine|team:\d+)$/, "all"));
+  const [q, setQ] = useListParam("q", text());
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const depts = useDeskDepartmentChoices("canned");
-  const [deptFilter, setDeptFilter] = useState("");
+  const [deptFilter, setDeptFilter] = useDeskDepartmentFilter(depts);
 
   const load = () =>
     getJson<{ canned: Row[]; share_options?: ShareOption[]; inactive_owners?: InactiveOwner[] }>("/api/helpdesk/admin/canned", "Couldn't load the canned responses.")
@@ -85,9 +86,8 @@ export function CannedSettings() {
       { value: "mine", label: "Mine" },
     ];
   }, [rows]);
-  useEffect(() => {
-    if (!tabs.some((t) => t.value === tab)) setTab("all");
-  }, [tabs, tab]);
+  // A team whose last response went away has no tab any more.
+  const tab = tabs.some((t) => t.value === pickedTab) ? pickedTab : "all";
 
   const shown = useMemo(() => {
     const list = byDeskDepartment(rows ?? [], deptFilter).filter((r) => {

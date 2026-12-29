@@ -20,6 +20,7 @@
 // ?id=<schedule> opens that schedule (the links Claude hands out), as ?schedule= does.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { withParams } from "@/lib/list-params";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Repeat, Trash2 } from "lucide-react";
 import { Button } from "@/components/Button";
@@ -51,7 +52,7 @@ import { getJson, itemOf, listOf, sendJson } from "../api";
 import { draftChipLabel, waitsForReview } from "@/lib/helpdesk/claude-drafts-shared";
 import { ClaudeDraftStrip } from "../settings/ClaudeDraftStrip";
 // 1.20.23: a schedule is its team's, so it is in its team's desk department (no field of its own).
-import { DeskDepartmentFilter, byDeskDepartment, useDeskDepartmentChoices } from "../settings/DeskDepartmentField";
+import { DeskDepartmentFilter, byDeskDepartment, useDeskDepartmentChoices, useDeskDepartmentFilter } from "../settings/DeskDepartmentField";
 import { deskDepartmentLabel } from "@/lib/helpdesk/desk-departments-shared";
 
 interface TeamOption {
@@ -234,7 +235,7 @@ export function RecurringSettings() {
   const [types, setTypes] = useState<TypeOption[]>([]);
   const [error, setError] = useState("");
   const depts = useDeskDepartmentChoices("recurring");
-  const [deptFilter, setDeptFilter] = useState("");
+  const [deptFilter, setDeptFilter] = useDeskDepartmentFilter(depts);
 
   const load = useCallback(
     () =>
@@ -257,8 +258,10 @@ export function RecurringSettings() {
   const isNew = param === "new";
   const chosenId = isNew ? null : Number(param) || schedules?.[0]?.id || null;
   const chosen = schedules?.find((s) => s.id === chosenId) ?? null;
+  /** A schedule of this list, or the list itself, still showing the department picked. */
+  const listHref = (to: { schedule?: string }) => `/desk/settings/recurring${withParams("", { ...to, dept: deptFilter || null })}`;
   const open = (id: number | "new") => {
-    router.replace(`/desk/settings/recurring?schedule=${id}`, { scroll: false });
+    router.replace(listHref({ schedule: String(id) }), { scroll: false });
     // Stacked (under lg) the editor is below the list: bring it into view.
     if (typeof window !== "undefined" && !window.matchMedia("(min-width: 1024px)").matches) {
       setTimeout(() => document.getElementById("recurring-editor")?.scrollIntoView({ block: "start", behavior: "smooth" }), 80);
@@ -375,7 +378,7 @@ export function RecurringSettings() {
                 }}
                 onDeleted={() => {
                   void load();
-                  router.replace("/desk/settings/recurring", { scroll: false });
+                  router.replace(listHref({}), { scroll: false });
                 }}
               />
             )}

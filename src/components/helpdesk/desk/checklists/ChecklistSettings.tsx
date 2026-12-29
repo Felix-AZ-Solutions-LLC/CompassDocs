@@ -60,7 +60,7 @@ import {
   deptPayload,
   deptValue,
   deskDepartmentsChanged,
-  useDeskDepartmentChoices,
+  useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "../settings/DeskDepartmentField";
 import { deskDepartmentLabel, type HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
 
@@ -83,7 +83,7 @@ export function ChecklistSettings() {
   const [error, setError] = useState("");
   const [chosen, setChosen] = useState<number | "new" | null>(null);
   const depts = useDeskDepartmentChoices("checklists");
-  const [deptFilter, setDeptFilter] = useState("");
+  const [deptFilter, setDeptFilter] = useDeskDepartmentFilter(depts);
 
   const load = () =>
     getJson<View>("/api/helpdesk/admin/checklists", "Couldn't load the checklists.")
