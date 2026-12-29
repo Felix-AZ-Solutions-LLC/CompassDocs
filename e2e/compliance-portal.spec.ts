@@ -1423,7 +1423,7 @@ test("a live row's stacked bar and legend, the Sort and the filter, the set chip
     await expect(inSet).toBeVisible();
     await inSet.selectOption({ label: setName });
     await expect(row).toBeVisible();
-    await expect(page.getByText(/^1 policies$/)).toBeVisible();
+    await expect(page.getByText(/^1 policy$/)).toBeVisible();
     await inSet.selectOption("");
 
     // The Export menu (F2): a menu button with the four items in order,

@@ -9,6 +9,9 @@ import { useId } from "react";
 import { Search, X } from "lucide-react";
 import { TextInput } from "./form";
 
+/** "1 agent", "1 policy", "1 person": the nouns this list passes, for a list of one. */
+const one = (noun: string) => (noun === "people" ? "person" : noun.replace(/ies$/, "y").replace(/s$/, ""));
+
 export function ListFilter({
   value,
   onChange,
@@ -71,7 +74,7 @@ export function ListFilter({
         )}
       </div>
       <span id={countId} aria-live="polite" className="text-sm tabular-nums text-slate-500">
-        {active ? `${shown} of ${total} ${noun}` : `${total} ${noun}`}
+        {active ? `${shown} of ${total} ${noun}` : `${total} ${total === 1 ? one(noun) : noun}`}
       </span>
     </div>
   );
