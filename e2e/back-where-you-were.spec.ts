@@ -164,7 +164,7 @@ test("the Directory opens a shared view and search", async ({ page }) => {
 
 test.describe("the desk (licensed)", () => {
   test("the calendar's day and the queue's place survive Back", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 700 });
+    await page.setViewportSize({ width: 1440, height: 480 });
     await login(page, ADMIN);
     const licensed = await api(page, "/api/helpdesk/me/notification-prefs");
     test.skip(licensed.status === 402 || licensed.status === 403, "no helpdesk on this build");
@@ -178,7 +178,7 @@ test.describe("the desk (licensed)", () => {
     // Enough tickets to scroll the queue, on any database.
     const team = await api(page, "/api/helpdesk/admin/teams", { method: "POST", body: { name: `Back ${stamp}`, icon: "monitor", members: [] } });
     expect(team.status, JSON.stringify(team.body)).toBe(201);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 8; i++) {
       const t = await api(page, "/api/helpdesk/tickets", { method: "POST", body: { subject: `Queue ${i} ${stamp}`, body: "Raised at the desk.", team_id: team.body.team.id } });
       expect(t.status, JSON.stringify(t.body)).toBe(201);
     }
