@@ -247,7 +247,8 @@ describe("style drift guard", () => {
       "components/directory/ProfileActions.tsx",
       "components/form.tsx",
       "components/LinksAdmin.tsx",
-      "app/(app)/links/page.tsx",
+      // 1.29.2: the Links page's tiles moved here from app/(app)/links/page.tsx.
+      "components/LinksBoard.tsx",
       "components/dashboard/QuickLinksClient.tsx",
       "components/NewsletterPeople.tsx",
       "components/EmailTemplate.tsx",
