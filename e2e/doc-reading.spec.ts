@@ -42,7 +42,7 @@ ${LONG}
 `;
 
 test("the editor caps running text at the measure and keeps tables wide; the caret still lands", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1680, height: 1000 } });
+  const ctx = await browser.newContext({ viewport: { width: 1760, height: 1000 } });
   const page = await ctx.newPage();
   await login(page, ADMIN);
   let docId: number | undefined;
