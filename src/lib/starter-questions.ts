@@ -9,16 +9,26 @@ import type { DocType } from "./types";
 
 const ASKS = /^(how|what|when|where|who|whom|whose|which|why|can|could|do|does|did|is|are|may|should|must|will)\b/i;
 
+/** Without its tags, until none is left: taking one out can join two halves into another. */
+function untagged(s: string): string {
+  for (let last = ""; last !== s; ) {
+    last = s;
+    s = s.replace(/<[^<>]*>/g, "");
+  }
+  return s;
+}
+
 /** Heading text without its Markdown. */
 const plain = (s: string): string =>
-  s
-    .slice(0, 300)
-    .replace(/\s+/g, " ")
-    .replace(/ #+ ?$/, "")
-    .replace(/\{[^{}]*\} ?$/, "")
-    .replace(/!?\[([^[\]]*)\]\([^()]*\)/g, "$1")
-    .replace(/[*_`~]/g, "")
-    .replace(/<[^<>]*>/g, "")
+  untagged(
+    s
+      .slice(0, 300)
+      .replace(/\s+/g, " ")
+      .replace(/ #+ ?$/, "")
+      .replace(/\{[^{}]*\} ?$/, "")
+      .replace(/!?\[([^[\]]*)\]\([^()]*\)/g, "$1")
+      .replace(/[*_`~]/g, "")
+  )
     .replace(/\s+/g, " ")
     .trim();
 

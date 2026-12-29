@@ -107,6 +107,7 @@ describe("starter questions", () => {
     assert.deepEqual(starterQuestions([doc("VPN setup")]), ["What should I know about “VPN setup”?"]);
     assert.deepEqual(starterQuestions([doc("x"), doc("y".repeat(100)), doc("Really?")]), []);
     assert.equal(starterQuestions([doc("Same"), doc("Same")]).length, 1);
+    assert.deepEqual(starterQuestions([doc("How do I press <kbd>F5</kbd> <scr<b>ipt>here?")]), ["How do I press F5 here?"]);
     const t = Date.now();
     starterQuestions([doc("T".repeat(50) + " ".repeat(50_000), `${"# " + "[".repeat(250) + "\n"}`.repeat(80))]);
     assert.ok(Date.now() - t < 500);
