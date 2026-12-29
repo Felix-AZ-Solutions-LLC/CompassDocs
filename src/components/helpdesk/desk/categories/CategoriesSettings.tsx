@@ -19,7 +19,6 @@
 // Claude" chip. ?id=<entry> scrolls to that row and tints it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { text, useListParam } from "@/lib/use-list-state";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Folder, FolderTree, GitMerge, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { CARD_CLASS } from "@/components/Card";
@@ -27,6 +26,7 @@ import { Chip, chipClass } from "@/components/Chip";
 import { TextInput } from "@/components/form";
 import { EmptyState, SectionEmpty } from "@/components/form";
 import { ListFilter } from "@/components/ListFilter";
+import { text, useListParam } from "@/lib/use-list-state";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
 import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
