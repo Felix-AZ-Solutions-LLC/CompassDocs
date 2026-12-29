@@ -368,6 +368,7 @@ test("the ticket's chip: the latest answer, while it stands", () => {
   assert.ok(shared.latestContact([said(0), call(5)]));
   assert.equal(shared.latestContact([said(0), call(5), said(9)]), null);
   assert.equal(shared.latestContact([said(0), said(7), call(9, { contact_at: at(3) })]), null, "they wrote after the call");
+  assert.ok(shared.latestContact([said(10), call(12, { contact_at: at(1) })]), "a call from before the ticket was opened");
   assert.ok(shared.latestContact([said(0), call(5), said(9, { review_state: "pending" })]), "a reply held for review wasn't sent");
   assert.equal(shared.latestContact([said(0), call(5, { contact: "voicemail", contact_lapsed_at: at(30) })]), null);
 });

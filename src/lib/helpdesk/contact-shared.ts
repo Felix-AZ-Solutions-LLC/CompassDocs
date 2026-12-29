@@ -75,11 +75,13 @@ interface Entry {
 /**
  * The entry that is the ticket's latest answer, for its chip: nothing was
  * said on the ticket since, by either side, and a voicemail still waits.
+ * One from before the ticket was opened counts from its opening, as its first reply does.
  */
 export function latestContact<T extends Entry>(messages: T[]): T | null {
   // A newbie's reply held for review, or returned, was never sent.
   const said = Math.max(0, ...messages.filter((m) => m.kind === "public" && m.via !== "system" && m.review_state !== "pending" && m.review_state !== "returned").map((m) => Date.parse(m.created_at)));
-  const when = (m: T) => Date.parse(m.contact_at ?? m.created_at);
+  const opened = messages.length ? Date.parse(messages[0].created_at) : 0;
+  const when = (m: T) => Math.max(opened, Date.parse(m.contact_at ?? m.created_at));
   let last: T | null = null;
   for (const m of messages) if (m.contact && !m.contact_lapsed_at && when(m) >= said && (!last || when(m) >= when(last))) last = m;
   return last;
