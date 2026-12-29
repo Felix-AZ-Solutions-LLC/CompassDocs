@@ -8,7 +8,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { NAV_ITEMS } from "../src/lib/nav-items";
-import { NAV_COOKIE, NAV_GROUPS, RAIL_HREFS, isActivePath, navCookie, panelForSection, readNavPrefs, sectionForPath } from "../src/lib/nav-sections";
+import { NAV_COOKIE, NAV_GROUPS, RAIL_HREFS, currentNavHref, isActivePath, navCookie, panelForSection, readNavPrefs, sectionForPath } from "../src/lib/nav-sections";
 import { SETTINGS_SECTIONS } from "../src/lib/settings-sections";
 import { fallbackItems, favoriteItems, handbookItems, pageItems, recentItems, settingItems, type SourceContext } from "../src/components/palette/sources";
 import { GROUP_LABEL, GROUP_ORDER } from "../src/lib/palette-types";
@@ -40,6 +40,25 @@ describe("the sidebar's sections", () => {
     assert.ok(isActivePath("/spaces/eng/x", "/spaces/eng"));
     assert.ok(!isActivePath("/spaces/eng-ops", "/spaces/eng"));
     assert.ok(!isActivePath("/links", "/"));
+  });
+
+  test("one page of the navigation is current: a to-do opened from the list is a to-do, the program pages are the program", () => {
+    for (const [path, href] of [
+      ["/", "/"],
+      ["/todo", "/todo"],
+      ["/todo/team", "/todo"],
+      ["/training/take/7", "/todo"],
+      ["/training/certificate/7", "/todo"],
+      ["/compliance/person/me", "/todo"],
+      ["/compliance/person/12", "/compliance/overview"],
+      ["/compliance/policies", "/compliance/overview"],
+      ["/training/decks", "/training/overview"],
+      ["/training/person/12", "/training/overview"],
+      ["/training/decksmith", null],
+      ["/directory/4", "/directory"],
+    ] as const) {
+      assert.equal(currentNavHref(path, NAV_ITEMS), href, path);
+    }
   });
 
   test("what the browser remembers reads back, and anything else is nothing remembered", () => {

@@ -37,7 +37,7 @@ export async function TeamComplianceTile({ user }: { user: SessionUser }) {
       }
       footer={
         data.teamView ? (
-          <Link href="/compliance/team" className="font-medium text-compass-700 hover:underline">
+          <Link href="/todo/team" className="font-medium text-compass-700 hover:underline">
             See who&apos;s outstanding
           </Link>
         ) : undefined

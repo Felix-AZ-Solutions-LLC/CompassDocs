@@ -14,7 +14,7 @@ import { LinkPending } from "@/components/PendingLink";
 import { RAIL_GROUP_TEXT, railIconClass, railRowClass } from "@/components/RailLink";
 import { SidebarSpaceTree, type TreeTurns } from "@/components/SidebarSpaceTree";
 import { NAV_ITEMS } from "@/lib/nav-items";
-import { NAV_GROUPS, isActivePath, type NavGroup, type PanelKey } from "@/lib/nav-sections";
+import { NAV_GROUPS, currentNavHref, isActivePath, type NavGroup, type PanelKey } from "@/lib/nav-sections";
 import { useFavorites } from "./Favorites";
 import { usePlace } from "./nav-place";
 
@@ -86,6 +86,7 @@ function PanelRow({
   icon,
   label,
   exact = false,
+  current,
   badge,
   wrap = false,
   children,
@@ -95,13 +96,15 @@ function PanelRow({
   label: string;
   /** Current only on this address, not on the ones below it. */
   exact?: boolean;
+  /** Said by the list it is in (a page whose addresses aren't simply its own and those below). */
+  current?: boolean;
   badge?: { count: number; label: string };
   /** A name someone wrote (a handbook's title) wraps; a page's label is short. */
   wrap?: boolean;
   children?: ReactNode;
 }) {
   const pathname = usePathname();
-  const active = exact ? pathname === href : isActivePath(pathname, href);
+  const active = current ?? (exact ? pathname === href : isActivePath(pathname, href));
   return (
     <Link href={href} aria-current={active ? "page" : undefined} className={railRowClass(active, { dense: true })}>
       <span className={`${railIconClass(active)} [&>svg]:h-4 [&>svg]:w-4`} aria-hidden>
@@ -136,7 +139,8 @@ function Group({
   const pathname = usePathname();
   const items = group.hrefs.flatMap((href) => (allowed.includes(href) ? NAV_ITEMS.filter((i) => i.href === href) : []));
   if (items.length === 0) return null;
-  const rows = items.map((i) => <PanelRow key={i.href} href={i.href} icon={<i.icon />} label={i.label} badge={badges[i.href]} />);
+  const at = currentNavHref(pathname, NAV_ITEMS);
+  const rows = items.map((i) => <PanelRow key={i.href} href={i.href} icon={<i.icon />} label={i.label} badge={badges[i.href]} current={i.href === at} />);
   if (group.id !== "manage") {
     return (
       <PanelNav label={group.label} title={group.label}>
@@ -145,7 +149,7 @@ function Group({
     );
   }
   // Rarely opened, so folded; never while it holds the page you're on.
-  const here = items.some((i) => isActivePath(pathname, i.href));
+  const here = items.some((i) => i.href === at);
   const open = manageOpen || here;
   return (
     <nav aria-label={group.label} className="px-2 pb-3">

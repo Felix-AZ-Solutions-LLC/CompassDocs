@@ -16,7 +16,7 @@
 // Entries that don't apply are left out by the caller (`cond && {…}`), and a
 // menu with none left renders nothing.
 
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { ChevronDown, MoreHorizontal } from "lucide-react";
 import { buttonClass, iconButtonClass } from "@/components/Button";
@@ -24,6 +24,19 @@ import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
 import { arrangeMenu, type MoreMenuEntry, type MoreMenuItem } from "./more-menu-items";
 
 export type { MoreMenuEntry, MoreMenuItem };
+
+/** The label, and under it what the action does. */
+function MenuText({ label, description, id }: { label: string; description?: string; id: string }) {
+  if (!description) return <span className="min-w-0 flex-1 truncate">{label}</span>;
+  return (
+    <span className="block min-w-0 flex-1 whitespace-normal">
+      <span className="block">{label}</span>
+      <span id={id} className="block text-xs text-slate-500">
+        {description}
+      </span>
+    </span>
+  );
+}
 
 export function MoreMenu({
   name,
@@ -60,6 +73,9 @@ export function MoreMenu({
    */
   children?: (close: () => void) => ReactNode;
 }) {
+  const id = useId();
+  // The item is called by its label; what it does is its description, not part of the name.
+  const named = (i: MoreMenuItem) => (i.description ? { "aria-label": i.label, "aria-describedby": `${id}-${i.key}` } : {});
   const [open, setOpen] = useState(false);
   const own = useRef<HTMLButtonElement>(null);
   const btn = triggerRef ?? own;
@@ -112,6 +128,7 @@ export function MoreMenu({
                   <Link
                     role="menuitem"
                     href={i.href}
+                    {...named(i)}
                     data-tt={i.tt}
                     data-tt-wrap={i.tt ? "" : undefined}
                     onClick={() => setOpen(false)}
@@ -122,13 +139,14 @@ export function MoreMenu({
                         {i.icon}
                       </span>
                     )}
-                    <span className="min-w-0 flex-1 truncate">{i.label}</span>
+                    <MenuText label={i.label} description={i.description} id={`${id}-${i.key}`} />
                   </Link>
                 ) : (
                   <MenuItem
                     icon={i.icon}
                     danger={i.danger}
                     disabled={i.disabled}
+                    {...named(i)}
                     data-tt={i.tt}
                     data-tt-wrap={i.tt ? "" : undefined}
                     onClick={() => {
@@ -136,7 +154,7 @@ export function MoreMenu({
                       void i.onClick?.();
                     }}
                   >
-                    {i.label}
+                    {i.description ? <MenuText label={i.label} description={i.description} id={`${id}-${i.key}`} /> : i.label}
                   </MenuItem>
                 )}
               </div>

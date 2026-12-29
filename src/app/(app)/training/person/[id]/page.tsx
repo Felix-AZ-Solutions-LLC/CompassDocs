@@ -40,7 +40,7 @@ export default async function TrainingPersonPage({ params }: { params: Promise<{
         icon={<GraduationCap />}
         title={<>Training transcript — {person.name}</>}
         subtitle={<>@{person.username} · every assignment and prior certification cycle on record.</>}
-        back={{ href: "/training", label: "Training" }}
+        back={{ href: "/training/people", label: "People" }}
         actions={
           <div className="flex items-center gap-2 print:hidden">
             <a

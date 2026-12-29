@@ -46,7 +46,7 @@ export function ArchivedDecks({ decks }: { decks: ArchivedDeck[] }) {
         icon={<Archive />}
         title="Nothing archived"
         body="Decks you retire from the Training tab are kept here, and can be restored."
-        action={{ href: "/training", label: "Back to training", icon: <GraduationCap /> }}
+        action={{ href: "/training/decks", label: "Back to decks", icon: <GraduationCap /> }}
       />
     );
   }

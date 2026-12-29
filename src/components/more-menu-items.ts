@@ -9,6 +9,8 @@ export interface MoreMenuItem {
   icon?: ReactNode;
   /** A tooltip (data-tt) saying what the action does, when the label can't. */
   tt?: string;
+  /** One short line under the label saying what it does (1.29.10): for a menu whose choices aren't everyday ones. */
+  description?: string;
   /** Deletes or takes something away: red, and always in the last group. */
   danger?: boolean;
   disabled?: boolean;

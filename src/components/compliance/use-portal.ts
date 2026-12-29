@@ -57,6 +57,8 @@ export interface DocRow {
   ack_last_reminded_at: string | null;
   required: number;
   acked: number;
+  /** Not confirmed and due within seven days (1.29.10). */
+  due_7d?: number;
   /** The marker version's number ("v12"). */
   ack_rev?: number | null;
   /** The ledger (C1, 1.10.0): the newest decision of either outcome, and the newest reset (who last asked everyone, and why). */

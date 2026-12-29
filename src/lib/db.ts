@@ -8323,6 +8323,8 @@ export interface ComplianceDocRow {
    * ones (nothing is overdue on a policy that asks nobody).
    */
   overdue: number;
+  /** Not confirmed and due inside the next seven days (1.29.10), the rows behind the "Due in 7 days" tile. */
+  due_7d: number;
   due_days: number | null;
   due_at: string | null;
   due_days_resolved: number;
@@ -8435,6 +8437,7 @@ export async function complianceDocs(): Promise<ComplianceDocRow[]> {
             COUNT(u.id)::int AS required,
             COUNT(u.id) FILTER (WHERE a.acknowledged_at IS NOT NULL)::int AS acked,
             COUNT(u.id) FILTER (WHERE ${PA_OVERDUE("$2")})::int AS overdue,
+            COUNT(u.id) FILTER (WHERE a.acknowledged_at IS NULL AND pa.due_at > now() AND pa.due_at <= now() + interval '7 days')::int AS due_7d,
             ps.due_days, ps.due_at::text AS due_at,
             COALESCE(ps.due_days, (s.policy_defaults->>'due_days')::int, $1::int, 14) AS due_days_resolved,
             COALESCE((s.policy_defaults->>'overdue_grace_days')::int, $2::int, 0) AS overdue_grace_days,

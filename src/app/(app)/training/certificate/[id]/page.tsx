@@ -33,7 +33,7 @@ export default async function TrainingCertificatePage({
   return (
     <PageContainer>
       <div className="mb-6 flex items-center justify-between print:hidden">
-        <BackLink href="/training" label="Training" className="" />
+        {a.user_id === user.id ? <BackLink href="/todo/done" label="My to-dos" className="" /> : <BackLink href="/training/decks" label="Decks" className="" />}
         <PrintButton compact />
       </div>
 

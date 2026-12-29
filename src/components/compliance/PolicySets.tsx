@@ -3,7 +3,7 @@
 // Compliance › Sets (D3, 1.14.0): named, ordered bundles of policies
 // assigned to people, groups or everyone as one unit, and to every new
 // joiner on day one when a set auto-assigns. Modelled on the training
-// Programs block (TrainingPanel) in the portal's own skeleton: the intro
+// Programs block (components/training/Programs) in the portal's own skeleton: the intro
 // sentence with one primary "New set" (STYLEGUIDE §Vocabulary: one create
 // action per list page, the form opening above the list), one Card per set
 // with its chips, its progress, its ordered members and its actions, and

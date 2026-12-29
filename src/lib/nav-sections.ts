@@ -3,7 +3,7 @@
 // page is in, what its panel shows, and what this browser remembers. Pure:
 // the server draws from it and the browser agrees (test/nav-sections).
 
-import type { CapKey } from "./nav-items";
+import type { CapKey, NavItem } from "./nav-items";
 
 export type NavSection = "home" | "ask" | "spaces" | "handbooks" | "help" | "more" | "settings" | "account";
 
@@ -15,6 +15,17 @@ export type PanelKey = "browse" | "spaces" | "handbooks" | "help";
 export function isActivePath(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Is this page of the navigation the one we're on? The longest match wins, so your own record (/compliance/person/me) is a to-do, not the program. */
+export function currentNavHref(pathname: string, items: readonly Pick<NavItem, "href" | "at">[]): string | null {
+  let best: { href: string; length: number } | null = null;
+  for (const i of items) {
+    for (const at of i.at ?? [i.href]) {
+      if (isActivePath(pathname, at) && at.length > (best?.length ?? 0)) best = { href: i.href, length: at.length };
+    }
+  }
+  return best?.href ?? null;
 }
 
 const ROOTS: [string, NavSection][] = [
@@ -48,7 +59,7 @@ export interface NavGroup {
 /** The pages without an icon of their own, grouped by what people do. "manage" is folded. */
 export const NAV_GROUPS: NavGroup[] = [
   { id: "everyday", label: "Everyday", hrefs: ["/directory", "/links", "/status"] },
-  { id: "work", label: "Your work", hrefs: ["/training", "/compliance", "/my-drafts", "/due-for-review", "/review"] },
+  { id: "work", label: "Your work", hrefs: ["/todo", "/my-drafts", "/due-for-review", "/review", "/training/overview", "/compliance/overview"] },
   { id: "manage", label: "Manage", hrefs: ["/announcements", "/newsletter", "/analytics", "/trash"] },
 ];
 

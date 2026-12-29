@@ -11,6 +11,7 @@ import { canUseNewsletter } from "./newsletter-access";
 import { featureEnabled } from "./ee";
 import { canSeeDrafts, editableScopeFor, spaceScopeFor, userHolds } from "./access";
 import { hasPolicyInScope } from "./db";
+import { teamViewAllowed } from "./team-access";
 import { seesHandbooks } from "./handbooks";
 import { helpdeskCapabilities } from "./helpdesk/access";
 import type { SessionUser } from "./types";
@@ -28,8 +29,16 @@ export interface NavCapabilities {
   isAdmin: boolean;
   showNewsletter: boolean;
   showAnnouncements: boolean;
+  /** My to-dos (1.29.10): training is licensed, a policy is in scope, or there is a team to follow. Approvals alone stay under Get help. */
+  showTodo: boolean;
+  /** Runs read confirmations: licensed, and the Compliance section held. */
   showCompliance: boolean;
+  /** Runs training: licensed, and the Training section held. */
   showTraining: boolean;
+  /** Training is licensed: a person's own assignments, for the dashboard. */
+  hasTraining: boolean;
+  /** A policy can be asked of this person (or they run the program): the badge's count. */
+  hasPolicies: boolean;
   /** Reads at least one handbook, or may create one (1.18.0). */
   showHandbooks: boolean;
   /** Get help (1.19.0): helpdesk licensed and helpdesk.request held. */
@@ -55,25 +64,30 @@ async function canAuthorFor(user: SessionUser): Promise<boolean> {
 }
 
 /**
- * Compliance in the nav (B4, 1.12.0): the licence first, then either the
- * portal's section grant or a policy the person can be asked to confirm.
- * The Training pattern would show it to everyone licensed; this one keeps
- * it off the sidebar of someone whose workspace keeps every policy in
- * spaces they cannot see, and it stays once everything is confirmed (the
- * EXISTS asks whether a policy is in scope, not whether one is pending).
+ * Read confirmations in the nav (B4, 1.12.0): the licence first, then the
+ * portal's section grant (the Compliance pages) or a policy the person can
+ * be asked to confirm (My to-dos). It keeps the to-dos off the sidebar of
+ * someone whose workspace keeps every policy in spaces they cannot see, and
+ * they stay once everything is confirmed (the EXISTS asks whether a policy
+ * is in scope, not whether one is pending).
  */
-async function showComplianceFor(user: SessionUser): Promise<boolean> {
-  if (!(await featureEnabled("policy_ack"))) return false;
-  if (await canAccessSection(user, "compliance")) return true;
-  return hasPolicyInScope(user.id, await spaceScopeFor(user));
+async function complianceFor(user: SessionUser): Promise<{ runs: boolean; asked: boolean }> {
+  if (!(await featureEnabled("policy_ack"))) return { runs: false, asked: false };
+  if (await canAccessSection(user, "compliance")) return { runs: true, asked: true };
+  return { runs: false, asked: (await hasPolicyInScope(user.id, await spaceScopeFor(user))) || (await teamViewAllowed(user.id)) };
+}
+
+async function trainingFor(user: SessionUser): Promise<{ runs: boolean; licensed: boolean }> {
+  if (!(await featureEnabled("training"))) return { runs: false, licensed: false };
+  return { runs: await canAccessSection(user, "training"), licensed: true };
 }
 
 export async function navCapabilities(user: SessionUser): Promise<NavCapabilities> {
-  const [showAnnouncements, showCompliance, showTraining, showHandbooks, canAuthor, isEditor, isApprover, helpdesk] =
+  const [showAnnouncements, compliance, training, showHandbooks, canAuthor, isEditor, isApprover, helpdesk] =
     await Promise.all([
       canAccessSection(user, "announcements"),
-      showComplianceFor(user),
-      featureEnabled("training"),
+      complianceFor(user),
+      trainingFor(user),
       seesHandbooks(user),
       canAuthorFor(user),
       canSeeDrafts(user),
@@ -88,8 +102,11 @@ export async function navCapabilities(user: SessionUser): Promise<NavCapabilitie
     isAdmin: user.role === "admin",
     showNewsletter: canUseNewsletter(user),
     showAnnouncements,
-    showCompliance,
-    showTraining,
+    showTodo: training.licensed || compliance.asked,
+    showCompliance: compliance.runs,
+    showTraining: training.runs,
+    hasTraining: training.licensed,
+    hasPolicies: compliance.asked,
     showHandbooks,
     showHelp: !!helpdesk?.licensed && helpdesk.request,
     showDesk: !!helpdesk?.licensed && (helpdesk.agent || helpdesk.admin || helpdesk.reports),

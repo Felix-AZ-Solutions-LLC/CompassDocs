@@ -22,6 +22,7 @@ import {
   CalendarClock,
   ClipboardList,
   FilePen,
+  ListTodo,
   Trash2,
 } from "lucide-react";
 
@@ -32,7 +33,11 @@ export type CapKey =
   | "isAdmin"
   | "showNewsletter"
   | "showAnnouncements"
+  /** My to-dos (1.29.10): policies, training and approvals that wait on this person, or a team to follow. */
+  | "showTodo"
+  /** The Compliance section's own pages: licensed, and the section held. */
   | "showCompliance"
+  /** Training's own pages: licensed, and the section held. */
   | "showTraining"
   | "showHandbooks"
   /** Get help (1.19.0): the helpdesk is licensed and the person holds helpdesk.request. */
@@ -51,6 +56,8 @@ export interface NavItem {
   cap: CapKey | null;
   /** The second key of its `g` chord, when it has one. */
   chord?: string;
+  /** 1.29.10: the addresses it is current on, when they aren't simply its own and those below it (Training runs at /training/overview; a deck being taken at /training/take is a to-do). */
+  at?: readonly string[];
   /** Opens in its own tab (the desk, 1.19.0, is a workspace that stays open beside CompassDocs). */
   external?: boolean;
 }
@@ -64,12 +71,28 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/handbooks", label: "Handbooks", icon: BookOpen, keywords: "handbook policies sops procedures bundle read print confirm employee staff onboarding", cap: "showHandbooks" },
   { href: "/help", label: "Get help", icon: LifeBuoy, keywords: "helpdesk support it hr facilities request ticket problem broken access laptop approvals", cap: "showHelp" },
   { href: "/desk", label: "Desk", icon: Headset, keywords: "helpdesk agent tickets queue support workspace", cap: "showDesk", external: true },
-  { href: "/training", label: "Training", icon: GraduationCap, keywords: "courses decks compliance learning", cap: "showTraining", chord: "t" },
+  {
+    href: "/todo",
+    label: "My to-dos",
+    icon: ListTodo,
+    keywords: "my policies policy read confirm confirmation acknowledge training courses learning approvals decide due overdue team todo",
+    cap: "showTodo",
+    chord: "t",
+    at: ["/todo", "/training/take", "/training/certificate", "/compliance/person/me"],
+  },
+  {
+    href: "/training/overview",
+    label: "Training",
+    icon: GraduationCap,
+    keywords: "run training courses decks programs assign people learning",
+    cap: "showTraining",
+    at: ["/training/overview", "/training/decks", "/training/people", "/training/programs", "/training/evidence", "/training/settings", "/training/person", "/training/preview", "/training/archived"],
+  },
   { href: "/review", label: "Review queue", icon: ClipboardList, keywords: "approve suggestions change requests pending", cap: "isApprover", chord: "r" },
   { href: "/my-drafts", label: "My drafts", icon: FilePen, keywords: "unfinished writing documents mine continue", cap: "isEditor" },
   { href: "/due-for-review", label: "Due for review", icon: CalendarClock, keywords: "overdue outdated check again schedule documents", cap: "isEditor" },
   { href: "/announcements", label: "Announcements", icon: Megaphone, keywords: "news posts broadcast", cap: "showAnnouncements", chord: "n" },
-  { href: "/compliance", label: "Compliance", icon: ShieldCheck, keywords: "my policies policy read confirmation confirm acknowledgments acknowledgements", cap: "showCompliance", chord: "c" },
+  { href: "/compliance/overview", label: "Compliance", icon: ShieldCheck, keywords: "run policies policy read confirmations acknowledgments acknowledgements people sets evidence", cap: "showCompliance", chord: "c", at: ["/compliance"] },
   { href: "/newsletter", label: "Newsletter", icon: Mail, keywords: "email campaign digest issue", cap: "showNewsletter" },
   { href: "/analytics", label: "Analytics", icon: ChartColumn, keywords: "usage views reports metrics", cap: "isApprover" },
   { href: "/trash", label: "Trash", icon: Trash2, keywords: "deleted removed restore recycle", cap: "isEditor" },
