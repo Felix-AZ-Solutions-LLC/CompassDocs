@@ -4972,7 +4972,9 @@ const EDITOR_NOTE = "Edited via editor";
  *   - is the newest, by the same person, and under ten minutes old;
  *   - is an ordinary edit (not a restore, not an approved change);
  *   - is cited by nothing: no confirmation, no confirmation decision, no
- *     marker of a required confirmation, no restore made from it;
+ *     marker of a required confirmation, no restore made from it, and it
+ *     isn't the version that says a file was replaced (undoing that takes
+ *     the version away again);
  *   - has been opened by nobody else since it was saved.
  * Otherwise a version is written as always. A note the person wrote is never
  * replaced by another: a second note starts a version of its own.
@@ -4993,6 +4995,7 @@ async function lastOfRun(
                OR EXISTS (SELECT 1 FROM documents d WHERE d.id = v.document_id AND d.ack_required = 1 AND d.ack_version_id = v.id)
                OR EXISTS (SELECT 1 FROM acknowledgements a WHERE a.version_id = v.id)
                OR EXISTS (SELECT 1 FROM ack_decisions x WHERE x.version_id = v.id)
+               OR EXISTS (SELECT 1 FROM attachment_versions f WHERE f.version_id = v.id)
                OR EXISTS (SELECT 1 FROM doc_versions r WHERE r.document_id = v.document_id AND r.restored_from = v.id)
                OR EXISTS (SELECT 1 FROM doc_views w WHERE w.document_id = v.document_id
                             AND w.viewed_at >= v.created_at AND w.user_id IS DISTINCT FROM $2::int)) AS cited

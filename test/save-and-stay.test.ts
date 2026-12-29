@@ -108,6 +108,14 @@ describe("many saves, one version", () => {
     assert.deepEqual((await versions(id)).map((v) => v.content), ["v1", "v2", "v1", "v3"], "a restore stays as it was made");
     assert.ok(v2);
   });
+  test("nor the one that says a file was replaced: undoing that takes the version away", async () => {
+    const id = await fresh();
+    const [v] = await sql<{ id: number }>("INSERT INTO doc_versions (document_id, title, content, author, note, published_by) VALUES ($1, 't', 'v1', 'pat', 'Replaced the file a.pdf', $2) RETURNING id", [id, pat]);
+    const [f] = await sql<{ id: number }>("INSERT INTO attachments (document_id, filename, stored_name, mime_type, size, created_by) VALUES ($1, 'a.pdf', $2, 'application/pdf', 1, $3) RETURNING id", [id, `${STAMP}-b.pdf`, pat]);
+    await sql("INSERT INTO attachment_versions (attachment_id, version_id, filename, stored_name, mime_type, size, created_by, origin, replaced_by) VALUES ($1, $2, 'a.pdf', $3, 'application/pdf', 1, $4, '{}', $4)", [f.id, v.id, `${STAMP}-a.pdf`, pat]);
+    await put(id, go("v2"));
+    assert.deepEqual((await versions(id)).map((x) => [x.content, x.note]), [["v1", "Created"], ["v1", "Replaced the file a.pdf"], ["v2", "Edited via editor"]]);
+  });
   test("a note is kept by the saves after it, and a second note starts a version of its own", async () => {
     const id = await fresh();
     await put(id, { content: "v2", versionNote: "Raised the cap" });
