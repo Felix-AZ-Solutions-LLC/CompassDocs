@@ -1463,6 +1463,38 @@ screen's own `localStorage` draft.
   a form's answers pass through `keepableAnswers`. Settings pages with
   credentials keep no drafts.
 
+### Attaching files
+
+"Paste, drop, see" (1.29.0). Every box that takes files takes them three
+ways, with the same pieces (`components/files`): never a hand-written
+file input with its own chips.
+
+- **Three ways in.** `AttachFilesButton` (the paperclip, a bordered icon
+  button, "Attach files"), and `useFileIntake` on the card for paste and
+  drop. While files are over the card, `DropVeil` covers it: dashed
+  `compass-500`, "Drop to attach" with `Upload`. A file dropped beside the
+  card is ignored, never opened in place of the page. A folder is
+  answered with a sentence. A box that is read-only or sending takes none.
+- **Text wins.** When the clipboard also carries text (cells from Excel, a
+  paragraph from Word) the text is pasted and its picture is not attached.
+  A screenshot attaches under a name with the time, "Screenshot
+  2026-12-29 at 10.42.07.png" (`lib/incoming-files`, the one place that
+  decides).
+- **A chip per file** (`FileChips`, a list named "Attachments" unless the
+  page already has one): 32px thumbnail for a picture (png, jpeg, gif,
+  webp, bmp; never svg) or `FileText`, the name, then its size, or
+  "Uploading… 40%" with a hairline bar, or its own error in red
+  (`role="alert"`). **Remove** is a quiet `X`; **Try again** (`RotateCw`)
+  shows only where trying again can work. One bad file never stops the
+  rest. What belongs to no file ("Up to 10 files on one message.") is one
+  red `text-xs` line under the chips.
+- **Spoken once.** A `role="status"` line says "Uploading 2 files", then "2
+  files attached", never the percents.
+- **Limits are the server's.** `check` may refuse a file early with the
+  same sentence; it never allows more. `useFileList` uploads as files
+  arrive when given `send` (three at a time), and holds them until Send
+  without it (the customer portal). Send waits for uploads (`files.busy`).
+
 ## Wayfinding: back links and breadcrumbs
 
 - **Sub-pages get one back link**, `<BackLink href label>` from
