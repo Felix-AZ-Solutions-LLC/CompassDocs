@@ -47,6 +47,11 @@ export function PortalReply({ number, limits, solved = false }: { number: number
     if (window.location.hash === "#reply") box.current?.focus();
   }, []);
 
+  // Solved since that reply ("This is sorted"): the box says so, not that an answer is on its way.
+  useEffect(() => {
+    if (solved) setSent("");
+  }, [solved]);
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setError("");

@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { KeepReplyPlace, NewReply, messageAnchor, nextAsk, useRequestVersion, type LiveMessage } from "../src/components/helpdesk/help/live-request";
+import { KeepReplyPlace, NewReply, nextAsk, useRequestVersion, type LiveMessage } from "../src/components/helpdesk/help/live-request";
+import { messageAnchor } from "../src/components/helpdesk/help/message-anchor";
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.IS_REACT_ACT_ENVIRONMENT = true;
