@@ -163,6 +163,7 @@ export interface HandbookPerson {
   id: number;
   name: string;
   username: string;
+  /** '' for a lead: Compliance › Team shows no addresses either. */
   email: string;
   /** Of the contents as they stand; null while they still have to. */
   confirmed_at: string | null;
@@ -221,11 +222,11 @@ async function peopleRows(
   if (opts.ids) where += ` AND u.id = ANY(${p(opts.ids)}::int[])`;
   if (opts.q) {
     const like = p(`%${opts.q.replace(/[\\%_]/g, "\\$&")}%`);
-    where += ` AND (u.name ILIKE ${like} OR u.username ILIKE ${like} OR u.email ILIKE ${like})`;
+    where += ` AND (u.name ILIKE ${like} OR u.username ILIKE ${like}${access.scope === "all" ? ` OR u.email ILIKE ${like}` : ""})`;
   }
   const r = await pool().query<PersonRow & { total: number }>(
     `SELECT x.*, count(*) OVER ()::int AS total FROM (
-       SELECT u.id, COALESCE(NULLIF(u.name, ''), u.username) AS name, u.username, u.email,
+       SELECT u.id, COALESCE(NULLIF(u.name, ''), u.username) AS name, u.username, ${access.scope === "all" ? "u.email" : "''"} AS email,
               ${CONFIRMED_AT("$2")} AS confirmed_at,
               (SELECT max(hc.confirmed_at) FROM handbook_confirmations hc
                 WHERE hc.handbook_id = h.id AND hc.user_id = u.id AND hc.fingerprint <> $2) AS earlier_at,

@@ -4,8 +4,8 @@ import { ADMIN, EDITOR, login, ensureUser, api } from "./helpers";
 // 1.18.0: the handbook editor and list. /handbooks lists the handbooks the
 // person can read (and drafts they edit) with New handbook for whoever may
 // create one; /handbooks/new takes the details and opens the editor, where
-// "Add policies" ticks published documents onto the end of Contents, the
-// arrows reorder across section edges, sections are added, renamed and
+// published documents are ticked in "Your documents" and added to a section
+// (1.29.9; dragging and the rest of it are handbooks-tools.spec), the arrows reorder across section edges, sections are added, renamed and
 // removed, each policy's "Where people find it" is chosen from a menu, one
 // Save (Ctrl/⌘+S) keeps it all, Publish / Unpublish are named actions and
 // Delete asks. The editor fits a 375px phone without scrolling sideways.
@@ -74,14 +74,16 @@ test.describe("handbook editor", () => {
     made.handbooks.push(id);
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 
-    // Add policies: search, tick B then A (ticking appends to the end).
+    // The library: search, tick B then A, add both: they go in in that order.
     const search = page.getByRole("searchbox", { name: "Search documents" });
     await search.fill(s);
     const results = page.getByRole("list", { name: "Search results" });
     await results.getByRole("checkbox", { name: new RegExp(titleB) }).check();
     await results.getByRole("checkbox", { name: new RegExp(titleA) }).check();
+    await expect(page.getByText("2 ticked")).toBeVisible();
+    await page.getByRole("button", { name: "Add 2 to Policies" }).click();
     await expect.poll(() => contentsOrder(page)).toEqual([titleB, titleA]);
-    await expect(page.getByText("2 selected")).toBeVisible();
+    await expect(results.getByText("In the handbook")).toHaveCount(2);
 
     // Move A up: focus stays on the button that was pressed.
     const up = page.getByRole("button", { name: `Move ${titleA} up` });
@@ -122,8 +124,12 @@ test.describe("handbook editor", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Handbook saved.")).toBeVisible();
 
-    // Publish is a named action; the list shows it published.
+    // Publish is a named action that says whom it reaches; the list shows it published.
     await page.getByRole("button", { name: "Publish handbook" }).click();
+    const publish = page.getByRole("dialog", { name: "Publish this handbook?" });
+    await expect(publish.getByText(/besides you can open it from then on/)).toBeVisible();
+    await publish.getByRole("switch", { name: /^Tell / }).click();
+    await publish.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(page.getByText("Handbook published.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Unpublish" })).toBeVisible();
 

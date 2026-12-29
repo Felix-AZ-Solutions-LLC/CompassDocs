@@ -268,6 +268,9 @@ describe("who still has to confirm", () => {
     const team = await get(api.people.GET, "lead", handbook);
     assert.equal(team.body.scope, "team");
     assert.deepEqual(team.body.rows.map((r: any) => r.id), [uid.ann]);
+    assert.equal(team.body.rows[0].email, "", "a lead's page shows no addresses");
+    assert.equal((await get(api.people.GET, "lead", handbook, "?q=example.test")).body.rows.length, 0);
+    assert.equal((await get(api.people.GET, "chief", handbook, "?q=example.test")).body.rows.length, 5);
     assert.deepEqual([team.body.waiting, team.body.confirmed], [1, 0]);
     assert.deepEqual(team.body.can, { remind: true, csv: false });
     assert.equal((await get(api.people.GET, "lead", handbook, "?format=csv")).status, 403);

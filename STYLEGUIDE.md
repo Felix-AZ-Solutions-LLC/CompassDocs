@@ -3955,28 +3955,91 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   the **Sign to confirm** block only when an outstanding policy needs a
   typed signature, and one `primary` "Confirm K policies" ("Confirm the
   handbook" once every policy already counts).
-- **The editor** (`HandbookEditor`) is the explicit-save pattern
-  (`SaveRow`, Ctrl/⌘+S, the leave guard): Details and Contents beside a
-  sticky **Add documents** panel (`lg:grid-cols-[minmax(0,1fr)_22rem]`;
-  named for documents, not "policies and SOPs", because its All types
-  filter offers every type and its search box already says "Search
-  documents…", §Vocabulary), whose `Segmented` type filter reads
-  **Policies | SOPs | All types** (Policies first, as the default), with
-  an empty result per filter ("No published SOPs here. Try Policies or All
-  types."), the
-  status chip and the named actions (Preview, Publish handbook /
-  Unpublish) in the header, each `print:hidden`, Delete in the
-  `DangerZone`. Each Contents row (a locked placeholder aside, below)
-  carries the pill **Where people find it** menu (§Status chips), which
-  is why that card is `CARD_CLASS` (§Sections and cards). Move up / Move
-  down keep focus on the pressed arrow, so the card says where the row
-  went in an always-mounted `sr-only` `aria-live="polite"` line ("Moved
-  {title} to 3 of 8, in {section}."; a remove says "Removed …"). A Save
-  that fails validation focuses the first invalid control in the card's
-  order: Title, Introduction, then the groups picker's search box. After
-  a contents save the page takes the new sections' ids from the answer,
-  so a Save after a later step's refusal does not send the contents
-  again.
+- **Find in this handbook** (`HandbookFind`, 1.29.9) is the first thing in
+  the contents rail, above the phone's Contents button: a search box over
+  this handbook's documents, by words, everyday words included. While
+  something is typed the results stand where the contents were (number and
+  title, then up to three places: the heading over the words, the found ones
+  in `<mark>`); emptied, or Escape, the contents are back. A place opens the
+  document at that heading with the words marked by the CSS Custom Highlight
+  API (`::highlight(handbook-find)`; never wrap a rendered document's text in
+  elements of our own) and the first one brought to the middle. The words
+  stay in the address (`?q=`). Under `lg` the results go once one is
+  followed, and "Show what was found" brings them back.
+- **Continue where you stopped** (1.29.9). The reader keeps the person's
+  place (the heading being read) after a few seconds there and when they
+  leave, for published handbooks, whether or not anything asks for a
+  confirmation. The introduction's `primary` is then "Continue: {title}"
+  beside "Start from the beginning"; a handbook without an introduction says
+  so in one line over its first document (`HandbookContinue`). A place in a
+  document confirmed since is finished: Continue is the next one to confirm.
+  The top of the first document is no place. It is the person's own: never
+  show, list, count or export anybody's place.
+- **The editor** (`HandbookEditor`; "Library and handbook" since 1.29.9) is
+  the explicit-save pattern (`SaveRow`, Ctrl/⌘+S, the leave guard), with the
+  status chip and the named actions (Preview, Publish handbook / Unpublish)
+  in the header, each `print:hidden`, a More menu (Who has to confirm,
+  Duplicate…) and Delete in the `DangerZone`.
+  - **The details are one folded line** (§Folded lines) over the rest:
+    "Details · Everyone · confirmed as a whole". It opens by itself for a
+    field that is wrong, a refusal about it, or a restored draft. A new
+    handbook has nothing else, so there it is the open card.
+  - **Your documents on the left** (`LibraryPanel`, sticky, `18rem`, `22rem`
+    from `xl`), **Contents on the right**. The library: a search box, a
+    `Segmented` type filter (**Policies | SOPs | All types**, an empty result
+    per filter: "No published SOPs here. Try Policies or All types."), a
+    space `Select`. A tick marks a document and adds nothing; "Add 2" beside
+    the section `Select` does, in the order ticked. A document already in the
+    handbook has a check and "In the handbook" instead of a box: Remove is
+    the contents' own.
+  - **Under `lg`** the contents have the page. "Add documents" and **Add
+    here** open the same library in a dialog (`LibraryDialog`) with the
+    section chosen.
+  - **Add here** on every section puts what is ticked at its end ("Add 2
+    here"); with nothing ticked it chooses that section and goes to the
+    library's search box.
+  - **Dragging** is the recipe of §A space's page: the grip drags a row
+    before or after another, in any section, or a section past another;
+    library rows drag from anywhere on them, ticked ones together. A 2px
+    `bg-compass-600` line shows the place, an empty section reads "Drop here"
+    in the accent tint, and a place that would change nothing shows none.
+    Clicked, or from the keyboard, the grip is a menu of the same moves (Move
+    up, Move down, Move to section…; Move section up / down). The arrows
+    stay. Every move is said in the card's always-mounted `aria-live` line
+    ("Moved {title} to 3 of 8, in {section}.", "Added 2 documents to
+    {section}.") and keeps the focus on what was pressed.
+  - The card's rows go by **its own** width (a leaf `@container`), since the
+    library takes a share of the page. Each Contents row carries the pill
+    **Where people find it** menu (§Status chips), which is why the card is
+    `CARD_CLASS` (§Sections and cards).
+  - A Save that fails validation focuses the first invalid control in the
+    details' order: Title, Introduction, then the groups picker's search box.
+    After a contents save the page takes the new sections' ids from the
+    answer, so a Save after a later step's refusal does not send the contents
+    again.
+- **Telling readers** (1.29.9). Nobody is told anything unless the editor
+  asks. **Publish handbook** saves, then opens `PublishDialog`: "412 people
+  besides you can open it from then on." and a `Toggle` "Tell these 412
+  people", on for the first time and off once they were told before (with
+  the date). Beside Save on a published handbook a checkbox "Tell its readers
+  (412 people)" starts off for every save; when that save changed who reads
+  it, the new number is confirmed first. Say how many before, and "Telling
+  412 people." after.
+- **Duplicate…** (1.29.9; the list row's and the editor's More menu) asks for
+  the copy's name, next year's by itself ("Handbook 2026" becomes "Handbook
+  2027", else "Copy of …"), and opens the copy, a draft. Documents that can't
+  come along are counted in the toast, never named.
+- **The list's Confirmation column.** "64% confirmed", the number of people
+  and a bar; for whoever may see names (`people` on the row) the whole of it
+  is a button to `HandbookPeopleDialog`. A handbook with no share to show says
+  why in words and draws **no bar**: "No confirmation asked", "Asks once it is
+  published", "Asks its readers to confirm". A group lead's bar counts their
+  own people ("3 in your groups").
+- **Who has to confirm** (`HandbookPeopleDialog`, 1.29.9): a `Segmented`
+  "Still to confirm · 148 | Confirmed · 264", a search box, a row per person
+  with one **Remind** (`aria-disabled` with the reason as its tooltip when it
+  can't go now), then "Remind everyone waiting" (confirmed first) and
+  "Download CSV", each only for whoever may.
 - **A locked placeholder** (a Contents row whose document is in a space
   the editor can't add from, `HandbookItem.restricted`): the server sends
   no title, space or version, so the row shows a `Lock` (`h-3.5 w-3.5`,
@@ -3991,7 +4054,8 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   refuse Publish and any change to who reads or owns it with 403
   (`HANDBOOK_FOREIGN_CONTENTS`); the editor shows that sentence as a
   `FormError` at the foot of the Details card (the fields it is about,
-  scrolled into view with `scroll-mb-24` clear of the pinned Save row),
+  the folded card opened, scrolled into view with `scroll-mb-24` clear of
+  the pinned Save row),
   from a Save and from Publish alike, never a toast, and keeps the edits.
 - **Two editors at once** (optimistic concurrency, 1.18.0). The details
   PATCH and the contents PUT send `if_updated_at`, the handbook's

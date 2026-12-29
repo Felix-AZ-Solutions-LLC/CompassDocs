@@ -175,7 +175,7 @@ function PersonRow({ p, remind, busy }: { p: HandbookPerson; remind?: () => void
   const fmt = useFormatDate();
   const line = p.confirmed_at
     ? `Confirmed ${fmt.date(p.confirmed_at)}`
-    : [p.earlier_at && `Confirmed an earlier edition on ${fmt.date(p.earlier_at)}`, p.reminded_at && `Reminded ${fmt.date(p.reminded_at)}`].filter(Boolean).join(" · ") || p.email;
+    : [p.earlier_at && `Confirmed an earlier edition on ${fmt.date(p.earlier_at)}`, p.reminded_at && `Reminded ${fmt.date(p.reminded_at)}`].filter(Boolean).join(" · ") || p.email || p.username;
   return (
     <li className="flex items-center gap-3 px-5 py-2.5">
       <span className="min-w-0 flex-1">
