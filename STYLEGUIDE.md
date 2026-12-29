@@ -2071,6 +2071,16 @@ what belongs to the section you're in (1.29.2, `components/SidebarClient`,
   `<NavPlace>`, which opens its parents and marks its row; call
   `pagesChanged()` after moving, trashing or reordering pages.
 
+- **Where you are, and what you left open** (1.29.5). The branch being read
+  opens by itself and its row is brought into view. Its space's name is
+  `text-compass-700` with `aria-current="true"` while the pages show, and
+  the lit row while they're folded away. Spaces and pages opened by hand are
+  kept in a second cookie the server reads (`compass-tree`, `lib/nav-tree`,
+  the newest 30 of each); one shut by hand stays shut until the next reload.
+- **New document starts where you are** (1.29.5): the sidebar, "c" and
+  Ctrl K all ask `useNewDocumentHref(spaces)` (`components/nav/new-document`),
+  so they agree. A bare `/doc/new` is for pages that belong to no space.
+
 **An attachment** (1.29.3) keeps its address for good. Its row has Copy link
 and a menu: Replace the file…, Rename…, Delete…. Replace swaps the file
 behind the link, says so with Undo ("Its link stays."), and puts a line in
@@ -2090,7 +2100,9 @@ from favorites", filled amber when on). Removing one is `toastUndo`, which puts
 it back in its place. With none, the panel says how to get one ("Star a page
 or a space to keep it here."). The list is asked for again whenever it is
 shown: a title someone can no longer open never appears. **Pin** is the other
-word, for a link on the dashboard (`/links`, Quick links); don't mix them.
+word, for what everyone sees first: a link on the dashboard (`/links`, Quick
+links) or a document on its space's page (§A space's page). A favorite is
+one person's, a pin is the page's; don't mix them.
 
 ## Color and theming
 
@@ -2838,6 +2850,57 @@ with a `useState`, a hand-written `replaceState` or `localStorage` alone.
   a desk page's scroll box that forgets this; a dialog's own filter goes in
   its list with the reason.
 
+## A space's page
+
+`components/SpaceViews` and `components/space/*` (1.29.5), from the top: the
+filter chips, the front page, then the list ("All documents") in one of the
+six layouts. The rights are the server's (`lib/space-front`, `lib/doc-tree`).
+
+- **One-click filters** (`SpaceFilters`, `lib/space-filter`): a `group` named
+  "Filter documents" of toggle chips (`aria-pressed`, the filter-chip recipe)
+  with their counts: All, Drafts, Mine, Review overdue, a hairline, the
+  types. A chip that would leave nothing isn't there unless it is on; with
+  nothing to choose between there is no group. One show filter and one type
+  at a time, both `useListParam` (`show`, `type`), for every layout. Pressing
+  the one that is on turns it off.
+- **The front page keeps itself** (`SpaceFront`, region "Front page"): Start
+  here (the pinned documents, 8 at most) or, with nothing pinned, Most read;
+  Changed this month; Who to ask (4 at most). **A part with nothing in it
+  isn't drawn**, never an empty box asking for upkeep; a space of six
+  documents or fewer doesn't repeat them as read or changed; and while a
+  filter is on the page is the list alone. "Who to ask" is automatic until
+  someone chooses people or "Don't show".
+- **Looking after it**: whoever may edit and publish in the space, or manage
+  spaces. A `Pin` icon button ("Pin {title}") on what is read most, a
+  MoreMenu on what is pinned (Move earlier, Move later, Unpin), "Pin a
+  document…" and "Who to ask…" in the header's More menu and in Ctrl K, "Pin
+  to the space's page" in the document's own. All with Undo.
+- **Ordering pages by hand** (`PageTree`, the Tree layout; `lib/page-order`)
+  is the recipe for any tree people put in order. A `GripVertical` icon
+  button per row, named "Move {title}": hold it to drag, press it for a menu
+  with **Move up**, **Move down**, **Move under…** and **Move to the top
+  level**, so nothing needs a pointer (and on a touch screen the menu is the
+  way). While dragging, a `bg-compass-600` line is "before" or "after" and a
+  `bg-compass-50` row with a `compass-600` outline is "under"; where a page can't go shows nothing and
+  takes no drop. The list changes at once, goes back with the server's reason
+  when refused, and the focus stays on the grip of the page moved. The grip
+  is `aria-disabled`, never `disabled`, while a move is on its way: a
+  disabled button drops the focus. No grips while a filter hides pages.
+  Send the neighbor ("before 12"), never a number: two people moving at once
+  then both get what they asked.
+
+## The Trash
+
+`components/TrashClient` (1.29.5). A row says what it is, its space, when it
+was deleted and by whom ("by Ana"; a document deleted before 1.29.5 has
+nobody recorded, and the row says nothing). The title is a button that opens the
+**preview** (`TrashPreview`, a wide dialog: the document as it was, with
+Restore and Delete permanently…) for whoever could read it as a draft there;
+otherwise it is text. The bulk bar has **Restore {n}** and **Delete
+permanently…**, and "Select all {n}" once the page is all checked and the
+filter matches more. Deleting several for good is typed (`typeToConfirm:
+"DELETE"`) and says how many have read confirmations.
+
 ## Tables
 
 - **Filtering a list already on the page is `<ListFilter value onChange
@@ -2907,8 +2970,11 @@ with a `useState`, a hand-written `replaceState` or `localStorage` alone.
   card the bubble can clip (§Tooltips), so the rule is also spelled out in
   a footnote under the table (`text-xs text-slate-500`, the Record tab's
   `EVIDENCE_NOTE`), shown whenever a row carries such a value.
-- **A bulk bar** (1.13.0, `AckRoster` is the worked example; `SpaceViews`'
-  `BulkBar` is the older hand-rolled one). A table with a leading checkbox
+- **A bulk bar** (1.13.0) is `<BulkBar>` with `<BulkButton>`s
+  (`components/BulkBar`, 1.29.5: a space's table and the Trash; `AckRoster`
+  and the portal hold the same recipe by hand). It acts on the checked rows
+  that are **on screen**: a row a filter hides is not counted and not
+  changed. A table with a leading checkbox
   column (`<Th fit>` holding a header checkbox `aria-label="Select all
   people on this page"`, `<Td fit>` row checkboxes `aria-label="Select
   {name}"`, both inheriting the accent) shows, only while something is

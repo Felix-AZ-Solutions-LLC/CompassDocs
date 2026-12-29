@@ -152,13 +152,13 @@ test.describe("handbook editor", () => {
       const editor = await editorCtx.newPage();
       await login(editor, EDITOR);
       await editor.goto("/spaces/engineering");
-      // In the page: the sidebar lists the space's pages too.
-      const inPage = editor.locator("#main").getByRole("link");
-      const card = inPage.filter({ hasText: titleA });
+      // In the list: the space's front page and the sidebar name them too.
+      const list = editor.getByRole("region", { name: "Documents", exact: true });
+      const card = list.getByRole("link").filter({ hasText: titleA });
       await expect(card).toHaveCount(1);
       await expect(card).toContainText("Handbook only");
       await expect(card).toContainText(`In ${name}`);
-      await expect(inPage.filter({ hasText: titleB }).first()).not.toContainText("Handbook only");
+      await expect(list.getByRole("link").filter({ hasText: titleB }).first()).not.toContainText("Handbook only");
       const notice = editor.getByRole("note").filter({ hasText: "handbook only" });
       await expect(notice).toContainText("because you edit this space");
       await expect(notice.getByRole("link", { name })).toHaveAttribute("href", `/handbooks/${id}`);

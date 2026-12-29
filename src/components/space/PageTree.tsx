@@ -269,11 +269,12 @@ function Grip({ d, tree, grips, onHold }: { d: Doc; tree: Tree<Doc>; grips: Grip
         aria-expanded={open}
         aria-label={`Move ${d.title}`}
         data-tt={open ? undefined : "Drag to move, or click for the menu"}
-        disabled={grips.busy}
+        // Not `disabled`: that would drop the focus of the grip that asked. A move meanwhile is ignored.
+        aria-disabled={grips.busy || undefined}
         onPointerDown={(e) => onHold(e.pointerType !== "touch")}
         onPointerUp={() => onHold(false)}
         onClick={() => setOpen((o) => !o)}
-        className={`${iconButtonClass("quiet", "sm")} cursor-grab text-slate-300 group-hover:text-slate-500 focus-visible:text-slate-500 active:cursor-grabbing`}
+        className={`${iconButtonClass("quiet", "sm")} cursor-grab text-slate-400 group-hover:text-slate-500 focus-visible:text-slate-500 active:cursor-grabbing`}
       >
         <GripVertical aria-hidden />
       </button>

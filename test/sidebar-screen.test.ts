@@ -17,6 +17,7 @@ import { SidebarClient } from "../src/components/SidebarClient";
 import { FavoritesProvider } from "../src/components/nav/Favorites";
 import { PlaceSetter } from "../src/components/nav/nav-place";
 import { readNavPrefs } from "../src/lib/nav-sections";
+import { readTreeOpen } from "../src/lib/nav-tree";
 import type { Favorite } from "../src/lib/favorites-shared";
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -53,7 +54,7 @@ let root: Root | null = null;
 const box = () => document.body.firstElementChild as HTMLElement;
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
 
-async function arrive(url: string, opts: { cookie?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode } = {}) {
+async function arrive(url: string, opts: { cookie?: string; tree?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode } = {}) {
   leave();
   act(() => visit(url));
   const sidebar = React.createElement(SidebarClient, {
@@ -62,6 +63,7 @@ async function arrive(url: string, opts: { cookie?: string; favorites?: Favorite
     handbooks: [{ id: 5, title: "Employee Handbook", draft: false }],
     companyName: "CompassDocs of the Northern Territories",
     prefs: readNavPrefs(opts.cookie),
+    kept: readTreeOpen(opts.tree),
     allowed: opts.allowed ?? ALL,
     badges: { "/compliance": { count: 2, label: "policies to confirm" }, "/help": { count: 1, label: "waiting on you" } },
     isEditor: true,
@@ -103,6 +105,7 @@ beforeEach(() => {
   calls = [];
   answers = { "GET /api/spaces/1/tree": { pages: [{ id: 11, title: "Runbooks", status: "published", children: true }, { id: 12, title: "Notes", status: "draft", children: false }], more: true } };
   document.cookie = "compass-nav=; Max-Age=0; Path=/";
+  document.cookie = "compass-tree=; Max-Age=0; Path=/";
   localStorage.clear();
 });
 afterEach(leave);
@@ -226,6 +229,43 @@ describe("a space's pages", () => {
     await settle();
     await settle();
     assert.ok(calls.filter((c) => c.url.includes("/tree")).length <= 2);
+  });
+});
+
+describe("where you are (1.29.5)", () => {
+  const reading = (docId: number, trail: number[] = []) => React.createElement(PlaceSetter, { spaceId: 1, docId, title: "Notes", status: "draft", trail });
+
+  test("branches opened by hand are open again after a reload, and shut ones aren't", async () => {
+    answers = { "GET /api/spaces/1/tree?parent=11": { pages: [{ id: 21, title: "Restore a backup", status: "published", children: false }], more: false }, ...answers };
+    await arrive("/spaces/hr", { cookie: "p1m0" });
+    await click(one("#nav-panel button", "Pages in Operations"));
+    await click(one("#nav-panel button", "Pages under Runbooks"));
+    assert.match(document.cookie, /compass-tree=s1p11/);
+    await arrive("/spaces/hr", { cookie: "p1m0", tree: "s1p11" });
+    assert.equal(one("#nav-panel button", "Pages in Operations").getAttribute("aria-expanded"), "true");
+    assert.equal(one("#nav-panel button", "Pages under Runbooks").getAttribute("aria-expanded"), "true");
+    await click(one("#nav-panel button", "Pages in Operations"));
+    assert.match(document.cookie, /compass-tree=sp11/);
+  });
+
+  test("the space of the document being read says so; folded away, it is the one that's lit", async () => {
+    await arrive("/doc/12", { extra: reading(12) });
+    const space = () => one("#nav-panel a", /Operations/);
+    assert.equal(space().getAttribute("aria-current"), "true");
+    assert.equal(one("#nav-panel a", "Notes").getAttribute("aria-current"), "page");
+    assert.doesNotMatch(space().parentElement!.className, /bg-compass-50/);
+    await click(one("#nav-panel button", "Pages in Operations"));
+    assert.match(space().parentElement!.className, /bg-compass-50/);
+    assert.equal(document.cookie.includes("compass-tree=s1"), false, "where you are isn't something to remember");
+  });
+
+  test("New document starts in the space on screen", async () => {
+    await arrive("/spaces/ops");
+    assert.equal(one("#nav-panel a", "New document").getAttribute("href"), "/doc/new?space=ops");
+    await arrive("/doc/12", { extra: reading(12) });
+    assert.equal(one("#nav-panel a", "New document").getAttribute("href"), "/doc/new?space=ops");
+    await arrive("/links");
+    assert.equal(one("#nav-panel a", "New document").getAttribute("href"), "/doc/new");
   });
 });
 
