@@ -29,7 +29,10 @@ test("properties beside the editor at Wide, above it at Normal; no extra aside",
     expect(sb.x, "the Space control is to the right of the text").toBeGreaterThan(eb.x + eb.width);
     expect(sb.y, "and level with it, not above it").toBeLessThan(eb.y + 200);
     await expect(page.getByLabel("Summary")).toBeVisible();
-    await expect(page.getByLabel(/Change note/)).toBeVisible();
+    // 1.29.4: what most saves leave alone is a line that opens.
+    for (const line of ["Schedule", "Handbook wording", "Change note"]) await expect(page.getByRole("button", { name: new RegExp(`^${line}`) })).toBeVisible();
+    await page.getByRole("button", { name: /^Change note/ }).click();
+    await expect(page.getByLabel("Change note", { exact: true })).toBeVisible();
     // The rail is not an <aside>: the sidebar stays the one aside the
     // specs locate.
     expect(await page.locator("aside").count()).toBe(1);

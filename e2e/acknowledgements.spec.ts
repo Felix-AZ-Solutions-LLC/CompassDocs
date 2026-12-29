@@ -471,7 +471,8 @@ test("editing a confirmed document: Ctrl+S asks, Escape keeps the editor dirty, 
     await openEditorAndType(page, docId, " Edited once.");
     const header = page.locator("h1", { hasText: "Edit document" }).locator("..");
     await expect(header.getByText(`Read confirmation · ${before.confirmed} of ${before.total}`)).toBeVisible();
-    await expect(page.getByLabel("Change note")).toHaveAttribute("maxlength", "500");
+    await page.getByRole("button", { name: /^Change note/ }).click();
+    await expect(page.getByLabel("Change note", { exact: true })).toHaveAttribute("maxlength", "500");
     await expect(page.getByText("Saving will ask whether readers must re-confirm.")).toBeVisible();
 
     // Ctrl+S opens the question; Escape cancels, the editor stays dirty and
@@ -546,7 +547,7 @@ test("editing a confirmed document: Ctrl+S asks, Escape keeps the editor dirty, 
     // Reset: the primary names the people asked, the toast says so, and the
     // roster is zeroed.
     await openEditorAndType(page, docId, " The cap is now 75.");
-    await page.keyboard.press("Control+s");
+    await page.getByRole("button", { name: "Save changes" }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("radio", { name: MATERIAL }).check();
     const reset = dialog.getByRole("button", {
@@ -959,6 +960,7 @@ test("the edit default changes the editor's behaviour: 'reset' never asks and ne
     expect(confirmed).toBeGreaterThanOrEqual(1);
     expect((await api(page, `/api/documents/${docId}/ack`, { method: "PATCH", body: { edit_default: "material" } })).status).toBe(200);
     await openEditorAndType(page, docId, " Done.");
+    await page.getByRole("button", { name: /^Change note/ }).click();
     await expect(page.getByText(/only when the change looks material/)).toBeVisible();
     await saveNeverAsks(page, docId);
     await expect(
@@ -1435,6 +1437,7 @@ test("the schedule hint says what publishing on schedule will do to confirmation
     const editor = await openEditor(page, docId);
     await caretToEnd(page, editor);
     await page.keyboard.type(" Done.");
+    await page.getByRole("button", { name: /^Schedule/ }).click();
     await page.getByLabel(SCHEDULE_FIELD).fill(PUBLISH_AT);
     await expect(
       page.getByText(/^Publishing on schedule will ask 1 person to re-confirm: the text changed since version 1\.$/)
@@ -1453,6 +1456,7 @@ test("the schedule hint says what publishing on schedule will do to confirmation
     expect((await api(page, `/api/documents/${docId}/ack`, { method: "PATCH", body: { edit_default: "material" } })).status).toBe(200);
     page.once("dialog", (d) => void d.accept());
     await openEditorAndType(page, docId, " Done.");
+    await page.getByRole("button", { name: /^Schedule/ }).click();
     await page.getByLabel(SCHEDULE_FIELD).fill(PUBLISH_AT);
     await expect(
       page.getByText("Publishing on schedule will keep confirmations: the change since version 1 looks editorial (document setting).")

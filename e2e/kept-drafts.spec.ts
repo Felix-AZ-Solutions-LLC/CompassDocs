@@ -78,7 +78,7 @@ test("the document editor gives back what was typed after a reload", async ({ pa
     await expect(offer).toHaveCount(0);
 
     // Saved: nothing is offered any more.
-    await page.keyboard.press("Control+s");
+    await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(`**/doc/${id}`);
     await expect(page.locator("body")).toContainText(words);
     await openEditor(page, id);
