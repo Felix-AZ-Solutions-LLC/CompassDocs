@@ -12,6 +12,7 @@ import type { Document } from "./types";
 // Handbooks 1.18.0 (H6): a handbook-only sub-page stays out of a reader's list.
 import { handbookFilterSql } from "./handbook-visibility";
 import type { FindScope } from "./handbook-visibility";
+import { draftFilterSql, type DraftScope } from "./space-scope";
 
 export const MAX_DEPTH = 3; // 1 = top level, 3 = grandchild
 
@@ -36,33 +37,42 @@ export async function childrenOf(
   );
 }
 
-/** Ancestor chain, nearest parent first. Trashed ancestors cut the chain. */
-export async function ancestorsOf(
-  docId: number
-): Promise<{ id: number; title: string; space_id: number }[]> {
-  const rows = await q<{ id: number; title: string; space_id: number; deleted_at: string | null }>(
+/** Who a chain of pages is for: where a viewer may read drafts and find handbook-only pages, or "all" for the tree's own arithmetic (never shown). */
+export type ChainFor = "all" | { includeDrafts: DraftScope; find: FindScope };
+
+/**
+ * The pages above a document, nearest parent first, as far up as this viewer
+ * can see: a parent in the Trash, a draft they may not read or a handbook-only
+ * page ends the chain, where the sidebar's tree puts the page at the top too
+ * (pagesUnder). `viewer` has no default on purpose (1.29.3): the titles go in
+ * breadcrumbs, search results and Claude's read_doc, and leaving it out
+ * showed readers the titles of draft parents.
+ */
+export async function ancestorsOf(docId: number, viewer: ChainFor): Promise<{ id: number; title: string; space_id: number }[]> {
+  const params: unknown[] = [docId];
+  const seen =
+    viewer === "all"
+      ? "true"
+      : `(up.branch_of IS NULL${draftFilterSql(viewer.includeDrafts, "up")}${handbookFilterSql("up", viewer.find, params)})`;
+  const rows = await q<{ id: number; title: string; space_id: number; shown: boolean }>(
     `WITH RECURSIVE up AS (
-       SELECT d.id, d.title, d.space_id, d.parent_id, d.deleted_at, 1 AS depth
+       SELECT d.id, d.title, d.space_id, d.parent_id, d.deleted_at, d.status, d.branch_of, d.find_mode, 1 AS depth
        FROM documents d WHERE d.id = (SELECT parent_id FROM documents WHERE id = $1)
        UNION ALL
-       SELECT d.id, d.title, d.space_id, d.parent_id, d.deleted_at, up.depth + 1
+       SELECT d.id, d.title, d.space_id, d.parent_id, d.deleted_at, d.status, d.branch_of, d.find_mode, up.depth + 1
        FROM documents d JOIN up ON d.id = up.parent_id
        WHERE up.depth < 10
      )
-     SELECT id, title, space_id, deleted_at FROM up ORDER BY depth`,
-    [docId]
+     SELECT id, title, space_id, (up.deleted_at IS NULL AND ${seen}) AS shown FROM up ORDER BY depth`,
+    params
   );
-  const chain: { id: number; title: string; space_id: number }[] = [];
-  for (const r of rows) {
-    if (r.deleted_at) break; // a trashed ancestor detaches the visible chain
-    chain.push({ id: r.id, title: r.title, space_id: r.space_id });
-  }
-  return chain;
+  const cut = rows.findIndex((r) => !r.shown);
+  return (cut === -1 ? rows : rows.slice(0, cut)).map(({ id, title, space_id }) => ({ id, title, space_id }));
 }
 
 /** 1-based depth of a document (1 = top level). */
 export async function depthOf(docId: number): Promise<number> {
-  return (await ancestorsOf(docId)).length + 1;
+  return (await ancestorsOf(docId, "all")).length + 1;
 }
 
 /** Height of a document's live subtree (1 = no children). */
@@ -107,7 +117,7 @@ export async function setParent(docId: number, parentId: number | null): Promise
   if (parent.space_id !== doc.space_id) return "A sub-page must be in the same space as its parent.";
 
   // No cycles: the parent may not be a descendant of the doc being moved.
-  const parentAncestors = await ancestorsOf(parentId);
+  const parentAncestors = await ancestorsOf(parentId, "all");
   if (parentAncestors.some((a) => a.id === docId)) {
     return "A page can't be nested under its own sub-page.";
   }
@@ -225,21 +235,10 @@ export async function pagesUnder(
  * ancestors up to the first one this viewer can't see, where the tree puts
  * it at the top (pagesUnder).
  */
-export async function trailOf(docId: number, spaceId: number, opts: { includeDrafts: boolean; find?: FindScope }): Promise<number[]> {
-  const up = (await ancestorsOf(docId)).filter((a) => a.space_id === spaceId).map((a) => a.id);
-  if (up.length === 0) return [];
-  const params: unknown[] = [up];
-  const hidden = handbookFilterSql("d", opts.find, params);
-  const seen = new Set(
-    (
-      await q<{ id: number }>(
-        `SELECT d.id FROM documents d WHERE d.id = ANY($1::int[]) AND d.deleted_at IS NULL AND d.branch_of IS NULL${
-          opts.includeDrafts ? "" : " AND d.status = 'published'"
-        }${hidden}`,
-        params
-      )
-    ).map((r) => r.id)
-  );
-  const cut = up.findIndex((id) => !seen.has(id));
-  return (cut === -1 ? up : up.slice(0, cut)).reverse();
+export async function trailOf(docId: number, spaceId: number, opts: { includeDrafts: boolean; find: FindScope }): Promise<number[]> {
+  const up = await ancestorsOf(docId, opts);
+  return up
+    .filter((a) => a.space_id === spaceId)
+    .map((a) => a.id)
+    .reverse();
 }

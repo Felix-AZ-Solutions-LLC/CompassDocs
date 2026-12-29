@@ -643,10 +643,11 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
       let structure = "";
       if (appSettings.nested_pages_enabled && doc.branch_of === null) {
         const { ancestorsOf, childrenOf } = await import("@/lib/doc-tree");
+        // Drafts and handbook-only pages (1.18.0, H6) stay out of a reader's context, above as below.
+        const viewer = { includeDrafts: await canSeeDrafts(user, doc.space_id), find: await findScopeFor(user) };
         const [ancestors, children] = await Promise.all([
-          ancestorsOf(doc.id),
-          // Handbooks 1.18.0 (H6): handbook-only sub-pages stay out of a reader's context.
-          childrenOf(doc.id, { includeDrafts: await canSeeDrafts(user, doc.space_id), find: await findScopeFor(user) }),
+          ancestorsOf(doc.id, viewer),
+          childrenOf(doc.id, viewer),
         ]);
         if (ancestors.length) {
           structure += `\n> path: ${[...ancestors].reverse().map((a) => `${a.title} (id ${a.id})`).join(" › ")}`;
