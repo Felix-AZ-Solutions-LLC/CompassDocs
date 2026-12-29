@@ -76,9 +76,9 @@ describe("Ctrl K", () => {
   test("whatever was typed can be searched for and asked, with the words intact", () => {
     const [search, ask] = fallbackItems(ctx("a&b #1?"));
     assert.equal(search.label, "Search everything for “a&b #1?”");
-    assert.equal(search.href, "/search?q=a%26b%20%231%3F&only=search");
+    assert.equal(search.href, "/search?q=a%26b+%231%3F");
     assert.equal(ask.label, "Ask Acme: “a&b #1?”");
-    assert.equal(ask.href, "/search?q=a%26b%20%231%3F");
+    assert.equal(ask.href, "/search?q=a%26b+%231%3F&ask=1", "asked on arrival: nobody presses Ask twice");
     assert.deepEqual(fallbackItems(ctx("")), []);
     assert.equal(GROUP_ORDER.at(-1), "fallback");
     assert.deepEqual(Object.keys(GROUP_LABEL).sort(), [...GROUP_ORDER].sort(), "every kind has a place and a heading");

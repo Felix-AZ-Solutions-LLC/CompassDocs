@@ -38,7 +38,7 @@ test("the dashboard shows at most eight spaces, Latest never repeats a pick-up c
   }
 });
 
-test("Ask has a first-run state; operators insert at the caret; a query in the URL hides it", async ({ page }) => {
+test("Ask has a first-run state; a menu writes its filter in the box; a query in the URL hides it", async ({ page }) => {
   await login(page, ADMIN);
   const s = stamp();
   let docId: number | undefined;
@@ -50,19 +50,19 @@ test("Ask has a first-run state; operators insert at the caret; a query in the U
     docId = made.body?.doc?.id;
 
     await page.goto("/search");
-    await expect(page.getByRole("heading", { name: "Try asking" })).toBeVisible();
-    await expect(page.getByRole("group", { name: "Search operators" })).toBeVisible();
-    const input = page.getByLabel("Ask a question or search by keyword");
+    await expect(page.getByRole("group", { name: "Filters" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /matching document/ })).toHaveCount(0);
+    const input = page.getByLabel("search by keyword");
     await input.fill("deploy");
-    await page.getByRole("button", { name: "type:" }).click();
-    await expect(input).toHaveValue("deploy type:");
-    await expect(input).toBeFocused();
+    await page.getByRole("button", { name: "Type", exact: true }).click();
+    await page.getByRole("dialog", { name: "Filter by type" }).getByRole("button", { name: "Knowledge" }).click();
+    await expect(input).toHaveValue("deploy type:knowledge");
 
     // Submitting remembers the question in this browser only.
     await input.fill(`Xylophone ${s}`);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: /matching document/ })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Try asking" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Most read this month" })).toHaveCount(0);
     // Scoped to the results grid: the AI answer's Sources may link it too.
     const results = page.getByRole("heading", { name: /matching document/ }).locator("..");
     const hit = results.getByRole("link", { name: new RegExp(`E2E ask grid ${s}`) });
@@ -75,7 +75,7 @@ test("Ask has a first-run state; operators insert at the caret; a query in the U
 
     // A query in the URL auto-runs; a filter chip removal re-runs without it.
     await page.goto(`/search?q=${encodeURIComponent(`type:knowledge Xylophone ${s}`)}`);
-    await expect(page.getByRole("heading", { name: "Try asking" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Most read this month" })).toHaveCount(0);
     await expect(hit).toBeVisible();
     await page.getByRole("button", { name: "Remove type filter" }).click();
     await expect(page.getByRole("button", { name: "Remove type filter" })).toHaveCount(0);

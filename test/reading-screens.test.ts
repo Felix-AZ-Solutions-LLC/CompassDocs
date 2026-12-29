@@ -117,7 +117,7 @@ test("a tag's link finds that tag and nothing looser", () => {
   for (const tag of ["release", "on call", "c++", "a:b", "-old", "über"]) {
     assert.deepEqual(back(tag), { text: "", filters: { tag }, hasFilters: true });
   }
-  assert.match(renderToStaticMarkup(React.createElement(Tag, { label: "a b", href: tagSearchHref("a b") })), /^<a [^>]*href="\/search\?q=tag%3A%22a\+b%22&amp;only=search"/);
+  assert.match(renderToStaticMarkup(React.createElement(Tag, { label: "a b", href: tagSearchHref("a b") })), /^<a [^>]*href="\/search\?q=tag%3A%22a\+b%22"/);
   assert.match(renderToStaticMarkup(React.createElement(Tag, { label: "a" })), /^<span/);
 });
 

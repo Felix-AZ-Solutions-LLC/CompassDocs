@@ -35,7 +35,7 @@ test("admin signs in and sees the dashboard hub", async ({ page }) => {
   await login(page, ADMIN);
   // Greeting header + hero search are the dashboard's spine.
   await expect(page.locator("h1")).toContainText(/,/);
-  await expect(page.locator("#main").getByLabel("Ask a question or search by keyword")).toBeVisible();
+  await expect(page.locator("#main").getByLabel("search by keyword")).toBeVisible();
   // Seeded example spaces render in the spaces column.
   await expect(page.locator(`[data-dashboard-section="spaces"] a[href^='/spaces/']`).first()).toBeVisible();
 });

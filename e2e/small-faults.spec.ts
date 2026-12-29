@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { Client } from "pg";
-import { ADMIN, api, login } from "./helpers";
+import { ADMIN, aiSwitchedOn, api, login } from "./helpers";
 
 // Faults fixed in 1.29.0, each driven where a person met it:
 //   - editing a sub-page whose parent is outside the picker's first 50 pages
@@ -124,6 +124,12 @@ test.describe("the document editor", () => {
 
 test.describe("Search and Ask say what went wrong", () => {
   const Q = "how do I reset my password";
+  // The answers are the routes' below: nothing is asked of a real AI.
+  let aiOff = async () => {};
+  test.beforeAll(async () => {
+    aiOff = await aiSwitchedOn();
+  });
+  test.afterAll(() => aiOff());
   const refuse = async (page: Page, path: string, status: number, body: string, contentType = "application/json") =>
     page.route(path, (r) => r.fulfill({ status, contentType, body }));
 
@@ -131,6 +137,7 @@ test.describe("Search and Ask say what went wrong", () => {
     await login(page, ADMIN);
     await refuse(page, "**/api/ai-search", 429, JSON.stringify({ error: "Too many requests — slow down a moment." }));
     await page.goto(`/search?q=${encodeURIComponent(Q)}`);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
     const alert = page.locator("main").getByRole("alert");
     await expect(alert).toContainText("Too many requests — slow down a moment.");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -145,6 +152,7 @@ test.describe("Search and Ask say what went wrong", () => {
     await login(page, ADMIN);
     await refuse(page, "**/api/ai-search", 401, JSON.stringify({ error: "Authentication required." }));
     await page.goto(`/search?q=${encodeURIComponent(Q)}`);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
     const alert = page.locator("main").getByRole("alert");
     await expect(alert).toContainText("Your session has ended.");
     const href = await alert.getByRole("link", { name: "Sign in again" }).getAttribute("href");
@@ -153,7 +161,6 @@ test.describe("Search and Ask say what went wrong", () => {
 
   test("a failed search is an error with Try again, never 'No documents matched'", async ({ page }) => {
     await login(page, ADMIN);
-    await page.route("**/api/ai-search", (r) => r.fulfill({ json: { answer: "An answer.", sources: [], people: [], mode: "ai" } }));
     await refuse(page, "**/api/search?q=*", 502, "<html>Bad gateway</html>", "text/html");
     await page.goto(`/search?q=${encodeURIComponent(Q)}`);
     const alert = page.locator("main").getByRole("alert");
