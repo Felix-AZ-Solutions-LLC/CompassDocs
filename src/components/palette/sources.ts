@@ -14,6 +14,7 @@ import type { PaletteItem } from "@/lib/palette-types";
 import { bestScore, fuzzy, SCORE_FLOOR } from "@/lib/palette-score";
 import { askLabel, NAV_ITEMS, type CapKey } from "@/lib/nav-items";
 import { PALETTE_COMMANDS } from "@/lib/palette-commands";
+import { searchHref } from "@/lib/search-query";
 import type { PageCommand } from "./palette-store";
 
 export interface SpaceLite {
@@ -214,10 +215,9 @@ export function settingItems(ctx: SourceContext): PaletteItem[] {
 /** Whatever was typed can still be searched for and asked: the palette never ends in nothing. */
 export function fallbackItems(ctx: SourceContext): PaletteItem[] {
   if (!ctx.query) return [];
-  const q = encodeURIComponent(ctx.query);
   return [
-    { id: "fallback:search", kind: "fallback", label: `Search everything for “${ctx.query}”`, href: `/search?q=${q}&only=search` },
-    { id: "fallback:ask", kind: "fallback", label: `${askLabel(ctx.companyName)}: “${ctx.query}”`, href: `/search?q=${q}` },
+    { id: "fallback:search", kind: "fallback", label: `Search everything for “${ctx.query}”`, href: searchHref(ctx.query) },
+    { id: "fallback:ask", kind: "fallback", label: `${askLabel(ctx.companyName)}: “${ctx.query}”`, href: searchHref(ctx.query, true) },
   ];
 }
 
