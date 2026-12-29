@@ -3,17 +3,18 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { Spinner } from "./Spinner";
 import { chipClass } from "@/components/Chip";
-import { buttonClass } from "@/components/Button";
+import { Button, buttonClass } from "@/components/Button";
 import Link from "next/link";
 import { Clock, Flame, Lightbulb, SearchX, Sparkles, X } from "lucide-react";
 import { AiPlanLine } from "@/components/plan/AiPlan";
-import { EmptyState, TextInput } from "./form";
+import { EmptyState, FormError, TextInput } from "./form";
 import { MarkdownView } from "./MarkdownView";
 import { PageContainer } from "./PageWidth";
 import { PageHeader } from "@/components/PageHeader";
 import { TypeBadge } from "./Badges";
 import { timeAgo } from "@/lib/ui";
 import { askLabel } from "@/lib/nav-items";
+import { loginHref } from "@/lib/return-to";
 import { parseSearchQuery } from "@/lib/search-query";
 import type { DocType, SearchHit } from "@/lib/types";
 import type { AiAnswer } from "@/lib/ai";
@@ -54,6 +55,37 @@ const OPERATORS: { op: string; hint: string }[] = [
   { op: "space:", hint: "a space slug, e.g. space:engineering" },
   { op: "author:", hint: 'a name, e.g. author:"Maya Chen"' },
 ];
+
+/** Why a search or a question got no answer. `ended`: the session is over, so signing in again is the way on. */
+interface Failure {
+  message: string;
+  ended?: boolean;
+}
+
+/** The server's own words when it refused (a rate limit says to slow down); plain ones when it only broke. */
+async function failureOf(res: Response, fallback: string): Promise<Failure> {
+  if (res.status === 401) return { message: "Your session has ended.", ended: true };
+  const body = res.status < 500 ? await res.json().catch(() => null) : null;
+  return { message: typeof body?.error === "string" && body.error ? body.error : fallback };
+}
+
+/** A failed search or question, said in place, with the way to try again. */
+function Failed({ failure, query, onRetry }: { failure: Failure; query: string; onRetry: () => void }) {
+  return (
+    <FormError className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="min-w-0 flex-1">{failure.message}</span>
+      {failure.ended ? (
+        <Button href={loginHref(`/search?q=${encodeURIComponent(query)}`)} prefetch={false} variant="secondary" size="sm">
+          Sign in again
+        </Button>
+      ) : (
+        <Button onClick={onRetry} variant="secondary" size="sm">
+          Try again
+        </Button>
+      )}
+    </FormError>
+  );
+}
 
 export interface PopularDoc {
   id: number;
@@ -115,8 +147,11 @@ export function SearchClient({
   const [searching, setSearching] = useState(false);
   const [answer, setAnswer] = useState<AiAnswer | null>(null);
   const [asking, setAsking] = useState(false);
+  const [searchFailure, setSearchFailure] = useState<Failure | null>(null);
+  const [askFailure, setAskFailure] = useState<Failure | null>(null);
 
   const runSearch = useCallback(async (q: string) => {
+    setSearchFailure(null);
     if (!q.trim()) {
       setHits([]);
       return;
@@ -124,8 +159,16 @@ export function SearchClient({
     setSearching(true);
     try {
       const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
-      const data = await res.json();
-      setHits(data.hits ?? []);
+      if (res.ok) {
+        const data = await res.json();
+        setHits(data.hits ?? []);
+      } else {
+        setHits([]);
+        setSearchFailure(await failureOf(res, "The search didn't go through. Try again in a moment."));
+      }
+    } catch {
+      setHits([]);
+      setSearchFailure({ message: "The search didn't go through. Check your connection and try again." });
     } finally {
       setSearching(false);
     }
@@ -134,6 +177,7 @@ export function SearchClient({
   const runAsk = useCallback(async (raw: string) => {
     // Operators are for the keyword search — the AI gets the plain question.
     const q = parseSearchQuery(raw).text;
+    setAskFailure(null);
     if (!q.trim()) {
       setAnswer(null);
       return;
@@ -146,15 +190,10 @@ export function SearchClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: q }),
       });
-      const data = await res.json();
-      setAnswer(data);
+      if (res.ok) setAnswer(await res.json());
+      else setAskFailure(await failureOf(res, "Something went wrong while asking. Try again in a moment."));
     } catch {
-      setAnswer({
-        answer: "Something went wrong while asking. Please try again.",
-        sources: [],
-        people: [],
-        mode: "fallback",
-      });
+      setAskFailure({ message: "Something went wrong while asking. Check your connection and try again." });
     } finally {
       setAsking(false);
     }
@@ -330,7 +369,7 @@ export function SearchClient({
       })()}
 
       {/* AI answer */}
-      {(asking || answer) && (
+      {(asking || answer || askFailure) && (
         <div className="mb-8 rounded-xl border border-compass-200 bg-linear-to-br from-compass-50/70 to-surface p-5 shadow-xs">
           <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-compass-700">
             <Sparkles className="h-4 w-4" aria-hidden /> Answer
@@ -344,6 +383,8 @@ export function SearchClient({
             <div className="flex items-center gap-2 py-3 text-slate-500">
               <Spinner /> Thinking through your documents…
             </div>
+          ) : askFailure ? (
+            <Failed failure={askFailure} query={submitted} onRetry={() => runAsk(submitted)} />
           ) : (
             answer && (
               <>
@@ -420,10 +461,11 @@ export function SearchClient({
       {submitted && (
         <div>
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            {searching ? "Searching…" : `${hits.length} matching document${hits.length === 1 ? "" : "s"}`}
+            {searching ? "Searching…" : searchFailure ? "Matching documents" : `${hits.length} matching document${hits.length === 1 ? "" : "s"}`}
           </h2>
           {/* The house grid (1.9.3): one column at Normal, two at Wide, three
               at 2560 Full, instead of one 2,000px card per hit. */}
+          {searchFailure && !searching && <Failed failure={searchFailure} query={submitted} onRetry={() => runSearch(submitted)} />}
           <div className="card-grid gap-3 [--card-min:22rem]">
             {hits.map((h) => (
               <Link
@@ -455,7 +497,7 @@ export function SearchClient({
                 />
               </Link>
             ))}
-            {!searching && hits.length === 0 && (
+            {!searching && !searchFailure && hits.length === 0 && (
               <div className="col-span-full">
               <EmptyState
                 icon={<SearchX />}

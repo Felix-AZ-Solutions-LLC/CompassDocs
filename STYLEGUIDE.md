@@ -2752,6 +2752,12 @@ text-slate-500` before them ("Notary · Phoenix").
   flash the wrong shape.
 - Action results use **toasts** (bottom-right, auto-dismiss, ok/error
   styling) — not top-of-page notices that scroll out of view.
+- **A search or a question that failed says so where its answer would be**
+  (1.29.0, `components/SearchClient`): a `FormError` holding the server's
+  own sentence when it refused (a rate limit) or a plain one when it broke,
+  and one `sm` secondary button: **Try again**, or **Sign in again** (back
+  to the same search) once the session has ended. Never "nothing found",
+  never a count of 0.
 - **Reversible actions tell, they don't ask.** Moving to the Trash,
   discarding a branch, archiving: do it and toast with an Undo action
   (`toast("ok", "Moved to the Trash.", { action: { label: "Undo", onClick } })`)
