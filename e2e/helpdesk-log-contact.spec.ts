@@ -39,7 +39,7 @@ test.describe("log contact (licensed)", () => {
       for (const s of ["Phone", "Voicemail", "Undo"]) {
         const t = await api(page, "/api/helpdesk/tickets", {
           method: "POST",
-          body: { subject: `${s} ${stamp}`, body: "The label printer jams on the second page.", team_id: teamId, priority: "normal", requester: { name: "Dana Whitfield", email: `dana.${stamp}@example.test` } },
+          body: { subject: `${s} ${stamp}`, body: "The label printer jams on the second page.", team_id: teamId, priority: "normal", caller: { name: "Dana Whitfield", email: `dana.${stamp}@example.test` } },
         });
         expect(t.status, JSON.stringify(t.body)).toBe(201);
         tickets.push(t.body.ticket.number);

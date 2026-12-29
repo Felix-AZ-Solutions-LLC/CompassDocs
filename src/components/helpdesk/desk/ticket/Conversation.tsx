@@ -436,6 +436,7 @@ function MessageCard({
         </span>
         {m.contact && <span className="text-sm font-semibold text-slate-900">{contactLine(m.contact, firstName(requesterName))}</span>}
         <span className={m.contact ? "text-sm text-slate-600" : "text-sm font-semibold text-slate-900"}>
+          {m.contact && "· "}
           {rule ? (
             <>
               <span className="sr-only">Automation </span>

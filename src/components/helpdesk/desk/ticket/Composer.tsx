@@ -687,7 +687,7 @@ export const Composer = forwardRef<
       />
       {/* 1.20.27: the keys as keycaps under the empty box, not a cryptic run of punctuation in the placeholder. */}
       {contactError && (
-        <p id={contactErrorId} role="alert" className="px-3 pb-2 text-sm text-red-600">
+        <p id={contactErrorId} role="alert" className="px-3 pb-2 pt-1.5 text-sm text-red-600">
           {contactError}
         </p>
       )}
@@ -709,7 +709,7 @@ export const Composer = forwardRef<
       <FileChips files={files} locked={busy} className="px-3 pb-2" />
       {contacting && (
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-3 py-2">
-          {contact.how === "voicemail" && <p className="mr-auto text-xs text-slate-500">Comes back the next working day if they haven&apos;t answered.</p>}
+          {contact.how === "voicemail" && <p className="w-full text-xs text-slate-500">Comes back the next working day if they haven&apos;t answered.</p>}
           {logs.map((l) => (
             <Button key={l.label} size="sm" variant={l === mainLog ? "primary" : "secondary"} busy={busy && l === mainLog} disabled={busy || files.busy || disabled} onClick={() => void send(l.then)}>
               {l.label}
