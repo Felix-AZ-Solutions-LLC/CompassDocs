@@ -12,6 +12,7 @@
 
 import { helpCentreFile } from "@/lib/helpdesk/help-centre";
 import { portalNotFound } from "@/lib/helpdesk/portal";
+import { previewAsked, servePreview } from "@/lib/file-preview";
 import { serveFile } from "@/lib/attachment-files";
 import { uploadExists } from "@/lib/uploads";
 
@@ -22,6 +23,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const id = /^\d{1,10}$/.test(raw) ? Number(raw) : 0;
   const file = await helpCentreFile(id);
   if (!file || !(await uploadExists(file.stored_name))) return portalNotFound();
+  // 1.29.8: ?preview=1 shows it in a tab (lib/file-preview).
+  const ask = previewAsked(req);
+  const preview = ask ? (await servePreview(req, file, ask)).res : null;
+  if (preview) return preview;
   // The app's own serving (lib/attachment-files): a file replaced behind its address is never served from an old copy.
   return serveFile(req, file, { "Content-Security-Policy": "default-src 'none'; sandbox" })?.res ?? portalNotFound();
 }

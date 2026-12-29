@@ -4,7 +4,9 @@
 //   or on a reply held for review or returned (never sent): agents who work
 //   the ticket only (and its uploader). Served as a download
 //   (Content-Disposition: attachment) except the four sniffed image types,
-//   always nosniff; byte ranges honoured.
+//   always nosniff; byte ranges honoured. 1.29.8: ?preview=1 (and =pdf,
+//   =media, which that page asks for) shows it in a tab instead, after the
+//   same checks (lib/file-preview).
 // Helpdesk 1.19.0 (helpdesk.request). 404 for anything the caller may not read.
 
 import { NextResponse } from "next/server";
@@ -12,6 +14,7 @@ import { Readable } from "stream";
 import { mfaRequired } from "@/lib/api-auth";
 import { canWorkTicket, deskDuoBarsTicket, helpdeskGate, ticketRelation } from "@/lib/helpdesk/access";
 import { getAttachmentForDownload } from "@/lib/helpdesk/attachments";
+import { previewAsked, servePreview } from "@/lib/file-preview";
 import { getTicketRow } from "@/lib/helpdesk/tickets";
 import { notFound } from "@/lib/helpdesk/routes";
 import { isInlineImage, uploadExists, uploadReadStream } from "@/lib/uploads";
@@ -40,6 +43,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     } else if (!(await ticketRelation(gate, t))) return (await deskDuoBarsTicket(gate, t)) ? mfaRequired() : notFound();
   }
   if (!(await uploadExists(att.stored_name))) return notFound();
+
+  const ask = previewAsked(req);
+  if (ask) {
+    const file = { filename: att.name, stored_name: att.stored_name, mime_type: att.type, size: Number(att.size) };
+    const { res } = await servePreview(req, file, ask, { "Cache-Control": "private, no-store" });
+    if (res) return res;
+  }
 
   const inline = isInlineImage(att.type);
   const headers: Record<string, string> = {

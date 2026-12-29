@@ -838,6 +838,7 @@ describe("routes and stats", () => {
     assert.match(ok.headers.get("content-security-policy") ?? "", /sandbox/);
     for (const id of [att.draft, att.priv, 999999999]) {
       assert.equal((await call(filesRoute.GET, `/support/api/help/files/${id}`, {}, { id: String(id) })).status, 404);
+      assert.equal((await call(filesRoute.GET, `/support/api/help/files/${id}?preview=1`, {}, { id: String(id) })).status, 404);
     }
     assert.equal((await call(filesRoute.GET, "/support/api/help/files/x", {}, { id: "../x" })).status, 404);
     assert.equal(ok.headers.get("accept-ranges"), "bytes");

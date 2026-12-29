@@ -9,6 +9,7 @@ import { getPublicSiteConfig } from "@/lib/public-site";
 import { documentReadVia } from "@/lib/handbooks";
 import { deleteUpload, isInlineImage, isInlineVideo } from "@/lib/uploads";
 import { earlierStoredNames, fileAsOf, refusalResponse, renameAttachment, serveFile, type ServedFile } from "@/lib/attachment-files";
+import { previewAsked, servePreview } from "@/lib/file-preview";
 import { actorFrom, audit, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
 
@@ -72,6 +73,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const at = new URL(req.url).searchParams.get("at");
   if (at && user && /^[1-9]\d{0,9}$/.test(at) && Number(at) <= 2_147_483_647 && scopeAllows(await spaceScopeFor(user), doc.space_id)) {
     file = (await fileAsOf(att.id, Number(at))) ?? att;
+  }
+  // 1.29.8: ?preview=1 shows the file in a tab (lib/file-preview), for whoever may download it. A page that shows
+  // what a click used to download counts as that download did; what the page itself loads doesn't count again.
+  const ask = previewAsked(req);
+  if (ask) {
+    const preview = await servePreview(req, file, ask);
+    if (preview.opened) void recordDownload(att.id, doc.id, user?.id ?? null, file.filename).catch(() => {});
+    if (preview.res) return preview.res;
   }
   const served = serveFile(req, file);
   if (!served) return NextResponse.json({ error: "Not found." }, { status: 404 });

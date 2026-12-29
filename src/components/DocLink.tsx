@@ -7,6 +7,10 @@
 
 import { useState } from "react";
 import { externalHost } from "@/lib/external-host";
+import { fileLinkProps, opensInTab } from "@/lib/file-preview-shared";
+
+/** An attachment's address: in the app, on a share link (its token), and in the public help center. */
+const FILE_ADDRESS = /^\/(?:api\/attachments|support\/api\/help\/files)\/\d+(?:\?share=[^&#]*)?$/;
 
 export function DocLink({
   href,
@@ -19,6 +23,9 @@ export function DocLink({
   const [iconOk, setIconOk] = useState(true);
 
   if (!host) {
+    // 1.29.8: a link to a file of the workspace, named as one, opens like the file in the list below the page.
+    const name = typeof children === "string" ? children : Array.isArray(children) && children.every((c) => typeof c === "string") ? children.join("") : "";
+    if (href && FILE_ADDRESS.test(href) && opensInTab(name.trim())) return <a {...fileLinkProps(href, name.trim())}>{children}</a>;
     return <a href={href}>{children}</a>;
   }
   return (

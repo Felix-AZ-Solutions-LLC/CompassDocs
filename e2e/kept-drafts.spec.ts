@@ -138,14 +138,14 @@ test("attachments: several at once, one refused, the rest go in; dropped files t
       { name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) },
       { name: "two.txt", mimeType: "text/plain", buffer: Buffer.from("2") },
     ]);
-    await see(panel.getByRole("link", { name: "one.txt" })).toBeVisible();
-    await see(panel.getByRole("link", { name: "two.txt" })).toBeVisible();
+    await see(panel.getByRole("link", { name: /^one\.txt/ })).toBeVisible();
+    await see(panel.getByRole("link", { name: /^two\.txt/ })).toBeVisible();
     const chips = panel.getByTestId("file-chip");
     await see(chips).toHaveCount(1);
     await expect(chips).toContainText("“empty.txt” is empty.");
 
     await drop(panel, "dropped.txt");
-    await see(panel.getByRole("link", { name: "dropped.txt" })).toBeVisible();
+    await see(panel.getByRole("link", { name: /^dropped\.txt/ })).toBeVisible();
     await drop(page.locator("h1").first(), "beside.txt");
     await page.waitForTimeout(500);
     expect(page.url()).toContain(`/doc/${id}`);

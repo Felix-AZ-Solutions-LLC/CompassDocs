@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Paperclip, Pencil } from "lucide-react";
 import { Button } from "@/components/Button";
+import { DownloadFile, FileLink } from "@/components/files/FileLink";
 import { MarkdownView } from "@/components/MarkdownView";
 import { RelativeTime } from "@/components/RelativeTime";
 import { toast } from "@/components/Toasts";
@@ -90,11 +91,12 @@ export function ClaudeDraftCard({ number, onUse }: { number: number; onUse: (bod
       {d.files.length > 0 && (
         <ul aria-label="Files with this draft" className="mt-2 flex flex-wrap gap-1.5 pl-9">
           {d.files.map((f) => (
-            <li key={f.id}>
-              <a href={`/api/helpdesk/attachments/${f.id}`} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-slate-200 bg-surface px-2 py-1 text-xs font-medium text-slate-700 hover:text-compass-600">
+            <li key={f.id} className="inline-flex max-w-full items-center rounded-lg border border-slate-200 bg-surface pr-0.5">
+              <FileLink href={`/api/helpdesk/attachments/${f.id}`} name={f.name} className="inline-flex min-w-0 items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-700 hover:text-compass-600">
                 <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
                 <span className="truncate">{f.name}</span>
-              </a>
+              </FileLink>
+              <DownloadFile href={`/api/helpdesk/attachments/${f.id}`} name={f.name} />
             </li>
           ))}
         </ul>

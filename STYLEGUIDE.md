@@ -1511,6 +1511,27 @@ file input with its own chips.
   file's name. The chips sit under the tools and go 1.5 s after a file is
   in; one that failed stays, with its reason.
 
+### Opening a file
+
+1.29.8. A click on a file opens it in a new tab; it no longer lands in the
+download folder. `FileLink` and `DownloadFile` (`components/files/FileLink`)
+wherever sent or attached files are listed, never a hand-written `<a>`.
+
+- **The name opens it** in a new tab: PDF, text (plain text, CSV, logs,
+  code), pictures, audio and video. **Download is always beside it**, a quiet
+  icon (`Download`, "Download <name>") or the word where a row has the room,
+  and it is the primary button of the preview too.
+- **What a browser can't show downloads on the click**, as it always did:
+  Office files, zips, and HTML, SVG and XML, which are never opened on our
+  own address. No empty tab that only says so. When a file's name promised
+  more than its bytes hold, the preview says so in one sentence, with
+  Download.
+- **The preview is a plain page** (`lib/file-preview`, `?preview=1` on the
+  file's own address): the name, the size, Download, and the file. It has no
+  script, so it follows the device's light or dark setting. What it shows is
+  decided from the bytes, never the name, and never widened without reading
+  the reasons at the top of that file. The plain address stays a download.
+
 ### The editor's tools
 
 1.29.4, "One calm row" (`components/editor`). The rich editor of documents,
@@ -4345,6 +4366,22 @@ The desk's Settings → Notifications page (1.19.0,
   for the browser in hand, closed by **Done**. The dialog is mounted once
   by `PwaHead`, never inside the menu, so a closing popover cannot take it
   down.
+- **Open tickets** (1.29.8, `desk/tabs`). The installed app on a computer
+  has a 40px strip of tabs under the top bar: **Desk** (`LifeBuoy`, wherever
+  the desk was), then a tab per ticket ("#4127 Printer jams", `max-w-56`,
+  truncated, the whole of it in `data-tt`) with a quiet `X`. The tab on
+  screen is `bg-compass-50 text-compass-700` with `aria-current="page"`.
+  They are links in a `nav`, not a tablist: a tab is an address, and only
+  the ticket on screen is mounted. A Ctrl/⌘-click, a middle click or
+  **Open in a new tab** in a ticket's menu opens one behind the page;
+  middle click, `X` or Delete closes it. Twelve at most, said in a notice.
+  The strip is not there while no ticket is open, never in a browser tab,
+  on a phone, or where the browser gives the app tabs of its own.
+- **Back and Refresh** are the browser's own in the app's title bar
+  (`display_override` in the manifests asks for them). An app window without
+  them gets both at the start of the strip (`ArrowLeft`, `RotateCw`, quiet
+  icon buttons). Anything that asks whether the desk is installed uses
+  `appMode()` / `isStandalone()` (`pwa/platform`), never one display mode.
 
 ## Email templates in parts
 

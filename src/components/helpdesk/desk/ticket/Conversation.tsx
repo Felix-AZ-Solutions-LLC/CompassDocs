@@ -66,6 +66,7 @@ import { ReviewStateChip } from "../roles/role-ui";
 import { ContactHoverCard } from "@/components/helpdesk/contacts/ContactHoverCard";
 import type { HdReviewState } from "@/lib/helpdesk/roles-shared";
 import { chipClass } from "@/components/Chip";
+import { DownloadFile, FileLink } from "@/components/files/FileLink";
 import { MarkdownView } from "@/components/MarkdownView";
 import { RelativeTime } from "@/components/RelativeTime";
 import { initialsOf } from "@/components/UserAvatar";
@@ -444,8 +445,8 @@ function MessageCard({
 
 /**
  * 1.20.28: a message's files (STYLEGUIDE §Helpdesk: the desk, "Files under a message"): "N attachments · size", then a
- * row per file with its type square, name, size and Download. A picture's name opens it in a new tab; anything else
- * downloads (the route serves it as a download).
+ * row per file with its type square, name, size and Download. The name opens the file in a new tab (1.29.8,
+ * components/files/FileLink); one that can't be shown there downloads.
  */
 function FileList({ files, shown, formatted }: { files: HdAttachment[]; shown: HdAttachment[]; formatted: boolean }) {
   const onScreen = new Set(shown.map((f) => f.id));
@@ -474,7 +475,6 @@ function FileList({ files, shown, formatted }: { files: HdAttachment[]; shown: H
         {files.map((a) => {
           const href = `/api/helpdesk/attachments/${a.id}`;
           const kind = fileKind(a);
-          const picture = isPicture(a);
           return (
             <li
               key={a.id}
@@ -483,19 +483,15 @@ function FileList({ files, shown, formatted }: { files: HdAttachment[]; shown: H
               <span className={`grid h-7 w-7 place-items-center rounded-md text-[0.5625rem] font-bold tracking-wide text-white ${FILE_TONE[kind.tone]}`} aria-hidden>
                 {kind.label}
               </span>
-              <a
+              <FileLink
                 href={href}
-                {...(picture ? { target: "_blank", rel: "noopener" } : { download: a.name })}
+                name={a.name}
                 className="truncate font-medium text-slate-800 underline-offset-2 hover:text-compass-700 hover:underline"
                 // A long name truncates: the whole name is its tooltip.
                 {...(a.name.length > 36 ? { "data-tt": a.name, "data-tt-wrap": "" } : {})}
-              >
-                {a.name}
-              </a>
+              />
               <span className="text-xs tabular-nums text-slate-500">{bytesLabel(a.size)}</span>
-              <a href={href} download={a.name} aria-label={`Download ${a.name}`} className="text-xs font-medium text-compass-700 underline-offset-2 hover:underline">
-                Download
-              </a>
+              <DownloadFile href={href} name={a.name} text />
             </li>
           );
         })}

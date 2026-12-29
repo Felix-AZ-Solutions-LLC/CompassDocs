@@ -568,6 +568,11 @@ describe("a contact reaches only their own", () => {
     assert.equal(own.headers.get("x-content-type-options"), "nosniff");
     const stolen = await call(filesRoute.GET, `/support/api/files/${fileId}`, { cookie: bCookie }, { id: String(fileId) });
     assert.equal(stolen.status, 404);
+    // 1.29.8: the preview in a tab, under the same check.
+    for (const [cookie, status] of [[aCookie, 200], [bCookie, 404]] as const) {
+      const shown = await call(filesRoute.GET, `/support/api/files/${fileId}?preview=1`, { cookie }, { id: String(fileId) });
+      assert.equal(shown.status, status);
+    }
     // A file on an internal note never downloads.
     const note = await pool().query("SELECT id FROM hd_messages WHERE ticket_id = $1 AND kind = 'internal' LIMIT 1", [t.id]);
     const att = await pool().query(
