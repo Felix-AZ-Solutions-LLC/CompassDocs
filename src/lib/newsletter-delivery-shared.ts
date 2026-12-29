@@ -7,6 +7,10 @@ export interface NewsletterDeliveryView {
   sent: number;
   failed: number;
   queued: number;
+  /** 1.29.11: may or may not have gone out (the server stopped, or no answer came): never sent again. */
+  unsure: number;
+  /** 1.29.11: false when the emails were handed to the outbox at once (SMTP), so nothing is paced here. */
+  paced: boolean;
   paused_until: string | null;
   stop_reason: string;
   /** The first failures, with Microsoft's reason. */

@@ -49,7 +49,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   const nextStatus = action === "approve" ? "approved" : "changes_requested";
-  const updated = await setNewsletterStatus(n.id, nextStatus);
+  // base_updated_at (1.29.11): what is approved is what the approver read. The author can still edit a piece in review.
+  let base: string | null = null;
+  if (typeof body?.base_updated_at === "string" && body.base_updated_at) {
+    const at = new Date(body.base_updated_at);
+    if (Number.isNaN(at.getTime())) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    base = at.toISOString();
+  }
+  const updated = await setNewsletterStatus(n.id, nextStatus, { from: ["in_review"], baseUpdatedAt: action === "approve" ? base : null });
+  if (!updated) {
+    const now = await getNewsletter(n.id);
+    return NextResponse.json(
+      { changed: true, error: now?.status === "in_review" ? "The author changed this newsletter after you opened it. Read it again, then decide." : "Somebody else decided on this newsletter already." },
+      { status: 409 }
+    );
+  }
   const reviewerName = user.name || user.username;
   await addNewsletterComment({
     newsletter_id: n.id,

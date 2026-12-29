@@ -1,6 +1,6 @@
 // 1.20.31: a newsletter's background send through Microsoft 365
 // (lib/newsletter-delivery).
-//   GET  → { delivery: NewsletterDeliveryView | null }  (anyone who may view the newsletter)
+//   GET  → { delivery: NewsletterDeliveryView | null }  (its author and its approvers; null for its readers)
 //   POST { action: "retry" }  → the recipients that failed are queued again
 //   POST { action: "resume" } → a stopped send goes on
 // POST takes an approver of this newsletter (canApprove), whether it is still approved or already sent.
@@ -8,7 +8,8 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { getNewsletter, getNewsletterApproverIds } from "@/lib/db";
-import { canApprove, canView } from "@/lib/newsletter-access";
+import { canApprove } from "@/lib/newsletter-access";
+import { newsletterFor } from "@/lib/newsletter-load";
 import { NewsletterSendError, newsletterDelivery, resumeNewsletterSend } from "@/lib/newsletter-delivery";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
@@ -25,9 +26,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const gate = await apiGuard();
   if (gate instanceof NextResponse) return gate;
   const user = gate as SessionUser;
-  const got = await load((await params).id);
-  if (!got || !canView(user, got.n, got.approverIds)) return NextResponse.json({ error: "Newsletter not found." }, { status: 404 });
-  return NextResponse.json({ delivery: await newsletterDelivery(got.n.id) });
+  const got = await newsletterFor(user, Number((await params).id));
+  if (!got) return NextResponse.json({ error: "Newsletter not found." }, { status: 404 });
+  // Who it went to and who it didn't reach is its author's and its approvers' to know, not its readers' (1.29.11).
+  return NextResponse.json({ delivery: got.crew ? await newsletterDelivery(got.n.id) : null });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {

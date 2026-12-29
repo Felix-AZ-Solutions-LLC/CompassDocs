@@ -563,9 +563,14 @@ export const AUDIT_LABELS: Record<string, string> = {
 
   // Announcements, newsletter, digest
   "announcement.posted": "Posted announcement",
+  "announcement.edited": "Changed announcement",
+  "announcement.scheduled": "Scheduled announcement",
+  "announcement.unscheduled": "Canceled scheduled announcement",
+  "announcement.ended": "Took announcement off the dashboards",
+  "announcement.email_retried": "Emailed announcement again to those it couldn't reach",
   "announcement.deleted": "Deleted announcement",
-  "announcement.archived": "Archived announcement",
-  "announcement.unarchived": "Restored announcement",
+  "announcement.archived": "Took down announcement",
+  "announcement.unarchived": "Put announcement back",
   "newsletter.created": "Created newsletter issue",
   "newsletter.deleted": "Deleted newsletter issue",
   "newsletter.submitted": "Submitted newsletter issue for review",

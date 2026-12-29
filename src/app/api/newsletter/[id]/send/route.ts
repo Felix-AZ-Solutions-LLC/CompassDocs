@@ -1,143 +1,92 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { mailOrigin } from "@/lib/workspace-origin";
-import {
-  getNewsletter,
-  getNewsletterApproverIds,
-  markNewsletterSent,
-  addNewsletterComment,
-  getUserById,
-  listGroups,
-  listNewsletterFiles,
-} from "@/lib/db";
-import { mailAttachment } from "@/lib/uploads";
+import { getNewsletter, getNewsletterApproverIds, getUserById, type Newsletter } from "@/lib/db";
 import { canSend, canComment } from "@/lib/newsletter-access";
-import { sendNewsletter, archiveNewsletter } from "@/lib/newsletter";
-import { queueM365Send } from "@/lib/newsletter-delivery-start";
-import { getMailMethod } from "@/lib/mail-config";
-import { pacedMethod } from "@/lib/mail-m365-shared";
-import { getAppSettings } from "@/lib/settings-store";
+import { sendNewsletter } from "@/lib/newsletter";
+import { newsletterInput, newsletterReach, queueNewsletterSend } from "@/lib/newsletter-delivery-start";
+import { newsletterDelivery } from "@/lib/newsletter-delivery";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-// The real send (approved newsletters, in-scope approvers/admins only) or a
-// test send to the caller's own inbox (anyone participating, any unsent state).
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+type Params = { params: Promise<{ id: string }> };
+
+async function load(params: Params["params"]): Promise<{ n: Newsletter; approverIds: number[] } | null> {
+  const n = await getNewsletter(Number((await params).id));
+  return n ? { n, approverIds: await getNewsletterApproverIds(n.id) } : null;
+}
+
+const NOT_FOUND = { error: "Newsletter not found." };
+
+function notSendable(n: Newsletter) {
+  return n.status === "sent"
+    ? NextResponse.json({ error: "This newsletter has already been sent." }, { status: 409 })
+    : NextResponse.json({ error: "Only an approver can send, and only once the newsletter is approved." }, { status: 403 });
+}
+
+// GET → { people }: how many people Send would email now (1.29.11). For
+// whoever may send it; the audience and everyone's notification settings are
+// counted as the send counts them.
+export async function GET(_req: Request, { params }: Params) {
   const gate = await apiGuard();
   if (gate instanceof NextResponse) return gate;
   const user = gate as SessionUser;
+  const got = await load(params);
+  if (!got) return NextResponse.json(NOT_FOUND, { status: 404 });
+  if (!canSend(user, got.n, got.approverIds)) return notSendable(got.n);
+  return NextResponse.json({ people: await newsletterReach(got.n) });
+}
 
-  const { id } = await params;
-  const n = await getNewsletter(Number(id));
-  if (!n) return NextResponse.json({ error: "Newsletter not found." }, { status: 404 });
-  const approverIds = await getNewsletterApproverIds(n.id);
+// The real send (approved newsletters, in-scope approvers/admins only) or a
+// test send to the caller's own inbox (anyone participating, any unsent state).
+//   { test: true }
+//   { people, base_updated_at }: the number the sender said yes to and the
+//     updated_at they had in front of them. When the number moved since:
+//     409 { people } and nothing is sent, so the page asks again.
+export async function POST(req: Request, { params }: Params) {
+  const gate = await apiGuard();
+  if (gate instanceof NextResponse) return gate;
+  const user = gate as SessionUser;
+  const got = await load(params);
+  if (!got) return NextResponse.json(NOT_FOUND, { status: 404 });
+  const { n, approverIds } = got;
 
   let body: any = {};
   try {
     body = await req.json();
   } catch {}
-  const isTest = body?.test === true;
 
-  if (isTest) {
+  if (body?.test === true) {
     if (n.status === "sent" || !canComment(user, n, approverIds)) {
       return NextResponse.json({ error: "You can't test-send this newsletter." }, { status: 403 });
     }
-  } else if (!canSend(user, n, approverIds)) {
-    return NextResponse.json(
-      { error: "Only an approver can send, and only once the newsletter is approved." },
-      { status: 403 }
-    );
-  }
-  if (!n.subject.trim() || !n.body.trim()) {
-    return NextResponse.json({ error: "The newsletter needs a subject and content." }, { status: 400 });
-  }
-
-  const settings = await getAppSettings();
-  // 1.21.2: by path in the uploads folder as before, or by stored name from the blob store (lib/uploads).
-  const attachments = (await listNewsletterFiles(n.id)).map((f) => mailAttachment(f.filename, f.stored_name));
-  const base = {
-    subject: n.subject,
-    markdown: n.body,
-    orgName: settings.company_name || "CompassDocs",
-    logoUrl: settings.logo_url || "",
-    accent: settings.accent_color || "#2e75bd",
-    origin: await mailOrigin(),
-    authorName: n.author_name,
-    from: n.from_address || undefined,
-    attachments,
-  };
-
-  if (isTest) {
+    if (!n.subject.trim() || !n.body.trim()) return NextResponse.json({ error: "The newsletter needs a subject and content." }, { status: 400 });
     const me = await getUserById(user.id);
-    if (!me?.email) {
-      return NextResponse.json({ error: "Your account has no email address." }, { status: 400 });
-    }
-    const r = await sendNewsletter({ ...base, to: { emails: [me.email] } });
+    if (!me?.email) return NextResponse.json({ error: "Your account has no email address." }, { status: 400 });
+    const r = await sendNewsletter({ ...(await newsletterInput(n, await mailOrigin())), to: { emails: [me.email] } });
     if (r.error) return NextResponse.json({ error: r.error }, { status: 422 });
     return NextResponse.json({ test: true, sent: r.sent });
   }
 
-  const groupIds = (n.group_ids || "").split(",").map(Number).filter(Boolean);
-  if (n.mode === "groups" && groupIds.length === 0) {
-    return NextResponse.json({ error: "Pick at least one group, or send to everyone." }, { status: 400 });
+  if (!canSend(user, n, approverIds)) return notSendable(n);
+  let base: string | null = null;
+  if (typeof body?.base_updated_at === "string" && body.base_updated_at) {
+    const at = new Date(body.base_updated_at);
+    if (Number.isNaN(at.getTime())) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    base = at.toISOString();
   }
-  let audience = "Everyone";
-  if (n.mode === "groups") {
-    const names = (await listGroups())
-      .filter((g) => groupIds.includes(g.id))
-      .map((g) => g.name);
-    audience = `Groups: ${names.join(", ") || groupIds.join(", ")}`;
-  }
-
-  // 1.20.31: through Microsoft 365 the send is queued and paced in the background (lib/newsletter-delivery).
-  // 1.21.5: and through Azure Communication Services, on the same paced job and budget.
-  const via = await getMailMethod();
-  if (pacedMethod(via)) {
-    const queued = await queueM365Send(n.id, { ...base, to: n.mode === "groups" ? groupIds : "all" }, audience, { id: user.id, name: user.name || user.username });
-    if ("error" in queued) return NextResponse.json({ error: queued.error }, { status: queued.status });
-    await audit({
-      actor: actorFrom(user),
-      action: "newsletter.send_started",
-      targetType: "newsletter",
-      targetId: n.id,
-      targetLabel: n.subject,
-      details: { audience, recipients: queued.delivery.total, via },
-      ip: ipFrom(req),
-    });
-    return NextResponse.json({ newsletter: await getNewsletter(n.id), queued: queued.delivery.total, delivery: queued.delivery });
-  }
-
-  const r = await sendNewsletter({ ...base, to: n.mode === "groups" ? groupIds : "all" });
-  if (r.error) return NextResponse.json({ error: r.error }, { status: 422 });
-  await markNewsletterSent(n.id, audience, r.sent);
-  await addNewsletterComment({
-    newsletter_id: n.id,
-    user_id: user.id,
-    author_name: user.name || user.username,
-    body: `Sent to ${audience.toLowerCase() === "everyone" ? "everyone" : audience} — ${r.sent} ${r.sent === 1 ? "recipient" : "recipients"}.`,
-    kind: "sent",
-  });
-  const archivedDocId = await archiveNewsletter(n);
-  if (archivedDocId) {
-    await addNewsletterComment({
-      newsletter_id: n.id,
-      user_id: null,
-      author_name: "Archive",
-      body: `Filed in the archive space as document #${archivedDocId}.`,
-      kind: "comment",
-    });
-  }
-
+  const sent = await queueNewsletterSend(n, await mailOrigin(), { id: user.id, name: user.name || user.username }, { saidYesTo: body?.people, baseUpdatedAt: base });
+  if ("error" in sent) return NextResponse.json({ error: sent.error, ...(sent.people !== undefined ? { people: sent.people } : {}) }, { status: sent.status });
   await audit({
     actor: actorFrom(user),
-    action: "newsletter.sent",
+    action: "newsletter.send_started",
     targetType: "newsletter",
     targetId: n.id,
     targetLabel: n.subject,
-    details: { audience, sent: r.sent },
+    details: { audience: sent.audience, recipients: sent.delivery.total },
     ip: ipFrom(req),
   });
-  return NextResponse.json({ newsletter: await getNewsletter(n.id), sent: r.sent });
+  return NextResponse.json({ newsletter: await getNewsletter(n.id), queued: sent.delivery.total, delivery: await newsletterDelivery(n.id) });
 }

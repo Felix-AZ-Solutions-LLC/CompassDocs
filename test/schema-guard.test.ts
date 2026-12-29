@@ -30,6 +30,7 @@ import { FILE_REQUESTS_SCHEMA } from "../src/lib/file-requests-schema";
 import { ATTACHMENT_FILES_SCHEMA } from "../src/lib/attachment-files-schema";
 import { SPACES_SCHEMA } from "../src/lib/spaces-schema";
 import { HANDBOOKS_SCHEMA } from "../src/lib/handbooks-schema";
+import { NEWS_SCHEMA } from "../src/lib/news-schema";
 import { HD_SLA_PAUSE_SCHEMA } from "../src/lib/helpdesk/sla-pause-schema";
 import { HD_RETENTION_SCHEMA } from "../src/lib/helpdesk/retention-schema";
 import { HD_CC_SCHEMA } from "../src/lib/helpdesk/cc-schema";
@@ -88,6 +89,7 @@ const INTERPOLATED: Record<string, string> = {
   ATTACHMENT_FILES_SCHEMA,
   SPACES_SCHEMA,
   HANDBOOKS_SCHEMA,
+  NEWS_SCHEMA,
   HD_SLA_PAUSE_SCHEMA,
   HD_RETENTION_SCHEMA,
   HD_CC_SCHEMA,

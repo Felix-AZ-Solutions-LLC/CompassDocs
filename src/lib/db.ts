@@ -15,6 +15,7 @@ import { FILE_REQUESTS_SCHEMA } from "./file-requests-schema";
 import { ATTACHMENT_FILES_SCHEMA } from "./attachment-files-schema";
 import { SPACES_SCHEMA } from "./spaces-schema";
 import { HANDBOOKS_SCHEMA } from "./handbooks-schema";
+import { NEWS_SCHEMA } from "./news-schema";
 import { HD_MERGE_SCHEMA } from "./helpdesk/merge-schema";
 import { HD_PRESENCE_SCHEMA } from "./helpdesk/presence-schema";
 import { HD_SAVED_VIEWS_SCHEMA } from "./helpdesk/saved-views-schema";
@@ -2709,6 +2710,8 @@ const SCHEMA_SQL = `
   ${SPACES_SCHEMA}
   -- Handbook notices, reminders and reading places (1.29.9, lib/handbooks-schema).
   ${HANDBOOKS_SCHEMA}
+  -- Who an announcement is for, its schedule, its edits and its emails (1.29.11, lib/news-schema).
+  ${NEWS_SCHEMA}
   -- Merged tickets (1.19.1, agent V2, lib/helpdesk/merge-schema).
   ${HD_MERGE_SCHEMA}
   -- Ticket presence for collision warnings (1.19.1, agent V4, lib/helpdesk/presence-schema).
@@ -17340,93 +17343,69 @@ export interface Announcement {
   target_user_id: number | null;
   /** Optional link rendered as a button on the dashboard block. */
   link: string;
+  /** Who it is for (1.29.11): 'all', or 'groups' (announcement_groups). */
+  audience: "all" | "groups";
+  /** 'scheduled' until publish_at, then 'posted' (lib/announcements). */
+  state: "scheduled" | "posted";
+  publish_at: string | null;
+  /** When it went live; null on a row from before 1.29.11 (created_at then) and while it is scheduled. */
+  posted_at: string | null;
+  edited_at: string | null;
+  edited_by_name: string;
+  version: number;
+  send_email: boolean;
+  send_webhooks: boolean;
+  mail_state: "" | "due" | "sending" | "done";
 }
 
-export async function createAnnouncement(input: {
-  title: string;
-  body: string;
-  level: Announcement["level"];
-  author_name: string;
-  created_by: number;
-  /** Days until auto-hide; null/0 = never expires. */
-  expires_days?: number | null;
-  /** Only this user sees it (mention notifications); omit for org-wide. */
-  target_user_id?: number;
-  /** Optional link shown as a button on the dashboard block. */
-  link?: string;
-}): Promise<Announcement> {
-  return (
-    await q<Announcement>(
-      `INSERT INTO announcements (title, body, level, author_name, created_by, expires_at, target_user_id, link)
-       VALUES ($1,$2,$3,$4,$5, CASE WHEN $6::int > 0 THEN now() + ($6::int || ' days')::interval END, $7, $8)
-       RETURNING *`,
-      [
-        input.title.trim().slice(0, 150),
-        input.body.trim().slice(0, 4000),
-        input.level,
-        input.author_name.slice(0, 100),
-        input.created_by,
-        input.expires_days ?? 0,
-        input.target_user_id ?? null,
-        (input.link ?? "").slice(0, 500),
-      ]
-    )
-  )[0];
-}
+/**
+ * Who may read an announcement (1.29.11): the dashboard, News, its own page
+ * and a dismissal all ask this. A posted one that wasn't taken down, for
+ * everyone or for a group the person is in now; the groups gone, nobody.
+ */
+export const announcementReadersSql = (a: string, userExpr: string): string =>
+  `(${a}.state = 'posted' AND ${a}.archived_at IS NULL AND CASE
+      WHEN ${a}.target_user_id IS NOT NULL THEN ${a}.target_user_id = ${userExpr}
+      WHEN ${a}.audience = 'all' THEN true
+      ELSE EXISTS (SELECT 1 FROM announcement_groups ag JOIN group_members agm ON agm.group_id = ag.group_id
+                    WHERE ag.announcement_id = ${a}.id AND agm.user_id = ${userExpr}) END)`;
+
+/** The person is in one of the groups a newsletter goes to (group_ids is a list of ids with commas). */
+export const inNewsletterGroupsSql = (n: string, userExpr: string): string =>
+  `EXISTS (SELECT 1 FROM group_members ngm WHERE ngm.user_id = ${userExpr} AND strpos(',' || ${n}.group_ids || ',', ',' || ngm.group_id || ',') > 0)`;
+
+/** Who may open a sent newsletter: the people it went to. One sent before 1.29.11 was open to everyone signed in, and stays so. */
+export const newsletterReadersSql = (n: string, userExpr: string): string =>
+  `(${n}.status = 'sent' AND (${n}.readers <> 'groups' OR ${inNewsletterGroupsSql(n, userExpr)}))`;
 
 /** Live announcements for a user's dashboard (not expired/archived/dismissed). */
 export async function listActiveAnnouncementsFor(userId: number): Promise<Announcement[]> {
   return q(
     `SELECT a.* FROM announcements a
-     WHERE a.archived_at IS NULL
+     WHERE ${announcementReadersSql("a", "$1::int")}
        AND (a.expires_at IS NULL OR a.expires_at > now())
-       AND (a.target_user_id IS NULL OR a.target_user_id = $1)
        AND NOT EXISTS (
          SELECT 1 FROM announcement_dismissals d
          WHERE d.announcement_id = a.id AND d.user_id = $1
        )
-     ORDER BY a.created_at DESC
+     ORDER BY COALESCE(a.posted_at, a.created_at) DESC
      LIMIT 10`,
     [userId]
   );
 }
 
-/** Every announcement with a per-row dismissal count, for the admin screen. */
-export async function listAllAnnouncements(): Promise<(Announcement & { dismissed_count: number })[]> {
-  return q(
-    `SELECT a.*,
-       (SELECT COUNT(*) FROM announcement_dismissals d WHERE d.announcement_id = a.id)::int
-         AS dismissed_count
-     FROM announcements a WHERE a.target_user_id IS NULL
-     ORDER BY a.created_at DESC LIMIT 100`
-  );
-}
-
-export async function setAnnouncementArchived(id: number, archived: boolean): Promise<boolean> {
-  const res = await pool().query(
-    `UPDATE announcements SET archived_at = CASE WHEN $2 THEN now() END WHERE id = $1`,
-    [id, archived]
-  );
-  return (res.rowCount ?? 0) > 0;
-}
-
-export async function deleteAnnouncement(id: number): Promise<boolean> {
-  const res = await pool().query("DELETE FROM announcements WHERE id = $1", [id]);
-  return (res.rowCount ?? 0) > 0;
-}
-
-/** Per-user dismiss (idempotent). */
-export async function dismissAnnouncement(id: number, userId: number): Promise<void> {
-  await q(
-    `INSERT INTO announcement_dismissals (announcement_id, user_id)
-     SELECT $1, $2 WHERE EXISTS (SELECT 1 FROM announcements WHERE id = $1)
-     ON CONFLICT DO NOTHING`,
-    [id, userId]
-  );
+/** Per-user dismiss (idempotent). False for one this person can't read. */
+export async function dismissAnnouncement(id: number, userId: number): Promise<boolean> {
+  if (!rowId(id)) return false;
+  const seen = await q(`SELECT 1 FROM announcements a WHERE a.id = $1 AND ${announcementReadersSql("a", "$2::int")}`, [id, userId]);
+  if (!seen.length) return false;
+  await q("INSERT INTO announcement_dismissals (announcement_id, user_id) SELECT id, $2 FROM announcements WHERE id = $1 ON CONFLICT DO NOTHING", [id, userId]);
+  return true;
 }
 
 /** Undo of a dismiss (1.29.0): on this person's dashboard again. */
 export async function undismissAnnouncement(id: number, userId: number): Promise<void> {
+  if (!rowId(id)) return;
   await q("DELETE FROM announcement_dismissals WHERE announcement_id = $1 AND user_id = $2", [id, userId]);
 }
 
@@ -17487,7 +17466,12 @@ export interface Newsletter {
   from_address: string;
   /** Space that receives an archive document on send; null = no archive. */
   archive_space_id: number | null;
+  /** Who may open it once it is sent (1.29.11): 'groups' when it went to chosen groups. */
+  readers: string;
 }
+
+/** A list of ids as the group_ids column keeps it: whole ids only, never one cut in half. */
+const idList = (csv: string): string => csv.split(",").map(Number).filter(rowId).slice(0, 500).join(",");
 
 export interface NewsletterComment {
   id: number;
@@ -17518,7 +17502,7 @@ export async function createNewsletterDraft(input: {
         input.author_name.slice(0, 100),
         input.created_by,
         input.mode === "groups" ? "groups" : "all",
-        input.group_ids.slice(0, 300),
+        idList(input.group_ids),
       ]
     )
   )[0];
@@ -17529,18 +17513,23 @@ export async function getNewsletter(id: number): Promise<Newsletter | undefined>
   return (await q<Newsletter>("SELECT * FROM newsletters WHERE id = $1", [id]))[0];
 }
 
+/** The people a sent newsletter went to may read it (newsletterReadersSql). */
+export async function newsletterIsFor(id: number, userId: number): Promise<boolean> {
+  return (await q(`SELECT 1 FROM newsletters n WHERE n.id = $1 AND ${newsletterReadersSql("n", "$2::int")}`, [id, userId])).length > 0;
+}
+
 /**
  * Newsletters visible to a user: everything for admins/approvers (seeAll),
- * otherwise only their own. Sent history is visible to anyone with access
- * to the module. Capped, newest activity first.
+ * otherwise their own and the sent ones they may read. Capped, newest
+ * activity first.
  */
 export async function listNewslettersFor(userId: number, seeAll: boolean): Promise<Newsletter[]> {
   if (seeAll) {
     return q("SELECT * FROM newsletters ORDER BY updated_at DESC LIMIT 100");
   }
   return q(
-    `SELECT * FROM newsletters WHERE created_by = $1 OR status = 'sent'
-     ORDER BY updated_at DESC LIMIT 100`,
+    `SELECT n.* FROM newsletters n WHERE n.created_by = $1 OR ${newsletterReadersSql("n", "$1::int")}
+     ORDER BY n.updated_at DESC LIMIT 100`,
     [userId]
   );
 }
@@ -17570,7 +17559,7 @@ export async function updateNewsletterContent(
         input.subject.trim().slice(0, 200),
         input.body.slice(0, 100_000),
         input.mode === "groups" ? "groups" : "all",
-        input.group_ids.slice(0, 300),
+        idList(input.group_ids),
         input.from_address.slice(0, 200),
         input.archive_space_id,
         baseUpdatedAt,
@@ -17579,14 +17568,23 @@ export async function updateNewsletterContent(
   )[0];
 }
 
+/**
+ * Move a newsletter on. `when` (1.29.11) makes the step count once: only from
+ * these statuses, and only while its text is what the person had in front of
+ * them; undefined when it moved meanwhile.
+ */
 export async function setNewsletterStatus(
   id: number,
-  status: NewsletterStatus
+  status: NewsletterStatus,
+  when: { from?: NewsletterStatus[]; baseUpdatedAt?: string | null } = {}
 ): Promise<Newsletter | undefined> {
   return (
     await q<Newsletter>(
-      "UPDATE newsletters SET status = $2, updated_at = now() WHERE id = $1 RETURNING *",
-      [id, status]
+      `UPDATE newsletters SET status = $2, updated_at = now() WHERE id = $1
+         AND ($3::text[] IS NULL OR status = ANY($3::text[]))
+         AND ($4::timestamptz IS NULL OR date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $4::timestamptz))
+       RETURNING *`,
+      [id, status, when.from ?? null, when.baseUpdatedAt ?? null]
     )
   )[0];
 }
@@ -17599,6 +17597,7 @@ export async function markNewsletterSent(
 ): Promise<void> {
   await q(
     `UPDATE newsletters SET status = 'sent', audience = $2, sent_count = $3,
+     readers = CASE WHEN mode = 'groups' THEN 'groups' ELSE 'all' END,
      sent_at = now(), updated_at = now(), scheduled_at = NULL WHERE id = $1`,
     [id, audience.slice(0, 300), sentCount]
   );
@@ -17714,24 +17713,33 @@ export async function setNewsletterSchedule(
 ): Promise<Newsletter | undefined> {
   return (
     await q<Newsletter>(
-      `UPDATE newsletters SET scheduled_at = $2, scheduled_origin = $3, updated_at = now()
-       WHERE id = $1 RETURNING *`,
+      `UPDATE newsletters SET scheduled_at = $2, scheduled_origin = $3, schedule_claimed_until = NULL, updated_at = now()
+       WHERE id = $1 AND status = 'approved' RETURNING *`,
       [id, at, at ? origin.slice(0, 300) : ""]
     )
   )[0];
 }
 
 /**
- * Claim newsletters whose scheduled send time has arrived. Clearing
- * scheduled_at in the same statement makes the claim atomic — concurrent
- * sweeps (or a manual send racing the sweeper) can't double-send.
+ * Claim newsletters whose scheduled send time has arrived. The claim is a
+ * hold of five minutes (1.29.11): the schedule itself goes when the send is
+ * queued, in the same transaction (lib/newsletter-delivery), so a server
+ * that stops in between loses nothing, and one newsletter has one send
+ * however many instances ask.
  */
 export async function claimDueNewsletters(): Promise<Newsletter[]> {
   return q<Newsletter>(
-    `UPDATE newsletters SET scheduled_at = NULL
+    `UPDATE newsletters SET schedule_claimed_until = now() + interval '5 minutes'
      WHERE status = 'approved' AND scheduled_at IS NOT NULL AND scheduled_at <= now()
+       AND (schedule_claimed_until IS NULL OR schedule_claimed_until < now())
      RETURNING *`
   );
+}
+
+/** A due newsletter that couldn't be sent: its schedule is off, an approver sends it by hand. False when it was already off. */
+export async function dropDueSchedule(id: number): Promise<boolean> {
+  const r = await pool().query("UPDATE newsletters SET scheduled_at = NULL, schedule_claimed_until = NULL WHERE id = $1 AND scheduled_at <= now()", [id]);
+  return (r.rowCount ?? 0) > 0;
 }
 
 /** Sent newsletters still fresh enough for the dashboard, minus dismissed. */
@@ -17741,7 +17749,7 @@ export async function listDashboardNewslettersFor(
 ): Promise<Newsletter[]> {
   return q<Newsletter>(
     `SELECT n.* FROM newsletters n
-     WHERE n.status = 'sent' AND n.sent_at > now() - ($2 || ' days')::interval
+     WHERE ${newsletterReadersSql("n", "$1::int")} AND n.sent_at > now() - ($2 || ' days')::interval
        AND NOT EXISTS (
          SELECT 1 FROM newsletter_dismissals d
          WHERE d.newsletter_id = n.id AND d.user_id = $1
@@ -17757,6 +17765,12 @@ export async function dismissNewsletter(userId: number, newsletterId: number): P
      VALUES ($1,$2) ON CONFLICT DO NOTHING`,
     [newsletterId, userId]
   );
+}
+
+/** Undo of a dismiss (1.29.11): on this person's dashboard again. */
+export async function undismissNewsletter(userId: number, newsletterId: number): Promise<void> {
+  if (!rowId(newsletterId)) return;
+  await q("DELETE FROM newsletter_dismissals WHERE newsletter_id = $1 AND user_id = $2", [newsletterId, userId]);
 }
 
 export interface NewsletterFile {

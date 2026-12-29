@@ -41,7 +41,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch {}
   const note = typeof body?.note === "string" ? body.note.trim().slice(0, 2000) : "";
 
-  const updated = await setNewsletterStatus(n.id, "in_review");
+  // One submit counts, and mails the approvers once, however often it was pressed.
+  const updated = await setNewsletterStatus(n.id, "in_review", { from: ["draft", "changes_requested"] });
+  if (!updated) return NextResponse.json({ error: "This newsletter was submitted already." }, { status: 409 });
   const authorName = user.name || user.username;
   await addNewsletterComment({
     newsletter_id: n.id,

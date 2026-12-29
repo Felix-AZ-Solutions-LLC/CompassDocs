@@ -191,6 +191,12 @@ export async function register() {
     } catch (e) {
       jobError("[newsletter] scheduler error:", e);
     }
+    // Scheduled announcements go live, and emails a stopped server left behind go on (1.29.11, lib/announcements): one
+    // UPDATE posts each, one row is taken per address, so every instance may run this.
+    void runJob("announcements", async () => {
+      const { announcementTick } = await import("./lib/announcements");
+      await announcementTick();
+    });
     // 1.20.31: newsletters going out through Microsoft 365, about 25 a minute
     // (lib/newsletter-delivery; one claimed job at a time, so every instance may run this).
     // 1.20.32: its sends are spread over the minute on the mailbox's shared budget, so the
