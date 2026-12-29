@@ -40,6 +40,8 @@ favorites, and a Ctrl K that works on the page you have open.
 - My drafts and Due for review leave out documents in spaces you can no
   longer open.
 - A page width chosen right before you leave or reload the page is saved.
+- A menu you move through with the keyboard no longer jumps back to its first
+  item when the page behind it refreshes.
 - Desk settings, Categories: **Publish changes** pressed right after **Save
   draft** did nothing and didn't say so.
 

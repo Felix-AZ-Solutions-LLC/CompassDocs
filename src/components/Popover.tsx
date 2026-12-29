@@ -177,6 +177,13 @@ export function Popover({
   children: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  // Callers pass a new function on every render. Held here, so a page that
+  // refreshes behind an open menu doesn't set it up again and send the focus
+  // back to the first item (1.29.2).
+  const close = useRef(onClose);
+  useLayoutEffect(() => {
+    close.current = onClose;
+  });
 
   // 1.20.12: the panel is placed once it is open, before a menu moves focus into it (so focus
   // never scrolls a pane): see placePanel below.
@@ -190,7 +197,7 @@ export function Popover({
     if (!open) return;
     const unbind = bindEscapeDispatcher();
     const pop = pushOverlay(() => {
-      onClose();
+      close.current();
       triggerRef?.current?.focus();
     });
     function onPointer(e: MouseEvent) {
@@ -200,7 +207,7 @@ export function Popover({
       // A toast's action (Undo after "Stop requiring" in the shield popover)
       // answers something the panel just did: it is not a click away from it.
       if (t instanceof Element && t.closest('[role="status"]')) return;
-      onClose();
+      close.current();
     }
     document.addEventListener("mousedown", onPointer);
     // A real menu: focus moves into it on open and arrows walk the items.
@@ -220,7 +227,7 @@ export function Popover({
       pop();
       unbind();
     };
-  }, [open, onClose, triggerRef, role]);
+  }, [open, triggerRef, role]);
 
   function onKeyDown(e: React.KeyboardEvent) {
     if (role !== "menu" || !panel.current) return;
