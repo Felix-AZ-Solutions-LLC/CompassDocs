@@ -1,0 +1,127 @@
+"use client";
+
+// The one ⋯ menu (STYLEGUIDE §Row actions, "One main action, the rest in
+// More"): a row or a header shows its one clear button, and everything else
+// is a named item here. A trigger called "More actions for <what>", and a
+// real menu: it opens on its first item, the arrow keys, Home and End walk
+// it, Escape or a choice puts focus back on the trigger, and it opens
+// upwards near the end of a scroll box (Popover places it).
+//
+//   <button className={buttonClass("secondary", "sm")} …>Edit</button>
+//   <MoreMenu name={space.name} items={[
+//     { key: "export", label: "Export", icon: <Download />, href: "/…" },
+//     mayDelete && { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: remove },
+//   ]} />
+//
+// Entries that don't apply are left out by the caller (`cond && {…}`), and a
+// menu with none left renders nothing.
+
+import { useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { MoreHorizontal } from "lucide-react";
+import { iconButtonClass } from "@/components/Button";
+import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
+import { arrangeMenu, type MoreMenuEntry, type MoreMenuItem } from "./more-menu-items";
+
+export type { MoreMenuEntry, MoreMenuItem };
+
+export function MoreMenu({
+  name,
+  items = [],
+  disabled = false,
+  variant = "quiet",
+  size = "sm",
+  width = "w-56",
+  align = "end",
+  children,
+}: {
+  /** What the actions are for: "More actions for {name}". */
+  name: string;
+  items?: MoreMenuEntry[];
+  disabled?: boolean;
+  /** "quiet" in a row, "bordered" beside a header's buttons. */
+  variant?: "quiet" | "bordered";
+  size?: "sm" | "md";
+  width?: string;
+  align?: "start" | "end";
+  /**
+   * For a menu whose items come from elsewhere as MenuItems (the ticket's
+   * share and incident hooks): shown instead of `items`. Each calls `close`
+   * before it acts.
+   */
+  children?: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = arrangeMenu(items);
+  if (!children && !list.length) return null;
+  // Focus is on the trigger again before the action runs, so a dialog it
+  // opens hands focus back there when it closes.
+  const close = () => {
+    setOpen(false);
+    btn.current?.focus();
+  };
+  const label = `More actions for ${name}`;
+  return (
+    <div className="relative">
+      <button
+        ref={btn}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        data-tt="More"
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown" || open) return;
+          e.preventDefault();
+          setOpen(true);
+        }}
+        className={iconButtonClass(variant, size)}
+      >
+        <MoreHorizontal aria-hidden />
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label={label} align={align} width={width}>
+        {children
+          ? children(close)
+          : list.map((i) => (
+              <div key={i.key} role="none">
+                {i.rule && <MenuSeparator />}
+                {i.href ? (
+                  <Link
+                    role="menuitem"
+                    href={i.href}
+                    data-tt={i.tt}
+                    data-tt-wrap={i.tt ? "" : undefined}
+                    onClick={() => setOpen(false)}
+                    className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+                  >
+                    {i.icon && (
+                      <span className="shrink-0 text-slate-400 [&>svg]:h-4 [&>svg]:w-4" aria-hidden>
+                        {i.icon}
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1 truncate">{i.label}</span>
+                  </Link>
+                ) : (
+                  <MenuItem
+                    icon={i.icon}
+                    danger={i.danger}
+                    disabled={i.disabled}
+                    data-tt={i.tt}
+                    data-tt-wrap={i.tt ? "" : undefined}
+                    onClick={() => {
+                      close();
+                      void i.onClick?.();
+                    }}
+                  >
+                    {i.label}
+                  </MenuItem>
+                )}
+              </div>
+            ))}
+      </Popover>
+    </div>
+  );
+}

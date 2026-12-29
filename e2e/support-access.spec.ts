@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type Page } from "@playwright/test";
+import { test, expect, type Browser, type Page, type Request } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
@@ -234,6 +234,32 @@ test.describe.serial("cloud mode: support access and the workspace export", () =
     await expect(staff.getByRole("link", { name: /Manage account|Sam Support/ }).first()).toContainText("Support · read-only");
     await shoot(staff, "support-banner");
 
+    // 1.29.0: the sidebar's links are fetched ahead of time by the router. Those are not pages anyone viewed: the log
+    // names the page that was opened, once, and none of the others. (Only a built server shows it: Next takes the
+    // router's headers off before the proxy.)
+    const log = new Client({ connectionString: dbUrl() });
+    await log.connect();
+    try {
+      const viewed = async () => (await log.query("SELECT details->>'path' AS path FROM audit_log WHERE action = 'support.page_viewed' ORDER BY id")).rows.map((r) => r.path as string);
+      await staff.waitForLoadState("networkidle");
+      const already = (await viewed()).length;
+      const ahead: string[] = [];
+      const note = (r: Request) => void (r.headers()["next-router-prefetch"] && ahead.push(new URL(r.url()).pathname));
+      staff.on("request", note);
+      await staff.goto("/links");
+      await staff.waitForLoadState("networkidle");
+      staff.off("request", note);
+      expect(ahead.length, "the page fetched links ahead of time").toBeGreaterThan(0);
+      expect((await viewed()).slice(already)).toEqual(["/links"]);
+      expect((await viewed()).filter((p) => p.startsWith("/doc/") || p.startsWith("/spaces/"))).toEqual([]);
+      // Going to a page by its link is a view of it.
+      await staff.getByRole("navigation").getByRole("link", { name: "Status", exact: true }).first().click();
+      await expect(staff.getByRole("heading", { level: 1, name: "Service status" })).toBeVisible();
+      await expect.poll(async () => (await viewed()).slice(already)).toEqual(["/links", "/status"]);
+    } finally {
+      await log.end();
+    }
+
     // Read-only: a change is refused before any route runs.
     const write = await staff.request.post("/api/admin/settings", { data: { company_name: "Hacked" } });
     expect(write.status()).toBe(403);
@@ -241,6 +267,9 @@ test.describe.serial("cloud mode: support access and the workspace export", () =
     // Its own access, and the workspace's copies, are not support's.
     await staff.goto("/admin/support-access");
     await expect(staff.getByRole("heading", { level: 1, name: "Not available in a support session" })).toBeVisible();
+    // Nor by the address Next's Pages Router would give it, or any other page's.
+    const build = readFileSync(path.join(path.dirname(SERVER_JS), ".next", "BUILD_ID"), "utf8").trim();
+    for (const p of ["admin/support-access", "links", "index"]) expect((await staff.request.get(`/_next/data/${build}/${p}.json`)).status(), p).toBe(404);
     expect((await staff.request.get("/api/admin/support")).status()).toBe(403);
     expect((await staff.request.get("/api/admin/workspace-export")).status()).toBe(403);
     // Reading works: an administrator's settings page.

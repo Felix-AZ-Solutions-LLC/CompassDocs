@@ -9,16 +9,19 @@
 // can always pick another. Unavailable (off, paused, capped, limited, a
 // failure) or no type fits: the type picker as before, the description
 // already filled. "Choose the type yourself" skips the assistant and keeps
-// what was typed; a session that ran out keeps it too (help/draft). With an
+// what was typed; a session that ran out keeps it too (help/draft), and so
+// does this browser until it is sent (components/drafts, 1.29.0). With an
 // article to suggest, "This might fix it" comes first on a narrow screen and
 // sits beside the form from lg; the form's own suggestions stay away then.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, BookOpen, ExternalLink, Sparkles } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Field, FormError, Textarea } from "@/components/form";
 import { portalFetch } from "./client";
-import { PortalNewRequest, type PortalTypeForForm } from "./PortalNewRequest";
+import { PORTAL_REQUEST_THING, PortalNewRequest, parsePortalRequestDraft, type PortalRequestDraft, type PortalTypeForForm } from "./PortalNewRequest";
+import { useDraft } from "@/components/drafts/use-draft";
+import { DraftNotice } from "@/components/drafts/DraftNotice";
 import { ArticleLink } from "./help/HelpBits";
 import { saveRequestDraft, signInAgainHref } from "./help/draft";
 
@@ -36,6 +39,30 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
   const [result, setResult] = useState<Triage | null>(null);
   const [skipped, setSkipped] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  // A kept draft that had got as far as the form opens the form.
+  const [resumed, setResumed] = useState<PortalRequestDraft | null>(null);
+  const onForm = skipped || !!result || !!resumed;
+  const draft = useDraft<PortalRequestDraft>({
+    thing: PORTAL_REQUEST_THING,
+    value: { type_id: null, subject: "", body: text, name: "", answers: {} },
+    dirty: !onForm && !!text.trim(),
+    separate: true,
+    parse: parsePortalRequestDraft,
+    onRestore: (d) => {
+      if (d.type_id === null && !d.subject && !Object.keys(d.answers).length) setText(d.body);
+      else setResumed(d);
+    },
+  });
+  const moveOn = draft.clear;
+  useEffect(() => {
+    if (resumed) moveOn();
+  }, [resumed, moveOn]);
+
+  /** The form gets the text and keeps it from here on; two copies would offer it back to itself. */
+  function toForm(open: () => void) {
+    draft.clear();
+    open();
+  }
 
   async function go(e: React.FormEvent) {
     e.preventDefault();
@@ -52,14 +79,16 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
       "Couldn't read that. Try again."
     );
     setBusy(false);
-    if (r.ok) setResult(r.data);
+    if (r.ok) toForm(() => setResult(r.data));
     else if (r.status === 401) {
-      saveRequestDraft({ subject: "", body: text.trim() });
+      if (!draft.flush()) saveRequestDraft({ subject: "", body: text.trim() });
       window.location.assign(signInAgainHref());
     }
     // Anything else: the type picker, with the description kept.
-    else setResult({ type_id: null, subject: "", article: null, assisted: false });
+    else toForm(() => setResult({ type_id: null, subject: "", article: null, assisted: false }));
   }
+
+  if (resumed) return <PortalNewRequest types={types} askName={askName} initialType={null} helpCentre={helpCentre} initialDraft={resumed} />;
 
   if (skipped) return <PortalNewRequest types={types} askName={askName} initialType={null} helpCentre={helpCentre} initialBody={text.trim()} />;
 
@@ -93,12 +122,13 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
 
   return (
     <form onSubmit={go} noValidate className="space-y-4 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs sm:p-5" data-testid="triage-start">
+      <DraftNotice draft={draft} focusRef={box} />
       <Field label="What's going on?" help="A sentence or two is plenty: what happened, and what you expected.">
         <Textarea ref={box} rows={5} value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} className="text-base sm:text-sm" />
       </Field>
       <FormError>{error}</FormError>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-        <button type="button" className="text-sm font-medium text-compass-700 hover:underline" onClick={() => setSkipped(true)}>
+        <button type="button" className="text-sm font-medium text-compass-700 hover:underline" onClick={() => toForm(() => setSkipped(true))}>
           Choose the type yourself
         </button>
         <Button type="submit" busy={busy} icon={<ArrowRight />}>

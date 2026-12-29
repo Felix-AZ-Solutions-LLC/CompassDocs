@@ -47,7 +47,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   // Quiz: grade server-side against the doc (the answer key never leaves the
-  // server) and store the latest attempt. Retakes are allowed pre-completion.
+  // server) and store the attempt. Retakes are allowed pre-completion; a
+  // pass is never lost to a worse one (setTrainingQuizScore), and nothing
+  // ticked at all is not an attempt: after a reload the player shows none of
+  // the earlier answers, so Resubmit would send a blank quiz.
   if (body.action === "quiz") {
     const answers = Array.isArray(body.answers)
       ? body.answers.map((a) => (Array.isArray(a) ? a.map(Number) : []))
@@ -56,13 +59,31 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (graded.total === 0) {
       return NextResponse.json({ error: "This deck has no quiz." }, { status: 400 });
     }
-    await setTrainingQuizScore(
+    if (!answers.slice(0, graded.total).some((a) => a.some(Number.isInteger))) {
+      return NextResponse.json(
+        { error: "You haven't answered any questions yet. Answer them on the slides, then submit." },
+        { status: 400 }
+      );
+    }
+    const { kept } = await setTrainingQuizScore(
       assignment.assignment_id,
       user.id,
       graded.score,
       graded.total,
       graded.results
     );
+    if (kept) {
+      // What stands is the earlier pass; this attempt is named beside it.
+      return NextResponse.json({
+        ok: true,
+        score: kept.score,
+        total: kept.total,
+        passed: true,
+        pass_pct: assignment.pass_pct,
+        results: graded.results,
+        kept: { score: graded.score, total: graded.total },
+      });
+    }
     const passed = graded.score / graded.total >= assignment.pass_pct / 100;
     return NextResponse.json({
       ok: true,
@@ -75,7 +96,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   if (body.action === "confirm") {
-    // Quiz gate: a deck with questions requires a passing latest attempt.
+    // Quiz gate: a deck with questions requires a standing pass.
     const total = deckQuestions(assignment.content).length;
     if (total > 0) {
       const score = assignment.quiz_score;

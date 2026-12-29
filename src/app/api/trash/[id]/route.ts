@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { restoreDocument, purgeDocument, getTrashedDocumentSpaceId } from "@/lib/db";
+import { getDocument, restoreDocument, purgeDocument, getTrashedDocumentSpaceId } from "@/lib/db";
 import { apiGuard } from "@/lib/api-auth";
+import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { canEditSpace, scopeAllows, spaceScopeFor } from "@/lib/access";
 import type { SessionUser } from "@/lib/types";
 
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 // Restore a trashed document back to its space. Editors and up, with edit
 // rights on the space it returns to.
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await apiGuard("editor", "document.restore");
   if (gate instanceof NextResponse) return gate;
   const user = gate as SessionUser;
@@ -31,6 +32,15 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   const ok = await restoreDocument(Number(id));
   if (!ok) return NextResponse.json({ error: "Not found in Trash." }, { status: 404 });
+  // 1.29.0: from the Trash and from a notice's Undo alike (it was never logged before).
+  await audit({
+    actor: actorFrom(user),
+    action: "document.restore",
+    targetType: "document",
+    targetId: Number(id),
+    targetLabel: (await getDocument(Number(id)))?.title,
+    ip: ipFrom(req),
+  });
   return NextResponse.json({ ok: true });
 }
 

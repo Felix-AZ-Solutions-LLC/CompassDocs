@@ -104,6 +104,7 @@ test.describe("Google Chat notifications", () => {
     await login(page, ADMIN);
     try {
       await page.goto("/admin/notifications");
+      await page.locator("#webhooks").getByRole("button", { name: "Add a webhook" }).click();
       const form = page.locator("#webhooks form");
       await form.getByLabel("Name").fill(name);
       await form.getByLabel("Platform").selectOption("google_chat");
@@ -379,6 +380,12 @@ test.describe("Single sign-on (licensed)", () => {
     try {
       await page.goto("/admin/sso");
       const steps = page.getByTestId("saml-google");
+      // 1.28.1: SAML needs a workspace address. Without one the page says so and gives no steps to follow.
+      if (!(await api(page, "/api/admin/saml")).body.has_address) {
+        await expect(page.getByTestId("saml-no-address")).toBeVisible();
+        await expect(steps).toHaveCount(0);
+        return;
+      }
       await expect(steps).not.toHaveAttribute("open", "");
       await steps.getByText("Set up with Google Workspace").click();
       await expect(steps).toContainText("Add a custom SAML app in the Google Admin console");

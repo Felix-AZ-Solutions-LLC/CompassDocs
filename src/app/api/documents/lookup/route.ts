@@ -11,6 +11,8 @@ export const dynamic = "force-dynamic";
 // parent-page picker: id + title + space, scope-filtered, no bodies.
 // Handbooks 1.18.0: a handbook-only document is offered only to someone who
 // looks after its space (findScopeFor), as every other listing does.
+// `include` is a document to list first even when it falls outside the limit
+// (the page's present parent), under the same rules as every other row.
 export async function GET(req: Request) {
   const gate = await apiGuard("editor", "document.lookup");
   if (gate instanceof NextResponse) return gate;
@@ -35,12 +37,17 @@ export async function GET(req: Request) {
   const hidden = handbookFilterSql("d", await findScopeFor(user), params); // Handbooks 1.18.0 (H6)
   if (hidden) where.push(hidden.replace(/^ AND /, ""));
   let order = "LOWER(d.title)";
+  const include = Number(url.searchParams.get("include") ?? NaN);
   if (q) {
     params.push(`%${q}%`);
     where.push(`d.title ILIKE $${params.length}`);
     // Prefix/early matches first, then alphabetical.
     params.push(q.toLowerCase());
     order = `POSITION($${params.length} IN LOWER(d.title)), LOWER(d.title)`;
+  }
+  if (Number.isSafeInteger(include) && include > 0) {
+    params.push(include);
+    order = `(d.id = $${params.length}) DESC, ${order}`;
   }
   params.push(limit);
 

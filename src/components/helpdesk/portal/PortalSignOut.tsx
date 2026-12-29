@@ -5,11 +5,16 @@
 
 import { useState } from "react";
 import { portalFetch } from "./client";
+import { forgetDrafts, storeDel } from "@/lib/drafts";
+import { REQUEST_DRAFT_KEY } from "./help/draft";
 
 export function PortalSignOut({ email }: { email: string }) {
   const [busy, setBusy] = useState(false);
   async function signOut() {
     setBusy(true);
+    // This browser keeps none of what they were writing (a shared computer).
+    forgetDrafts("c");
+    storeDel(REQUEST_DRAFT_KEY);
     await portalFetch("/support/api/session", { method: "DELETE" }, "");
     window.location.assign("/support");
   }

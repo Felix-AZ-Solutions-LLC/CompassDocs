@@ -7,6 +7,7 @@
 // on them.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flag, ids, oneOf, useListParam } from "@/lib/use-list-state";
 import { chipClass } from "@/components/Chip";
 import Link from "next/link";
 import { SettingsLink } from "@/components/SettingsLink";
@@ -53,19 +54,25 @@ export function OrgChart({
     for (const n of chart.byId.values()) if (n.reports.length && n.depth < 2) s.add(n.person.id);
     return s;
   }, [chart]);
-  const [open, setOpen] = useState<Set<number>>(defaultOpen);
-  const [aloneOpen, setAloneOpen] = useState(false);
+  // 1.29.0: in the address as where the opening started (the default, Expand all or Collapse all) and the people
+  // opened or folded by hand since, so Back from a profile finds the chart as it was.
+  const [start, setStart] = useListParam("tree", oneOf(["heads", "all", "folded"], "heads"), { clears: ["turned"] });
+  const [turned, setTurned] = useListParam("turned", ids());
+  const [aloneOpen, setAloneOpen] = useListParam("unplaced", flag());
+  const open = useMemo(() => {
+    const nodes = [...chart.byId.values()].filter((n) => n.reports.length);
+    const s = new Set(
+      start === "all" ? nodes.map((n) => n.person.id) : start === "folded" ? chart.roots.filter((r) => r.reports.length).map((r) => r.person.id) : defaultOpen
+    );
+    if (start === "heads" && focusId && chart.byId.has(focusId)) for (const id of pathTo(chart, focusId)) s.add(id);
+    for (const id of turned) if (!s.delete(id)) s.add(id);
+    return s;
+  }, [chart, defaultOpen, focusId, start, turned]);
   const [landed, setLanded] = useState<number | undefined>(undefined);
   const focusRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => setOpen(defaultOpen), [defaultOpen]);
   useEffect(() => {
     if (!focusId || !chart.byId.has(focusId)) return;
-    setOpen((cur) => {
-      const next = new Set(cur);
-      for (const id of pathTo(chart, focusId)) next.add(id);
-      return next;
-    });
     setLanded(focusId);
     const t = setTimeout(() => focusRef.current?.scrollIntoView({
       block: "center",
@@ -82,15 +89,11 @@ export function OrgChart({
     return s;
   }, [matches, chart]);
 
-  const toggle = (id: number) =>
-    setOpen((cur) => {
-      const next = new Set(cur);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const expandAll = () => setOpen(new Set([...chart.byId.values()].filter((n) => n.reports.length).map((n) => n.person.id)));
-  const collapseAll = () => setOpen(new Set(chart.roots.filter((r) => r.reports.length).map((r) => r.person.id)));
+  const toggle = (id: number) => setTurned((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
+  const startFrom = (from: "all" | "folded") => {
+    setTurned([]);
+    setStart(from);
+  };
 
   if (linked === 0) {
     return (
@@ -186,8 +189,8 @@ export function OrgChart({
         )}
         {!keep && (
           <span className="ml-auto flex gap-3">
-            <button type="button" onClick={expandAll} className="text-xs font-medium text-compass-600 hover:underline">Expand all</button>
-            <button type="button" onClick={collapseAll} className="text-xs font-medium text-compass-600 hover:underline">Collapse all</button>
+            <button type="button" onClick={() => startFrom("all")} className="text-xs font-medium text-compass-600 hover:underline">Expand all</button>
+            <button type="button" onClick={() => startFrom("folded")} className="text-xs font-medium text-compass-600 hover:underline">Collapse all</button>
           </span>
         )}
       </div>

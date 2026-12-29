@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useFormatDate } from "./SettingsProvider";
 import type { StatusIncident, StatusService } from "@/lib/db";
+import { statusProblems } from "@/lib/status-problems";
 
 const BADGE: Record<string, { label: string; dot: string; chip: string; icon: typeof CheckCircle2 }> = {
   operational: { label: "Operational", dot: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300", icon: CheckCircle2 },
@@ -68,7 +69,7 @@ export function StatusBoard({
 
   const tracked = new Set(services.map((s) => s.name));
   const available = catalog.filter((c) => !tracked.has(c.name));
-  const problems = services.filter((s) => ["degraded", "outage", "maintenance"].includes(s.status));
+  const problems = statusProblems(services, incidents);
   const open = incidents.filter((i) => i.state === "open");
   const resolved = incidents.filter((i) => i.state === "resolved").slice(0, 10);
   const serviceName = (id: number) => services.find((s) => s.id === id)?.name ?? "Service";
@@ -147,8 +148,8 @@ export function StatusBoard({
           <div className="font-semibold text-slate-900">
             {services.length === 0
               ? "No services tracked yet"
-              : open.length || problems.length
-                ? `${open.length + problems.length} service issue${open.length + problems.length === 1 ? "" : "s"} right now`
+              : problems.length
+                ? `${problems.length} service issue${problems.length === 1 ? "" : "s"} right now`
                 : "All tracked services are operational"}
           </div>
           <div className="text-xs text-slate-500">

@@ -26,6 +26,7 @@ import { HD_CHECKLISTS_SCHEMA } from "./helpdesk/checklists-schema";
 import { HD_INCIDENTS_SCHEMA } from "./helpdesk/incidents-schema";
 import { HD_WHATS_NEW_SCHEMA } from "./helpdesk/whats-new-schema";
 import { recordRunningVersion } from "./whats-new/state";
+import { statusProblems, type StatusProblem } from "./status-problems";
 import { HD_IMPORT_CHECK_SCHEMA } from "./helpdesk/import-check-schema";
 import { HD_STATUS_TEAMS_SCHEMA } from "./helpdesk/status-teams-schema";
 import { HD_ASSETS_SCHEMA } from "./helpdesk/assets-schema";
@@ -4055,26 +4056,15 @@ export async function listStatusIncidents(limit = 50): Promise<StatusIncident[]>
   return incidents.map((i) => ({ ...i, updates: byIncident.get(i.id) ?? [] }));
 }
 
-/** Everything currently wrong: non-operational tracked services + open incidents. */
-export async function listStatusProblems(): Promise<
-  { name: string; status: string; detail: string }[]
-> {
-  // Manual systems surface through their open incidents (below), not here —
-  // listing both would double-count the same outage.
-  const services = await q<{ name: string; status: string; status_detail: string }>(
-    `SELECT name, status, status_detail FROM status_services
-     WHERE status IN ('degraded','outage','maintenance') AND provider <> 'manual'
-     ORDER BY name`
-  );
-  const incidents = await q<{ title: string; severity: string; name: string }>(
-    `SELECT i.title, i.severity, s.name FROM status_incidents i
-     JOIN status_services s ON s.id = i.service_id
-     WHERE i.state = 'open' ORDER BY i.created_at DESC`
-  );
-  return [
-    ...incidents.map((i) => ({ name: i.name, status: i.severity, detail: i.title })),
-    ...services.map((s) => ({ name: s.name, status: s.status, detail: s.status_detail })),
-  ];
+/** Everything currently wrong, by the rule the Status page uses (lib/status-problems). */
+export async function listStatusProblems(): Promise<StatusProblem[]> {
+  const [services, incidents] = await Promise.all([
+    listStatusServices(),
+    q<{ service_id: number; title: string; severity: string; state: string }>(
+      "SELECT service_id, title, severity, state FROM status_incidents WHERE state = 'open' ORDER BY created_at DESC"
+    ),
+  ]);
+  return statusProblems(services, incidents);
 }
 
 /** Every active user id — status-change alerts fan out to the whole org. */
@@ -4334,7 +4324,11 @@ const DOC_SELECT = `
          s.color AS space_color, s.visibility AS space_visibility
   FROM documents d JOIN spaces s ON s.id = d.space_id`;
 
+/** An id from an address can be anything ("/doc/abc" is NaN): only a number a row can have is looked up, so the page says "not found" instead of failing (1.29.0). */
+const rowId = (id: number) => Number.isInteger(id) && id > 0 && id <= 2_147_483_647;
+
 export async function getDocument(id: number): Promise<DocumentWithSpace | undefined> {
+  if (!rowId(id)) return undefined;
   const rows = await q(`${DOC_SELECT} WHERE d.id = $1 AND d.deleted_at IS NULL`, [id]);
   return rows[0] ? mapDoc(rows[0]) : undefined;
 }
@@ -5725,6 +5719,7 @@ const USER_COLUMNS = `id, username, email, name, role, status, auth_provider, ex
   avatar, notify_prefs, email_self_set, created_at, last_login_at`;
 
 export async function getUserById(id: number): Promise<User | undefined> {
+  if (!rowId(id)) return undefined;
   return (await q<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [id]))[0];
 }
 
@@ -14376,6 +14371,7 @@ export async function countArchivedTrainingDecks(): Promise<number> {
 }
 
 export async function getTrainingDeck(id: number): Promise<TrainingDeck | undefined> {
+  if (!rowId(id)) return undefined;
   return (
     await q<TrainingDeck>(
       `SELECT t.*, d.title, d.status AS doc_status, s.name AS space_name, s.icon AS space_icon,
@@ -14491,6 +14487,7 @@ export async function getMyTrainingAssignment(
   assignmentId: number,
   userId: number
 ): Promise<MyTraining | undefined> {
+  if (!rowId(assignmentId)) return undefined;
   return (
     await q<MyTraining>(
       `SELECT a.id AS assignment_id, t.id AS deck_id, d.id AS document_id, d.title,
@@ -14626,8 +14623,12 @@ export async function claimTrainingReminders(): Promise<
 }
 
 /**
- * Store a quiz result (latest attempt wins; only before completion). The
- * per-question outcome array feeds the deck's question analytics.
+ * Store a quiz result, before completion only. The latest attempt wins,
+ * except that a standing pass (at the deck's pass mark, on a quiz of the
+ * same length) is only replaced by a result at least as good. The
+ * per-question outcome array feeds the deck's question analytics. Returns
+ * the standing pass when it was kept instead of this result. A new cycle
+ * (reopenAssignments) clears the score, so nothing is carried into it.
  */
 export async function setTrainingQuizScore(
   assignmentId: number,
@@ -14635,12 +14636,25 @@ export async function setTrainingQuizScore(
   score: number,
   total: number,
   results: boolean[]
-): Promise<void> {
-  await q(
-    `UPDATE training_assignments SET quiz_score = $3, quiz_total = $4, quiz_answers = $5
-     WHERE id = $1 AND user_id = $2 AND completed_at IS NULL`,
+): Promise<{ kept: { score: number; total: number } | null }> {
+  const passStands = `a.quiz_total = $4 AND a.quiz_score > $3
+       AND a.quiz_score::numeric / NULLIF(a.quiz_total, 0) >= t.pass_pct / 100.0`;
+  const stored = await q(
+    `UPDATE training_assignments a SET quiz_score = $3, quiz_total = $4, quiz_answers = $5
+     FROM training_decks t
+     WHERE t.id = a.deck_id AND a.id = $1 AND a.user_id = $2 AND a.completed_at IS NULL
+       AND (${passStands}) IS NOT TRUE
+     RETURNING a.id`,
     [assignmentId, userId, score, total, JSON.stringify(results)]
   );
+  if (stored.length > 0) return { kept: null };
+  const standing = await q<{ score: number; total: number }>(
+    `SELECT a.quiz_score AS score, a.quiz_total AS total
+     FROM training_assignments a JOIN training_decks t ON t.id = a.deck_id
+     WHERE a.id = $1 AND a.user_id = $2 AND a.completed_at IS NULL AND ${passStands}`,
+    [assignmentId, userId, score, total]
+  );
+  return { kept: standing[0] ?? null };
 }
 
 /** Per-question outcome arrays for a deck — live attempts plus prior cycles. */
@@ -14831,6 +14845,7 @@ export async function getTrainingAssignment(assignmentId: number): Promise<
     })
   | undefined
 > {
+  if (!rowId(assignmentId)) return undefined;
   const r = await q<
     MyTraining & {
       user_id: number;
@@ -16684,6 +16699,11 @@ export async function dismissAnnouncement(id: number, userId: number): Promise<v
   );
 }
 
+/** Undo of a dismiss (1.29.0): on this person's dashboard again. */
+export async function undismissAnnouncement(id: number, userId: number): Promise<void> {
+  await q("DELETE FROM announcement_dismissals WHERE announcement_id = $1 AND user_id = $2", [id, userId]);
+}
+
 /**
  * Email recipients for an announcement: every active account with an email,
  * or only members of the given groups. Deduplicated.
@@ -16779,6 +16799,7 @@ export async function createNewsletterDraft(input: {
 }
 
 export async function getNewsletter(id: number): Promise<Newsletter | undefined> {
+  if (!rowId(id)) return undefined;
   return (await q<Newsletter>("SELECT * FROM newsletters WHERE id = $1", [id]))[0];
 }
 
@@ -16807,12 +16828,17 @@ export async function updateNewsletterContent(
     group_ids: string;
     from_address: string;
     archive_space_id: number | null;
-  }
+  },
+  /** The updated_at this edit started from: nothing is written when someone saved since. */
+  baseUpdatedAt: string | null = null
 ): Promise<Newsletter | undefined> {
   return (
     await q<Newsletter>(
       `UPDATE newsletters SET subject = $2, body = $3, mode = $4, group_ids = $5,
-       from_address = $6, archive_space_id = $7, updated_at = now() WHERE id = $1 RETURNING *`,
+       from_address = $6, archive_space_id = $7, updated_at = now()
+       WHERE id = $1
+         AND ($8::timestamptz IS NULL OR date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $8::timestamptz))
+       RETURNING *`,
       [
         id,
         input.subject.trim().slice(0, 200),
@@ -16821,6 +16847,7 @@ export async function updateNewsletterContent(
         input.group_ids.slice(0, 300),
         input.from_address.slice(0, 200),
         input.archive_space_id,
+        baseUpdatedAt,
       ]
     )
   )[0];

@@ -26,6 +26,8 @@ test("the webhook form's space picker: type, pick, remove a chip, save", async (
   let hookId: number | undefined;
   try {
     await page.goto("/admin/notifications");
+    // The form is behind the button; the list comes first (1.29.0).
+    await page.getByRole("button", { name: "Add a webhook" }).click();
     const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Add webhook" }) });
 
     const combo = form.getByRole("combobox", { name: "Spaces" });

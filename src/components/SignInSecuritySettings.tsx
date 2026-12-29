@@ -6,6 +6,7 @@
 // cards share the page's one SaveRow; revoking acts at once and asks first.
 
 import { useMemo, useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import { Ban, KeyRound, Plug } from "lucide-react";
 import { Card } from "@/components/Card";
 import { SaveRow } from "@/components/SaveRow";
@@ -147,7 +148,7 @@ function Credentials({
   const revocable = (r: CredentialRow) =>
     canRevoke &&
     (!viewer || viewer.role === "admin" || r.user_id === viewer.id || ROLE_ORDER.indexOf(r.user_role) < ROLE_ORDER.indexOf(viewer.role));
-  const [q, setQ] = useState("");
+  const [q, setQ] = useListParam("q", text());
   const fmt = useFormatDate();
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();

@@ -107,6 +107,15 @@ export function formatDay(value: string | null | undefined, settings: AppSetting
   return build(iso, { ...dateOptions(settings.date_format), timeZone: "UTC" }, settings.date_format);
 }
 
+/** Format a time of day only, e.g. "14:05" / "2:05 PM" (per the settings): for a moment earlier the same day. */
+export function formatTime(iso: string | null | undefined, settings: AppSettings): string {
+  return build(
+    iso,
+    { hour: "numeric", minute: "2-digit", hour12: settings.time_format === "12h", timeZone: settings.timezone },
+    settings.date_format
+  );
+}
+
 /**
  * Format date + time, e.g. "Jul 12, 2026, 14:05" (per the settings). With
  * `zone`, the zone's short name follows ("Jul 12, 2026, 2:05 PM MST"): for

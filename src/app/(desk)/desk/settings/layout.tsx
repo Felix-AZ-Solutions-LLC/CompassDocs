@@ -21,6 +21,7 @@ import { deskSettingsViewer } from "@/components/helpdesk/desk/settings/settings
 import { DESK_SETTINGS_PAGES, canOpenDeskSettingsPage } from "@/lib/helpdesk/desk-settings-registry";
 import { deskNewState } from "@/lib/helpdesk/whats-new";
 import { deskRoleCaps } from "../../desk-access";
+import { ScrollPane } from "@/components/ScrollPane";
 
 export default async function DeskSettingsLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -37,9 +38,9 @@ export default async function DeskSettingsLayout({ children }: { children: React
     <DeskNewProvider initial={fresh}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
         <DeskSettingsNav viewer={viewer} />
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <ScrollPane className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <DeskSettingsChrome viewer={viewer}>{children}</DeskSettingsChrome>
-        </div>
+        </ScrollPane>
       </div>
       <SettingsJumpHighlight />
     </DeskNewProvider>

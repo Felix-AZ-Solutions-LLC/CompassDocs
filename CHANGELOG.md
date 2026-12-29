@@ -4,6 +4,74 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.0] - 2026-12-29
+
+The first of a series: habits that work the same everywhere. What you type
+is kept, a change can be taken back, files go in by paste or drop, and Back
+returns you to where you were. The next releases take one part of
+CompassDocs at a time.
+
+### Added
+- **What you write is kept.** Documents, newsletters, help requests, replies
+  and new tickets are kept in your browser while you type. After a reload, a
+  closed tab or a session that ended, CompassDocs offers the text back:
+  **Restore** or **Discard**. It goes when you save, send or sign out, and
+  after 30 days. If someone saved a newer version meanwhile, you're told
+  before you replace it. Files aren't kept; attach them again.
+- **Undo on the notice**, for bulk changes to documents (move, tags, type,
+  unpublish), unpublishing in the editor, disabling a user, removing someone
+  from a group, archiving or dismissing an announcement, turning off a
+  webhook, hiding or unpinning a person in the directory, unlinking a related
+  document and archiving a training deck. Each item goes back to what it was,
+  without new notices or new requests to confirm. The notice stays 20
+  seconds, and F8 takes you to it from the keyboard.
+- **Paste a screenshot or drop files** into a ticket reply, a new ticket, a
+  help request, the customer portal or a document's Attachments. Pictures
+  show a thumbnail and each file its own progress. "Report a problem" takes
+  a screenshot too.
+- **Newsletters** save with Ctrl+S and warn before you leave with unsaved
+  changes.
+
+### Changed
+- **Back brings you where you were.** Tabs, filters, sorting, pages and
+  opened rows stay when you leave a list and come back, and so does your
+  place on the page. They're part of the address, so you can bookmark or
+  share a list as you see it.
+- **One clear button on each row, the rest under More** (the three dots), in
+  Settings lists, on tickets, saved views and reports. The menu works the
+  same with a mouse or the keyboard. Announcements, Webhooks and Directory
+  people show the list first; the form opens from a button.
+- Closing New ticket keeps what was in it, and one file that can't be
+  attached no longer stops the others.
+- Restoring a document from the Trash is in the audit log.
+
+### Fixed
+- Editing a sub-page no longer moves it out from under its parent page, or to
+  the bottom of the list. The same goes for edits made by Claude.
+- Ask and Search say when something went wrong, with **Try again**, instead of
+  breaking or saying nothing matched.
+- Cells copied from Excel and text copied from Word paste as text, not as a
+  picture.
+- A passed training quiz stays passed: a blank quiz can't be submitted, and a
+  lower score doesn't replace a pass.
+- The Status page and its badge count one incident as one issue.
+- In the customer portal, pressing Send after your session ended no longer
+  loses the reply.
+- Two people editing one newsletter can no longer overwrite each other, and
+  the author of one in review can save it.
+- Moving a published document, or one with a publish date, into a space where
+  you may not publish now waits for review there. A bulk move skips it and
+  says so. The same goes for moves and scheduled drafts changed by Claude.
+- An address with an id that can't exist ("/doc/abc") says the page wasn't
+  found, instead of "Something went wrong".
+- **Open the queue** at the end of an import opens every open ticket, not
+  only yours.
+- The support access log lists only the pages CompassDocs support opened, and
+  an article in the Help Center isn't counted as read before anyone opens it.
+
+### Upgrade notes
+- Nothing to configure and no change to the database.
+
 ## [1.28.1] - 2026-12-29
 
 A security release, from a full review of CompassDocs with sign-in first.

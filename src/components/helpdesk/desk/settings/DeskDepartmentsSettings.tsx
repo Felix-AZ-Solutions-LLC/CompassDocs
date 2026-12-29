@@ -228,7 +228,8 @@ export function DeskDepartmentsSettings() {
         </>
       )}
       <DeleteDialog
-        department={deleting}
+        // As it is now: opened just after a team moved out, it follows the list.
+        department={deleting && (rows?.find((d) => d.id === deleting.id) ?? deleting)}
         others={(rows ?? []).filter((d) => d.id !== deleting?.id)}
         onClose={() => setDeleting(null)}
         onDeleted={() => {

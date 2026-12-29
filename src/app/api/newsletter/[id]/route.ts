@@ -66,6 +66,10 @@ export async function GET(_req: Request, { params }: Params) {
 
 // Content edits (author until approved; in-scope approvers/admins until sent)
 // and the approver override list (author while drafting, admins any time).
+// base_updated_at (1.29.0): the updated_at the page loaded. When someone else
+// saved since, nothing is written and the answer is 409 { conflict, error,
+// newsletter } with what is saved now, as a document's PUT does: an author and
+// an approver can both have the piece open. Without it, the last save wins.
 export async function PATCH(req: Request, { params }: Params) {
   const gate = await apiGuard();
   if (gate instanceof NextResponse) return gate;
@@ -81,6 +85,33 @@ export async function PATCH(req: Request, { params }: Params) {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
+
+  let base: string | null = null;
+  if (typeof body?.base_updated_at === "string" && body.base_updated_at) {
+    const at = new Date(body.base_updated_at);
+    if (Number.isNaN(at.getTime())) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    base = at.toISOString();
+  }
+
+  // The approver list, checked before anything is written. The page sends the
+  // whole form, so a list that didn't change is no request to change it: the
+  // author may edit the text of a piece in review, not who reviews it.
+  let nextApprovers: number[] | null = null;
+  if (Array.isArray(body?.approver_ids)) {
+    const pool = new Set((await listNewsletterApproverPool()).map((u) => u.id));
+    const ids: number[] = [...new Set<number>(body.approver_ids.map(Number).filter((x: number) => Number.isInteger(x) && x > 0))];
+    const wanted = ids.filter((x) => pool.has(x) || approverIds.includes(x));
+    if (wanted.length !== approverIds.length || wanted.some((x) => !approverIds.includes(x))) {
+      const mayAssign =
+        user.role === "admin" ||
+        (isAuthor(user, n) && (n.status === "draft" || n.status === "changes_requested")) ||
+        canApprove(user, approverIds);
+      if (!mayAssign || n.status === "sent") {
+        return NextResponse.json({ error: "You can't change the approver list." }, { status: 403 });
+      }
+      nextApprovers = wanted.filter((x) => pool.has(x));
+    }
   }
 
   let updated = n;
@@ -125,36 +156,38 @@ export async function PATCH(req: Request, { params }: Params) {
         archiveSpaceId = sid;
       }
     }
-    updated =
-      (await updateNewsletterContent(n.id, {
+    const saved = await updateNewsletterContent(
+      n.id,
+      {
         subject: typeof body?.subject === "string" ? body.subject : n.subject,
         body: typeof body?.body === "string" ? body.body : n.body,
         mode: typeof body?.mode === "string" ? body.mode : n.mode,
         group_ids: groupIds.join(","),
         from_address: fromAddress,
         archive_space_id: archiveSpaceId,
-      })) ?? n;
+      },
+      base
+    );
+    // Checked in the UPDATE itself, so two saves at the same moment can't both go through.
+    if (!saved && base) return conflict(n.id);
+    updated = saved ?? n;
   }
 
-  if (Array.isArray(body?.approver_ids)) {
-    const mayAssign =
-      user.role === "admin" ||
-      (isAuthor(user, n) && (n.status === "draft" || n.status === "changes_requested")) ||
-      canApprove(user, approverIds);
-    if (!mayAssign || n.status === "sent") {
-      return NextResponse.json({ error: "You can't change the approver list." }, { status: 403 });
-    }
-    const pool = new Set((await listNewsletterApproverPool()).map((u) => u.id));
-    const ids = body.approver_ids
-      .map(Number)
-      .filter((x: number) => Number.isInteger(x) && x > 0 && pool.has(x));
-    await setNewsletterApprovers(n.id, ids);
-  }
+  if (nextApprovers) await setNewsletterApprovers(n.id, nextApprovers);
 
   return NextResponse.json({
     newsletter: updated,
     approver_ids: await getNewsletterApproverIds(n.id),
   });
+}
+
+async function conflict(id: number) {
+  const now = await getNewsletter(id);
+  if (!now) return NextResponse.json({ error: "Newsletter not found." }, { status: 404 });
+  return NextResponse.json(
+    { conflict: true, error: "Someone else saved this newsletter after you opened it. Nothing was overwritten, and your text is still here.", newsletter: now },
+    { status: 409 }
+  );
 }
 
 export async function DELETE(req: Request, { params }: Params) {

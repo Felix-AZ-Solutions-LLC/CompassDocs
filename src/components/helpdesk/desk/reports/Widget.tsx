@@ -12,7 +12,7 @@
 // reordering; a pointer drags the card), Narrower / Wider, Configure and
 // Remove.
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -21,7 +21,6 @@ import {
   ChevronsRightLeft,
   Compass,
   Download,
-  Ellipsis,
   GripVertical,
   RefreshCw,
   Settings2,
@@ -30,7 +29,7 @@ import {
 } from "lucide-react";
 import { CARD_CLASS } from "@/components/Card";
 import { Button, iconButtonClass } from "@/components/Button";
-import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
+import { MoreMenu } from "@/components/MoreMenu";
 import { SectionEmpty } from "@/components/form";
 import { Skeleton } from "@/components/Skeleton";
 import { toast } from "@/components/Toasts";
@@ -130,8 +129,6 @@ export function WidgetCard({
   const sparkQ = useMemo(() => (widget.type === "kpi" ? { ...q, groupBy: [sparkDim(state.range)], compare: null } : null), [q, widget.type, state.range]);
   const spark = useReportQuery(sparkQ);
   const [asTable, setAsTable] = useState(false);
-  const [menu, setMenu] = useState(false);
-  const menuBtn = useRef<HTMLButtonElement>(null);
   const titleId = `w-${widget.id}-title`;
   const def = HD_MEASURES[widget.measure];
   const overrides = HD_FILTER_KEYS.filter((k) => (widget.filters[k]?.length ?? 0) > 0);
@@ -226,45 +223,34 @@ export function WidgetCard({
               </Button>
             )}
             {!edit && (
-              <div className="relative">
-                <button ref={menuBtn} type="button" className={iconButtonClass("quiet", "sm")} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)} data-tt="More" aria-label={`More for ${widget.title}`}>
-                  <Ellipsis aria-hidden />
-                </button>
-                <Popover open={menu} onClose={() => setMenu(false)} triggerRef={menuBtn} role="menu" label={`More for ${widget.title}`} align="end" width="w-52">
-                  {canTable && (
-                    <MenuItem
-                      icon={asTable ? <ChartColumn /> : <Table2 />}
-                      onClick={() => {
-                        setAsTable((t) => !t);
-                        setMenu(false);
-                      }}
-                    >
-                      {asTable ? "Show as chart" : "Show as table"}
-                    </MenuItem>
-                  )}
-                  {canExport && (
-                    <MenuItem
-                      icon={<Download />}
-                      onClick={() => {
-                        setMenu(false);
-                        downloadQueryCsv(q, widget.title).catch((e: Error) => toast("error", e.message));
-                      }}
-                    >
-                      Download CSV
-                    </MenuItem>
-                  )}
-                  <MenuSeparator />
-                  <MenuItem
-                    icon={<Compass />}
-                    onClick={() => {
+              <MoreMenu
+                name={widget.title}
+                width="w-52"
+                items={[
+                  canTable && {
+                    key: "table",
+                    label: asTable ? "Show as chart" : "Show as table",
+                    icon: asTable ? <ChartColumn /> : <Table2 />,
+                    onClick: () => setAsTable((t) => !t),
+                  },
+                  canExport && {
+                    key: "csv",
+                    label: "Download CSV",
+                    icon: <Download />,
+                    onClick: () => void downloadQueryCsv(q, widget.title).catch((e: Error) => toast("error", e.message)),
+                  },
+                  {
+                    key: "explore",
+                    label: "Open in Explore",
+                    icon: <Compass />,
+                    separated: true,
+                    onClick: () => {
                       const p = new URLSearchParams({ q: JSON.stringify({ ...q, type: widget.type, title: widget.title }) });
                       window.location.href = `/desk/reports/explore?${p.toString()}`;
-                    }}
-                  >
-                    Open in Explore
-                  </MenuItem>
-                </Popover>
-              </div>
+                    },
+                  },
+                ]}
+              />
             )}
           </div>
         )}

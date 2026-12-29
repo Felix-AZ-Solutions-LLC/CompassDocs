@@ -1025,7 +1025,7 @@ function RunStep({ job, onChanged, onDone }: { job: ImportJobView; onChanged: (j
           </Button>
         )}
         {job.status === "completed" && (
-          <Button variant="secondary" href="/desk?view=all">
+          <Button variant="secondary" href="/desk?view=open">
             Open the queue
           </Button>
         )}

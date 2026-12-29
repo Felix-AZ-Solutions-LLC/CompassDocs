@@ -29,7 +29,17 @@
 //    16; the proxy passes it on as x-compass-prefetch: 1, so the Help
 //    Center's article page does not count a view nobody made
 //    (lib/helpdesk/help-centre isPrefetch). One a client sent itself is
-//    dropped on every path, like the page header.
+//    dropped on every path, like the page header. 1.29.0: a built server
+//    takes the router's headers off before the proxy runs as well, unless
+//    next.config.js sets skipProxyUrlNormalize, so it does; the address
+//    then arrives as the router wrote it, so its own _rsc is taken off
+//    here (pageQuery), and Next's other address for every page
+//    (/_next/data/<build>/desk.json, a Pages Router address this app never
+//    uses) is answered 404: read as written it is not a page here, and the
+//    page behind it would run without its header and past the support
+//    rules below. Only a built server shows any of this: the unit
+//    tests call proxy() themselves (e2e/support-access.spec,
+//    e2e/helpdesk-help-centre.spec).
 //
 // 4. (1.21.0) In JSON logging mode (cloud mode, or COMPASSDOCS_LOG_FORMAT=json;
 //    lib/cloud jsonLogging) every request carries an x-request-id: the
@@ -86,11 +96,16 @@ export function isPagePath(pathname: string): boolean {
   return !/^\/(?:_next\/|api\/)/.test(pathname) && !/\.[a-zA-Z0-9]+$/.test(pathname);
 }
 
+/** The page's own query: the router adds _rsc to what it fetches, which is no part of the page's address. */
+export function pageQuery(search: string): string {
+  const own = search.replace(/^\?/, "").split("&").filter((p) => p && p !== "_rsc" && !p.startsWith("_rsc="));
+  return own.length ? `?${own.join("&")}` : "";
+}
+
 export function proxy(req: NextRequest) {
-  // Next hands the proxy a normalised URL: the query is re-serialised
-  // (a space becomes "+"), which keeps its meaning — the page reads the
-  // same values back — but not its spelling.
-  const { pathname, search } = req.nextUrl;
+  const { pathname } = req.nextUrl;
+  if (pathname.startsWith("/_next/data/")) return new NextResponse(null, { status: 404 });
+  const search = pageQuery(req.nextUrl.search);
   const page = isPagePath(pathname);
   const anonymous = crossSiteSubresource(req.headers) && req.headers.has("cookie");
   // 1.20.35: a page header the client sent itself is never passed on, on any

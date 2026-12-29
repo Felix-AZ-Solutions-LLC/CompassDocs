@@ -23,6 +23,7 @@ import { Field, Select, Toggle } from "@/components/form";
 import { EYEBROW_TEXT } from "@/components/Heading";
 import { Spinner } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { requireAckDialog } from "@/components/RequireAckDialog";
 import { ReconfirmButton } from "@/components/ReconfirmButton";
 import { EDIT_DEFAULT_OPTIONS, people } from "@/components/compliance/copy";
@@ -171,9 +172,7 @@ export function AckSettings({
     if (!r) return;
     onRequiredChange?.(false);
     setSwitchedOn(null);
-    toast("ok", "Read confirmation no longer required for this document", {
-      action: { label: "Undo", onClick: () => void undoSwitchOff() },
-    });
+    toastUndo("Read confirmation no longer required for this document", () => undoSwitchOff(), { refresh: false });
   }
 
   async function undoSwitchOff() {

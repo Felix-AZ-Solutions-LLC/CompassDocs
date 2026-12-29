@@ -1423,6 +1423,78 @@ One field recipe, one input recipe, one width scale. Everything lives in
   the page's toggles save through the `SaveRow` below the cards, never a
   Save inside an unrelated card (Retention, 1.20.27).
 
+### Kept drafts
+
+"Nothing gets lost" (1.29.0). Wherever people write more than a line, what
+they typed is kept in their browser until it is saved, sent or discarded:
+`useDraft` (`components/drafts/use-draft`) over `lib/drafts`. Never a
+screen's own `localStorage` draft.
+
+- **On return, one quiet line** where the writing starts: `DraftNotice`,
+  `text-sm text-slate-500` with `History`, "We kept what you wrote at
+  10:42." and the links **Restore** and **Discard** (`role="status"`,
+  never a dialog, never a toast). Neither asks again. Focus goes to the
+  field afterwards (`focusRef`). Restoring over typed text swaps the two,
+  so no choice loses anything.
+- **Something newer was saved since**: the same choice in a `notice-warn`,
+  which says that saving replaces the newer version and links to it
+  (`latest`). Pass `base`: the saved version the text started from, as
+  `updated_at`, or `versionMark(what is saved)` where other changes (a
+  status) move `updated_at` too. The server still has the last word: a
+  save sends its base and a 409 is shown, never overwritten.
+- **Beside a Save button**: `DraftKept`, "Kept on this device 10 s ago",
+  `text-xs text-slate-500` after "Unsaved changes". When storage is full or
+  blocked it says so in `ink-warn`. The screen works the same.
+- **It comes back by itself** (`auto`) only where the person never left the
+  task: a dialog closed and opened again, the way back from signing in.
+  Then the line is "We put back what you wrote at 10:42." with **Start
+  over**.
+- **Files are not kept.** Pass how many there were (`files`) and the line
+  says to attach them again.
+- **`draft.clear()` once the server has accepted it**, never before. When a
+  session ended, `draft.flush()` first, then go to sign-in; if it answers
+  false, stay and say to copy the text.
+- **Whose, and for how long.** Per signed-in account and per thing
+  (`doc:12`, `help:reply:1042`), 30 days. Signing out removes them all
+  (`forgetOnSignOut`; every sign-out control calls it), and so does someone
+  else signing in on the same browser. A session that ended by itself keeps
+  them. A new shell wraps its page in `DraftOwner`.
+- **Never a secret.** No password, key or one-time code goes into `value`;
+  a form's answers pass through `keepableAnswers`. Settings pages with
+  credentials keep no drafts.
+
+### Attaching files
+
+"Paste, drop, see" (1.29.0). Every box that takes files takes them three
+ways, with the same pieces (`components/files`): never a hand-written
+file input with its own chips.
+
+- **Three ways in.** `AttachFilesButton` (the paperclip, a bordered icon
+  button, "Attach files"), and `useFileIntake` on the card for paste and
+  drop. While files are over the card, `DropVeil` covers it: dashed
+  `compass-500`, "Drop to attach" with `Upload`. A file dropped beside the
+  card is ignored, never opened in place of the page. A folder is
+  answered with a sentence. A box that is read-only or sending takes none.
+- **Text wins.** When the clipboard also carries text (cells from Excel, a
+  paragraph from Word) the text is pasted and its picture is not attached.
+  A screenshot attaches under a name with the time, "Screenshot
+  2026-12-29 at 10.42.07.png" (`lib/incoming-files`, the one place that
+  decides).
+- **A chip per file** (`FileChips`, a list named "Attachments" unless the
+  page already has one): 32px thumbnail for a picture (png, jpeg, gif,
+  webp, bmp; never svg) or `FileText`, the name, then its size, or
+  "Uploading… 40%" with a hairline bar, or its own error in red
+  (`role="alert"`). **Remove** is a quiet `X`; **Try again** (`RotateCw`)
+  shows only where trying again can work. One bad file never stops the
+  rest. What belongs to no file ("Up to 10 files on one message.") is one
+  red `text-xs` line under the chips.
+- **Spoken once.** A `role="status"` line says "Uploading 2 files", then "2
+  files attached", never the percents.
+- **Limits are the server's.** `check` may refuse a file early with the
+  same sentence; it never allows more. `useFileList` uploads as files
+  arrive when given `send` (three at a time), and holds them until Send
+  without it (the customer portal). Send waits for uploads (`files.busy`).
+
 ## Wayfinding: back links and breadcrumbs
 
 - **Sub-pages get one back link**, `<BackLink href label>` from
@@ -2563,6 +2635,67 @@ place the *field's name* belongs next to its chips is a card, where the
 chips would otherwise be a bare word: render `label` in `text-xs
 text-slate-500` before them ("Notary · Phoenix").
 
+## Lists keep their place
+
+Back brings you where you were (1.29.0). A tab, a filter, a sort, a page and
+the row someone opened live in the **address**; how far they had scrolled is
+kept per history entry. So Back, a reload and a shared link all show the same
+list. Every list with one of these does it, with the shared pieces; never
+with a `useState`, a hand-written `replaceState` or `localStorage` alone.
+
+- **`useListParam(key, param, { clears, go })`** (`lib/use-list-state`) in
+  place of `useState`:
+
+  ```tsx
+  const [tab, setTab] = useListParam("tab", oneOf(["queue", "sent"], "queue"), { clears: ["q", "page"] });
+  const [q, setQ] = useListParam("q", text());
+  const [page, setPage] = useListParam("page", whole());
+  ```
+
+  The parameters are `text()`, `oneOf(values, fallback)`, `matching(shape)`
+  for a key the page can't list ahead, `day()`, `whole()`, `openRow()`,
+  `flag()`, `ids()`, `someOf()` and `sortBy(keys, fallback)`
+  (`lib/list-params`, pure: a server page reads its `searchParams` with the
+  same ones). A value nobody knows reads as the default, never an error: an
+  old bookmark still opens the page. A tag, a team or a set that is gone
+  filters nothing, and never shows an empty list with no filter to clear.
+- **The default stays out of the address**, so a plain list has a plain
+  address.
+- **Replace, never push.** A tab, a filter and a sort replace the history
+  entry: Back leaves the list, it doesn't undo a filter. Only opening another
+  page adds an entry. (The desk's queue is the one exception: its views are
+  links.)
+- **Typing never waits and never fetches the page.** The box is the
+  component's own state; the address follows 300 ms after the last letter,
+  or at the next click. A list the *server* filters (the Trash, the audit
+  log) passes `go` (`router.replace(href, { scroll: false })`) and draws its
+  rows from the page's props.
+- **A tab starts its own filters over** (`clears`), and so does a filter the
+  page number. A list inside another (the roster in an open policy) names its
+  parameters its own (`who`, `person`, `people`), never a second `q`.
+- **A remembered view** (the Directory's Cards or List, a space's layout) is
+  still this browser's usual one on a plain address; picking one also writes
+  it, and the address wins. The picked value's parameter starts at `""`, "not
+  said".
+- **Load older** keeps how many rows were on screen (`rows`), and loads as
+  many again, up to 500 (`NotificationsInbox`, `MailOutbox`).
+- **Scrolling**: a pane a whole page scrolls in is `<ScrollPane>`
+  (`components/ScrollPane`; the app's `<main>`, the desk's pages), never a
+  bare `overflow-y-auto` div; a pane with a ref of its own calls
+  `useScrollMemory(ref, name, list?)` (`lib/scroll-memory`). Back and a
+  reload return to the same place and hold it while the rows load; the first
+  scroll, tap or key ends that. A link to a new page still starts at its top,
+  and a `#heading` where it is. Pages the window scrolls (the public site,
+  the customer portal) need nothing.
+- **What stays out of the address**: the text of a message, a note, a
+  comment or a private view; a question typed in a box that starts a request
+  ("Describe what you need"); a selection of rows; an open dialog and the
+  filters inside it; a half-filled form (§Kept drafts). A filter someone
+  typed is fine.
+- `test/style-lists-keep-place.test.ts` fails on a `ListFilter`, a `Pager` or
+  a desk page's scroll box that forgets this; a dialog's own filter goes in
+  its list with the reason.
+
 ## Tables
 
 - **Filtering a list already on the page is `<ListFilter value onChange
@@ -2621,18 +2754,9 @@ text-slate-500` before them ("Notary · Phoenix").
   real button with `aria-sort` and a lucide icon (never a typed arrow);
   `<Th fit>` / `<Td fit>` shrink a column to its content (dates, counts,
   actions) so the primary column takes the slack; `TR` carries the hover
-  band. Row actions: rare destructive actions keep text buttons (Trash);
-  dense admin lists use icon buttons with a separator before Delete
-  (People admin). When a row's actions would push the table past its
-  column, keep the frequent ones inline (at most three) and fold the rest
-  into one quiet `MoreHorizontal` button (`iconButtonClass("quiet",
-  "sm")`, `aria-label` "More actions for {name}", `data-tt` "More", one
-  word as §Tooltips asks of a control at a card's right edge) opening a `Popover role="menu"` of `MenuItem`s, each with its
-  `data-tt` where it needs explaining, Delete… last after a separator
-  (Users, 1.19.1: Email…, Reset password and Disable inline; Reset 2FA,
-  Unlink from single sign-on (only on an account that is linked),
-  Compliance record, Anonymize, Download personal data and Delete… in the
-  menu).
+  band. Row actions: §One main action, the rest in More; a list whose
+  whole job is one pair of actions (Trash: Restore, Delete permanently)
+  keeps both as text buttons.
 - **A measurement in a cell is ink, never a chip** (1.11.0, the Record
   tab's Read time in `doc/[id]/acknowledgements/page.tsx` is the worked
   example). A value that fails a threshold renders in `ink-warn` on a
@@ -2686,6 +2810,47 @@ text-slate-500` before them ("Notary · Phoenix").
   a `SectionEmpty` in one `Td` spanning the rest, so the member is still
   counted and found.
 
+### One main action, the rest in More
+
+Every row and every header shows **one clear button** and folds the rest
+into **one named menu** (1.29.0). `<MoreMenu name items>` from
+`components/MoreMenu` is the only ⋯ menu; `test/more-menu.test.ts` fails
+on a private copy.
+
+- **The one button** is what people come to the row for, as a text button
+  (`buttonClass("secondary", "sm")`; an `iconButtonClass` pencil in a
+  one-line list): Edit on a space, a link or a directory person, Reset
+  password on a user, Members on a group, Archive on an announcement, Test
+  on a webhook. Its label says what it does; when rows repeat it, the
+  `aria-label` adds the name ("Edit Runbooks").
+- **`name` is the thing**, so the trigger reads "More actions for
+  Runbooks" (`data-tt` "More", one word as §Tooltips asks of a control at
+  a card's right edge). `variant="bordered" size="md"` beside a header's
+  buttons, `size="md"` beside 36px row buttons, the quiet `sm` default
+  elsewhere.
+- **Items** are `{ key, label, icon, tt, danger, disabled, separated,
+  href, onClick }`; one that doesn't apply is left out by the caller
+  (`mayDelete && {…}`), and a menu with nothing left renders nothing.
+  `tt` only where the label can't say it all. An item that opens a dialog
+  ends in "…".
+- **Danger comes last**, behind a hairline, wherever the caller wrote it.
+  `separated: true` starts any other group.
+- **Keyboard**: Enter, Space or Down opens it on its first item; the
+  arrows, Home and End walk it; Escape, Tab and a choice close it, and a
+  choice gives focus back to the trigger before it acts, so a dialog
+  returns there too. It opens upwards near the end of a scroll box: the
+  `Popover` places it, never pass a direction.
+- Items that come from hooks as `MenuItem`s (the ticket's share, incident
+  and workflow items) use the function child: `{(close) => …}`.
+- **What stays out of the menu**: a state the row shows and toggles in
+  place (a link's Dashboard and Sign-in page chips), and halves of one job
+  (a backup's Download and Attachments: a copy is both files).
+- **Lists come first.** A settings list never opens with its create form:
+  the form is behind the page's one primary button, top right ("New
+  announcement", "Add a webhook", "Add a person"), opens above the list
+  with focus in its first field, and closes on **Cancel** or success. The
+  empty list's sentence carries the same action.
+
 ## Loading
 
 - **One spinner**: `<Spinner size label>` from `components/Spinner`
@@ -2721,7 +2886,7 @@ text-slate-500` before them ("Notary · Phoenix").
 - Two live regions are always mounted by `ToastHost` — `role="status"`
   (polite) for successes and `role="alert"` (assertive) for errors — so the
   first toast is an announcement, not a region that appears with its text
-  already inside. Errors stay longer; timers pause on hover; each toast has
+  already inside. Errors stay longer; timers pause on hover and focus; each toast has
   an icon and a 28px dismiss target. No inline "✓ Saved" flashes: `toast()`.
 - **Copying a value** is `<CopyButton text label iconOnly>` from
   `components/CopyButton`: Copy → Copied with a check and a polite
@@ -2752,10 +2917,15 @@ text-slate-500` before them ("Notary · Phoenix").
   flash the wrong shape.
 - Action results use **toasts** (bottom-right, auto-dismiss, ok/error
   styling) — not top-of-page notices that scroll out of view.
+- **A search or a question that failed says so where its answer would be**
+  (1.29.0, `components/SearchClient`): a `FormError` holding the server's
+  own sentence when it refused (a rate limit) or a plain one when it broke,
+  and one `sm` secondary button: **Try again**, or **Sign in again** (back
+  to the same search) once the session has ended. Never "nothing found",
+  never a count of 0.
 - **Reversible actions tell, they don't ask.** Moving to the Trash,
-  discarding a branch, archiving: do it and toast with an Undo action
-  (`toast("ok", "Moved to the Trash.", { action: { label: "Undo", onClick } })`)
-  that reverses through the existing API. Only the genuinely irreversible
+  discarding a branch, archiving: do it and offer Undo on the notice
+  (§Undo on the notice). Only the genuinely irreversible
   gets a `confirmDialog`, and its body ends "This cannot be undone."
   Sending mail is that case (1.10.1): the compliance portal's **Remind**
   asks "Remind 88 people?" with **Send reminders**; switching a
@@ -2793,6 +2963,40 @@ text-slate-500` before them ("Notary · Phoenix").
 - `toast()` only shows where a `<ToastHost />` is mounted. One is in
   `(app)/layout.tsx` and one in `account/(settings)/layout.tsx` — a new shell
   outside those groups must mount its own or its toasts go nowhere.
+
+### Undo on the notice
+
+`toastUndo(text, undo, { done, fallback, after, refresh })` from
+`components/toast-undo` is the only way to offer Undo (1.29.0;
+`test/toast-undo.test.ts` fails on a hand-made one). It shows **Undo**,
+runs the reverse call once ("Undoing…"), says how it went in plain words
+(the server's own `error` when it refuses), and refreshes the page.
+
+- **Only where the reverse is exact.** Undo puts back what was there, not
+  something like it. When the ordinary reverse is not exact (publishing
+  again tells subscribers and may re-ask people to confirm; enabling an
+  account dates its confirmations afresh; a bulk change had many
+  "befores"), the route answers the change with a signed `undo` token
+  (`lib/undo-token`) and takes it back to restore exactly that
+  (`lib/take-back`). No token, no Undo.
+- **Same rights, same log.** The reverse goes through a permission-checked
+  route and is audited like any change. A record someone changed since is
+  left alone, and the notice names it.
+- **No Undo on what can't come back**: a password or 2FA reset, a delete
+  without a Trash, a revoked key or link, anything sent (mail, a chat
+  message, a publish's notices, a reminder). Those ask first.
+- **Drop the question, keep it for many.** A single, low-risk change with
+  an Undo has no `confirmDialog`. A bulk change to live things, and one
+  many readers notice (Unpublish, archiving a training deck), still asks
+  and offers Undo as well.
+- **The sentence says what happened** ("Ana is disabled and signed out."),
+  `done` says what is true again ("Ana is active again and can sign in.").
+- **Reaching it**: an Undo notice stays 20 seconds, and its clock stops
+  while the pointer or the focus is on it. **F8** moves focus to the
+  newest notice with a button from anywhere, a text field included; F8
+  again, or using the button, puts focus back. The notice is announced by
+  the polite live region with "Press F8 to go to this notice.", and the
+  host is the "Notices" region.
 
 ## Vocabulary
 
@@ -3068,6 +3272,9 @@ per-route variants:
   typing, not as a modifier.
 - Mod means ⌘ *or* Ctrl in handlers, always both. For labels use
   `modLabel()` — never hard-code a glyph, or Windows users read "⌘K".
+- **F8 goes to the newest notice** (§Undo on the notice). It is not a
+  bare character key, so the single-key switch leaves it on, and it types
+  nothing, so it works from a text field.
 - A shortcut must never fire while the user is typing or while an overlay
   is open. Gate every binding on capability too: a shortcut for something
   the user can't reach must not be bound at all.
@@ -3619,11 +3826,10 @@ Components live in `components/helpdesk/help`; the agents' side is
   shared with the portal; a typed line break stays one), and an email the
   reader sent themselves shows as they sent it, with the desk's quiet
   Plain text / Formatted switch and no other control. The reply box is a borderless `Textarea` in a card with
-  the paperclip (`AttachButton`, a bordered `md` icon button) and **Send**
-  under a hairline. Attachments upload as they are picked and show as
-  neutral chips with a remove `X`; a refusal (413 too big, 415 a type the
-  store refuses) is a red `text-xs` line under them, never only a toast.
-  A file over 8 MB shows its percent on the chip while it goes up.
+  the paperclip and **Send** under a hairline. Files follow §Attaching
+  files (`useHelpdeskFiles`; a refusal, 413 too big or 415 a type the
+  store refuses, is on the file's own chip), and an unsent message or
+  request follows §Kept drafts.
 - **A closed team says so, calmly.** When the team that will answer is
   out of office hours or on a holiday (`teamOpenState`, lib/helpdesk/
   calendars), the request form and an open request's page show the
@@ -3662,7 +3868,8 @@ Components live in `components/helpdesk/help`; the agents' side is
   open one dialog recipe, `HelpRequestDialog` (a `Modal`, `max-w-lg`: a
   title that says what is sent, one lede naming what it is about, the
   type's own questions prefilled from what the trigger knows, a subject
-  and description when the type asks none, Cancel and one primary). Their
+  and description when the type asks none, files as in §Attaching files,
+  the paperclip at the footer's start, Cancel and one primary). Their
   places: **Report a problem with this page**, a `ghost` `sm` button with
   `Flag` under Suggest an edit in the document rail; **Ask about this
   policy**, a `secondary` `sm` button with `MessageCircleQuestion` after
@@ -4216,12 +4423,14 @@ open in its own tab beside CompassDocs. Components live in
   text-slate-500` line under it shows the keys as keycaps (`cmd-kbd`):
   "Type / for a macro, ; for a canned response, [[ for an article."
   (1.20.27; the canned responses tab shows `;` the same way). The box is
-  `text-base sm:text-sm` (§Forms, 16px on a phone). Attach is a bordered icon button; an
-  upload refusal (413, 415) is an inline `text-xs text-red-600` line under
-  the files, not a toast. **Send** is a split button: the primary and a
+  `text-base sm:text-sm` (§Forms, 16px on a phone). Files follow
+  §Attaching files, dropped or pasted anywhere on the box; attaching takes
+  the reply lock, as typing does. **Send** is a split button: the primary and a
   chevron opening "Send and set Waiting on requester / On hold / Solved".
   A newbie's button reads **Send for review**. Drafts are kept per ticket
-  in `localStorage` (a per-viewer convenience).
+  and message type and are simply there when the ticket is opened again
+  (`desk/popout/reply-popout`, plain text two windows share; storage and
+  the 30 days are §Kept drafts').
 - **The reply pop-out** (1.20.18, `desk/popout`): the composer's header
   row ends with **Pop out**, a quiet `sm` icon button
   (`SquareArrowOutUpRight`, `aria-label` "Pop out the reply", `data-tt`
@@ -4524,6 +4733,10 @@ components in `components/helpdesk/desk/workflow-start`, rules in
   border-slate-200 p-3`), makes the subject optional (its help shows the
   derived one), turns Team's and Priority's first option into "The request
   type's", and the primary into "Create and start" when it has a workflow.
+  Closing the window keeps everything in it (1.29.0): opened again it says
+  "This is the ticket you hadn't finished." with **Start over**, and only
+  creating the ticket empties it. Files and the kept draft follow
+  §Attaching files and §Kept drafts.
 
 ## Helpdesk: saved views
 
@@ -4536,10 +4749,10 @@ Personal and team queue views (1.19.1, mock-up #1). Components live in
   any. Each row is a house rail link with `Bookmark` and its count
   (`tabular-nums`), `aria-current="page"` when open. Empty My views is a
   `SectionEmpty` with a "Save this list" action.
-- **Row actions** on a view you may change: a quiet `MoreHorizontal` button
-  over the count, shown on hover and on keyboard focus (`opacity-0
-  group-hover:opacity-100 focus-within:opacity-100`; the count hides while
-  it shows), opening a `Popover role="menu"`: Rename..., Edit filters...,
+- **Row actions** on a view you may change: a `MoreMenu`
+  over the count, shown on hover, on keyboard focus and while it is open
+  (`opacity-0 group-hover:opacity-100 focus-within:opacity-100
+  has-aria-expanded:opacity-100`; the count hides while it shows): Rename..., Edit filters...,
   Use the current list (when it differs), a separator, and Delete...
   (danger, confirmed). Folded into the list title's menu under `xl`, rows
   are plain menu items without actions.
@@ -5087,7 +5300,7 @@ Explore, schedules) is one step further.
   `overflow-hidden`: its ⋯ menu hangs out of it), an `h3` in the
   sub-heading tier that wraps to two lines (never truncates on a phone),
   an optional `text-xs` line ("Own filters: 1", "Top values only"), and
-  one ⋯ `iconButtonClass` menu: Show as table / chart, Download CSV (only
+  one `MoreMenu`: Show as table / chart, Download CSV (only
   with Export tickets), Open in Explore. A **Time logged** widget (1.19.1)
   also carries a `Button variant="ghost" size="sm"` **Export** with the
   lucide `Download` icon, a `data-tt` naming what is downloaded and which
@@ -5345,10 +5558,12 @@ account, so there is no preference to honor and no app shell.
   ("Priya · Support team"): never a surname, email, photo or contact card.
   No system lines (they name people). Files are the same links as Get
   help's (`AttachmentLinks`), from `/support/api/files/[id]`.
-- **Files travel with the message** (`PortalFiles`): a bordered `md`
-  paperclip icon button (`aria-label` and `data-tt` "Attach files") and
-  neutral chips with a remove `X`; nothing uploads ahead. A refusal is the
-  `FormError` above Send, never only a toast (the portal has no toast host).
+- **Files travel with the message** (`usePortalFiles`, §Attaching files):
+  held until Send, nothing uploads ahead, and the chips fill as the message
+  goes up. A refusal of the message is the `FormError` above Send, never
+  only a toast (the portal has no toast host).
+- **A reply or request outlives the session** (§Kept drafts): when it ended
+  meanwhile, Send keeps the text, goes to sign-in and offers it on return.
 - **Dates** render in the reader's own zone (`PortalTime`, "4 Nov,
   09:12"); the app's `RelativeTime` needs the app's settings and is not
   used here.
@@ -5658,7 +5873,7 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   `sr-only` "Source N: title"); the sources as an `ol`; **Did this answer
   it?** with secondary `sm` Yes / No (`aria-pressed`, the other disabled
   once voted, a live "Thanks"); a primary `sm` **Raise a request with this
-  answer** (its draft waits in localStorage for 30 minutes, `help/draft`,
+  answer** (handed over in localStorage for 30 minutes, `help/draft`,
   so signing in through the emailed link's new tab keeps it; the sign-in's
   `next` keeps `?from=answer`); the disclaimer in `text-xs`. While it loads: one muted line
   ("Finding an answer in our articles…", `aria-busy`). **Off, paused,
@@ -5704,7 +5919,8 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   going on"). No type fits, or the assistant is unavailable: "Choose what
   it's about. We kept what you wrote." over the picker. "Choose the type
   yourself" keeps the text too, and a session that runs out on Continue or
-  Send keeps it through signing in (`?from=draft`).
+  Send keeps it through signing in (`?from=draft`), the answers too
+  (§Kept drafts).
 - **Your requests** (`PortalRequestList`): a `Segmented` **Open · N /
   Solved · N / All · N** and a search ("Subject or #number") above a card
   per request: the subject, "#N · type · updated …", "Part of: {notice}"
@@ -6623,7 +6839,7 @@ copy); a pair is written **Category › Sub-category** (`categoryLabel`).
   text-slate-500` facts line ("12 tickets · 2 request types · 1
   automation", or "Not used yet"), then quiet 28px icon buttons: **Add a
   sub-category** (`Plus`), **Rename** (`Pencil`) and **More**
-  (`MoreHorizontal`), a `Popover role="menu"` of Move up, Move down,
+  (`MoreMenu`): Move up, Move down,
   Archive or Restore, Merge into…, Delete (`danger`). Moving is a menu,
   as in the workflow builder. Sub-categories are a nested list under
   their category behind a hairline guide (`border-l border-slate-200
@@ -7070,7 +7286,7 @@ ApiWebhooksSettings.tsx`; the server in `lib/helpdesk/api-tokens`,
   "Failing"), `neutral` "Off" (its `data-tt` says why: "Turned off after
   failing for 24 hours."), `info` "No deliveries yet". Actions: `Pencil`
   Edit and `Send` "Send a test" inline (the test toasts the endpoint's
-  answer), then the `MoreHorizontal` menu: Delivery log, Rotate secret…,
+  answer), then the `MoreMenu`: Delivery log, Rotate secret…,
   Turn off… / Turn on, a separator, Delete… (`danger`). Rotate, turn off
   and delete ask first.
 - **The webhook dialog** is a `Modal` (max-w-xl): Endpoint (`https` only;

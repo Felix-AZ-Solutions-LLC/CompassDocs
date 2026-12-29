@@ -159,6 +159,24 @@ test.describe("portal Help Center (licensed)", () => {
     expect(draft?.status()).toBe(404);
     await expect(cust.getByRole("heading", { name: "Page not found" })).toBeVisible();
 
+    // 1.29.0: the router asking for an article ahead of time is not a view; opening it is one. (A person's browser: this
+    // one names itself headless, which counts nothing.) Only a built server shows it: Next takes the router's headers off.
+    const views = async () => Number((await db.query("SELECT COALESCE(SUM(views), 0) AS n FROM hd_hc_article_views WHERE document_id = $1", [ids.invoice])).rows[0].n);
+    const person = await browser.newContext({ userAgent: (await cust.evaluate(() => navigator.userAgent)).replace(/Headless/g, "") });
+    const reader = await person.newPage();
+    await reader.goto(`/support/categories/c${ids.billing}`);
+    const article = reader.locator("main").getByRole("link", { name: new RegExp(`Paying an invoice ${W}`) }).first();
+    const address = (await article.getAttribute("href"))!;
+    for (const kind of ["1", "2", "3"]) {
+      expect(await reader.evaluate(async ([href, kind]) => (await fetch(href, { headers: { RSC: "1", "Next-Router-Prefetch": kind } })).status, [address, kind] as const)).toBe(200);
+    }
+    await reader.waitForTimeout(1500); // the count is written after the answer
+    expect(await views()).toBe(0);
+    await article.click();
+    await expect(reader.getByRole("heading", { level: 1, name: `Paying an invoice ${W}` })).toBeVisible({ timeout: 60_000 });
+    await expect.poll(views).toBe(1);
+    await person.close();
+
     // A phone: nothing scrolls sideways.
     await cust.setViewportSize({ width: 390, height: 844 });
     await cust.goto("/support");

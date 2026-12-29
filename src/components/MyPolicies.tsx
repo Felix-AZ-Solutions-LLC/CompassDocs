@@ -20,7 +20,7 @@
 // link to the policy's page in the handbook reader at its confirm bar. The
 // filter matches the handbook's title too.
 
-import { useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { BookOpen, Check, CircleAlert, CircleDashed, ClipboardCheck, ShieldCheck } from "lucide-react";
 import { Card } from "@/components/Card";
@@ -75,7 +75,7 @@ function groupBySet(
 
 export function MyPolicies({ rows }: { rows: MyPolicyRow[] }) {
   const fmt = useFormatDate();
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useListParam("q", text());
   const total = rows.length;
   const confirmed = rows.filter((r) => r.state === "confirmed").length;
 

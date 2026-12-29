@@ -7,7 +7,8 @@
 // that differs from what ships. A row is one link into the composer; the
 // chips inside it are plain text (a chip is never a link of its own).
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { ChevronRight, Mail } from "lucide-react";
 import { Card } from "@/components/Card";
@@ -34,7 +35,7 @@ export function TemplatesList({
   parts: PartWithUsage[];
   teams: TeamOption[];
 }) {
-  const [q, setQ] = useState("");
+  const [q, setQ] = useListParam("q", text());
   const byKey = useMemo(() => new Map(compositions.map((c) => [c.event_key, c])), [compositions]);
   const needle = q.trim().toLowerCase();
   const shown = events.filter(

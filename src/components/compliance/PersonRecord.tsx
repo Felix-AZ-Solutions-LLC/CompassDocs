@@ -44,6 +44,7 @@ import { Popover, MenuItem } from "@/components/Popover";
 import { useFormatDate } from "@/components/SettingsProvider";
 import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { Tooltip } from "@/components/Tooltip";
 import { dayIn, exemptDialog, extendDialog, reaskDialog, today } from "@/components/AckRoster";
 import { ThroughHandbookTag, handbookConfirmHref } from "@/components/handbooks/ThroughHandbookTag";
@@ -407,7 +408,7 @@ export function PersonRecord({
       toast("ok", text);
       return;
     }
-    toast("ok", text, { action: { label: "Undo", onClick: () => void unexempt(row, { undo: true }) } });
+    toastUndo(text, () => unexempt(row, { undo: true }), { refresh: false });
   }
 
   async function exempt(row: PolicyTranscriptRow) {
@@ -429,9 +430,11 @@ export function PersonRecord({
     // workspace zone (the roster's rule), never a UTC slice of the stamp.
     const day = row.exempt_until ? dayIn(row.exempt_until, fmt.settings.workspace_timezone ?? fmt.settings.timezone) : null;
     const until = day && day > today() ? day : null;
-    toast("ok", `Removed the exemption for ${name}: pending again with a fresh due date.`, {
-      action: { label: "Undo", onClick: () => void exemptWith(row, row.exempt_reason || "Exemption restored", until, { undo: true }) },
-    });
+    toastUndo(
+      `Removed the exemption for ${name}: pending again with a fresh due date.`,
+      () => exemptWith(row, row.exempt_reason || "Exemption restored", until, { undo: true }),
+      { refresh: false }
+    );
   }
 
   async function extend(row: PolicyTranscriptRow) {
@@ -445,17 +448,16 @@ export function PersonRecord({
     );
     if (!changedOne(r, `Nothing changed: "${row.title}" is no longer open for ${name}.`)) return;
     const by = `${asked.days} ${asked.days === 1 ? "day" : "days"}`;
-    toast("ok", `Extended the deadline for ${name} by ${by}`, {
-      action: {
-        label: "Undo",
-        onClick: () =>
-          void post(`undo-extend-${id}`, { action: "undo_extend", assignment_ids: [id] }, "Couldn't undo the extension.").then((u) => {
-            if (changedOne(u, "Nothing changed: the extension was already undone.")) {
-              toast("ok", `Extension undone: the deadline for ${name} is back to its previous date.`);
-            }
-          }),
+    toastUndo(
+      `Extended the deadline for ${name} by ${by}`,
+      async () => {
+        const u = await post(`undo-extend-${id}`, { action: "undo_extend", assignment_ids: [id] }, "Couldn't undo the extension.");
+        if (changedOne(u, "Nothing changed: the extension was already undone.")) {
+          toast("ok", `Extension undone: the deadline for ${name} is back to its previous date.`);
+        }
       },
-    });
+      { refresh: false }
+    );
   }
 
   async function reask(row: PolicyTranscriptRow) {

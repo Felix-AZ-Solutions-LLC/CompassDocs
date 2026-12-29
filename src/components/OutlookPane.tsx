@@ -14,6 +14,7 @@ import Script from "next/script";
 import ReactMarkdown from "react-markdown";
 import { Search, Sparkles, ExternalLink, CornerDownLeft, LogOut, Check } from "lucide-react";
 import { safeSnippet } from "@/lib/snippet";
+import { forgetOnSignOut } from "@/components/drafts/sign-out";
 
 /* global Office */
 declare const Office: any;
@@ -216,6 +217,7 @@ export function OutlookPane() {
             aria-label="Sign out"
             className="opacity-80 hover:opacity-100"
             onClick={async () => {
+              forgetOnSignOut();
               await fetch("/api/auth/logout", { method: "POST" });
               setSummary(null);
               setState("auth");

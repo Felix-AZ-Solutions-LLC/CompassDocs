@@ -7,6 +7,7 @@ import { TrashClient } from "@/components/TrashClient";
 import { PageContainer } from "@/components/PageWidth";
 import { PageHeader } from "@/components/PageHeader";
 import type { DocStatus, DocType } from "@/lib/types";
+import { one, text, whole } from "@/lib/list-params";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Trash" };
@@ -16,20 +17,22 @@ const PAGE_SIZE = 50;
 export default async function TrashPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   // Editors and up can see the Trash; permanent deletion is gated to admins
   // inside the client and the API.
   const user = await requirePermission("editor", "document.restore");
   const settings = await getAppSettings();
   const params = await searchParams;
-  const q = (params.q ?? "").slice(0, 200);
-  const page = Math.max(0, Number.parseInt(params.page ?? "0", 10) || 0);
+  const q = text().read(one(params.q));
+  let page = whole().read(one(params.page));
 
   // Enforce the retention window whenever the Trash is opened.
   await purgeExpiredTrash(settings.trash_retention_days);
 
-  const { rows, total } = await listTrashedDocuments({ q, limit: PAGE_SIZE, offset: page * PAGE_SIZE });
+  let { rows, total } = await listTrashedDocuments({ q, limit: PAGE_SIZE, offset: page * PAGE_SIZE });
+  // An old address, or the last rows of the last page just restored: back to the start.
+  if (rows.length === 0 && page > 0) ({ rows, total } = await listTrashedDocuments({ q, limit: PAGE_SIZE, offset: (page = 0) }));
   const retention = settings.trash_retention_days;
 
   return (

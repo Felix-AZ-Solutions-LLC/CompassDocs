@@ -23,6 +23,7 @@ import { Field, FormError, SectionEmpty, TextInput } from "@/components/form";
 import { Modal } from "@/components/Modal";
 import { Segmented } from "@/components/Segmented";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { DashboardTile, TileLabel } from "./DashboardTile";
 import { BrokenLinkButton } from "@/components/helpdesk/help/triggers";
 import type { HdRequestType } from "@/lib/helpdesk/types";
@@ -174,9 +175,7 @@ export function QuickLinksClient(props: {
       setPinned((p) => [...p.slice(0, index), item, ...p.slice(index)]);
       toast("error", res.error);
     } else if (opts.undo) {
-      toast("ok", `Removed “${item.title}” from your quick links.`, {
-        action: { label: "Undo", onClick: () => void restore(item, index) },
-      });
+      toastUndo(`Removed “${item.title}” from your quick links.`, () => restore(item, index), { refresh: false });
     }
     end(item.key);
   }

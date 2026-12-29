@@ -4,6 +4,7 @@
 // while a query is active, and clearing the box brings the grid back.
 
 import { useEffect, useRef, useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import { chipClass } from "@/components/Chip";
 import Link from "next/link";
 import { Search, SearchX, X } from "lucide-react";
@@ -40,7 +41,7 @@ export function SpaceSearch({
   /** The normal space content, hidden while a search is active. */
   children: React.ReactNode;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useListParam("q", text());
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

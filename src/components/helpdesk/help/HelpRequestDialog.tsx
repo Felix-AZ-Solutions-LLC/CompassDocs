@@ -8,7 +8,8 @@
 // trigger knows), a subject and a description when the type asks none of
 // its own, then Cancel and one primary. The request carries the trigger as
 // its source and what it is about as source_ref, so the desk sees the page
-// the person was on. Success toasts with a View action and closes.
+// the person was on. A screenshot can be pasted or dropped in (1.29.0).
+// Success toasts with a View action and closes.
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -19,6 +20,9 @@ import { toast } from "@/components/Toasts";
 import type { HdFormAnswers, HdRequestType } from "@/lib/helpdesk/types";
 import { BODY_MAX, FormFieldControl, SUBJECT_MAX, asksSubject, deriveSubject, isBlank } from "./RequestForm";
 import { fetchJson } from "./shared";
+import { useHelpdeskFiles } from "./attachments";
+import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
+import { useFileIntake } from "@/components/files/use-file-intake";
 import type { TriggerSource } from "./trigger-type";
 
 export interface HelpDialogProps {
@@ -50,6 +54,9 @@ export function HelpRequestDialog(props: HelpDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const refs = useRef(new Map<string, HTMLElement | null>());
+  const files = useHelpdeskFiles();
+  const clearFiles = files.clear;
+  const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: busy });
   const free = asksSubject(type);
   const fields = type?.form ?? [];
 
@@ -61,6 +68,7 @@ export function HelpRequestDialog(props: HelpDialogProps) {
     setBody(props.prefill.body ?? "");
     setTried(false);
     setError("");
+    clearFiles();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -83,6 +91,10 @@ export function HelpRequestDialog(props: HelpDialogProps) {
       refs.current.get(bad[0])?.focus();
       return;
     }
+    if (files.busy) {
+      setError("Wait for the attachments to finish uploading.");
+      return;
+    }
     setBusy(true);
     const res = await fetchJson<{ ticket?: { number: number }; request?: { number: number } }>(
       "/api/helpdesk/requests",
@@ -93,6 +105,7 @@ export function HelpRequestDialog(props: HelpDialogProps) {
           subject: free ? subject.trim() : deriveSubject(type!, answers),
           body: body.trim(),
           answers,
+          attachments: files.done,
           source: props.source,
           source_ref: props.sourceRef,
         }),
@@ -113,7 +126,8 @@ export function HelpRequestDialog(props: HelpDialogProps) {
 
   return (
     <Modal open={open} onClose={onClose} labelledBy={headingId} className="w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-modal">
-      <form onSubmit={submit} noValidate className="flex max-h-[85vh] flex-col">
+      <form onSubmit={submit} noValidate className="relative flex max-h-[85vh] flex-col" {...intake.zone}>
+        <DropVeil over={intake.over} />
         <div className="overflow-y-auto px-5 pb-2 pt-5">
           <h2 id={headingId} className="text-lg font-semibold text-slate-900">
             {props.title}
@@ -157,10 +171,14 @@ export function HelpRequestDialog(props: HelpDialogProps) {
                 />
               </Field>
             )}
+            <FileChips files={files} label="Attached files" />
             <FormError>{error}</FormError>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-5 py-3.5">
+          <span className="mr-auto">
+            <AttachFilesButton onFiles={files.add} disabled={files.full || busy} />
+          </span>
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>

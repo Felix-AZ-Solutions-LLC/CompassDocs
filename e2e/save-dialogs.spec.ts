@@ -76,11 +76,9 @@ test("type-to-confirm gates deleting a space that holds documents", async ({ pag
   await login(page, ADMIN);
   await page.goto("/admin/spaces");
   // Any E2E Drafts space holds at least one document.
-  const row = page
-    .locator("div", { has: page.getByText(/E2E Drafts/) })
-    .filter({ has: page.getByRole("button", { name: "Delete" }) })
-    .last();
-  await row.getByRole("button", { name: "Delete" }).click();
+  const more = page.getByRole("button", { name: /^More actions for E2E Drafts/ }).last();
+  await more.click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
   const dialog = page.getByRole("dialog", { name: /delete the space/i });
   await expect(dialog).toBeVisible();
   const confirm = dialog.getByRole("button", { name: "Delete space" });
@@ -88,4 +86,6 @@ test("type-to-confirm gates deleting a space that holds documents", async ({ pag
   await expect(dialog.getByText(/type .* to confirm/i)).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
+  // The dialog gives focus back to the menu it was opened from.
+  await expect(more).toBeFocused();
 });

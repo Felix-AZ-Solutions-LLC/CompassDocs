@@ -39,6 +39,7 @@ import type { DueMode, ReminderKey } from "@/components/PolicyFields";
 import { SaveRow } from "@/components/SaveRow";
 import { useFormatDate } from "@/components/SettingsProvider";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { Tooltip } from "@/components/Tooltip";
 import { RECONFIRM_LABEL, RECONFIRM_REASON_TOO_SHORT, askReconfirm } from "@/components/ReconfirmButton";
 import { RECERT_OPTIONS, addMonths, nextRecertDate, recertOptionLabel } from "@/lib/ack-recert";
@@ -507,7 +508,7 @@ export function PolicySettingsPanel({
         : "Settings saved."
     );
     if ((data.moved ?? 0) > 0) {
-      toast("ok", movedToast(data.moved ?? 0), { action: { label: "Undo", onClick: () => void undoMove(ruleSaved) } });
+      toastUndo(movedToast(data.moved ?? 0), () => undoMove(ruleSaved), { refresh: false });
     }
   }
 
@@ -540,11 +541,8 @@ export function PolicySettingsPanel({
     setServer(next);
     // The rule is now the stored one; when nothing else is unsaved the row goes clean.
     if (JSON.stringify(s) === JSON.stringify(fromInitial(next))) markClean();
-    toast(
-      "ok",
-      movedToast(data.moved ?? 0),
-      changed && (data.moved ?? 0) > 0 ? { action: { label: "Undo", onClick: () => void undoMove(from) } } : {}
-    );
+    if (changed && (data.moved ?? 0) > 0) toastUndo(movedToast(data.moved ?? 0), () => undoMove(from), { refresh: false });
+    else toast("ok", movedToast(data.moved ?? 0));
   }
 
   return (

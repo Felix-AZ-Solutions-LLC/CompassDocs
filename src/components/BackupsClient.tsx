@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Circle } from "lucide-react";
+import { Check, Circle, History, Trash2 } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { buttonClass } from "@/components/Button";
+import { MoreMenu } from "@/components/MoreMenu";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/Toasts";
 import { confirmDialog } from "@/components/Dialog";
@@ -220,7 +221,7 @@ export function BackupsClient({
                     {formatDateTime(b.created_at, settings)} · {bytes(b.size + (b.files?.size ?? 0))}
                   </div>
                 </div>
-                <div className="flex shrink-0 gap-1.5 text-xs">
+                <div className="flex shrink-0 items-center gap-1.5 text-xs">
                   <a
                     href={`/api/backups/${b.name}`}
                     className={buttonClass("secondary", "sm")}
@@ -237,20 +238,15 @@ export function BackupsClient({
                       Attachments
                     </a>
                   )}
-                  <button
-                    onClick={() => restore(b)}
+                  {/* Both downloads stay in view: a copy of a backup is both files. */}
+                  <MoreMenu
+                    name={b.name}
                     disabled={busy === b.name}
-                    className={buttonClass("secondary", "sm")}
-                  >
-                    Restore
-                  </button>
-                  <button
-                    onClick={() => remove(b)}
-                    disabled={busy === b.name}
-                    className={buttonClass("danger", "sm")}
-                  >
-                    Delete
-                  </button>
+                    items={[
+                      { key: "restore", label: "Restore…", icon: <History />, danger: true, onClick: () => restore(b) },
+                      { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => remove(b) },
+                    ]}
+                  />
                 </div>
               </div>
             ))}

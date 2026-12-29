@@ -15,6 +15,8 @@ import { helpCentreOpen } from "@/lib/helpdesk/help-centre";
 import { getFrontDoor } from "@/lib/helpdesk/help-front";
 import { PortalHeader } from "@/components/helpdesk/portal/PortalHeader";
 import { WorkspaceDarkStyle } from "@/components/WorkspaceDarkStyle";
+import { DraftOwner } from "@/components/drafts/DraftOwner";
+import { contactDrafts } from "@/lib/drafts";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +54,14 @@ export default async function PortalLayout({ children }: { children: React.React
       <WorkspaceDarkStyle />
       {brand && <PortalHeader name={brand.name} logoUrl={brand.logo_url} email={contact?.email ?? null} helpCentre={helpCentre} statusUrl={statusUrl} />}
       <main id="main" className="px-4 pb-16 sm:px-6">
-        {children}
+        {/* 1.29.0: what a signed-in contact writes is kept in this browser until it is sent (lib/drafts). */}
+        {contact ? (
+          <DraftOwner owner={contactDrafts(contact.id)} clock="browser">
+            {children}
+          </DraftOwner>
+        ) : (
+          children
+        )}
       </main>
     </div>
   );

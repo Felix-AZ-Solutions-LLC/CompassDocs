@@ -17,6 +17,7 @@ import {
 import { PrintButton } from "./PrintButton";
 import { Popover } from "./Popover";
 import { toast } from "./Toasts";
+import { toastUndo } from "./toast-undo";
 import { confirmDialog, promptDialog } from "./Dialog";
 import { AckSettings, ACK_SETTINGS_TITLE } from "./AckSettings";
 import type { AckSettingsProps } from "./AckSettings";
@@ -127,23 +128,19 @@ export function DocActions({
     setDeleting(true);
     const res = await fetch(`/api/documents/${id}`, { method: "DELETE" });
     if (res.ok) {
+      const { restorable } = await res.json().catch(() => ({}));
       router.push(`/spaces/${spaceSlug}`);
       router.refresh();
-      toast("ok", "Moved to the Trash.", {
-        action: {
-          label: "Undo",
-          onClick: async () => {
-            const r = await fetch(`/api/trash/${id}`, { method: "POST" });
-            if (r.ok) {
-              toast("ok", "Restored.");
-              router.push(`/doc/${id}`);
-              router.refresh();
-            } else {
-              toast("error", (await r.json().catch(() => ({})))?.error || "Couldn't restore the document — look in Settings → Trash.");
-            }
-          },
-        },
-      });
+      // Undo only for a person who may also restore it.
+      if (restorable) {
+        toastUndo("Moved to the Trash.", () => fetch(`/api/trash/${id}`, { method: "POST" }), {
+          done: "Restored.",
+          fallback: "Couldn't restore the document. Look in Settings → Trash.",
+          after: (ok) => (ok ? router.push(`/doc/${id}`) : undefined),
+        });
+      } else {
+        toast("ok", "Moved to the Trash.");
+      }
     } else {
       const data = await res.json().catch(() => ({}));
       setDeleting(false);

@@ -5,15 +5,18 @@
 // import them from Microsoft Entra and keep membership in sync.
 
 import { useState } from "react";
+import { openRow, useListParam } from "@/lib/use-list-state";
 import { chipClass, EnterpriseBadge } from "@/components/Chip";
 import { buttonClass } from "@/components/Button";
 import { SettingsLink } from "@/components/SettingsLink";
 import { confirmDialog } from "@/components/Dialog";
 import { useRouter } from "next/navigation";
 import { UsersRound, RefreshCw, CloudDownload, Trash2, Pencil, Plus, X } from "lucide-react";
+import { MoreMenu } from "@/components/MoreMenu";
 import { EntityPicker } from "@/components/EntityPicker";
 import { controlClass, SectionEmpty, TextInput } from "@/components/form";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { useFormatDate } from "./SettingsProvider";
 import { useAction } from "@/lib/use-action";
 
@@ -41,7 +44,7 @@ export function GroupsPanel({
 }) {
   const router = useRouter();
   const [groups, setGroups] = useState<GroupRow[]>(initial);
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useListParam("group", openRow());
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -215,22 +218,38 @@ function GroupCard({
     if (res.ok) setMembers((await res.json()).members);
   }
 
-  async function patch(body: Record<string, unknown>) {
-    const res = await fetch(`/api/admin/groups/${group.id}`, {
+  const send = (body: Record<string, unknown>) =>
+    fetch(`/api/admin/groups/${group.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+
+  async function patch(body: Record<string, unknown>) {
+    const res = await send(body);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       toast("error", data.error || "Could not update the group.");
       return false;
     }
     setMembers(data.members);
-    toast(
-      "ok",
-      "name" in body ? "Group renamed." : "addUserId" in body ? "Member added." : "Member removed."
-    );
+    const token: string | undefined = data.undo;
+    if (token) {
+      // The server's token, not a plain "add": that would date the person's
+      // read confirmations afresh.
+      const gone = (members ?? []).find((m) => m.id === body.removeUserId);
+      const who = gone ? gone.name || gone.username : "The member";
+      toastUndo(`${who} removed from ${group.name}.`, () => send({ undo: token }), {
+        done: `${who} is back in ${group.name}.`,
+        fallback: "Couldn't add them back.",
+        refresh: false,
+        after: async (ok) => {
+          if (ok) await Promise.all([load(), onChanged()]);
+        },
+      });
+    } else {
+      toast("ok", "name" in body ? "Group renamed." : "addUserId" in body ? "Member added." : "Member removed.");
+    }
     await onChanged();
     return true;
   }
@@ -290,18 +309,6 @@ function GroupCard({
               ` · synced ${fmt.dateTime(group.last_synced_at)}`}
           </p>
         </div>
-        {!synced && !renaming && (
-          <button
-            onClick={() => {
-              setName(group.name);
-              setRenaming(true);
-            }}
-            className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"
-            data-tt="Rename" aria-label="Rename"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-        )}
         <button
           onClick={() => {
             onToggle();
@@ -311,14 +318,24 @@ function GroupCard({
         >
           {expanded ? "Close" : "Members"}
         </button>
-        <button
-          onClick={onDelete}
+        <MoreMenu
+          name={group.name}
+          size="md"
           disabled={deleting}
-          className="rounded-lg border border-slate-200 p-2 text-red-600 hover-danger disabled:opacity-50"
-          data-tt="Delete group" aria-label="Delete group"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+          items={[
+            !synced && {
+              key: "rename",
+              label: "Rename",
+              icon: <Pencil />,
+              disabled: renaming,
+              onClick: () => {
+                setName(group.name);
+                setRenaming(true);
+              },
+            },
+            { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: onDelete },
+          ]}
+        />
       </div>
 
       {expanded && (

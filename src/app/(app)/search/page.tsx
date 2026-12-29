@@ -8,12 +8,8 @@ import { findScopeFor } from "@/lib/handbook-visibility";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Ask" };
 
-export default async function SearchPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string }>;
-}) {
-  const { q } = await searchParams;
+// The question (?q=) is read by SearchClient (lib/use-list-state).
+export default async function SearchPage() {
   const user = await requireUser();
   const [{ company_name }, scope] = await Promise.all([getAppSettings(), spaceScopeFor(user)]);
   // The first-run state (1.9.3): what people here read most, scoped to this
@@ -25,7 +21,6 @@ export default async function SearchPage({
   ]);
   return (
     <SearchClient
-      initialQuery={q ?? ""}
       companyName={company_name}
       popular={popular.map((d) => ({ id: d.id, title: d.title, type: d.type, space_name: d.space_name, space_icon: d.space_icon }))}
       spaceSlugs={spaces.slice(0, 6).map((s) => s.slug)}

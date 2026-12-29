@@ -15,6 +15,7 @@
 // who have used the portal, to block or unblock).
 
 import { useEffect, useRef, useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import { ExternalLink, ImagePlus, Lock, Trash2, UserX, UserCheck } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -375,7 +376,7 @@ export function PortalSettings() {
 
 /** The customers who have used the portal: search, block and unblock (the Customers tab). */
 export function PortalContacts() {
-  const [q, setQ] = useState("");
+  const [q, setQ] = useListParam("q", text());
   const [rows, setRows] = useState<ContactRow[] | null>(null);
   const [error, setError] = useState("");
 

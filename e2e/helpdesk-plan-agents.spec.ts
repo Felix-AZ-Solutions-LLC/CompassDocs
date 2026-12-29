@@ -91,6 +91,9 @@ async function pick(page: Page) {
 }
 
 test.describe("adding an agent on a Cloud plan", () => {
+  // The list reads itself again in the background: a test may end while that is under way.
+  test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
   test.use({ deviceScaleFactor: 1, viewport: { width: 1280, height: 900 } });
 
   test.beforeEach(async ({ page }) => {

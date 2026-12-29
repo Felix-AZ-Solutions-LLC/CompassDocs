@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { LifeBuoy, LogOut } from "lucide-react";
 import { Button } from "@/components/Button";
 import { toast } from "@/components/Toasts";
+import { forgetOnSignOut } from "@/components/drafts/sign-out";
 import { useFormatDate } from "@/components/SettingsProvider";
 import type { SupportSessionFacts } from "@/lib/types";
 
@@ -38,7 +39,10 @@ export function SupportBanner({ support, floating = false }: { support: SupportS
   // At its end the session is over: the next request would find no session, so go to the sign-in page now.
   useEffect(() => {
     const ms = ends - Date.now();
-    const t = setTimeout(() => window.location.assign("/login"), Math.max(0, Math.min(ms + 1_000, 2_147_000_000)));
+    const t = setTimeout(() => {
+      forgetOnSignOut();
+      window.location.assign("/login");
+    }, Math.max(0, Math.min(ms + 1_000, 2_147_000_000)));
     return () => clearTimeout(t);
   }, [ends]);
 
@@ -47,6 +51,7 @@ export function SupportBanner({ support, floating = false }: { support: SupportS
     try {
       const res = await fetch("/api/support/session", { method: "DELETE" });
       if (!res.ok) throw new Error();
+      forgetOnSignOut();
       window.location.assign("/login");
     } catch {
       setBusy(false);

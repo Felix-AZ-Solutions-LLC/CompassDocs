@@ -21,8 +21,8 @@
 // the ledger, the audit package, Print…) for compliance.export holders.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { flag, matching, oneOf, openRow, text, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import {
   ShieldOff,
   FileCheck,
@@ -197,9 +197,9 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
   // filter over the live rows. The filter's count reads against the set
   // choice, as the roster's reads against its Show choice. Paused and
   // retired policies keep their own groups below, untouched by either.
-  const [sort, setSort] = useState<PolicySort>("overdue");
-  const [inSet, setInSet] = useState("");
-  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useListParam<PolicySort>("sort", oneOf(POLICY_SORTS.map((o) => o.value), "overdue"));
+  const [pickedSet, setInSet] = useListParam("set", matching(/\S/));
+  const [filter, setFilter] = useListParam("q", text());
   const sortId = useId();
   const setId = useId();
   const needle = filter.trim().toLowerCase();
@@ -212,6 +212,8 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
     for (const d of liveRows) for (const n of d.set_names ?? []) names.add(n);
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [liveRows]);
+  // A set from an old link that is gone filters nothing.
+  const inSet = setNames.includes(pickedSet) ? pickedSet : "";
   const inSetRows = useMemo(
     () => (inSet ? liveRows.filter((d) => (d.set_names ?? []).includes(inSet)) : liveRows),
     [liveRows, inSet]
@@ -283,9 +285,9 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
   // payload has loaded, with focus on its disclosure button, so the owner
   // lands on the overdue people rather than on a folded list. Once per id:
   // a row folded afterwards stays folded. A paused or retired policy has no
-  // roster here and is left alone.
-  const searchParams = useSearchParams();
-  const wanted = Number(searchParams.get("policy")) || null;
+  // roster here and is left alone. 1.29.0: a row opened by hand is in the address too, so Back from a person's
+  // record finds it open, with the roster's own filters.
+  const [wanted, setWanted] = useListParam("policy", openRow(), { clears: ["who", "roster", "person", "people"] });
   const wantedOpened = useRef<number | null>(null);
   const { openRoster } = portal;
   useEffect(() => {
@@ -497,7 +499,12 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
                       <button
                         ref={registerFocus(d.id)}
                         type="button"
-                        onClick={() => void portal.toggleRoster(d.id)}
+                        onClick={() => {
+                          const next = open === d.id ? null : d.id;
+                          wantedOpened.current = next;
+                          setWanted(next);
+                          void portal.toggleRoster(d.id);
+                        }}
                         aria-expanded={open === d.id}
                         className="flex w-full min-w-0 items-center gap-2 text-left"
                       >
@@ -823,8 +830,9 @@ function PortalExportMenu() {
  * by default, the way the record page folds former staff away.
  */
 function PausedPolicies({ rows, date }: { rows: DocRow[]; date: (iso: string) => string }) {
+  const [shown, setShown] = useListParam("paused", flag());
   return (
-    <details className="border-t border-slate-100 [&[open]>summary]:border-b [&[open]>summary]:border-slate-100">
+    <details open={shown} onToggle={(e) => setShown(e.currentTarget.open)} className="border-t border-slate-100 [&[open]>summary]:border-b [&[open]>summary]:border-slate-100">
       <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold text-slate-700 hover:text-compass-700 marker:text-compass-500">
         Paused (unpublished) · {rows.length}
       </summary>
@@ -887,8 +895,9 @@ function RetiredPolicies({
 }) {
   const { data, isBusy, busy } = portal;
   const can = data?.can ?? { manage: false, export: false };
+  const [shown, setShown] = useListParam("retired", flag());
   return (
-    <details className="border-t border-slate-100 [&[open]>summary]:border-b [&[open]>summary]:border-slate-100">
+    <details open={shown} onToggle={(e) => setShown(e.currentTarget.open)} className="border-t border-slate-100 [&[open]>summary]:border-b [&[open]>summary]:border-slate-100">
       <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold text-slate-700 hover:text-compass-700 marker:text-compass-500">
         Retired · {rows.length}
       </summary>

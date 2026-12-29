@@ -1423,7 +1423,7 @@ test("a live row's stacked bar and legend, the Sort and the filter, the set chip
     await expect(inSet).toBeVisible();
     await inSet.selectOption({ label: setName });
     await expect(row).toBeVisible();
-    await expect(page.getByText(/^1 policies$/)).toBeVisible();
+    await expect(page.getByText(/^1 policy$/)).toBeVisible();
     await inSet.selectOption("");
 
     // The Export menu (F2): a menu button with the four items in order,
@@ -1526,8 +1526,11 @@ test("the People page's Standing chip, its Show control and filter, and the pers
     }
     const after = await personRow();
     expect(after.acked).toBe(before.acked + 1);
+    // The filter and Show survive the reload (1.29.0); the joiner may be compliant now, so everyone is shown again.
     await page.reload();
-    await page.getByRole("textbox", { name: "Filter people" }).fill(joiner.username);
+    await expect(filter).toHaveValue(joiner.username);
+    await expect(show.getByRole("radio", { name: "Outstanding" })).toHaveAttribute("aria-checked", "true");
+    await show.getByRole("radio", { name: "All" }).click();
     const again = page.getByRole("row").filter({ hasText: joinerName });
     await expect(again).toHaveCount(1);
     await expect(again.getByText(standing(after), { exact: true })).toBeVisible();

@@ -117,12 +117,12 @@ export default async function NewDocPage({
   const settings = await getAppSettings();
 
   // Nested pages: "New sub-page" arrives with ?parent=. The parent must be a
-  // real doc in a space the user can author in; anything else is ignored.
+  // real doc in the space the page is being made in; anything else is ignored.
   let initialParentId: number | null = null;
   if (settings.nested_pages_enabled && parentParam) {
     const { getDocument } = await import("@/lib/db");
     const parentDoc = await getDocument(Number(parentParam));
-    if (parentDoc && parentDoc.branch_of === null && spaces.some((s) => s.id === parentDoc.space_id)) {
+    if (parentDoc && parentDoc.branch_of === null && parentDoc.space_id === targetSpace.id) {
       initialParentId = parentDoc.id;
     }
   }

@@ -33,6 +33,7 @@
 // drops window.opener as it loads and never reads it.
 
 import { HD_PRIORITIES, HD_STATUSES, type HdAttachment, type HdMacro, type HdMacroActions, type HdPriority, type HdStatus } from "@/lib/helpdesk/types";
+import { accountDrafts, expireTextDrafts, parseJson, storeDel as del, storeGet as get, storeKeys, storeSet as set } from "@/lib/drafts";
 
 export type PopoutMode = "public" | "internal";
 
@@ -250,7 +251,7 @@ export function popoutFeatures(screen: { x: number; y: number; width: number; he
   return `popup=yes,width=${width},height=${height},left=${left},top=${top}`;
 }
 
-// --- Browser storage, wrapped (private windows and blocked storage throw) ----------
+// --- Browser storage: the draft keeper's (lib/drafts, 1.29.0), which never throws ---
 
 /** Every desk key starts with this; each carries the agent's id right after its name. */
 export const DESK_KEY_PREFIX = "compass-desk-";
@@ -261,48 +262,7 @@ const aliveKey = (u: number, n: number) => `compass-desk-reply-alive:${u}:${n}`;
 const takenKey = (u: number, n: number) => `compass-desk-reply-taken:${u}:${n}`;
 const sendingKey = (u: number, n: number) => `compass-desk-reply-sending:${u}:${n}`;
 
-function store(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-function get(key: string): string | null {
-  try {
-    return store()?.getItem(key) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function set(key: string, value: string): void {
-  try {
-    store()?.setItem(key, value);
-  } catch {
-    /* storage full or blocked: the reply stays where it is */
-  }
-}
-
-function del(key: string): void {
-  try {
-    store()?.removeItem(key);
-  } catch {
-    /* nothing to clear */
-  }
-}
-
-function json(key: string): Record<string, unknown> | null {
-  const raw = get(key);
-  if (!raw) return null;
-  try {
-    const v = JSON.parse(raw);
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
+const json = (key: string) => parseJson(get(key));
 
 /** The composer's unsent text for this agent, ticket and message type. */
 export function readDraft(u: number, n: number, mode: PopoutMode): string {
@@ -399,20 +359,7 @@ export function clearSending(u: number, n: number): void {
 }
 
 /** Every desk key in this browser's storage. */
-function deskKeys(): string[] {
-  const s = store();
-  if (!s) return [];
-  const out: string[] = [];
-  try {
-    for (let i = 0; i < s.length; i++) {
-      const k = s.key(i);
-      if (k && k.startsWith(DESK_KEY_PREFIX)) out.push(k);
-    }
-  } catch {
-    /* storage refused */
-  }
-  return out;
-}
+const deskKeys = (): string[] => storeKeys(DESK_KEY_PREFIX);
 
 /** The agent id a desk key belongs to (the part after the name), or null for a key from before 1.20.18. */
 export function deskKeyOwner(key: string): number | null {
@@ -461,6 +408,11 @@ export function pruneDeskStorage(uid: number | null): number {
     removed++;
   }
   return removed;
+}
+
+/** 1.29.0: this agent's reply drafts untouched for 30 days go (lib/drafts), as the desk opens. */
+export function expireDeskDrafts(uid: number, now = Date.now()): number {
+  return expireTextDrafts(accountDrafts(uid), storeKeys(`${DESK_KEY_PREFIX}draft:${uid}:`), now);
 }
 
 // --- The channel ---------------------------------------------------------------------

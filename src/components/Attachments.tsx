@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/Button";
 import { confirmDialog } from "@/components/Dialog";
 import { CopyButton } from "@/components/CopyButton";
@@ -17,6 +17,10 @@ import {
 } from "lucide-react";
 import { usePanelCollapse } from "@/lib/use-panel-collapse";
 import { useAction } from "@/lib/use-action";
+import { DropVeil, FileChips } from "@/components/files/FileChips";
+import { useFileIntake } from "@/components/files/use-file-intake";
+import { useFileList } from "@/components/files/use-file-list";
+import { postForm } from "@/lib/post-form";
 
 interface Att {
   id: number;
@@ -72,7 +76,6 @@ export function Attachments({
 }) {
   const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [linkFormOpen, setLinkFormOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
@@ -80,10 +83,40 @@ export function Attachments({
   const [linkBusy, setLinkBusy] = useState(false);
   // Row actions; keys are prefixed because link and attachment ids overlap.
   const { run, isBusy } = useAction();
-  const [open, toggleOpen] = usePanelCollapse(
+  const [open, toggleOpen, show] = usePanelCollapse(
     "attachments",
     attachments.length + dmsLinks.length > 0
   );
+
+  // 1.29.0: several at once, picked, dropped or pasted here; each says how far it is and what went wrong with it.
+  // Videos have a limit of their own, which the server knows.
+  const files = useFileList<{ id: number }>({
+    max: 50,
+    tooMany: "Add up to 50 files at a time.",
+    check: (f) => (f.size > maxMb * 1024 * 1024 && !f.type.startsWith("video/") ? `“${f.name}” is too big. Files can be up to ${maxMb} MB.` : f.size === 0 ? `“${f.name}” is empty.` : null),
+    send: async (file, onPercent, signal) => {
+      const body = new FormData();
+      body.append("file", file);
+      const r = await postForm(`/api/documents/${documentId}/attachments`, body, { signal, onProgress: (sent, all) => onPercent(Math.floor((sent / all) * 100)) });
+      const att = r.data.attachment as { id: number } | undefined;
+      if (r.ok && att) return { ok: true, value: { id: att.id } };
+      return { ok: false, error: typeof r.data.error === "string" ? r.data.error : `Couldn't add “${file.name}”.`, again: r.status === 0 || r.status === 429 || r.status >= 500 };
+    },
+  });
+  const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: !canEdit });
+  const uploading = files.busy;
+  const { done, items, remove: dropChip } = files;
+  // What someone just added is never tucked away in a closed section.
+  useEffect(() => {
+    if (uploading) show();
+  }, [uploading, show]);
+  // Once all are through, the page's list is read again; a file leaves the chips when it is in that list.
+  useEffect(() => {
+    if (!uploading && done.length) router.refresh();
+  }, [uploading, done, router]);
+  useEffect(() => {
+    for (const x of items) if (x.state === "done" && x.value && attachments.some((a) => a.id === x.value!.id)) dropChip(x.key);
+  }, [attachments, items, dropChip]);
 
   if (attachments.length === 0 && dmsLinks.length === 0 && !canEdit) return null;
   const itemCount = attachments.length + dmsLinks.length;
@@ -106,6 +139,7 @@ export function Attachments({
     setLinkUrl("");
     setLinkTitle("");
     setLinkFormOpen(false);
+    show();
     router.refresh();
   }
 
@@ -118,25 +152,6 @@ export function Attachments({
     );
   }
 
-  async function upload(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    setError("");
-    setUploading(true);
-    for (const file of Array.from(files)) {
-      const body = new FormData();
-      body.append("file", file);
-      const res = await fetch(`/api/documents/${documentId}/attachments`, { method: "POST", body });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        setError(`${file.name}: ${d?.error || "upload failed"}`);
-        break;
-      }
-    }
-    setUploading(false);
-    if (fileInput.current) fileInput.current.value = "";
-    router.refresh();
-  }
-
   async function remove(a: Att) {
     if (!(await confirmDialog({ title: `Delete attachment "${a.filename}"?`, confirmLabel: "Delete", danger: true }))) return;
     await run(
@@ -147,7 +162,8 @@ export function Attachments({
   }
 
   return (
-    <section className="mt-8 border-t border-slate-100 pt-6">
+    <section className="relative mt-8 border-t border-slate-100 pt-6" aria-label="Attachments" {...intake.zone}>
+      <DropVeil over={intake.over} />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2>
           <button
@@ -171,7 +187,10 @@ export function Attachments({
               type="file"
               multiple
               className="hidden"
-              onChange={(e) => upload(e.target.files)}
+              onChange={(e) => {
+                files.add(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
             />
             <button
               onClick={() => setLinkFormOpen((v) => !v)}
@@ -182,10 +201,10 @@ export function Attachments({
             </button>
             <button
               onClick={() => fileInput.current?.click()}
-              disabled={uploading}
+              data-tt="Add files (or drop them here)"
               className={buttonClass("secondary", "sm")}
             >
-              {uploading ? "Uploading…" : <><Plus className="h-3.5 w-3.5" aria-hidden /> Add file</>}
+              <Plus className="h-3.5 w-3.5" aria-hidden /> Add files
             </button>
           </div>
         )}
@@ -234,6 +253,7 @@ export function Attachments({
         </form>
       )}
 
+      <FileChips files={files} label="Files being added" className="mb-3" />
       {error && <div className="notice-error mb-3 rounded-lg px-3 py-2 text-sm">{error}</div>}
       {open && canEdit && attachments.length === 0 && dmsLinks.length === 0 && !linkFormOpen && (
         <SectionEmpty>

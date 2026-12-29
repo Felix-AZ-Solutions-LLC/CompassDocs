@@ -13,6 +13,7 @@
 // All departments. The list's filter and chip: settings/DeskDepartmentField.
 
 import { useEffect, useMemo, useState } from "react";
+import { withParams } from "@/lib/list-params";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ListChecks, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/Button";
@@ -46,18 +47,20 @@ import {
   deptPayload,
   deptValue,
   deskDepartmentsChanged,
-  useDeskDepartmentChoices,
+  useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "./DeskDepartmentField";
 import { deskDepartmentLabel, type HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
 
 export function RequestTypesSettings() {
   const { types: allTypes, error, reload } = useRequestTypes();
   const depts = useDeskDepartmentChoices("request_types");
-  const [deptFilter, setDeptFilter] = useState("");
+  const [deptFilter, setDeptFilter] = useDeskDepartmentFilter(depts);
   const types = allTypes ? byDeskDepartment(allTypes, deptFilter) : null;
   const { teams } = useTeams();
   const router = useRouter();
   const sp = useSearchParams();
+  /** A type of this list, or the list itself, still showing the department picked. */
+  const listHref = (to: { type?: string }) => `/desk/settings/request-types${withParams("", { type: null, ...to, dept: deptFilter || null })}`;
   const [workflows, setWorkflows] = useState<{ id: number; title: string; desk_department_id?: number | null }[]>([]);
   const [groups, setGroups] = useState<{ id: number; name: string }[] | null>(null);
   const chosenId = Number(sp?.get("type")) || types?.[0]?.id || null;
@@ -85,7 +88,7 @@ export function RequestTypesSettings() {
       const rt = itemOf<HdRequestType>(d, "request_type");
       toast("ok", "Request type created.");
       reload();
-      router.replace(`/desk/settings/request-types?type=${rt.id}`);
+      router.replace(listHref({ type: String(rt.id) }));
     } catch (e) {
       toast("error", (e as Error).message);
     }
@@ -136,7 +139,7 @@ export function RequestTypesSettings() {
                   key={t.id}
                   type="button"
                   aria-current={on ? "true" : undefined}
-                  onClick={() => router.replace(`/desk/settings/request-types?type=${t.id}`)}
+                  onClick={() => router.replace(listHref({ type: String(t.id) }))}
                   className={`${railRowClass(on, { dense: true })} w-full text-left`}
                 >
                   <span className={on ? "text-compass-600" : "text-slate-400"}>
@@ -151,7 +154,7 @@ export function RequestTypesSettings() {
             })}
           </nav>
           <div className={`@container min-w-0 ${picked ? "" : "max-lg:hidden"}`}>
-            <BackLink href="/desk/settings/request-types" label="Request types" className="mb-3 lg:hidden" />
+            <BackLink href={listHref({})} label="Request types" className="mb-3 lg:hidden" />
             {chosen && (
               <TypeEditor
                 key={chosen.id}
@@ -166,7 +169,7 @@ export function RequestTypesSettings() {
                 }}
                 onDeleted={() => {
                   reload();
-                  router.replace("/desk/settings/request-types");
+                  router.replace(listHref({}));
                 }}
               />
             )}

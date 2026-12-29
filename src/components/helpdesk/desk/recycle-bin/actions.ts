@@ -6,7 +6,7 @@
 // and the bin view listen for, so every place that shows the bin stays in
 // step after a delete anywhere in the desk.
 
-import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import type { HdBinResult } from "@/lib/helpdesk/recycle-bin-shared";
 import { sendJson } from "../api";
 
@@ -40,19 +40,20 @@ export function ticketsPhrase(numbers: number[]): string {
 export function movedToast(numbers: number[], after: () => void, skipped = 0): void {
   if (!numbers.length) return;
   const lead = numbers.length === 1 ? `#${numbers[0]} moved to the recycle bin.` : `${numbers.length} tickets moved to the recycle bin.`;
-  toast("ok", skipped ? `${lead} ${skipped} stayed.` : lead, {
-    action: {
-      label: "Undo",
-      onClick: () => {
-        binRequest("restore", numbers)
-          .then((res) => {
-            const back = res.filter((r) => r.ok).length;
-            if (back === numbers.length) toast("ok", numbers.length === 1 ? `#${numbers[0]} restored.` : `${back} tickets restored.`);
-            else toast("error", `${back} of ${numbers.length} restored. ${res.find((r) => !r.ok)?.error ?? ""}`.trim());
-            after();
-          })
-          .catch((e: Error) => toast("error", e.message));
-      },
+  toastUndo(
+    skipped ? `${lead} ${skipped} stayed.` : lead,
+    async () => {
+      try {
+        const res = await binRequest("restore", numbers);
+        const back = res.filter((r) => r.ok).length;
+        after();
+        return back === numbers.length
+          ? { ok: true, text: numbers.length === 1 ? `#${numbers[0]} restored.` : `${back} tickets restored.` }
+          : { ok: false, text: `${back} of ${numbers.length} restored. ${res.find((r) => !r.ok)?.error ?? ""}`.trim() };
+      } catch (e) {
+        return { ok: false, text: (e as Error).message };
+      }
     },
-  });
+    { refresh: false }
+  );
 }

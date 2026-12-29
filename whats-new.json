@@ -2,6 +2,45 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.0",
+      "date": "2026-12-29",
+      "title": "Nothing gets lost, and a way back",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Your writing is kept",
+          "text": "If your browser closes or you're signed out while you write a document, a request or a reply, CompassDocs offers the text back when you return. Choose Restore or Discard."
+        },
+        {
+          "for": "everyone",
+          "title": "Back brings you where you were",
+          "text": "Leave a list and come back to the same tab, the same filters and the same spot on the page. Copy the address to share the list just as you see it."
+        },
+        {
+          "for": "everyone",
+          "title": "Paste a screenshot, drop a file",
+          "text": "In help requests and a document's Attachments, paste a picture or drop files right where you're writing. You see each one as it goes in."
+        },
+        {
+          "for": "agents",
+          "title": "Paste and drop in tickets too",
+          "text": "Paste a screenshot into a reply or a new ticket. Closing New ticket keeps what you wrote, so you can pick it up again.",
+          "link": { "label": "Open the queue", "href": "/desk" }
+        },
+        {
+          "for": "admins",
+          "title": "Changed the wrong thing? Press Undo",
+          "text": "After you move, retag or unpublish documents, disable a user or remove someone from a group, press Undo on the notice. Everything goes back as it was, and nobody gets a new email about it."
+        },
+        {
+          "for": "admins",
+          "title": "Calmer settings lists",
+          "text": "Each row has one clear button, and the rest is under the three dots. Filter users or the audit log, then bookmark the address to open the same view again.",
+          "link": { "label": "Open Users", "href": "/admin/users" }
+        }
+      ]
+    },
+    {
       "version": "1.28.1",
       "date": "2026-12-29",
       "title": "Safer sign-in",

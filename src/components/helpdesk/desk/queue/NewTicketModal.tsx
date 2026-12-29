@@ -11,6 +11,10 @@
 // subject may be left empty (it is derived as Get help derives it), the team
 // and priority default to the type's, and its workflow starts as the ticket
 // is created (lib/helpdesk/workflow-start newTicketWorkflowCheck).
+//
+// 1.29.0: closing the window throws nothing away. It opens again as it was
+// left, with Start over; the text is also kept in this browser
+// (components/drafts) for a reload. Files can be picked, pasted or dropped.
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -25,6 +29,38 @@ import { getJson, itemOf, listOf, sendJson } from "../api";
 import { useDeskCounts } from "../counts";
 import { useCan } from "../me";
 import { personOption, usePeople } from "../people";
+import { useDraft } from "@/components/drafts/use-draft";
+import { DraftNotice } from "@/components/drafts/DraftNotice";
+import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
+import { useFileIntake } from "@/components/files/use-file-intake";
+import { useHelpdeskFiles } from "@/components/helpdesk/help/attachments";
+import { keepableAnswers } from "@/lib/drafts";
+
+/** What the draft keeper keeps of an unfinished ticket. */
+interface TicketDraft {
+  requester: number | null;
+  subject: string;
+  body: string;
+  team: string;
+  /** Null: not chosen. */
+  priority: HdPriority | null;
+  type_id: number | null;
+  answers: HdFormAnswers;
+}
+
+function parseTicketDraft(raw: unknown): TicketDraft | null {
+  const d = raw as TicketDraft | null;
+  if (!d || typeof d !== "object" || typeof d.subject !== "string" || typeof d.body !== "string") return null;
+  return {
+    requester: typeof d.requester === "number" ? d.requester : null,
+    subject: d.subject,
+    body: d.body,
+    team: typeof d.team === "string" ? d.team : "",
+    priority: d.priority && (HD_PRIORITIES as readonly string[]).includes(d.priority) ? d.priority : null,
+    type_id: typeof d.type_id === "number" ? d.type_id : null,
+    answers: d.answers && typeof d.answers === "object" ? d.answers : {},
+  };
+}
 
 export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (number: number) => void }) {
   const titleId = useId();
@@ -47,38 +83,33 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
   const [answers, setAnswers] = useState<HdFormAnswers>({});
   const refs = useRef(new Map<string, HTMLElement | null>());
 
+  const files = useHelpdeskFiles();
+  const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: busy });
+
+  // The types this requester could use themselves. Another requester starts from no type: the chosen type's
+  // answers (prefilled from the previous person's directory entry) never carry over. `typesFor` is the
+  // requester the chosen type belongs to: opening the window again, or putting a draft back, keeps it.
+  const typesFor = useRef<number | null>(null);
   useEffect(() => {
-    if (open) {
-      setRequester(null);
-      setSubject("");
-      setBody("");
-      setTeam("");
-      setPriority("normal");
-      setPriorityTouched(false);
-      setTried(false);
-      setError("");
-      setTypes(null);
+    if (typesFor.current !== requester) {
+      typesFor.current = requester;
       setTypeId(null);
       setAnswers({});
     }
-  }, [open]);
-
-  // The types this requester could use themselves. A new requester starts from no type: the chosen
-  // type's answers (prefilled from the previous person's directory entry) never carry over.
-  useEffect(() => {
-    setTypeId(null);
-    setAnswers({});
     if (!open || !mayStart || !requester) {
       setTypes(null);
       return;
     }
     let live = true;
+    const got = (list: HdStartableType[]) => {
+      if (!live) return;
+      setTypes(list);
+      // A type kept from before that this person can't use any more.
+      setTypeId((cur) => (cur !== null && !list.some((x) => x.id === cur) ? null : cur));
+    };
     getJson(`/api/helpdesk/tickets/request-types?requester_id=${requester}`, "Couldn't load the request types.")
-      .then((r) => {
-        if (!live) return;
-        setTypes(listOf<HdStartableType>(r, "request_types"));
-      })
-      .catch(() => live && setTypes([]));
+      .then((r) => got(listOf<HdStartableType>(r, "request_types")))
+      .catch(() => got([]));
     return () => {
       live = false;
     };
@@ -86,6 +117,66 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
 
   const type = types?.find((x) => x.id === typeId) ?? null;
   const who = people?.find((p) => p.id === requester);
+
+  // While the types load again, the last form still says which answers may not be kept (a password).
+  const lastForm = useRef<HdStartableType["form"]>([]);
+  if (type) lastForm.current = type.form;
+  const written: TicketDraft = {
+    requester,
+    subject,
+    body,
+    team,
+    priority: priorityTouched ? priority : null,
+    type_id: typeId,
+    answers: keepableAnswers(lastForm.current, answers),
+  };
+  const wrote = !!subject.trim() || !!body.trim() || requester !== null;
+  const draft = useDraft<TicketDraft>({
+    thing: open ? "desk:new-ticket" : null,
+    value: written,
+    dirty: wrote,
+    files: files.done.length,
+    auto: true,
+    separate: true,
+    parse: parseTicketDraft,
+    onRestore: (d) => {
+      typesFor.current = d.requester;
+      setRequester(d.requester);
+      setSubject(d.subject);
+      setBody(d.body);
+      setTeam(d.team);
+      setPriority(d.priority ?? "normal");
+      setPriorityTouched(d.priority !== null);
+      setTypeId(d.type_id);
+      setAnswers(d.answers);
+    },
+  });
+
+  function startOver() {
+    draft.clear();
+    setRequester(null);
+    setSubject("");
+    setBody("");
+    setTeam("");
+    setPriority("normal");
+    setPriorityTouched(false);
+    setTried(false);
+    setError("");
+    setTypeId(null);
+    setAnswers({});
+    files.clear();
+  }
+
+  // Opened again with something in it: say so, with a way to an empty one.
+  const [again, setAgain] = useState(false);
+  const hasText = useRef(false);
+  hasText.current = wrote || files.items.length > 0;
+  useEffect(() => {
+    if (!open) return;
+    setAgain(hasText.current);
+    setTried(false);
+    setError("");
+  }, [open]);
   const formErrors = useMemo(() => (tried && type ? answerErrors(type.form, answers) : {}), [tried, type, answers]);
   const errs = {
     requester: !requester ? "Choose who the ticket is for." : undefined,
@@ -110,6 +201,10 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
         return;
       }
     }
+    if (files.busy) {
+      setError("Wait for the attachments to finish uploading.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -120,6 +215,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
           requester_id: requester,
           subject: subject.trim() || (type ? deriveSubject(type, answers) : ""),
           body: body.trim(),
+          ...(files.done.length ? { attachments: files.done.map((f) => f.id) } : {}),
           // With a request type, "" leaves the team and the priority to the type.
           ...(team ? { team_id: Number(team) } : type ? {} : { team_id: null }),
           ...(type && !priorityTouched ? {} : { priority }),
@@ -128,6 +224,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
         "Couldn't create the ticket."
       );
       const t = itemOf<HdTicket>(d, "ticket");
+      startOver();
       onCreated(t.number);
     } catch (err) {
       setError((err as Error).message);
@@ -151,7 +248,8 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
       labelledBy={titleId}
       className="max-h-[calc(100vh-2rem)] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-200 bg-surface p-5 shadow-modal"
     >
-      <form onSubmit={submit} noValidate>
+      <form onSubmit={submit} noValidate className="relative" {...intake.zone}>
+        <DropVeil over={intake.over} />
         <div className="flex items-start justify-between gap-3">
           <h2 id={titleId} className="text-base font-semibold text-slate-900">
             New ticket
@@ -161,6 +259,22 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
           </button>
         </div>
         <p className="mt-1 text-sm text-slate-600">Raise a ticket for someone who called or stopped by. They get the usual confirmation email.</p>
+        <DraftNotice draft={draft} onStartOver={startOver} className="mt-2" />
+        {again && !draft.offer && !draft.restored && (
+          <p role="status" className="mt-2 flex flex-wrap items-center gap-x-3 text-sm text-slate-500" data-testid="new-ticket-again">
+            <span className="py-1">This is the ticket you hadn&apos;t finished.</span>
+            <button
+              type="button"
+              className="link py-1 font-medium"
+              onClick={() => {
+                setAgain(false);
+                startOver();
+              }}
+            >
+              Start over
+            </button>
+          </p>
+        )}
         <div className="mt-4 space-y-3">
           <div>
             <p className="mb-1 text-xs font-medium text-slate-500">Requester</p>
@@ -252,9 +366,13 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
               </Select>
             </Field>
           </div>
+          <FileChips files={files} />
           <FormError>{error}</FormError>
         </div>
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <span className="mr-auto">
+            <AttachFilesButton onFiles={files.add} disabled={files.full || busy} />
+          </span>
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>

@@ -40,6 +40,8 @@ export interface RelatedDoc {
   kind: RelationKind;
   /** Group heading this entry renders under on the current doc. */
   label: string;
+  /** Which side of the link the current doc is on ("out" = it is the source): what re-creates the same link. */
+  direction: "out" | "in";
   id: number;
   title: string;
   type: DocType;
@@ -84,6 +86,7 @@ export async function relationsFor(
       relation_id: r.relation_id,
       kind: r.kind,
       label: r.outgoing ? def.forward : def.reverse,
+      direction: r.outgoing ? "out" : "in",
       id: r.id,
       title: r.title,
       type: r.type,

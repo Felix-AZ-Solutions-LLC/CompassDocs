@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { flag, oneOf, openRow, useListParam } from "@/lib/use-list-state";
 import { Spinner } from "@/components/Spinner";
 import { chipClass } from "@/components/Chip";
 import { Button, buttonClass } from "@/components/Button";
@@ -209,12 +210,16 @@ export function VersionHistory({
   const router = useRouter();
   // Default compare: previous vs current (when there are at least two),
   // unless the page arrived with a compare of its own.
-  const [oldId, setOldId] = useState<number | null>(initialOld ?? versions[1]?.id ?? null);
-  const [newId, setNewId] = useState<number | null>(initialNew ?? versions[0]?.id ?? null);
+  // 1.29.0: the versions compared, and how, are in the address, as a link to a compare always was.
+  const [from, setOldId] = useListParam("from", openRow());
+  const [to, setNewId] = useListParam("to", openRow());
+  const mine = (id: number | null) => (versions.some((v) => v.id === id) ? id : null);
+  const oldId = mine(from) ?? initialOld ?? versions[1]?.id ?? null;
+  const newId = mine(to) ?? initialNew ?? versions[0]?.id ?? null;
   // Rendered (doc-layout) compare is the default; the source-level views
   // remain a click away for people who want the exact markdown changes.
-  const [mode, setMode] = useState<"rendered" | "split" | "inline">("rendered");
-  const [expanded, setExpanded] = useState(false);
+  const [mode, setMode] = useListParam("show", oneOf(["rendered", "split", "inline"], "rendered"));
+  const [expanded, setExpanded] = useListParam("whole", flag());
   const [restoring, setRestoring] = useState<number | null>(null);
   const [branching, setBranching] = useState(false);
   const [notice, setNotice] = useState("");

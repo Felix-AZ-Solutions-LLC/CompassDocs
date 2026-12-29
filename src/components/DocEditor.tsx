@@ -15,6 +15,11 @@ import { confirmDialog } from "./Dialog";
 import { ReconfirmHost, assessChange, reconfirmDialog, sameText, NOTE_MIN, NOTE_MAX, NOTE_TOO_SHORT } from "./ReconfirmModal";
 import type { ReconfirmResult, ReconfirmText } from "./ReconfirmModal";
 import { toast } from "./Toasts";
+import { toastUndo } from "./toast-undo";
+import { undoDocuments } from "./undo-documents";
+import { useDraft } from "./drafts/use-draft";
+import { versionMark } from "@/lib/drafts";
+import { DraftKept, DraftNotice, keptLeavePrompt } from "./drafts/DraftNotice";
 import { Popover } from "./Popover";
 import { EntityPicker } from "./EntityPicker";
 import { MarkdownView } from "./MarkdownView";
@@ -148,6 +153,30 @@ interface AckOutcome {
   source?: string;
 }
 
+/** What the draft keeper keeps of the editor (1.29.0): every field a writer can change. */
+interface EditorDraft {
+  space_id: number | undefined;
+  category_id: number | null;
+  title: string;
+  type: DocType;
+  publish_at: string;
+  archive_at: string;
+  summary: string;
+  tags: string;
+  content: string;
+  parent_id: number | null;
+  change_note: string;
+  points: string[];
+  applies_to: string;
+  /** A new document an image upload already saved as a draft: a restored text goes on in it, not in a second one. */
+  saved_as?: { id: number; updated_at: string | null };
+}
+
+function parseEditorDraft(raw: unknown): EditorDraft | null {
+  const d = raw as EditorDraft | null;
+  return d && typeof d === "object" && typeof d.title === "string" && typeof d.content === "string" ? d : null;
+}
+
 /**
  * The server's own test, character for character (updateDocument, A2): the
  * two sides must agree on what "the text changed" means, or a save the
@@ -182,7 +211,8 @@ export function DocEditor({
   // 1.22.0: a CompassDocs Cloud workspace's monthly AI cap reached (lib/plan-usage): the AI items wait, nothing else does.
   const aiPlan = useAiPlan();
   const aiPaused = !!aiPlan?.pausedUntil;
-  const [spaceId, setSpaceId] = useState(initial.space_id ?? spaces[0]?.id);
+  const homeSpace = initial.space_id ?? spaces[0]?.id;
+  const [spaceId, setSpaceId] = useState(homeSpace);
   const [categoryId, setCategoryId] = useState<number | null>(initial.category_id ?? null);
   const [title, setTitle] = useState(initial.title);
   const [type, setType] = useState<DocType>(initial.type);
@@ -232,6 +262,8 @@ export function DocEditor({
   // first image upload triggers (images need a document row to belong to).
   const [docId, setDocId] = useState<number | undefined>(initial.id);
   const [autoDrafted, setAutoDrafted] = useState(false);
+  /** The version this editor saves over: the loaded one, or the draft an image upload created. */
+  const [savedVersion, setSavedVersion] = useState<string | null>(initial.updated_at ?? null);
   const [conflict, setConflict] = useState(false);
   const [otherEditors, setOtherEditors] = useState<string[]>([]);
 
@@ -314,20 +346,20 @@ export function DocEditor({
       }).catch(() => {});
     };
   }, [initial.id]);
-  // Nested pages: optional parent within the selected space.
+  // Nested pages: optional parent within the selected space. It is cleared by
+  // choosing another space (the Space field), never by the list below: that
+  // holds 50 pages, and a parent that is not among them is still the parent.
   const [parentId, setParentId] = useState<number | null>(initial.parent_id ?? null);
   const [parentOptions, setParentOptions] = useState<{ id: number; title: string }[]>([]);
   useEffect(() => {
     if (!nestedEnabled || !spaceId) return;
     let cancelled = false;
-    fetch(`/api/documents/lookup?space=${spaceId}&limit=50`)
+    const current = parentId !== null ? `&include=${parentId}` : "";
+    fetch(`/api/documents/lookup?space=${spaceId}&limit=50${current}`)
       .then((r) => (r.ok ? r.json() : { docs: [] }))
       .then((d) => {
         if (cancelled) return;
-        const opts = (d.docs as { id: number; title: string }[]).filter((o) => o.id !== initial.id);
-        setParentOptions(opts);
-        // A stale parent from another space clears when the space changes.
-        setParentId((p) => (p !== null && !opts.some((o) => o.id === p) ? null : p));
+        setParentOptions((d.docs as { id: number; title: string }[]).filter((o) => o.id !== initial.id));
       })
       .catch(() => {});
     return () => {
@@ -369,6 +401,60 @@ export function DocEditor({
   const rootRef = useRef<HTMLDivElement>(null);
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(snapshot);
 
+  // 1.29.0: what is typed is kept in this browser and offered back on return
+  // (components/drafts). A new document's draft is not tied to a document
+  // yet, so saving one leaves another unfinished one on offer.
+  const titleRef = useRef<HTMLInputElement>(null);
+  const [loadedMark] = useState(() =>
+    versionMark([initial.space_id, initial.category_id, initial.title, initial.type, initial.summary, initial.tags, initial.content, initial.parent_id, initial.publish_at, initial.archive_at, initial.summary_points, initial.applies_to])
+  );
+  const draft = useDraft<EditorDraft>({
+    thing: mode === "edit" && initial.id ? `doc:${initial.id}` : "doc:new",
+    value: {
+      space_id: spaceId,
+      category_id: categoryId,
+      title,
+      type,
+      publish_at: publishAt,
+      archive_at: archiveAt,
+      summary,
+      tags,
+      content,
+      parent_id: parentId,
+      change_note: changeNote,
+      points,
+      applies_to: appliesTo,
+      ...(mode === "create" && docId ? { saved_as: { id: docId, updated_at: savedVersion } } : {}),
+    },
+    dirty,
+    base: mode === "edit" ? loadedMark : null,
+    separate: mode === "create",
+    parse: parseEditorDraft,
+    onRestore: (d) => {
+      markDirty();
+      const space = d.space_id !== undefined && spaces.some((s) => s.id === d.space_id) ? d.space_id : spaceId;
+      setSpaceId(space);
+      setCategoryId(categories.some((c) => c.id === d.category_id && c.space_id === space) ? d.category_id : null);
+      setParentId(space === d.space_id ? d.parent_id : null);
+      setTitle(d.title);
+      if (DOC_TYPES.some((t) => t.value === d.type)) setType(d.type);
+      setPublishAt(d.publish_at ?? "");
+      setArchiveAt(d.archive_at ?? "");
+      setSummary(d.summary ?? "");
+      setTags(d.tags ?? "");
+      setContent(d.content);
+      setChangeNote(d.change_note ?? "");
+      if (Array.isArray(d.points)) setPoints(d.points);
+      setAppliesTo(d.applies_to ?? "");
+      if (mode === "create" && d.saved_as?.id) {
+        setDocId(d.saved_as.id);
+        setSavedVersion(d.saved_as.updated_at);
+        setSavedStatus("draft");
+        setAutoDrafted(true);
+      }
+    },
+  });
+
   // Handbooks 1.18.0 (H6): In short and Applies to are reader-facing text a
   // change request cannot carry, so on live content (published, or a draft
   // armed to publish) they need publish rights, as the server enforces.
@@ -388,7 +474,7 @@ export function DocEditor({
   // the document page's rail), and above it otherwise (1.9.1).
   const { width: pageWidth } = usePageWidth();
   const beside = pageWidth !== "normal";
-  const LEAVE_PROMPT = "You have unsaved changes. Discard them and leave the editor?";
+  const LEAVE_PROMPT = keptLeavePrompt(draft);
   useLeaveGuard(dirty, hasUnsavedChanges, { message: LEAVE_PROMPT, ignoreWithin: rootRef });
 
   // The Cancel/Save row is sticky, and so is the formatting toolbar inside the
@@ -531,6 +617,7 @@ export function DocEditor({
         if (!res.ok) throw new Error(data?.error || "Could not save a draft for the image.");
         id = data.doc.id as number;
         setDocId(id);
+        setSavedVersion(typeof data.doc.updated_at === "string" ? data.doc.updated_at : null);
         setSavedStatus("draft");
         setAutoDrafted(true);
       }
@@ -772,7 +859,7 @@ export function DocEditor({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               ...payload,
-              base_updated_at: initial.updated_at,
+              base_updated_at: savedVersion ?? undefined,
               versionNote:
                 decision?.note ||
                 changeNote.trim() ||
@@ -791,6 +878,7 @@ export function DocEditor({
       // Persisted — the fields as they were when this save started are now the
       // clean baseline, so nothing warns on the way out.
       markClean(snapshot);
+      draft.clear();
       if (data.pending) {
         // Editor's change to live content went to the review queue.
         setSubmittedDocId(data.docId);
@@ -814,6 +902,17 @@ export function DocEditor({
         // The document's 'material' setting kept a change that looks
         // editorial (A5); the ledger row says so.
         toast("ok", "Saved as an editorial fix (document setting). Confirmations kept.");
+      }
+      // An Unpublish that changed nothing else can be taken back exactly (the
+      // server sends the token only then); one that also saved edits can't.
+      const undoToken: string | undefined = data?.undo;
+      if (undoToken) {
+        toastUndo("Unpublished. Readers can't open it.", async () => {
+          const r = await undoDocuments(undoToken);
+          return r.ok ? { ok: true } : r;
+        }, {
+          done: "Published again. Nobody was notified.",
+        });
       }
       // Refresh BEFORE navigating: it invalidates the client router cache, so
       // the doc page fetches the just-saved content instead of briefly (or,
@@ -928,6 +1027,7 @@ export function DocEditor({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <DraftKept draft={draft} className="mr-1 hidden sm:inline" />
           <UnsavedHint dirty={dirty} className="mr-1 hidden sm:inline-flex" />
           <Link
             href={mode === "edit" && initial.id ? `/doc/${initial.id}` : "/"}
@@ -990,6 +1090,8 @@ export function DocEditor({
         </div>
       )}
 
+      <DraftNotice draft={draft} latest={mode === "edit" && initial.id ? `/doc/${initial.id}` : undefined} focusRef={titleRef} className="mb-4" />
+
       {/* Title across the top; then the editor with the properties beside
           it (sticky, under the Cancel/Save row) or above it. One DOM for
           both: the grid places the pieces, so no field is rendered twice. */}
@@ -1001,6 +1103,7 @@ export function DocEditor({
       >
         <div className={beside ? "lg:col-span-2" : ""}>
           <TextInput
+            ref={titleRef}
             value={title}
             onChange={(e) => {
               markDirty();
@@ -1032,6 +1135,8 @@ export function DocEditor({
                 const next = Number(e.target.value);
                 markDirty();
                 setSpaceId(next);
+                // A parent belongs to its space; back in the first one, the page's own parent is still right.
+                setParentId(next === homeSpace ? (initial.parent_id ?? null) : null);
                 if (categoryId && !categories.some((c) => c.id === categoryId && c.space_id === next)) {
                   setCategoryId(null);
                 }
@@ -1044,12 +1149,12 @@ export function DocEditor({
               ))}
             </Select>
           </Field>
-          {nestedEnabled && parentOptions.length > 0 && (
+          {nestedEnabled && (parentOptions.length > 0 || parentId !== null) && (
             <Field label="Parent page">
               {parentId !== null && parentId !== undefined ? (
                 <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-compass-200 bg-compass-50 px-3 py-2 text-sm font-medium text-compass-ink-strong">
                   <span className="truncate">
-                    {parentOptions.find((o) => o.id === parentId)?.title ?? `#${parentId}`}
+                    {parentOptions.find((o) => o.id === parentId)?.title ?? "Its current parent page"}
                   </span>
                   <button
                     type="button"

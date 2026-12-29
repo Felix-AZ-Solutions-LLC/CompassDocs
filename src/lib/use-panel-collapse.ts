@@ -2,11 +2,12 @@
 
 // Collapse state for doc side-panel sections, remembered per browser. The
 // default is "open when there's content, tucked away when empty" — a user's
-// explicit choice then sticks.
+// explicit choice then sticks. The third value opens it for now, without
+// making that the choice: something was just added there.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-export function usePanelCollapse(key: string, defaultOpen: boolean): [boolean, () => void] {
+export function usePanelCollapse(key: string, defaultOpen: boolean): [boolean, () => void, () => void] {
   const [open, setOpen] = useState(defaultOpen);
 
   useEffect(() => {
@@ -30,5 +31,6 @@ export function usePanelCollapse(key: string, defaultOpen: boolean): [boolean, (
       return !v;
     });
   };
-  return [open, toggle];
+  const show = useCallback(() => setOpen(true), []);
+  return [open, toggle, show];
 }

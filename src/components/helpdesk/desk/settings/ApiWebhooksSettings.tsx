@@ -12,12 +12,11 @@
 // GET /api/helpdesk/admin/api and its sub-routes (settings.manage). A token
 // or secret is only ever in the answer that created it.
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import {
   Ban,
   History,
   KeyRound,
-  MoreHorizontal,
   Pencil,
   Plus,
   Power,
@@ -37,7 +36,7 @@ import { Field, FormError, SectionEmpty, Select, TextInput, Toggle } from "@/com
 import { Modal } from "@/components/Modal";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
-import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
+import { MoreMenu } from "@/components/MoreMenu";
 import { RelativeTime } from "@/components/RelativeTime";
 import { LoadingRow } from "@/components/Spinner";
 import { TABLE_HEAD_ROW, TD, TH, TR, Table } from "@/components/Table";
@@ -356,9 +355,7 @@ function HookRow({
   onEnabled: (on: boolean) => void;
   onDelete: () => void;
 }) {
-  const [menu, setMenu] = useState(false);
   const [testing, setTesting] = useState(false);
-  const more = useRef<HTMLButtonElement>(null);
   const chip = lastDeliveryChip(h);
   const label = h.name || h.url;
   return (
@@ -396,33 +393,15 @@ function HookRow({
           >
             <Send aria-hidden />
           </button>
-          <button
-            ref={more}
-            type="button"
-            className={iconButtonClass("quiet", "sm")}
-            onClick={() => setMenu((o) => !o)}
-            aria-label={`More actions for ${label}`}
-            aria-haspopup="menu"
-            aria-expanded={menu}
-            data-tt="More"
-          >
-            <MoreHorizontal aria-hidden />
-          </button>
-          <Popover open={menu} onClose={() => setMenu(false)} triggerRef={more} role="menu" label={`Actions for ${label}`} align="end" width="w-56">
-            <MenuItem icon={<History />} onClick={() => (setMenu(false), onLog())}>
-              Delivery log
-            </MenuItem>
-            <MenuItem icon={<RotateCcw />} onClick={() => (setMenu(false), onRotate())}>
-              Rotate secret…
-            </MenuItem>
-            <MenuItem icon={<Power />} onClick={() => (setMenu(false), onEnabled(!h.enabled))}>
-              {h.enabled ? "Turn off…" : "Turn on"}
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem icon={<Trash2 />} danger onClick={() => (setMenu(false), onDelete())}>
-              Delete…
-            </MenuItem>
-          </Popover>
+          <MoreMenu
+            name={label}
+            items={[
+              { key: "log", label: "Delivery log", icon: <History />, onClick: onLog },
+              { key: "rotate", label: "Rotate secret…", icon: <RotateCcw />, onClick: onRotate },
+              { key: "power", label: h.enabled ? "Turn off…" : "Turn on", icon: <Power />, onClick: () => onEnabled(!h.enabled) },
+              { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: onDelete },
+            ]}
+          />
         </span>
       </td>
     </tr>

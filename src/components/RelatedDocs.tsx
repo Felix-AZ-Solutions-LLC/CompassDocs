@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ChevronDown, ChevronRight, Link2, Plus, X } from "lucide-react";
 import { usePanelCollapse } from "@/lib/use-panel-collapse";
 import { useAction } from "@/lib/use-action";
+import { toastUndo } from "@/components/toast-undo";
 
 // Related documents section of the doc side panel. Groups links by their
 // direction-aware label ("Procedures", "Procedure for", "Supersedes", …).
@@ -17,6 +18,7 @@ interface RelatedDoc {
   relation_id: number;
   kind: string;
   label: string;
+  direction: "out" | "in";
   id: number;
   title: string;
   type: string;
@@ -103,7 +105,8 @@ export function RelatedDocs({
     setAdding(false);
   }
 
-  async function unlink(rid: number) {
+  async function unlink(d: RelatedDoc) {
+    const rid = d.relation_id;
     // The server answers with the remaining relations; the list is local
     // state, so it is updated from that rather than a route refresh.
     let next = null as RelatedDoc[] | null;
@@ -117,6 +120,20 @@ export function RelatedDocs({
       { fallback: "Couldn't remove the link.", refresh: false }
     );
     if (ok && next) setRelations(next);
+    if (!ok) return;
+    toastUndo(
+      `Link to “${d.title}” removed.`,
+      async () => {
+        const res = await fetch(`/api/documents/${docId}/relations`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target_id: d.id, kind: d.kind, direction: d.direction }),
+        });
+        if (res.ok) setRelations((await res.clone().json()).relations);
+        return res;
+      },
+      { done: "Linked again.", fallback: "Couldn't link it again.", refresh: false }
+    );
   }
 
   // Group by label, preserving first-seen order.
@@ -182,7 +199,7 @@ export function RelatedDocs({
                 {/* Only hidden where hover exists, and revealed on focus — see StatusBoard. */}
                 {canEdit && (
                   <button
-                    onClick={() => unlink(d.relation_id)}
+                    onClick={() => unlink(d)}
                     disabled={isBusy(d.relation_id)}
                     data-tt="Remove link"
                     aria-label={`Remove link to ${d.title}`}

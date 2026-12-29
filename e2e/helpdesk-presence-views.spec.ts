@@ -208,7 +208,7 @@ test.describe("presence and saved views (licensed)", () => {
     await nav.getByRole("link", { name: new RegExp(`VPN this week ${stamp}`) }).click();
     await see(page).toHaveURL(new RegExp(`saved=${id}`));
     await see(page.getByRole("link", { name: new RegExp(`Laptop won't connect from home ${stamp}`) })).toBeVisible();
-    const menuBtn = nav.getByRole("button", { name: `Actions for the view VPN this week ${stamp}` });
+    const menuBtn = nav.getByRole("button", { name: `More actions for the view VPN this week ${stamp}` });
     await menuBtn.focus();
     await page.keyboard.press("Enter");
     await see(page.getByRole("menuitem", { name: "Rename…" })).toBeFocused();

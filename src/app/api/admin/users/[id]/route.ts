@@ -25,6 +25,9 @@ import { apiGuard } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { ROLE_ORDER } from "@/lib/types";
 import type { Role, SessionUser } from "@/lib/types";
+import { closedSince, dbNow, enableAsBefore } from "@/lib/take-back";
+import type { ClosedRow } from "@/lib/take-back";
+import { openUndo, sealUndo, UNDO_EXPIRED } from "@/lib/undo-token";
 
 export const dynamic = "force-dynamic";
 
@@ -158,6 +161,26 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ user: await getUserById(target.id) });
   }
 
+  // Undo of Disable (1.29.0). Not the same as Enable, which asks the person
+  // to confirm every policy afresh: this puts back what the disabling closed
+  // (lib/take-back). They still sign in again; those sessions are gone.
+  if (body?.undo !== undefined) {
+    const was = openUndo<{ id: number; closed: ClosedRow[] }>(body.undo, "user.disable", admin.id);
+    if (!was || was.id !== target.id) return NextResponse.json({ error: UNDO_EXPIRED }, { status: 409 });
+    const reopened = await enableAsBefore(target.id, was.closed);
+    if (reopened === null) return NextResponse.json({ error: "This account isn't disabled any more." }, { status: 409 });
+    await audit({
+      actor: actorFrom(admin),
+      action: "user.enable",
+      targetType: "user",
+      targetId: target.id,
+      targetLabel: target.username,
+      details: { undo: true, policies_reopened: reopened },
+      ip: ipFrom(req),
+    });
+    return NextResponse.json({ user: await getUserById(target.id) });
+  }
+
   const role = body?.role as Role | undefined;
   const status = body?.status as "active" | "disabled" | undefined;
   if (role !== undefined && !ROLE_ORDER.includes(role)) {
@@ -185,6 +208,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // inside the transaction that makes the change, with the administrators'
   // rows locked, so two demotions at the same moment cannot both pass and
   // leave nobody (tokens review F8).
+  const since = disabling ? await dbNow() : "";
   let updated;
   try {
     updated = await updateUser(target.id, { role, status }, { guardLastAdmin: demoting || disabling });
@@ -214,7 +238,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ip: ipFrom(req),
     });
   }
-  return NextResponse.json({ user: updated });
+  const undo =
+    disabling && role === undefined
+      ? sealUndo("user.disable", admin.id, { id: target.id, closed: await closedSince(target.id, since) })
+      : undefined;
+  return NextResponse.json({ user: updated, ...(undo ? { undo } : {}) });
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
