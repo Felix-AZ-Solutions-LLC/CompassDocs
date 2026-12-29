@@ -4,7 +4,6 @@ import { PageContainer } from "@/components/PageWidth";
 import { askLabel } from "@/lib/nav-items";
 import {
   listRecentlyViewedBy,
-  listDraftsByAuthor,
   listPendingAcksFor,
   countOverdueAcksFor,
   listActiveAnnouncementsFor,
@@ -26,7 +25,9 @@ import { NewsletterBoard } from "@/components/NewsletterBoard";
 import { DashboardGreeting } from "@/components/DashboardGreeting";
 import { PlanBannerSlot } from "@/components/plan/PlanBannerSlot";
 import { StatusBadge } from "@/components/Badges";
-import { listReviewsDue } from "@/lib/reviews";
+import { Button } from "@/components/Button";
+import { TextInput } from "@/components/form";
+import { myDrafts as listMyDrafts, reviewsDue as listReviewsDue, type WorkPage } from "@/lib/work-lists";
 import { formatDue, settingsForUser } from "@/lib/format";
 import { EditDashboardButton } from "@/components/dashboard/EditDashboardButton";
 import { StatusStrip } from "@/components/dashboard/StatusStrip";
@@ -57,21 +58,21 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Dashboard" };
 
 type AppSettings = Awaited<ReturnType<typeof getAppSettings>>;
-type Doc = Awaited<ReturnType<typeof listRecentlyViewedBy>>[number];
+const NO_WORK: WorkPage = { rows: [], total: 0 };
 
 /**
  * The pick-up cards' documents, started once and awaited twice: the cards
  * render them, and Latest leaves them out (1.9.3) without a second query.
  */
 async function loadPickUp(user: SessionUser, scope: SpaceScope, isEditor: boolean, drafts: DraftScope, find: Promise<FindScope>) {
-  const [recentlyViewed, myDrafts] = await Promise.all([
+  const [recentlyViewed, { rows: myDrafts, total: draftTotal }] = await Promise.all([
     find.then((f) => listRecentlyViewedBy(user.id, scope, drafts, 5, f)), // Handbooks 1.18.0 (H6)
-    isEditor ? listDraftsByAuthor(user.name, scope, 3) : Promise.resolve([] as Doc[]),
+    isEditor ? listMyDrafts(user, { limit: 3 }) : Promise.resolve(NO_WORK),
   ]);
   // Drafts also appear in "recently viewed" — don't show them twice.
   const draftIds = new Set(myDrafts.map((d) => d.id));
   const continueDocs = recentlyViewed.filter((d) => !draftIds.has(d.id)).slice(0, 4);
-  return { myDrafts, continueDocs };
+  return { myDrafts, draftTotal, continueDocs };
 }
 
 type PickUp = Awaited<ReturnType<typeof loadPickUp>>;
@@ -130,27 +131,43 @@ export default async function DashboardPage({
           <DashboardGreeting name={user.name || user.username} />
           <EditDashboardButton sections={editable} hidden={[...hidden]} />
         </div>
-        {/* The Ask entry — not a second search box. Ctrl K is the palette
-            (sidebar trigger), so no keycap here; the width follows the page
-            instead of a fixed 24rem that truncated the copy at 1920+. */}
-        <Link
-          href="/search"
-          className="group flex w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-surface px-4 py-3 text-slate-500 shadow-xs transition hover:border-compass-300 hover:shadow-md sm:w-auto sm:min-w-80 sm:max-w-2xl sm:flex-1"
-        >
-          <Sparkles className="h-4 w-4 shrink-0 text-compass-500" aria-hidden />
-          <span className="flex-1 truncate text-sm">
-            {askLabel(appSettings.company_name)} anything — or search by keyword…
+        {/* A real box (1.29.2): type here and press Enter, and /search
+            answers and searches. The width follows the page instead of a
+            fixed 24rem that truncated the copy at 1920+. */}
+        <form action="/search" role="search" className="flex w-full gap-2 sm:w-auto sm:min-w-80 sm:max-w-2xl sm:flex-1">
+          <span className="relative min-w-0 flex-1">
+            <Sparkles className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-compass-500" aria-hidden />
+            <TextInput
+              name="q"
+              type="search"
+              required
+              maxLength={2000}
+              autoComplete="off"
+              enterKeyHint="search"
+              aria-label="Ask a question or search by keyword"
+              placeholder={`${askLabel(appSettings.company_name)} anything, or search…`}
+              className="py-3 pl-10"
+            />
           </span>
-        </Link>
+          <Button type="submit" size="lg">
+            Ask
+          </Button>
+        </form>
       </header>
 
       {/* 1.22.0: the CompassDocs Cloud plan's warnings, for admins only (design B1, B2): cloud mode, never self-hosted. */}
       <PlanBannerSlot user={user} place="dashboard" />
 
-      {/* The status strip replaces the old problems banner (1.17.0). */}
-      {show("status") && <StatusStrip />}
-
-      <PinnedBlocks user={user} caps={caps} scope={scope} appSettings={appSettings} ackOn={ackOn} pickUp={pickUp} />
+      <PinnedBlocks
+        user={user}
+        caps={caps}
+        scope={scope}
+        appSettings={appSettings}
+        ackOn={ackOn}
+        pickUp={pickUp}
+        // The status strip replaces the old problems banner (1.17.0).
+        status={show("status") && <StatusStrip />}
+      />
 
       {/* The tiles (STYLEGUIDE §Dashboard tiles): two columns once the
           content column is at least 56rem (a container query, not a
@@ -194,9 +211,9 @@ export default async function DashboardPage({
 }
 
 /**
- * Everything above the tiles that is waiting on this person: announcements,
- * newsletters, Needs your attention and Pick up where you left off. These
- * are not sections and cannot be hidden.
+ * Everything above the tiles, in the order it matters (1.29.2): a critical
+ * notice, Needs your attention, the status strip, the other news, Pick up
+ * where you left off. Only the strip can be hidden.
  */
 async function PinnedBlocks({
   user,
@@ -205,6 +222,7 @@ async function PinnedBlocks({
   appSettings,
   ackOn,
   pickUp,
+  status,
 }: {
   user: SessionUser;
   caps: NavCapabilities;
@@ -213,15 +231,16 @@ async function PinnedBlocks({
   /** The read-confirmation feature (policy_ack) is on. */
   ackOn: boolean;
   pickUp: Promise<PickUp>;
+  status: React.ReactNode;
 }) {
   const { isEditor, isApprover } = caps;
   const [
-    { myDrafts, continueDocs },
+    { myDrafts, draftTotal, continueDocs },
     pendingAcks,
     overdueAcks,
     announcements,
     newsletters,
-    reviewsDue,
+    { rows: reviewsDue, total: reviewTotal },
     pendingCrs,
     openSuggestions,
     helpdeskRows,
@@ -233,7 +252,7 @@ async function PinnedBlocks({
     ackOn ? countOverdueAcksFor(user.id, scope) : Promise.resolve(0),
     listActiveAnnouncementsFor(user.id),
     listDashboardNewslettersFor(user.id),
-    isEditor ? listReviewsDue(scope, 12) : Promise.resolve([]),
+    isEditor ? listReviewsDue(user, { limit: 3 }) : Promise.resolve(NO_WORK),
     isApprover ? listChangeRequests("pending", scope) : Promise.resolve([]),
     isEditor ? listSuggestions("open", scope) : Promise.resolve([]),
     // Helpdesk 1.19.0: approvals waiting for this person and their requests
@@ -243,33 +262,28 @@ async function PinnedBlocks({
 
   const attentionCount =
     pendingAcks.length +
-    reviewsDue.length +
+    reviewTotal +
     pendingCrs.length +
     openSuggestions.length +
     helpdeskRows.reduce((n, r) => n + r.count, 0);
 
+  const board = (list: typeof announcements) => (
+    <AnnouncementBoard
+      initial={list.map((a) => ({
+        id: a.id,
+        title: a.title,
+        body: a.body,
+        level: a.level,
+        author_name: a.author_name,
+        created_at: a.created_at,
+        link: a.link,
+      }))}
+    />
+  );
+
   return (
     <>
-      <AnnouncementBoard
-        initial={announcements.map((a) => ({
-          id: a.id,
-          title: a.title,
-          body: a.body,
-          level: a.level,
-          author_name: a.author_name,
-          created_at: a.created_at,
-          link: a.link,
-        }))}
-      />
-
-      <NewsletterBoard
-        initial={newsletters.map((n) => ({
-          id: n.id,
-          subject: n.subject,
-          author_name: n.author_name,
-          sent_at: String(n.sent_at),
-        }))}
-      />
+      {board(announcements.filter((a) => a.level === "critical"))}
 
       {/* Needs your attention — one card for everything waiting on YOU */}
       {attentionCount > 0 && (
@@ -321,14 +335,14 @@ async function PinnedBlocks({
                   .join(" · ")}
               />
             )}
-            {reviewsDue.length > 0 && (
+            {reviewTotal > 0 && (
+              // One: the document itself. More: the whole list (1.29.2).
               <AttentionRow
-                href={`/doc/${reviewsDue[0].id}`}
+                href={reviewTotal === 1 ? `/doc/${reviewsDue[0].id}` : "/due-for-review"}
                 icon={<CalendarClock className="h-4 w-4" aria-hidden />}
-                label={`${reviewsDue.length} document${reviewsDue.length === 1 ? "" : "s"} due for content review`}
+                label={`${reviewTotal} document${reviewTotal === 1 ? "" : "s"} due for content review`}
                 detail={reviewsDue
-                  .slice(0, 3)
-                  .map((d) => `${d.title} (due ${formatDue(d.review_due_at, settingsForUser(appSettings, user))})`)
+                  .map((d) => `${d.title} (due ${formatDue(d.review_due_at!, settingsForUser(appSettings, user))})`)
                   .join(" · ")}
               />
             )}
@@ -357,10 +371,30 @@ async function PinnedBlocks({
         </section>
       )}
 
+      {status}
+
+      {board(announcements.filter((a) => a.level !== "critical"))}
+
+      <NewsletterBoard
+        initial={newsletters.map((n) => ({
+          id: n.id,
+          subject: n.subject,
+          author_name: n.author_name,
+          sent_at: String(n.sent_at),
+        }))}
+      />
+
       {/* Pick up where you left off */}
       {(continueDocs.length > 0 || myDrafts.length > 0) && (
         <section className="mb-6">
-          <h2 className="mb-3 text-lg font-semibold text-slate-900">Pick up where you left off</h2>
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 className="text-lg font-semibold text-slate-900">Pick up where you left off</h2>
+            {draftTotal > myDrafts.length && (
+              <Link href="/my-drafts" className="text-sm font-medium text-compass-600 hover:text-compass-700">
+                All {draftTotal} drafts
+              </Link>
+            )}
+          </div>
           <div className="card-grid gap-3 [--card-min:20rem]">
             {myDrafts.map((d) => (
               <Link
