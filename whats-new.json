@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.7",
+      "date": "2026-12-29",
+      "title": "Asking for help",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Find the form, not only the guide",
+          "text": "Search in Get help finds the right request form as well as guides. Requests that need your answer are at the top, and replies show up by themselves."
+        },
+        {
+          "for": "everyone",
+          "title": "This is sorted",
+          "text": "Close your own request when you no longer need help. You can undo it for 15 minutes. If you approve requests, you now see their files too."
+        },
+        {
+          "for": "agents",
+          "title": "You're told when a request is sorted",
+          "text": "When someone closes their own request, you get a notice and the ticket says who did it. They can undo it for 15 minutes."
+        },
+        {
+          "for": "admins",
+          "title": "Portal files and sign-in codes",
+          "text": "Choose how many files customers can send and how large, in Desk settings under Customer portal. Customers can also sign in with a 6-digit code. If you wrote your own sign-in email, the code is added at the end; put {{code_line}} where you want it."
+        }
+      ]
+    },
+    {
       "version": "1.29.6",
       "date": "2026-12-29",
       "title": "Search that understands you",
