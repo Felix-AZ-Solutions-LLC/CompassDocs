@@ -621,7 +621,7 @@ function SectionHeader({
       <span className="hidden h-px flex-1 bg-slate-100 @lg:block" aria-hidden />
       <Button size="sm" variant="ghost" icon={<Plus />} disabled={disabled} onClick={onAddHere}>
         {ticked > 0 ? `Add ${ticked} here` : "Add here"}
-        <span className="sr-only">, in {section.title}</span>
+        <span className="sr-only"> in {section.title}</span>
       </Button>
       {/* In a narrow card the words give way to the pencil; the name stays for readers.
           Icon-only there, so it carries the tooltip there and only there. */}

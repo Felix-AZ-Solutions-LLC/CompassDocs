@@ -150,7 +150,7 @@ describe("the editor", () => {
     await click(inLibrary("Bikes").querySelector("input")!);
     await click(inLibrary("Pay").querySelector("input")!);
     assert.deepEqual(order(), ["Leave,Travel", "Passwords"], "a tick alone adds nothing");
-    await button("Add 2 here, in Time");
+    await button("Add 2 here in Time");
     assert.deepEqual(order(), ["Leave,Travel,Bikes,Pay", "Passwords"]);
     assert.match(said(), /Added 2 documents to Time\./);
     assert.equal(inLibrary("Bikes").querySelector("input"), null);
@@ -158,7 +158,7 @@ describe("the editor", () => {
 
   test("Add here with nothing ticked asks the library for that section", async () => {
     await openEditor();
-    await button("Add here, in Time");
+    await button("Add here in Time");
     // No wide screen in this browser: the library opens over the page.
     const dialog = document.querySelector('[role="dialog"]')!;
     assert.match(dialog.textContent!, /Your documents/);

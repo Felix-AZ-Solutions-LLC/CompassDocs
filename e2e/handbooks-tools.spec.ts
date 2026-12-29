@@ -102,7 +102,7 @@ test.describe.serial("handbook tools", () => {
       // A phone: Add here opens the library over the page.
       await page.setViewportSize({ width: 375, height: 800 });
       await page.reload();
-      await page.getByRole("button", { name: "Add here, in Basics" }).click();
+      await page.getByRole("button", { name: "Add here in Basics" }).click();
       const dialog = page.getByRole("dialog", { name: "Your documents" });
       await dialog.getByRole("searchbox", { name: "Search documents" }).fill(title("Cherries"));
       await dialog.getByRole("checkbox", { name: new RegExp(title("Cherries")) }).check();
