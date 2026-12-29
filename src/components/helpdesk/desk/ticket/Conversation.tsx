@@ -20,7 +20,7 @@
 // newest first with older history folded behind "Show N earlier messages".
 // Every other caller keeps oldest first, unfolded.
 
-import { Component, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Component, createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   Bot,
   CalendarCheck,
@@ -67,6 +67,9 @@ import { ContactHoverCard } from "@/components/helpdesk/contacts/ContactHoverCar
 import type { HdReviewState } from "@/lib/helpdesk/roles-shared";
 import { chipClass } from "@/components/Chip";
 import { DownloadFile, FileLink } from "@/components/files/FileLink";
+import { PictureViewer } from "@/components/files/PictureViewer";
+import { isPictureName } from "@/lib/file-kinds";
+import { previewHref } from "@/lib/file-preview-shared";
 import { MarkdownView } from "@/components/MarkdownView";
 import { RelativeTime } from "@/components/RelativeTime";
 import { initialsOf } from "@/components/UserAvatar";
@@ -227,11 +230,16 @@ export function Conversation({
   // Newest first prints oldest first, like every printed conversation.
   const listClass = `flex gap-3 ${newest ? "flex-col print:flex-col-reverse" : "flex-col"}`;
 
+  // 1.29.8: every picture in the messages on screen, in their order, for the viewer.
+  const pictures = rows.flatMap((m) => listedFiles(m.attachments ?? [], false).filter((a) => isPictureName(a.name)));
+  const [picture, setPicture] = useState<number | null>(null);
+  const at = picture === null ? -1 : pictures.findIndex((a) => a.id === picture);
+
   // 1.25.0: replies of this ticket held for the desk's Microsoft 365 (lib/mail-outbox deskHold).
   const held = ticketNumber ? messages.filter((m) => m.mail_delivery?.state === "held") : [];
 
   return (
-    <>
+    <OpenPicture.Provider value={setPicture}>
       {held.length > 0 && <TicketMailHoldBanner held={held.length} reason={held[0].mail_delivery?.reason ?? ""} />}
       <KeepPlace list={list} watch={newest ? `${messages.length}:${messages[messages.length - 1]?.id ?? 0}` : ""}>
         <ol ref={list} className={listClass} aria-label="Conversation" data-order={order}>
@@ -259,7 +267,8 @@ export function Conversation({
       </KeepPlace>
       {/* The dialog is a portal to <body> (components/Modal): nothing of it renders inside the list. */}
       {originals && <OriginalEmailDialog message={original} onClose={() => setOriginal(null)} />}
-    </>
+      <PictureViewer pictures={pictures.map((a) => ({ href: fileHref(a.id), name: a.name }))} at={at < 0 ? null : at} onAt={(i) => setPicture(pictures[i].id)} onClose={() => setPicture(null)} />
+    </OpenPicture.Provider>
   );
 }
 
@@ -340,6 +349,10 @@ function ActivityLine({ m, origin, display = "flex" }: { m: HdMessage; origin?: 
     </li>
   );
 }
+
+/** 1.29.8: open one of the conversation's pictures over the ticket (components/files/PictureViewer). */
+const OpenPicture = createContext<(id: number) => void>(() => {});
+const fileHref = (id: number) => `/api/helpdesk/attachments/${id}`;
 
 /** One message's card (1.20.11: a component, so an emailed message can keep its own view state). */
 function MessageCard({
@@ -445,11 +458,12 @@ function MessageCard({
 
 /**
  * 1.20.28: a message's files (STYLEGUIDE §Helpdesk: the desk, "Files under a message"): "N attachments · size", then a
- * row per file with its type square, name, size and Download. The name opens the file in a new tab (1.29.8,
- * components/files/FileLink); one that can't be shown there downloads.
+ * row per file with its type square, name, size and Download. The name opens a picture over the ticket and
+ * any other file in a new tab (1.29.8, components/files); one that can't be shown there downloads.
  */
 function FileList({ files, shown, formatted }: { files: HdAttachment[]; shown: HdAttachment[]; formatted: boolean }) {
   const onScreen = new Set(shown.map((f) => f.id));
+  const openPicture = useContext(OpenPicture);
   const head = (list: HdAttachment[]) => {
     const total = list.reduce((n, f) => n + (Number(f.size) || 0), 0);
     return (
@@ -473,7 +487,12 @@ function FileList({ files, shown, formatted }: { files: HdAttachment[]; shown: H
       </p>
       <ul aria-label="Files" className="divide-y divide-slate-100">
         {files.map((a) => {
-          const href = `/api/helpdesk/attachments/${a.id}`;
+          const href = fileHref(a.id);
+          const look = {
+            className: "truncate font-medium text-slate-800 underline-offset-2 hover:text-compass-700 hover:underline",
+            // A long name truncates: the whole name is its tooltip.
+            ...(a.name.length > 36 ? { "data-tt": a.name, "data-tt-wrap": "" } : {}),
+          };
           const kind = fileKind(a);
           return (
             <li
@@ -483,13 +502,25 @@ function FileList({ files, shown, formatted }: { files: HdAttachment[]; shown: H
               <span className={`grid h-7 w-7 place-items-center rounded-md text-[0.5625rem] font-bold tracking-wide text-white ${FILE_TONE[kind.tone]}`} aria-hidden>
                 {kind.label}
               </span>
-              <FileLink
-                href={href}
-                name={a.name}
-                className="truncate font-medium text-slate-800 underline-offset-2 hover:text-compass-700 hover:underline"
-                // A long name truncates: the whole name is its tooltip.
-                {...(a.name.length > 36 ? { "data-tt": a.name, "data-tt-wrap": "" } : {})}
-              />
+              {isPictureName(a.name) ? (
+                // A link still: Ctrl, Shift or the middle button opens the tab, a plain click the viewer.
+                <a
+                  href={previewHref(href)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-haspopup="dialog"
+                  {...look}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    e.preventDefault();
+                    openPicture(a.id);
+                  }}
+                >
+                  {a.name}
+                </a>
+              ) : (
+                <FileLink href={href} name={a.name} {...look} />
+              )}
               <span className="text-xs tabular-nums text-slate-500">{bytesLabel(a.size)}</span>
               <DownloadFile href={href} name={a.name} text />
             </li>

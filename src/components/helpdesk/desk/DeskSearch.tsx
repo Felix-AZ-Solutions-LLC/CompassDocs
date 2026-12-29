@@ -8,7 +8,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileText, Search, Ticket, UserRound, X } from "lucide-react";
+import { FileText, ListFilter, Search, Ticket, UserRound, X } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { Popover } from "@/components/Popover";
 import { Spinner } from "@/components/Spinner";
@@ -23,10 +23,12 @@ import { chipClass } from "@/components/Chip";
 type Hit =
   | { kind: "ticket"; id: string; label: string; sub: string; href: string; t: HdTicketListRow }
   | { kind: "person"; id: string; label: string; sub: string; href: string }
-  | { kind: "doc"; id: string; label: string; sub: string; href: string };
+  | { kind: "doc"; id: string; label: string; sub: string; href: string }
+  // 1.29.8: the last of the tickets, the whole list in the queue.
+  | { kind: "all"; id: string; label: string; sub: string; href: string };
 
-const GROUP_LABEL: Record<Hit["kind"], string> = { ticket: "Tickets", person: "People", doc: "Documents" };
-const ICON = { ticket: Ticket, person: UserRound, doc: FileText };
+const GROUP_LABEL: Record<Exclude<Hit["kind"], "all">, string> = { ticket: "Tickets", person: "People", doc: "Documents" };
+const ICON = { ticket: Ticket, person: UserRound, doc: FileText, all: ListFilter };
 
 export function DeskSearch() {
   const [q, setQ] = useState("");
@@ -86,6 +88,12 @@ export function DeskSearch() {
       for (const t of listOf<HdTicketListRow>(tickets, "tickets").slice(0, 6)) {
         out.push({ kind: "ticket", id: `t${t.number}`, label: t.subject, sub: `#${t.number} · ${t.requester_name}`, href: `/desk/tickets/${t.number}`, t });
       }
+      if (out.length) {
+        // The same search as a list: every status, newest change first, as the box shows them.
+        const n = Number((tickets as { total?: unknown } | null)?.total);
+        const label = Number.isFinite(n) && n > out.length ? `See all ${n.toLocaleString("en-US")} tickets` : "See all results in the ticket list";
+        out.push({ kind: "all", id: "all", label, sub: "", href: `/desk?from=filter&view=all&q=${qs}&sort=updated` });
+      }
       for (const p of listOf<{ id: number; name: string; title?: string; department?: string; email?: string }>(people, "people").slice(0, 4)) {
         out.push({ kind: "person", id: `p${p.id}`, label: p.name, sub: [p.title, p.department].filter(Boolean).join(" · ") || p.email || "", href: `/directory/${p.id}` });
       }
@@ -103,10 +111,11 @@ export function DeskSearch() {
   }, [q]);
 
   const groups = useMemo(() => {
-    const g: { kind: Hit["kind"]; items: { hit: Hit; index: number }[] }[] = [];
+    const g: { kind: Exclude<Hit["kind"], "all">; items: { hit: Hit; index: number }[] }[] = [];
     hits.forEach((hit, index) => {
-      let grp = g.find((x) => x.kind === hit.kind);
-      if (!grp) g.push((grp = { kind: hit.kind, items: [] }));
+      const kind = hit.kind === "all" ? "ticket" : hit.kind;
+      let grp = g.find((x) => x.kind === kind);
+      if (!grp) g.push((grp = { kind, items: [] }));
       grp.items.push({ hit, index });
     });
     return g;
@@ -115,7 +124,7 @@ export function DeskSearch() {
   function go(hit: Hit) {
     setOpen(false);
     setQ("");
-    if (hit.kind === "ticket") router.push(hit.href);
+    if (hit.kind === "ticket" || hit.kind === "all") router.push(hit.href);
     else window.open(hit.href, "_blank", "noopener");
   }
 
@@ -223,7 +232,7 @@ export function DeskSearch() {
                   >
                     <Icon className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-slate-900">{hit.label}</span>
+                      <span className={`block truncate font-medium ${hit.kind === "all" ? "text-compass-700" : "text-slate-900"}`}>{hit.label}</span>
                       {hit.sub && <span className="block truncate text-xs text-slate-500">{hit.sub}</span>}
                     </span>
                     {chip && <span className={chipClass(chip.tone, "sm")}>{chip.label}</span>}
