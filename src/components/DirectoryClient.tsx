@@ -1,88 +1,69 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { matching, oneOf, sortBy as sortParam, text, useListParam } from "@/lib/use-list-state";
-import Link from "next/link";
-import { SettingsLink } from "@/components/SettingsLink";
+// The Directory (1.29.12): search and filters on top, the people on the left, the person on the right. The search,
+// the filters, the view, the order, how far the list was read and who is open are all in the address, so Back, a
+// reload and a shared link show the same page.
+//
+// Every person here is one the server gave this viewer, with only the details they may see (lib/directory-viewer):
+// the search, the counts, the export and "Copy emails" work from these and nothing else.
+
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { BookUser, Cake, CalendarDays, LayoutGrid, List as ListIcon, Building2, Mail, Network, PartyPopper, Pin, Settings, Star, Table2, UserSearch } from "lucide-react";
+import type { DirectoryField, DirectoryPerson } from "@/lib/directory";
 import {
-  LayoutGrid,
-  List as ListIcon,
-  Building2,
-  Phone,
-  Smartphone,
-  MapPin,
-  BookUser,
-  Settings,
-  UserSearch,
-  Star,
-  Pin,
-  Download,
-  Printer,
-  FileText,
-  Table2,
-  ChevronDown,
-  Contact,
-  MessageSquare,
-  CalendarDays,
-  Cake,
-  PartyPopper,
-  Network,
-  Link2,
-} from "lucide-react";
-import type { DirectoryPerson, DirectoryField } from "@/lib/directory";
-import {
-  NAME_SORT_KEYS,
   NAME_SORT_MODES,
-  nameSortKey,
-  type NameSortMode,
   availableColumns,
   cellValue,
-  columnLabel,
   comparePeople,
-  displayValue,
   groupHeads,
   groupPeople,
   headsLabel,
-  initialsOf,
   leadWithHeads,
-  pinnedFirst,
-  rawValue,
-  resolveValues,
   milestonesFor,
+  nameSortKey,
+  pinnedFirst,
+  type NameSortMode,
 } from "@/lib/directory-display";
-import { chipClass } from "./Chip";
-import { EmptyState, controlClass, SELECT_EXTRA } from "./form";
-import { Popover, MenuItem, MenuSeparator } from "./Popover";
-import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "./Table";
-import { OrgChart } from "./directory/OrgChart";
-import { PresenceDot, presenceLabel, usePresence, type PresenceEntry } from "./directory/Presence";
 import { managerField } from "@/lib/directory-org";
-import { FieldChips } from "./TagBadges";
+import { applyFilters, emailsOf, filterCount, filterFields, filterParam, knownFilters, oldFilter } from "@/lib/directory-filters";
+import { fold, indexPeople, isEmptyQuery, rankPerson, readPeopleQuery } from "@/lib/people-search";
+import { matching, oneOf, openRow, sortBy as sortParam, text, useListParam, whole, withParams } from "@/lib/use-list-state";
+import { isWide, useWide } from "@/lib/use-wide";
+import { CopyButton } from "./CopyButton";
+import { EmptyState } from "./form";
+import { ListFilter } from "./ListFilter";
+import { PageHeader } from "./PageHeader";
+import { Segmented, type SegmentedOption } from "./Segmented";
+import { SettingsLink } from "./SettingsLink";
 import { toast } from "./Toasts";
-import { iconButtonClass } from "./Button";
-import { ExportLinkDialog } from "./directory/ExportLinkDialog";
+import { useFavorites } from "./nav/Favorites";
+import { ExportMenu, type ExportFormat, type ExportPresetSummary } from "./directory/ExportMenu";
+import { FilterChips, FilterMenu } from "./directory/FilterMenu";
+import { OrgChart } from "./directory/OrgChart";
+import { NobodyOpen, PersonPane } from "./directory/PersonPane";
+import { PersonTable } from "./directory/PersonTable";
+import { usePresence } from "./directory/Presence";
+import { ViewMenu } from "./directory/ViewMenu";
+import { GroupTile, MilestoneCard, PersonCard, PersonRow, SectionHeader } from "./directory/people";
 
-// w-auto: these sit in a flex-wrap toolbar at their intrinsic width.
-const field = controlClass(false, "w-auto");
-const menuBtn =
-  "rounded-lg border border-slate-200 bg-surface px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50";
-/** The trailing PDF/ZIP/CSV/VCF tag on an export row, right-aligned inside
- *  the row's truncating label. */
-const exportKind = "float-right ml-2 text-2xs font-semibold uppercase tracking-wider text-slate-500";
-
-export type View = "cards" | "list" | "groups" | "org";
-const VIEWS: { id: View; label: string; icon: React.ReactNode }[] = [
-  { id: "cards", label: "Cards", icon: <LayoutGrid className="h-4 w-4" /> },
-  { id: "list", label: "List", icon: <ListIcon className="h-4 w-4" /> },
-  { id: "groups", label: "Groups", icon: <Building2 className="h-4 w-4" /> },
-  { id: "org", label: "Org chart", icon: <Network className="h-4 w-4" /> },
+/** "people" is the list with the person beside it; "list" is what List was before 1.29.12, the table. */
+export type View = "people" | "list" | "cards" | "groups" | "org";
+const VIEWS: SegmentedOption<View>[] = [
+  { value: "people", label: "List", icon: ListIcon },
+  { value: "list", label: "Table", icon: Table2 },
+  { value: "cards", label: "Cards", icon: LayoutGrid },
+  { value: "groups", label: "Groups", icon: Building2 },
+  { value: "org", label: "Org chart", icon: Network },
 ];
 
-// Storage keys. Columns got a new key in 1.2: the old hard-coded default was
-// title-first, and a browser that had merely opened the list once would keep
-// it forever, hiding the admin's new default from the people it was set for.
 /** A directory field's key in the address (?by=, ?sections=). */
 const FIELD_KEY = /^[A-Za-z0-9_]+$/;
+/** People drawn before "Show more", and by each one. */
+const ROWS = 200;
+
+// What this browser remembers. (Columns got a new key in 1.2.) Favorites were LS_MY_PINS until 1.29.12, which moved
+// them to the account.
 const LS_VIEW = "compass_dir_view";
 const LS_COLS = "compass_dir_cols_v2";
 const LS_GROUP = "compass_dir_group";
@@ -91,42 +72,7 @@ const LS_MY_PINS = "compass_dir_mypins";
 const LS_OFFICE_INFO = "compass_dir_office_info";
 const LS_NAME_SORT = "compass_dir_name_sort";
 
-/** A stored or posted "Sort names by" value, or nothing when it is not one. */
-function asNameSort(v: unknown): NameSortMode | undefined {
-  return NAME_SORT_MODES.find((s) => s === v);
-}
-
-export interface ExportPresetSummary {
-  id: string;
-  name: string;
-  is_default: boolean;
-  /** "cards" for a who's who; the menu says so. */
-  layout?: "table" | "cards";
-  /** Set when the preset makes a zip with one file per value. */
-  split_by?: string;
-}
-
-function Avatar({ p, size = 12, presence }: { p: DirectoryPerson; size?: 10 | 12; presence?: PresenceEntry }) {
-  const cls = size === 12 ? "h-12 w-12" : "h-10 w-10";
-  const face = p.photo ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={p.photo} alt="" className={`${cls} flex-none rounded-full object-cover`} />
-  ) : (
-    <div
-      className={`${cls} flex flex-none items-center justify-center rounded-full bg-compass-100 font-semibold text-compass-700`}
-    >
-      {initialsOf(p.name)}
-    </div>
-  );
-  if (!presence) return face;
-  const label = presenceLabel(presence);
-  return (
-    <span className={`relative block flex-none ${cls}`} data-tt={label} role="img" aria-label={`${p.name}: ${label}`}>
-      {face}
-      <PresenceDot presence={presence} size={size === 12 ? "md" : "sm"} />
-    </span>
-  );
-}
+const asNameSort = (v: unknown): NameSortMode | undefined => NAME_SORT_MODES.find((s) => s === v);
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -136,10 +82,31 @@ function readJson<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-function writeJson(key: string, value: unknown) {
+function keep(key: string, value: string) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, value);
   } catch {}
+}
+
+const ordinal = (n: number) => {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`;
+};
+
+interface Section {
+  key: string;
+  label: string;
+  /** How many in all; `people` may be fewer, until "Show more". */
+  count: number;
+  people: DirectoryPerson[];
+  icon?: React.ReactNode;
+  meta?: string;
+  fixHref?: string;
+  heads?: Set<number>;
+  /** Favorites go by the names this person gave them. */
+  mine?: boolean;
+  bare?: boolean;
 }
 
 export function DirectoryClient({
@@ -157,11 +124,11 @@ export function DirectoryClient({
 }: {
   initialPeople: DirectoryPerson[];
   fields: DirectoryField[];
-  /** Admin-chosen default list columns. */
+  /** The administrator's default columns for the table. */
   defaultColumns: string[];
   /** The group_by field key the grouped view opens on. */
   defaultGroupBy: string;
-  /** The admin's default for "Sort names by"; a browser's own choice wins once made. */
+  /** The default for "Sort names by"; a browser's own choice wins once made. */
   defaultNameSort?: NameSortMode;
   presets: ExportPresetSummary[];
   /** Admins get a link to Settings → Directory from the empty state. */
@@ -175,66 +142,60 @@ export function DirectoryClient({
   /** Download links are built on the custom domain when one is set. */
   linkOrigin?: string;
 }) {
-  // Presence for everyone the Microsoft sync owns, refreshed while the tab is open.
+  const router = useRouter();
+  const wide = useWide();
   const presenceIds = useMemo(() => initialPeople.filter((p) => p.source === "graph").map((p) => p.id), [initialPeople]);
   const presenceMap = usePresence(presenceIds, presence);
-  // 1.29.0 (lib/use-list-state): the search, the filter, the sort and a view or grouping picked on this visit are
-  // in the address, so Back and a shared link show them. A plain address shows this browser's usual view.
-  const [q, setQ] = useListParam("q", text());
-  const [pickedFilter, setFilterValue] = useListParam("is", matching(/\S/));
-  const [pickedView, setPickedView] = useListParam("view", oneOf(["", "cards", "list", "groups", "org"], ""), { clears: ["sort", "focus", "tree", "turned", "unplaced"] });
-  const [usualView, setUsualView] = useState<View>("cards");
-  const view: View = pickedView || usualView;
-  // The org chart is a view only when the registry has a Reports to field.
-  const hasOrg = useMemo(() => !!managerField(fields), [fields]);
-  const views = useMemo(() => (hasOrg ? VIEWS : VIEWS.filter((v) => v.id !== "org")), [hasOrg]);
-  const allColumns = useMemo(() => availableColumns(fields).filter((c) => !hiddenColumns.includes(c.key)), [fields, hiddenColumns]);
-  const [cols, setCols] = useState<string[]>(defaultColumns);
-  const [colsOpen, setColsOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
-  const [linkOpen, setLinkOpen] = useState(false);
-  const colsBtnRef = useRef<HTMLButtonElement>(null);
-  const exportBtnRef = useRef<HTMLButtonElement>(null);
-  const [{ key: sortBy, dir: sortDir }, setSort] = useListParam("sort", sortParam(allColumns.map((c) => c.key), { key: "name", dir: 1 }));
-  const [nameSort, setNameSort] = useState<NameSortMode>(asNameSort(defaultNameSort) ?? "full");
-  // Sorting on Name sorts on the part of it this browser chose; every other
-  // column is itself. The export of "what I see" sends the same key.
-  const effectiveSort = sortBy === "name" ? nameSortKey(nameSort) : sortBy;
-  const [pickedGroup, setPickedGroup] = useListParam("by", matching(FIELD_KEY), { clears: ["is"] });
-  const [usualGroup, setUsualGroup] = useState(defaultGroupBy);
-  const groupBy = pickedGroup || usualGroup;
+
+  // --- what the address holds (lib/use-list-state)
+  const [q, setQ] = useListParam("q", text(), { clears: ["rows"] });
+  const [picked, setPicked] = useListParam("f", useMemo(filterParam, []), { clears: ["is", "rows"] });
+  const [oldIs] = useListParam("is", matching(/\S/));
+  const [pickedView, setPickedView] = useListParam("view", oneOf(["", "people", "list", "cards", "groups", "org"], ""), {
+    clears: ["sort", "focus", "tree", "turned", "unplaced", "rows"],
+  });
+  const [openId, setOpenId] = useListParam("person", openRow());
+  const [rows, setRows] = useListParam("rows", whole(ROWS, 100_000));
+  const [pickedGroup, setPickedGroup] = useListParam("by", matching(FIELD_KEY));
   const [pickedSections, setPickedSections] = useListParam("sections", matching(FIELD_KEY));
+
+  // --- what this browser remembers: a plain address shows its usual view
+  const [usualView, setUsualView] = useState<View>("people");
+  const [usualGroup, setUsualGroup] = useState(defaultGroupBy);
   const [usualSections, setUsualSections] = useState("");
-  const cardsGroupBy = pickedSections === "none" ? "" : pickedSections || usualSections;
-  const [myPins, setMyPins] = useState<number[]>([]);
+  const [cols, setCols] = useState<string[]>(defaultColumns);
+  const [nameSort, setNameSort] = useState<NameSortMode>(asNameSort(defaultNameSort) ?? "full");
   const [officeInfo, setOfficeInfo] = useState(true);
   const [exporting, setExporting] = useState(false);
 
-  const groupFields = useMemo(() => fields.filter((f) => f.group_by), [fields]);
-  const groupField = useMemo(
-    () => groupFields.find((f) => f.key === groupBy) ?? groupFields[0],
-    [groupFields, groupBy]
-  );
-  const cardsGroupField = useMemo(
-    () => (cardsGroupBy ? groupFields.find((f) => f.key === cardsGroupBy) : undefined),
-    [groupFields, cardsGroupBy]
-  );
-  const titleField = useMemo(() => fields.find((f) => f.key === "title"), [fields]);
+  // The org chart is a view only when the registry has a Reports to field.
+  const views = useMemo(() => (managerField(fields) ? VIEWS : VIEWS.filter((v) => v.value !== "org")), [fields]);
+  const wantedView: View = pickedView || usualView;
+  const view: View = views.some((v) => v.value === wantedView) ? wantedView : "people";
+  const allColumns = useMemo(() => availableColumns(fields).filter((c) => !hiddenColumns.includes(c.key)), [fields, hiddenColumns]);
+  const columns = useMemo(() => cols.filter((k) => allColumns.some((c) => c.key === k)), [cols, allColumns]);
+  const [sort, setSort] = useListParam("sort", sortParam(allColumns.map((c) => c.key), { key: "name", dir: 1 }));
+  // Sorting on Name sorts on the part of it this browser chose; every other
+  // column is itself. The export of this list sends the same key.
+  const sortKey = sort.key === "name" ? nameSortKey(nameSort) : sort.key;
 
-  // Restore per-user preferences.
+  const groupFields = useMemo(() => fields.filter((f) => f.group_by), [fields]);
+  const byKey = (key: string) => groupFields.find((f) => f.key === key);
+  const groupField = byKey(pickedGroup || usualGroup) ?? groupFields[0];
+  const sectionField = byKey(pickedSections === "none" ? "" : pickedSections || usualSections);
+
   useEffect(() => {
     try {
       const v = localStorage.getItem(LS_VIEW);
-      if (v && views.some((x) => x.id === v)) setUsualView(v as View);
+      if (v && views.some((x) => x.value === v)) setUsualView(v as View);
       else if (v === "departments") setUsualView("groups");
-      const c = readJson<string[] | null>(LS_COLS, null);
-      if (Array.isArray(c) && c.length) setCols(c);
+      const c = readJson<unknown>(LS_COLS, null);
+      if (Array.isArray(c) && c.length) setCols(c.filter((k): k is string => typeof k === "string"));
       const g = localStorage.getItem(LS_GROUP);
-      if (g && groupFields.some((f) => f.key === g)) setUsualGroup(g);
-      const cg = localStorage.getItem(LS_CARDS_GROUP);
-      if (cg !== null && (cg === "" || groupFields.some((f) => f.key === cg))) setUsualSections(cg);
-      setMyPins(readJson<number[]>(LS_MY_PINS, []).filter((n) => Number.isInteger(n)));
-      setOfficeInfo(readJson<boolean>(LS_OFFICE_INFO, true) !== false);
+      if (g && byKey(g)) setUsualGroup(g);
+      const s = localStorage.getItem(LS_CARDS_GROUP);
+      if (s !== null && (s === "" || byKey(s))) setUsualSections(s);
+      setOfficeInfo(readJson<unknown>(LS_OFFICE_INFO, true) !== false);
       const ns = asNameSort(localStorage.getItem(LS_NAME_SORT));
       if (ns) setNameSort(ns);
     } catch {
@@ -243,125 +204,227 @@ export function DirectoryClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function saveView(v: View) {
-    // A sort clicked in the list must not leak into the grouped views (it
-    // used to: "attorneys first" would randomly become "by title"): the view
-    // takes it out of the address.
-    setPickedView(v);
-    setUsualView(v);
-    try {
-      localStorage.setItem(LS_VIEW, v);
-    } catch {}
-  }
-  function saveCols(next: string[]) {
-    setCols(next);
-    writeJson(LS_COLS, next);
-  }
-  function saveGroupBy(key: string) {
-    setPickedGroup(key);
-    setUsualGroup(key);
-    try {
-      localStorage.setItem(LS_GROUP, key);
-    } catch {}
-  }
-  /** The filter is a value of the field in the menu beside it, so a link says both. */
-  function pickFilter(value: string) {
-    if (value && groupField) setPickedGroup(groupField.key);
-    setFilterValue(value);
-  }
-  function saveCardsGroupBy(key: string) {
-    setPickedSections(key || "none");
-    setUsualSections(key);
-    try {
-      localStorage.setItem(LS_CARDS_GROUP, key);
-    } catch {}
-  }
-  function toggleMyPin(id: number) {
-    const next = myPins.includes(id) ? myPins.filter((x) => x !== id) : [...myPins, id];
-    setMyPins(next);
-    writeJson(LS_MY_PINS, next);
-  }
-  function saveNameSort(v: string) {
-    const next = asNameSort(v) ?? "full";
-    setNameSort(next);
-    try {
-      localStorage.setItem(LS_NAME_SORT, next);
-    } catch {}
-  }
-
-  const activeColumns = useMemo(
-    () => cols.map((k) => allColumns.find((c) => c.key === k)).filter((c): c is { key: string; label: string } => !!c),
-    [allColumns, cols]
-  );
-  const cardFields = useMemo(() => fields.filter((f) => f.show_in_card && !f.builtin && f.kind !== "people"), [fields]);
-  const peopleFields = useMemo(() => fields.filter((f) => f.kind === "people"), [fields]);
-  const fieldByKey = useMemo(() => new Map(fields.map((f) => [f.key, f])), [fields]);
-
-  // The filter menu offers the grouped field's values, in the admin's order.
-  const filterOptions = useMemo(() => {
-    if (!groupField) return [];
-    return groupPeople(initialPeople, groupField)
-      .filter((g) => g.key !== "")
-      .map((g) => ({ key: g.key, label: g.label, count: g.members.length }));
-  }, [initialPeople, groupField]);
-
-  // A value from an old link that nobody has any more filters nothing.
-  const filterValue = filterOptions.some((o) => o.key === pickedFilter) ? pickedFilter : "";
-
-  const people = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const filtered = initialPeople.filter((p) => {
-      if (filterValue && groupField) {
-        const hit = resolveValues(groupField, rawValue(p, groupField.key)).some(
-          (r) => r.value.toLowerCase() === filterValue.toLowerCase()
-        );
-        if (!hit) return false;
-      }
-      if (!needle) return true;
-      return [
-        p.name, p.title, p.department, p.email, p.phone, p.mobile, p.office,
-        ...Object.values(p.links ?? {}).flat().map((l) => l.name),
-        ...Object.values(p.linked_by ?? {}).flat().map((l) => l.name),
-        ...Object.values(p.custom ?? {}),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(needle);
+  // --- favorites (lib/favorites): on the account since 1.29.12
+  const favorites = useFavorites();
+  const starred = useMemo(() => favorites.list.filter((f) => f.kind === "person"), [favorites.list]);
+  const labels = useMemo(() => new Map(starred.filter((f) => f.name).map((f) => [f.id, f.label])), [starred]);
+  const { handOver } = favorites;
+  const handed = useRef(false);
+  useEffect(() => {
+    // The ones this browser kept before: once, and only forgotten here when they have arrived there.
+    if (handed.current) return;
+    const pins = readJson<unknown>(LS_MY_PINS, null);
+    const ids = Array.isArray(pins) ? [...new Set(pins)].filter((n): n is number => Number.isInteger(n) && n > 0).slice(0, 500) : [];
+    if (!ids.length) return;
+    handed.current = true;
+    void handOver(ids).then((moved) => {
+      if (!moved) return;
+      try {
+        localStorage.removeItem(LS_MY_PINS);
+      } catch {}
     });
-    return [...filtered].sort(comparePeople(fields, effectiveSort, sortDir));
-  }, [initialPeople, q, filterValue, groupField, effectiveSort, sortDir, fields]);
+  }, [handOver]);
+
+  // --- who is on the list
+  const words = useDeferredValue(q);
+  const index = useMemo(() => indexPeople(initialPeople, fields), [initialPeople, fields]);
+  const search = useCallback(
+    (typed: string): { p: DirectoryPerson; rank: number }[] => {
+      const query = readPeopleQuery(typed);
+      if (isEmptyQuery(query)) return typed.trim() ? [] : initialPeople.map((p) => ({ p, rank: 0 }));
+      const own = fold(typed);
+      return initialPeople.flatMap((p, i) => {
+        // The name they gave a favorite finds that person too, and first.
+        const label = labels.get(p.id);
+        const rank = label && own && fold(label).includes(own) ? 0 : rankPerson(index[i], query);
+        return rank === null ? [] : [{ p, rank }];
+      });
+    },
+    [initialPeople, index, labels]
+  );
+  const filters = useMemo(() => {
+    const asked = filterCount(picked) ? picked : oldFilter(groupField?.key, oldIs);
+    return knownFilters(asked, initialPeople, fields);
+  }, [picked, oldIs, groupField, initialPeople, fields]);
+  const filtering = filterCount(filters) > 0;
+  const searching = words.trim() !== "";
+  const narrowed = searching || filtering;
+
+  const arrange = useCallback(
+    (found: { p: DirectoryPerson; rank: number }[], ranked: boolean) => {
+      const rank = new Map(found.map((x) => [x.p.id, x.rank]));
+      const by = comparePeople(fields, sortKey, sort.dir);
+      const list = applyFilters(found.map((x) => x.p), filters, fields).sort(by);
+      // The closest first, unless a column was asked for.
+      return ranked ? list.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!) : list;
+    },
+    [fields, filters, sortKey, sort.dir]
+  );
+  const sorted = sort.key !== "name" || sort.dir !== 1;
+  const found = useMemo(() => search(words), [search, words]);
+  const people = useMemo(() => arrange(found, searching && !sorted), [arrange, found, searching, sorted]);
 
   // Within a group: title order (the admin's, e.g. attorneys first), then
   // name; with no title options, the name as "Sort names by" reads it.
   const withinGroup = useMemo(
-    () =>
-      titleField && titleField.options.length ? comparePeople(fields, "title") : comparePeople(fields, nameSortKey(nameSort)),
-    [fields, titleField, nameSort]
+    () => comparePeople(fields, fields.find((f) => f.key === "title")?.options.length ? "title" : nameSortKey(nameSort)),
+    [fields, nameSort]
+  );
+  const { pinned } = useMemo(() => pinnedFirst(people), [people]);
+
+  // --- the sections of List, Cards and Groups, cut to the rows drawn so far
+  const { sections, more } = useMemo(() => {
+    const out: Section[] = [];
+    if (view === "list" || view === "org") return { sections: out, more: 0 };
+    if (!searching) {
+      const byId = new Map(people.map((p) => [p.id, p]));
+      const mine = starred.flatMap((f) => byId.get(f.id) ?? []);
+      if (mine.length) out.push({ key: " mine", label: "Favorites", count: mine.length, people: mine, mine: true, icon: <Star className="h-3.5 w-3.5 text-amber-500" aria-hidden /> });
+      if (pinned.length) out.push({ key: " pinned", label: "Pinned", count: pinned.length, people: pinned, icon: <Pin className="h-3.5 w-3.5 text-compass-500" aria-hidden /> });
+    }
+    const field = view === "groups" ? groupField : sectionField;
+    if (field) {
+      // The heads are drawn from the people on screen: one the search or the filters leave out leads no group.
+      const byId = new Map(people.map((p) => [p.id, p]));
+      for (const g of groupPeople(people, field)) {
+        const members = [...g.members].sort(withinGroup);
+        const heads = view === "groups" ? groupHeads(field, g.key, byId) : [];
+        const list = leadWithHeads(members, heads);
+        out.push({
+          key: g.key || " none",
+          label: g.label,
+          count: list.length,
+          people: list,
+          meta: headsLabel(heads.map((h) => h.name)) || undefined,
+          heads: new Set(heads.map((h) => h.id)),
+          // "No office" is a to-do list for an admin: the People page, filtered to exactly those people.
+          fixHref: isAdmin && !g.key ? `/admin/directory?missing=${encodeURIComponent(field.key)}` : undefined,
+        });
+      }
+    } else out.push({ key: " all", label: "Everyone", count: people.length, people, bare: out.length === 0 });
+    let left = rows;
+    const cut = out.flatMap((s) => {
+      const take = s.people.slice(0, left);
+      left -= take.length;
+      return take.length ? [{ ...s, people: take }] : [];
+    });
+    return { sections: cut, more: out.reduce((n, s) => n + s.people.length, 0) - (rows - left) };
+  }, [view, people, starred, pinned, groupField, sectionField, withinGroup, searching, rows, isAdmin]);
+  const tableRows = useMemo(() => (searching ? people : [...pinned, ...people.filter((p) => p.pin_order == null)]), [searching, people, pinned]);
+  const left = view === "list" ? Math.max(0, tableRows.length - rows) : more;
+
+  // Who started, marks an anniversary, or has a birthday this month: from
+  // everyone, not the current filter, so the strip is the same for all.
+  const month = useMemo(() => milestonesFor(initialPeople, fields, new Date()), [initialPeople, fields]);
+  const milestones = !narrowed && month.started.length + month.anniversaries.length + month.birthdays.length > 0 && (
+    <>
+      <MilestoneCard icon={<PartyPopper className="h-4 w-4 text-emerald-600" />} title="Started this month" items={month.started.map((m) => ({ id: m.person.id, name: m.person.name, detail: m.person.title }))} />
+      <MilestoneCard icon={<CalendarDays className="h-4 w-4 text-compass-600" />} title="Work anniversaries" items={month.anniversaries.map((m) => ({ id: m.person.id, name: m.person.name, detail: `${m.years} ${m.years === 1 ? "year" : "years"}` }))} />
+      <MilestoneCard icon={<Cake className="h-4 w-4 text-amber-500" />} title="Birthdays this month" items={month.birthdays.map((m) => ({ id: m.person.id, name: m.person.name, detail: `on the ${ordinal(m.day)}` }))} />
+    </>
   );
 
-  // Who started, marks an anniversary, or has a birthday this month — from
-  // everyone, not the current filter, so the strip is the same for all.
-  const milestones = useMemo(() => milestonesFor(initialPeople, fields, new Date()), [initialPeople, fields]);
-  const hasMilestones = milestones.started.length + milestones.anniversaries.length + milestones.birthdays.length > 0;
+  // --- the person beside the list
+  const area = useRef<HTMLDivElement>(null);
+  /** On a phone the open person is an entry of its own, so Back closes them. */
+  const pushed = useRef(false);
+  const openRowOf = useRef<HTMLElement | null>(null);
+  const shownId = view === "org" ? null : openId;
+  const openRowData = useMemo(() => (shownId ? initialPeople.find((p) => p.id === shownId) : undefined), [shownId, initialPeople]);
+  useEffect(() => {
+    if (!openId) pushed.current = false;
+  }, [openId]);
 
-  const grouped = useMemo(() => {
-    const f = view === "groups" ? groupField : cardsGroupField;
-    if (!f) return null;
-    return groupPeople(people, f).map((g) => ({ ...g, members: [...g.members].sort(withinGroup) }));
-  }, [people, view, groupField, cardsGroupField, withinGroup]);
-
-  const { pinned } = useMemo(() => pinnedFirst(people), [people]);
-  const mine = useMemo(() => people.filter((p) => myPins.includes(p.id)), [people, myPins]);
-  // The Groups view's heads are drawn from the people on screen: a head the
-  // search or the filter leaves out leads no group.
-  const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
-
-  function clickSort(id: string) {
-    setSort((s) => ({ key: id, dir: s.key === id && s.dir === 1 ? -1 : 1 }));
+  const focusPane = () => requestAnimationFrame(() => area.current?.querySelector<HTMLElement>("[data-person-pane]")?.focus({ preventScroll: true }));
+  function openPerson(id: number, how: { from?: HTMLElement | "pane"; focus?: boolean } = {}) {
+    // Where focus goes back to: the row they were opened from, whoever was looked at in the pane since.
+    if (how.from !== "pane") openRowOf.current = how.from ?? null;
+    if (isWide()) {
+      setOpenId(id);
+      if (how.focus) focusPane();
+    } else if (openId) setOpenId(id);
+    else {
+      const { pathname, hash } = window.location;
+      // What was typed first: the entry Back returns to has it.
+      const search = withParams(window.location.search, { q: text().write(q) });
+      window.history.replaceState(null, "", `${pathname}${search}${hash}`);
+      window.history.pushState(null, "", `${pathname}${withParams(search, { person: String(id) })}`);
+      pushed.current = true;
+    }
+  }
+  function closePerson() {
+    if (pushed.current) {
+      pushed.current = false;
+      window.history.back();
+      return;
+    }
+    const back = openRowOf.current?.isConnected ? openRowOf.current : area.current?.querySelector<HTMLElement>(`a[data-person-link][href="/directory/${openId}"]`);
+    setOpenId(null);
+    back?.focus({ preventScroll: true });
   }
 
-  async function exportNow(body: Record<string, unknown>, format: "pdf" | "csv" | "vcf") {
-    setExportOpen(false);
+  /** A plain click on anyone's name opens them here; a new tab, or "Open the full page", is the page. */
+  function onClickCapture(e: React.MouseEvent) {
+    if (view === "org" || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = (e.target as HTMLElement).closest?.("a");
+    if (!a || a.hasAttribute("data-open-page") || a.target) return;
+    const id = /^\/directory\/(\d{1,9})$/.exec(a.getAttribute("href") ?? "")?.[1];
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const inPane = !!a.closest("[data-person-pane], [role=dialog]");
+    // detail is 0 for a click the keyboard made: it goes on to the pane.
+    openPerson(Number(id), { from: inPane ? "pane" : a, focus: e.detail === 0 || inPane });
+  }
+
+  function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing || view === "org") return;
+    if (e.key === "ArrowDown") {
+      const first = area.current?.querySelector<HTMLElement>("a[data-person-link]");
+      if (first) {
+        e.preventDefault();
+        first.focus();
+      }
+    } else if (e.key === "Enter" && q.trim()) {
+      e.preventDefault();
+      // Typed faster than the list was drawn: ask again.
+      const first = (q === words ? people : arrange(search(q), !sorted))[0];
+      if (!first) return;
+      // Enter once more goes on to them.
+      openPerson(first.id, { focus: openId === first.id });
+    }
+  }
+  function onListKey(e: React.KeyboardEvent) {
+    const here = document.activeElement as HTMLElement | null;
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || !here?.hasAttribute("data-person-link")) return;
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>("a[data-person-link]")];
+    const next = all[all.indexOf(here) + (e.key === "ArrowDown" ? 1 : -1)];
+    e.preventDefault();
+    if (next) next.focus();
+    else if (e.key === "ArrowUp") area.current?.querySelector<HTMLElement>("input")?.focus();
+  }
+
+  // --- more rows, when the end of the list comes into sight
+  const end = useRef<HTMLDivElement>(null);
+  const showMore = useCallback(() => setRows((n) => n + ROWS), [setRows]);
+  useEffect(() => {
+    if (!left || !end.current || typeof IntersectionObserver === "undefined") return;
+    const seen = new IntersectionObserver((entries) => entries.some((x) => x.isIntersecting) && showMore(), { rootMargin: "400px" });
+    seen.observe(end.current);
+    return () => seen.disconnect();
+  }, [left, rows, view, showMore]);
+
+  // --- the menus
+  function chooseView(v: View) {
+    // A sort clicked in the table must not leak into the other views; the view takes it out of the address.
+    setPickedView(v);
+    setUsualView(v);
+    keep(LS_VIEW, v);
+    if (v === "org") setOpenId(null);
+  }
+  const mails = useMemo(() => emailsOf(people), [people]);
+
+  async function exportNow(body: Record<string, unknown>, format: ExportFormat) {
     setExporting(true);
     try {
       const res = await fetch("/api/directory/export", {
@@ -385,22 +448,21 @@ export function DirectoryClient({
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch {
-      toast("error", "The export failed — check your connection and try again.");
+      toast("error", "The export failed. Check your connection and try again.");
     } finally {
       setExporting(false);
     }
   }
-
-  /** "What I see": the people on screen, with the screen's columns and grouping. */
-  function whatISee(format: "pdf" | "csv" | "vcf") {
-    const groupedField = view === "groups" ? groupField : view === "cards" ? cardsGroupField : undefined;
+  /** The people on the list, with the screen's columns, sections and order. */
+  function exportList(format: ExportFormat) {
+    const by = view === "groups" ? groupField : view === "people" || view === "cards" ? sectionField : undefined;
     return exportNow(
       {
         ids: people.map((p) => p.id),
-        columns: view === "list" ? cols : undefined,
-        group_by: groupedField?.key ?? "",
-        sort: effectiveSort,
-        sort_dir: sortDir === 1 ? "asc" : "desc",
+        columns: view === "list" ? columns : undefined,
+        group_by: by?.key ?? "",
+        sort: sortKey,
+        sort_dir: sort.dir === 1 ? "asc" : "desc",
         pinned_first: view !== "list" && pinned.length > 0,
         office_info: officeInfo,
       },
@@ -408,578 +470,170 @@ export function DirectoryClient({
     );
   }
 
-  const renderCell = (p: DirectoryPerson, key: string) => {
-    if (key === "name") {
-      return (
-        <Link href={`/directory/${p.id}`} className="flex items-center gap-2 font-medium text-slate-900 hover:text-compass-700">
-          <Avatar p={p} size={10} presence={presenceMap[p.id]} />
-          {p.name}
-        </Link>
-      );
-    }
-    const f = fieldByKey.get(key);
-    const value = cellValue(p, key, fields);
-    let body: React.ReactNode;
-    if (key === "email" && p.email) {
-      body = <a href={`mailto:${p.email}`} className="text-compass-600 hover:underline">{p.email}</a>;
-    } else if ((key === "phone" || key === "mobile" || f?.display === "phone") && value) {
-      body = <a href={`tel:${value}`} className="text-slate-600 hover:underline">{value}</a>;
-    } else if (f?.kind === "people" || key === "assists" || key.endsWith(":in")) {
-      const refs = key === "assists" ? p.linked_by.assistant ?? [] : key.endsWith(":in") ? p.linked_by[key.slice(0, -3)] ?? [] : p.links[key] ?? [];
-      body = refs.length ? (
-        <span className="text-slate-600">
-          {refs.map((r, i) => (
-            <span key={r.id}>
-              <Link href={`/directory/${r.id}`} className="hover:text-compass-700 hover:underline">{r.name}</Link>
-              {i < refs.length - 1 ? ", " : ""}
-            </span>
-          ))}
-        </span>
-      ) : null;
-    } else if (f?.display === "tag" && value) {
-      body = <FieldChips field={f} value={rawValue(p, key)} />;
-    } else {
-      body = <span className="text-slate-600">{value}</span>;
-    }
-    // Fields that ride along under another column ("Legal group" beneath
-    // Department) — only when the field is not a column of its own.
-    const riders = fields.filter((x) => x.show_with === key && !cols.includes(x.key) && rawValue(p, x.key));
-    if (riders.length === 0) return body;
-    return (
-      <div className="space-y-1">
-        {body}
-        {riders.map((r) => (
-          <FieldChips key={r.key} field={r} value={rawValue(p, r.key)} />
-        ))}
-      </div>
-    );
-  };
-
-  const PinButton = ({ p, size = "h-3.5 w-3.5" }: { p: DirectoryPerson; size?: string }) => {
-    const on = myPins.includes(p.id);
-    return (
-      <button
-        type="button"
-        onClick={(e) => {
-          e.preventDefault();
-          toggleMyPin(p.id);
-        }}
-        data-tt={on ? "Unpin from my pins" : "Pin to my pins"}
-        aria-label={on ? `Unpin ${p.name}` : `Pin ${p.name}`}
-        aria-pressed={on}
-        className={iconButtonClass("quiet", "sm", on ? "text-amber-500" : "text-slate-300 hover:text-slate-500")}
-      >
-        <Star className={size} fill={on ? "currentColor" : "none"} />
-      </button>
-    );
-  };
-
-  const Card = ({ p }: { p: DirectoryPerson }) => {
-    const officeField = fieldByKey.get("office");
-    const office = officeField ? displayValue(officeField, p.office) : p.office;
-    const phoneExtras = cardFields.filter((f) => f.display === "phone" && p.custom?.[f.key]);
-    return (
-      <div className="relative flex min-w-0 gap-3 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
-        <div className="absolute right-2 top-2 flex items-center gap-0.5">
-          {p.source === "graph" && p.email && (
-            <a
-              href={`https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(p.email)}`}
-              target="_blank"
-              rel="noreferrer"
-              className={iconButtonClass("quiet", "sm", "text-slate-300 hover:text-compass-600")}
-              data-tt="Chat in Teams"
-              aria-label={`Chat with ${p.name} in Teams`}
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
-            </a>
-          )}
-          <a href={`/api/directory/${p.id}/vcard`} className={iconButtonClass("quiet", "sm", "text-slate-300 hover:text-compass-600")} data-tt="Save contact" aria-label={`Save ${p.name} as a contact`}>
-            <Contact className="h-3.5 w-3.5" />
-          </a>
-          {p.pin_order != null && <Pin className="h-3.5 w-3.5 text-compass-500" aria-label="Pinned by an admin" />}
-          <PinButton p={p} />
-        </div>
-        <Avatar p={p} presence={presenceMap[p.id]} />
-        <div className="min-w-0 pr-16">
-          <Link href={`/directory/${p.id}`} className="block truncate font-semibold text-slate-900 hover:text-compass-700">
-            {p.name}
-          </Link>
-          {(p.title || p.department) && (
-            <p className="truncate text-sm text-slate-500">
-              {p.title}
-              {p.title && p.department ? " · " : ""}
-              {p.department}
-            </p>
-          )}
-          <div className="mt-1 space-y-0.5 text-sm">
-            {p.email && (
-              <a href={`mailto:${p.email}`} className="block truncate text-compass-600 hover:underline">{p.email}</a>
-            )}
-            {(p.phone || phoneExtras.length > 0) && (
-              <p className="flex flex-wrap items-center gap-x-2 text-slate-600">
-                {p.phone && (
-                  <a href={`tel:${p.phone}`} className="inline-flex items-center gap-1.5 hover:underline">
-                    <Phone className="h-3.5 w-3.5 text-slate-400" /> {p.phone}
-                  </a>
-                )}
-                {phoneExtras.map((f) => (
-                  <span key={f.key} className="text-slate-500">
-                    {f.label} <a href={`tel:${p.custom[f.key]}`} className="text-slate-600 hover:underline">{p.custom[f.key]}</a>
-                  </span>
-                ))}
-              </p>
-            )}
-            {p.mobile && (
-              <a href={`tel:${p.mobile}`} className="flex items-center gap-1.5 text-slate-600 hover:underline">
-                <Smartphone className="h-3.5 w-3.5 text-slate-400" /> {p.mobile}
-              </a>
-            )}
-            {office && (
-              <p className="flex items-center gap-1.5 text-slate-500">
-                <MapPin className="h-3.5 w-3.5" /> {office}
-              </p>
-            )}
-            {peopleFields.map((f) => {
-              const out = p.links[f.key] ?? [];
-              const inn = p.linked_by[f.key] ?? [];
-              return (
-                <div key={f.key}>
-                  {out.length > 0 && (
-                    <p className="text-slate-500">
-                      <span className="text-slate-500">{f.label}:</span> {out.map((r) => r.name).join(", ")}
-                    </p>
-                  )}
-                  {inn.length > 0 && (
-                    <p className="text-slate-500">
-                      <span className="text-slate-500">{f.inverse_label || `${f.label} to`}:</span>{" "}
-                      {inn.length > 3 ? `${inn.slice(0, 3).map((r) => r.name).join(", ")} and ${inn.length - 3} more` : inn.map((r) => r.name).join(", ")}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-            {cardFields
-              .filter((f) => f.display !== "phone")
-              .map((f) =>
-                p.custom?.[f.key] ? (
-                  f.display === "tag" ? (
-                    <div key={f.key} className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <span className="text-xs text-slate-500">{f.label}</span>
-                      <FieldChips field={f} value={p.custom[f.key]} />
-                    </div>
-                  ) : (
-                    <p key={f.key} className="text-slate-500">
-                      <span className="text-slate-500">{f.label}:</span> {displayValue(f, p.custom[f.key])}
-                    </p>
-                  )
-                ) : null
-              )}
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  const Tile = ({ p, head = false }: { p: DirectoryPerson; head?: boolean }) => {
-    const assistants = p.links.assistant ?? [];
-    return (
-      <Link
-        href={`/directory/${p.id}`}
-        className="flex min-w-0 items-center gap-3 rounded-lg border border-slate-200 bg-surface px-3 py-2 hover:border-compass-300"
-      >
-        <Avatar p={p} size={10} presence={presenceMap[p.id]} />
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-sm font-medium text-slate-900">
-            <span className="truncate">{p.name}</span>
-            {head && <span className={`${chipClass("info", "sm")} shrink-0`}>Head</span>}
-          </p>
-          <p className="truncate text-xs text-slate-500">
-            {p.title}
-            {p.title && (p.phone || p.mobile) ? " · " : ""}
-            {p.phone || p.mobile}
-          </p>
-          {assistants.length > 0 && (
-            <p className="truncate text-xs text-slate-500">
-              {fieldByKey.get("assistant")?.label ?? "Assistant"}: {assistants.map((a) => a.name).join(", ")}
-            </p>
-          )}
-        </div>
-      </Link>
-    );
-  };
-
-  const SectionHeader = ({ label, count, meta, icon, fixHref }: { label: string; count: number; meta?: string; icon?: React.ReactNode; fixHref?: string }) => (
-    <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-      {icon}
-      {label}
-      <span className="text-xs font-normal text-slate-500">({count})</span>
-      {meta && <span className="text-xs font-normal normal-case tracking-normal text-slate-500">· {meta}</span>}
-      {fixHref && (
-        <Link href={fixHref} className="ml-1 text-xs font-medium normal-case tracking-normal text-compass-600 hover:underline">
-          Fill these in
-        </Link>
-      )}
-    </h2>
-  );
-  // The "No office" section is a to-do list for an admin; link it to the
-  // People page filtered to exactly those people.
-  const fixLink = (g: { key: string }, f: DirectoryField | undefined) =>
-    isAdmin && !g.key && f ? `/admin/directory?missing=${encodeURIComponent(f.key)}` : undefined;
-
-  // Sized by the column, not the viewport (STYLEGUIDE §Scaling → Grids): the
-  // count follows Normal/Wide/Full and the sidebar state.
-  const tileGrid = "card-grid gap-2 [--card-min:14rem]";
-  const cardGrid = "card-grid gap-3 [--card-min:16rem]";
-
-  const pinnedSections = (Item: ({ p }: { p: DirectoryPerson }) => React.ReactElement, grid: string) => (
-    <>
-      {mine.length > 0 && (
-        <div>
-          <SectionHeader label="My pins" count={mine.length} icon={<Star className="h-3.5 w-3.5 text-amber-500" />} />
-          <div className={grid}>{mine.map((p) => <Item key={`mine-${p.id}`} p={p} />)}</div>
-        </div>
-      )}
-      {pinned.length > 0 && (
-        <div>
-          <SectionHeader label="Pinned" count={pinned.length} icon={<Pin className="h-3.5 w-3.5 text-compass-500" />} />
-          <div className={grid}>{pinned.map((p) => <Item key={`pin-${p.id}`} p={p} />)}</div>
-        </div>
-      )}
-    </>
-  );
-
-  return (
-    <div>
-      {/* Toolbar */}
-      <div className="mb-5 flex flex-wrap items-center gap-3">
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search people…"
-          aria-label="Search people"
-          className={controlClass(false, "w-64")}
-          autoFocus
-        />
-        {groupFields.length > 0 && (
-          <select
-            aria-label={view === "list" ? "Filter by" : "Group by"}
-            value={groupField?.key ?? ""}
-            onChange={(e) => saveGroupBy(e.target.value)}
-            className={`${field} ${SELECT_EXTRA}`}
-            data-tt={view === "list" ? "Which field the filter menu offers" : "Which field the sections follow"}
-          >
-            {groupFields.map((f) => (
-              <option key={f.key} value={f.key}>
-                {view === "groups" ? "Group by: " : "By "}{f.label}
-              </option>
-            ))}
-          </select>
-        )}
-        {filterOptions.length > 0 && (
-          <select aria-label={`Filter by ${groupField?.label ?? ""}`} value={filterValue} onChange={(e) => pickFilter(e.target.value)} className={`${field} ${SELECT_EXTRA}`}>
-            <option value="">All {groupField?.label.toLowerCase()}s</option>
-            {filterOptions.map((o) => (
-              <option key={o.key} value={o.key}>
-                {o.label} ({o.count})
-              </option>
-            ))}
-          </select>
-        )}
-        {view === "cards" && groupFields.length > 0 && (
-          <select aria-label="Group cards" value={cardsGroupBy} onChange={(e) => saveCardsGroupBy(e.target.value)} className={`${field} ${SELECT_EXTRA}`}>
-            <option value="">No sections</option>
-            {groupFields.map((f) => (
-              <option key={f.key} value={f.key}>
-                Sections by {f.label}
-              </option>
-            ))}
-          </select>
-        )}
-
-        <div className="flex overflow-hidden rounded-lg border border-slate-200">
-          {views.map((v) => (
-            <button
-              key={v.id}
-              onClick={() => saveView(v.id)}
-              className={`px-3 py-2 text-sm font-medium ${
-                view === v.id ? "bg-compass-600 text-white" : "bg-surface text-slate-600 hover:bg-slate-50"
-              }`}
-              data-tt={v.label}
-              aria-label={v.label}
-              aria-pressed={view === v.id}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                {v.icon}
-                <span className="hidden sm:inline">{v.label}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {view === "list" && (
-          <div className="relative">
-            <button ref={colsBtnRef} onClick={() => setColsOpen((o) => !o)} className={menuBtn} aria-expanded={colsOpen} aria-haspopup="dialog">
-              Columns <ChevronDown className="inline h-3.5 w-3.5" aria-hidden />
-            </button>
-            <Popover
-              open={colsOpen}
-              onClose={() => setColsOpen(false)}
-              triggerRef={colsBtnRef}
-              role="group"
-              label="Columns"
-              width="w-64"
-              padding="p-2"
-              className="max-h-96 overflow-y-auto"
-            >
-              {allColumns.map((c) => (
-                <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={cols.includes(c.key)}
-                    onChange={(e) =>
-                      saveCols(e.target.checked ? [...cols, c.key] : cols.length > 1 ? cols.filter((x) => x !== c.key) : cols)
-                    }
-                  />
-                  <span className="flex-1">{c.label}</span>
-                  <span className="text-xs text-slate-500" data-tt="How many people have a value">
-                    {initialPeople.filter((p) => cellValue(p, c.key, fields)).length}
-                  </span>
-                </label>
-              ))}
-              <button className="mt-1 w-full rounded-sm px-2 py-1.5 text-left text-xs font-medium text-compass-600 hover:bg-slate-50" onClick={() => saveCols(defaultColumns)}>
-                Reset to defaults
-              </button>
-            </Popover>
-          </div>
-        )}
-
-        {/* In every view: the list's Name column, the cards and each group's
-            members all order by the chosen part of the name. */}
-        <label className="inline-flex items-center gap-1.5 text-sm text-slate-500">
-          Sort names by
-          <select
-            value={nameSort}
-            onChange={(e) => saveNameSort(e.target.value)}
-            className={`${field} ${SELECT_EXTRA}`}
-            data-tt="Which part of the name people are ordered by, in every view"
-          >
-            <option value="full">Full name</option>
-            {NAME_SORT_KEYS.map((k) => (
-              <option key={k.key} value={k.key.slice("name:".length)}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <div className="relative">
-          <button
-            ref={exportBtnRef}
-            onClick={() => setExportOpen((o) => !o)}
-            className={menuBtn}
-            aria-expanded={exportOpen}
-            aria-haspopup="menu"
-            disabled={exporting}
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <Download className="h-4 w-4" aria-hidden /> {exporting ? "Exporting…" : "Export"} <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-            </span>
-          </button>
-          <Popover
-            open={exportOpen}
-            onClose={() => setExportOpen(false)}
-            triggerRef={exportBtnRef}
-            role="menu"
-            label="Export"
-            align="end"
-            width="w-64"
-            padding="p-1"
-          >
-            {presets.map((pr) => (
-              <MenuItem
-                key={pr.id}
-                icon={pr.layout === "cards" ? <LayoutGrid /> : <FileText />}
-                onClick={() => exportNow({ preset: pr.id }, "pdf")}
-                data-tt={pr.split_by ? "A zip with one PDF per value" : pr.layout === "cards" ? "Photo cards" : ""}
-              >
-                {pr.name}
-                <span className={exportKind}>{pr.split_by ? "ZIP" : "PDF"}</span>
-              </MenuItem>
-            ))}
-            <MenuSeparator />
-            <MenuItem icon={<FileText />} onClick={() => whatISee("pdf")}>
-              What I see
-              <span className={exportKind}>PDF</span>
-            </MenuItem>
-            <MenuItem icon={<Table2 />} onClick={() => whatISee("csv")}>
-              What I see
-              <span className={exportKind}>CSV</span>
-            </MenuItem>
-            <MenuItem icon={<Contact />} onClick={() => whatISee("vcf")}>
-              What I see, as contacts
-              <span className={exportKind}>VCF</span>
-            </MenuItem>
-            <label className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50">
-              <input
-                type="checkbox"
-                checked={officeInfo}
-                onChange={(e) => { setOfficeInfo(e.target.checked); writeJson(LS_OFFICE_INFO, e.target.checked); }}
-                className="h-3.5 w-3.5 accent-compass-600"
-              />
-              <span className="flex-1">Office information</span>
-              <span className="text-2xs font-semibold uppercase tracking-wider text-slate-500">PDF</span>
-            </label>
-            <MenuSeparator />
-            <MenuItem
-              icon={<Link2 />}
-              // The dialog hands focus back to what had it when it opened:
-              // the Export button, not the menu item the popover removes.
-              onClick={() => { exportBtnRef.current?.focus(); setExportOpen(false); setLinkOpen(true); }}
-              data-tt="For an email or an intranet page: whoever opens it signs in and gets their own copy"
-              data-tt-wrap=""
-            >
-              Copy download link…
-            </MenuItem>
-            <MenuItem icon={<Printer />} onClick={() => { setExportOpen(false); window.print(); }}>
-              Print…
-            </MenuItem>
-          </Popover>
-          <ExportLinkDialog open={linkOpen} onClose={() => setLinkOpen(false)} presets={presets} linkOrigin={linkOrigin} />
-        </div>
-
-        <span className="ml-auto text-sm text-slate-500">
-          {people.length} {people.length === 1 ? "person" : "people"}
-        </span>
-      </div>
-
-      {hasMilestones && (view === "cards" || view === "groups") && !q && (
-        <div className="card-grid mb-5 gap-3 [--card-min:18rem]">
-          {milestones.started.length > 0 && (
-            <MilestoneCard icon={<PartyPopper className="h-4 w-4 text-emerald-600" />} title="Started this month" items={milestones.started.map((m) => ({ id: m.person.id, name: m.person.name, detail: m.person.title }))} />
-          )}
-          {milestones.anniversaries.length > 0 && (
-            <MilestoneCard icon={<CalendarDays className="h-4 w-4 text-compass-600" />} title="Work anniversaries" items={milestones.anniversaries.map((m) => ({ id: m.person.id, name: m.person.name, detail: `${m.years} ${m.years === 1 ? "year" : "years"}` }))} />
-          )}
-          {milestones.birthdays.length > 0 && (
-            <MilestoneCard icon={<Cake className="h-4 w-4 text-amber-500" />} title="Birthdays this month" items={milestones.birthdays.map((m) => ({ id: m.person.id, name: m.person.name, detail: `on the ${ordinal(m.day)}` }))} />
-          )}
-        </div>
-      )}
-
-      {people.length === 0 ? (
-        initialPeople.length === 0 ? (
-          <EmptyState
-            icon={<BookUser />}
-            title="The directory is empty"
-            body={
-              isAdmin
-                ? <>Add people, or connect Microsoft 365 or Google Workspace to sync them, under <SettingsLink href="/admin/directory" />.</>
-                : <>Admins can add people (or connect a directory sync) under <SettingsLink href="/admin/directory" />.</>
-            }
-            action={isAdmin ? { href: "/admin/directory", label: "Directory settings", icon: <Settings /> } : undefined}
-          />
-        ) : (
-          <EmptyState icon={<UserSearch />} title="No one matches your search" body="Try a shorter name, or clear the filter." />
-        )
-      ) : view === "org" ? (
-        /* ----------------------------- ORG CHART -------------------------- */
-        <OrgChart people={initialPeople} fields={fields} matches={q.trim() || filterValue ? new Set(people.map((p) => p.id)) : null} focusId={focus} isAdmin={isAdmin} />
-      ) : view === "list" ? (
-        /* ------------------------------ LIST ------------------------------ */
-        <div className="rounded-xl border border-slate-200 bg-surface shadow-xs">
-          <Table scroll>
-            <thead className={TABLE_HEAD_ROW}>
-              <tr>
-                <Th fit aria-label="Pin" />
-                {activeColumns.map((c) => (
-                  <Th key={c.key} sort={{ key: c.key, by: sortBy, dir: sortDir === 1 ? "asc" : "desc", onSort: clickSort }}>
-                    {columnLabel(c.key, fields)}
-                  </Th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[...pinned, ...people.filter((p) => p.pin_order == null)].map((p) => (
-                <tr key={p.id} className={`${TR} ${p.pin_order != null ? "bg-compass-50/30" : ""}`.trim()}>
-                  <Td fit><PinButton p={p} /></Td>
-                  {activeColumns.map((c) => (
-                    <Td key={c.key} className="align-top">{renderCell(p, c.key)}</Td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        </div>
-      ) : view === "groups" ? (
-        /* ------------------------------ GROUPS ---------------------------- */
-        <div className="space-y-6">
-          {pinnedSections(Tile, tileGrid)}
-          {(grouped ?? []).map((g) => {
-            // A group's heads lead it, marked, whatever their own value; a
-            // head sitting in another group is an ordinary tile there too.
-            const heads = groupField ? groupHeads(groupField, g.key, peopleById) : [];
-            const rows = leadWithHeads(g.members, heads);
-            const headIds = new Set(heads.map((h) => h.id));
-            return (
-              <div key={g.key || "__none"}>
-                <SectionHeader label={g.label} count={rows.length} meta={headsLabel(heads.map((h) => h.name)) || undefined} fixHref={fixLink(g, groupField)} />
-                <div className={tileGrid}>{rows.map((p) => <Tile key={p.id} p={p} head={headIds.has(p.id)} />)}</div>
-              </div>
-            );
-          })}
-        </div>
-      ) : grouped ? (
-        /* --------------------------- CARDS, IN SECTIONS ------------------- */
-        <div className="space-y-6">
-          {pinnedSections(Card, cardGrid)}
-          {grouped.map((g) => (
-            <div key={g.key || "__none"}>
-              <SectionHeader label={g.label} count={g.members.length} fixHref={fixLink(g, cardsGroupField)} />
-              <div className={cardGrid}>{g.members.map((p) => <Card key={p.id} p={p} />)}</div>
-            </div>
-          ))}
-        </div>
+  // --- drawing
+  const assistantLabel = fields.find((f) => f.key === "assistant")?.label ?? "Assistant";
+  const grid = view === "groups" ? "card-grid gap-2 [--card-min:14rem]" : "card-grid gap-3 [--card-min:16rem]";
+  const drawSections = sections.map((s) => {
+    const items = s.people.map((p) => {
+      const props = { p, open: p.id === shownId, presence: presenceMap[p.id], label: s.mine || searching ? labels.get(p.id) : undefined };
+      return view === "people" ? (
+        <PersonRow key={p.id} {...props} />
+      ) : view === "cards" ? (
+        <PersonCard key={p.id} {...props} fields={fields} />
       ) : (
-        /* ------------------------------ CARDS ----------------------------- */
-        <div className="space-y-6">
-          {pinnedSections(Card, cardGrid)}
-          <div>
-            {(mine.length > 0 || pinned.length > 0) && <SectionHeader label="Everyone" count={people.length} />}
-                        <div className={cardGrid}>{people.map((p) => <Card key={p.id} p={p} />)}</div>
-          </div>
+        <GroupTile key={p.id} {...props} head={s.heads?.has(p.id) ?? false} assistantLabel={assistantLabel} />
+      );
+    });
+    return (
+      <section key={s.key} aria-label={s.label}>
+        {!s.bare && <div className={view === "people" ? "px-2" : undefined}><SectionHeader label={s.label} count={s.count} meta={s.meta} icon={s.icon} fixHref={s.fixHref} /></div>}
+        {view === "people" ? <ul>{items}</ul> : <div className={grid}>{items}</div>}
+      </section>
+    );
+  });
+  const list = (
+    <div className="min-w-0" onKeyDown={onListKey}>
+      {view === "list" ? (
+        <PersonTable
+          people={tableRows.slice(0, rows)}
+          fields={fields}
+          columns={columns.length ? columns : ["name"]}
+          sort={sort}
+          onSort={(key) => setSort((s) => ({ key, dir: s.key === key && s.dir === 1 ? -1 : 1 }))}
+          openId={shownId}
+          presence={presenceMap}
+          labels={labels}
+        />
+      ) : view === "people" ? (
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-surface p-2 shadow-xs">{drawSections}</div>
+      ) : (
+        <div className="space-y-6">{drawSections}</div>
+      )}
+      {left > 0 && (
+        <div ref={end} className="mt-3 text-center">
+          <button type="button" onClick={showMore} className="text-sm font-medium text-compass-600 hover:underline">
+            Show more ({left} left)
+          </button>
         </div>
       )}
     </div>
   );
-}
+  const beside = view === "people" || shownId !== null;
 
-function ordinal(n: number): string {
-  const s = ["th", "st", "nd", "rd"];
-  const v = n % 100;
-  return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`;
-}
-
-/** One of the month's strips: a heading and the people, five at a time. */
-function MilestoneCard({ icon, title, items }: { icon: React.ReactNode; title: string; items: { id: number; name: string; detail: string }[] }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, 5);
   return (
-    <div className="rounded-xl border border-slate-200 bg-surface p-3 shadow-xs">
-      <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-        {icon} {title} <span className="font-normal text-slate-500">({items.length})</span>
-      </p>
-      <ul className="space-y-0.5 text-sm">
-        {shown.map((it) => (
-          <li key={it.id} className="flex items-baseline justify-between gap-2">
-            <Link href={`/directory/${it.id}`} className="truncate font-medium text-slate-800 hover:text-compass-700">{it.name}</Link>
-            <span className="shrink-0 text-xs text-slate-500">{it.detail}</span>
-          </li>
-        ))}
-      </ul>
-      {items.length > 5 && (
-        <button type="button" onClick={() => setAll((a) => !a)} className="mt-1 text-xs font-medium text-compass-600 hover:underline">
-          {all ? "Show fewer" : `Show all ${items.length}`}
-        </button>
+    <div>
+      <PageHeader
+        icon={<BookUser />}
+        title="Directory"
+        subtitle="Find a colleague by name, title, department, email or phone number."
+        actions={
+          initialPeople.length > 0 && (
+            <ExportMenu
+              count={people.length}
+              narrowed={narrowed}
+              busy={exporting}
+              presets={presets}
+              officeInfo={officeInfo}
+              onOfficeInfo={(on) => { setOfficeInfo(on); keep(LS_OFFICE_INFO, JSON.stringify(on)); }}
+              onList={exportList}
+              onPreset={(preset) => exportNow({ preset }, "pdf")}
+              linkOrigin={linkOrigin}
+            />
+          )
+        }
+      />
+      {initialPeople.length === 0 ? (
+        <EmptyState
+          icon={<BookUser />}
+          title="The directory is empty"
+          body={
+            isAdmin
+              ? <>Add people, or connect Microsoft 365 or Google Workspace to sync them, under <SettingsLink href="/admin/directory" />.</>
+              : <>Admins can add people (or connect a directory sync) under <SettingsLink href="/admin/directory" />.</>
+          }
+          action={isAdmin ? { href: "/admin/directory", label: "Directory settings", icon: <Settings /> } : undefined}
+        />
+      ) : (
+        <div ref={area} onClickCapture={onClickCapture}>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <ListFilter
+              value={q}
+              onChange={setQ}
+              label="Search people"
+              placeholder="Name, title, phone…"
+              shown={people.length}
+              total={initialPeople.length}
+              noun="people"
+              narrowed={filtering}
+              autoFocus={openId === null}
+              onKeyDown={onSearchKey}
+              className="min-w-0 flex-1 basis-72"
+            />
+            {filterFields(fields).length > 0 && <FilterMenu found={found.map((x) => x.p)} filters={filters} fields={fields} onChange={setPicked} />}
+            <Segmented options={views} value={view} onChange={chooseView} label="Directory view" size="sm" className="flex-wrap" />
+            <ViewMenu
+              sections={view === "people" || view === "cards" ? {
+                value: sectionField?.key ?? "",
+                options: groupFields,
+                onChange: (key) => { setPickedSections(key || "none"); setUsualSections(key); keep(LS_CARDS_GROUP, key); },
+              } : undefined}
+              group={view === "groups" ? {
+                value: groupField?.key ?? "",
+                options: groupFields,
+                onChange: (key) => {
+                  // An old link's filter was a value of the field it named: keep it before the field changes.
+                  if (oldIs && !filterCount(picked)) setPicked(filters);
+                  setPickedGroup(key); setUsualGroup(key); keep(LS_GROUP, key);
+                },
+              } : undefined}
+              names={{ value: nameSort, onChange: (v) => { const next = asNameSort(v) ?? "full"; setNameSort(next); keep(LS_NAME_SORT, next); } }}
+              columns={view === "list" ? {
+                value: columns,
+                options: allColumns,
+                count: (key) => initialPeople.filter((p) => cellValue(p, key, fields)).length,
+                onChange: (next) => { setCols(next); keep(LS_COLS, JSON.stringify(next)); },
+                onReset: () => { setCols(defaultColumns); keep(LS_COLS, JSON.stringify(defaultColumns)); },
+              } : undefined}
+            />
+          </div>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <FilterChips filters={filters} fields={fields} onChange={setPicked} />
+            {mails.emails.length > 0 && (
+              <CopyButton
+                text={() => mails.emails.join("; ")}
+                icon={Mail}
+                variant="ghost"
+                label={`Copy ${mails.emails.length} ${mails.emails.length === 1 ? "email" : "emails"}`}
+                className="ml-auto"
+                onCopied={() => mails.without && toast("ok", `${mails.emails.length} copied. ${mails.without} ${mails.without === 1 ? "person has" : "people have"} no email here.`)}
+              />
+            )}
+          </div>
+
+          {milestones && view !== "list" && view !== "org" && (
+            <div className={`card-grid mb-5 gap-3 [--card-min:18rem] ${view === "people" ? "lg:hidden" : ""}`}>{milestones}</div>
+          )}
+
+          <div className={beside ? `lg:grid lg:items-start lg:gap-5 ${view === "people" ? "lg:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_24rem]"}` : undefined}>
+            {people.length === 0 ? (
+              <EmptyState
+                icon={<UserSearch />}
+                title={filtering && !searching ? "No one matches these filters" : "No one matches your search"}
+                body={filtering ? "Try fewer words, or take a filter off." : "Try a shorter name, or part of a phone number."}
+              />
+            ) : view === "org" ? (
+              <OrgChart people={initialPeople} fields={fields} matches={narrowed ? new Set(people.map((p) => p.id)) : null} focusId={focus} isAdmin={isAdmin} />
+            ) : (
+              list
+            )}
+            {shownId !== null ? (
+              <PersonPane id={shownId} row={openRowData} fields={fields} wide={wide} onClose={closePerson} onChanged={() => router.refresh()} />
+            ) : (
+              view === "people" && <NobodyOpen>{milestones && <div className="card-grid gap-3 [--card-min:18rem]">{milestones}</div>}</NobodyOpen>
+            )}
+          </div>
+          <p role="status" className="sr-only">{openRowData ? `${openRowData.name} is open.` : ""}</p>
+        </div>
       )}
     </div>
   );

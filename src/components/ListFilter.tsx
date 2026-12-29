@@ -20,6 +20,9 @@ export function ListFilter({
   shown,
   total,
   noun = "items",
+  narrowed = false,
+  autoFocus,
+  onKeyDown,
   className = "",
 }: {
   value: string;
@@ -33,6 +36,11 @@ export function ListFilter({
   total: number;
   /** "users", "spaces", "documents" — for the count. */
   noun?: string;
+  /** Something besides the words has narrowed the list (the Directory's Filter), so the count says "3 of 89" too. */
+  narrowed?: boolean;
+  autoFocus?: boolean;
+  /** Keys the list itself answers from the box (Enter opens the first row, ↓ goes to the rows). */
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
   className?: string;
 }) {
   const countId = useId();
@@ -53,12 +61,15 @@ export function ListFilter({
           placeholder={placeholder ?? `Filter ${noun}…`}
           autoComplete="off"
           spellCheck={false}
+          autoFocus={autoFocus}
           className={active ? "pl-9 pr-9" : "pl-9"}
           onKeyDown={(e) => {
             if (e.key === "Escape" && active) {
               e.preventDefault();
               onChange("");
+              return;
             }
+            onKeyDown?.(e);
           }}
         />
         {active && (
@@ -74,7 +85,7 @@ export function ListFilter({
         )}
       </div>
       <span id={countId} aria-live="polite" className="text-sm tabular-nums text-slate-500">
-        {active ? `${shown} of ${total} ${noun}` : `${total} ${total === 1 ? one(noun) : noun}`}
+        {active || narrowed ? `${shown} of ${total} ${noun}` : `${total} ${total === 1 ? one(noun) : noun}`}
       </span>
     </div>
   );
