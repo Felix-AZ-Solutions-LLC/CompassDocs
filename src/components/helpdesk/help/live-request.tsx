@@ -18,6 +18,7 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown } from "lucide-react";
 import { Button } from "@/components/Button";
+import { messageAnchor } from "./message-anchor";
 
 const FIRST_MS = 15_000;
 const MOST_MS = 120_000;
@@ -92,8 +93,6 @@ export interface LiveMessage {
   mine: boolean;
   author: string;
 }
-
-export const messageAnchor = (id: number) => `message-${id}`;
 
 /** A reply that came while the page was open. `messages`: the public ones, oldest first. */
 export function NewReply({ messages }: { messages: LiveMessage[] }) {

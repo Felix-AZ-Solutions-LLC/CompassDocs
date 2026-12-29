@@ -33,7 +33,8 @@ import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileC
 import { useFileIntake } from "@/components/files/use-file-intake";
 import { useDraft } from "@/components/drafts/use-draft";
 import { DraftNotice } from "@/components/drafts/DraftNotice";
-import { KeepReplyPlace, NewReply, messageAnchor, useRequestVersion } from "./live-request";
+import { KeepReplyPlace, NewReply, useRequestVersion } from "./live-request";
+import { messageAnchor } from "./message-anchor";
 import { SortedRow } from "./SortedRow";
 import { RequestStatusChip, fetchJson, firstName, formatAnswer } from "./shared";
 

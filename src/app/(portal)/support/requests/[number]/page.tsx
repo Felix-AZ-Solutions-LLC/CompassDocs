@@ -22,7 +22,8 @@ import { RequestMessage } from "@/components/helpdesk/help/RequestMessage";
 import { PortalReply } from "@/components/helpdesk/portal/PortalReply";
 import { PortalLive, PortalSorted } from "@/components/helpdesk/portal/PortalLive";
 import { portalFormLimits } from "@/lib/helpdesk/portal-uploads";
-import { KeepReplyPlace, messageAnchor } from "@/components/helpdesk/help/live-request";
+import { KeepReplyPlace } from "@/components/helpdesk/help/live-request";
+import { messageAnchor } from "@/components/helpdesk/help/message-anchor";
 import { PortalTime } from "@/components/helpdesk/portal/PortalTime";
 import { PortalScheduledChip } from "@/components/helpdesk/help/ScheduledChip";
 
