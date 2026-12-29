@@ -21,9 +21,13 @@ import { LoadingRow } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import type { HdLiveLock, HdReplyLockSettings } from "@/lib/helpdesk/reply-lock-shared";
+import { UNDO_SEND_SECONDS } from "@/lib/helpdesk/undo-send-shared";
 import { getJson, sendJson } from "../api";
 
 const URL_ = "/api/helpdesk/admin/reply-lock";
+const DESK_URL = "/api/helpdesk/admin/settings";
+/** 1.29.8 (lib/helpdesk/undo-send). */
+const UNDO_SECONDS = [0, 5, UNDO_SEND_SECONDS.usual, 15, 20, UNDO_SEND_SECONDS.max];
 const MINUTES = [1, 2, 3, 5, 10, 15];
 
 export function ReplyLockSettings() {
@@ -32,7 +36,10 @@ export function ReplyLockSettings() {
   const [releasing, setReleasing] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const snap = JSON.stringify(s);
+  // 1.29.8: Undo on Send and Solve is kept with the desk's own settings.
+  const [undo, setUndo] = useState<number | null>(null);
+  const [savedUndo, setSavedUndo] = useState<number | null>(null);
+  const snap = JSON.stringify([s, undo]);
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(snap);
   useLeaveGuard(dirty, hasUnsavedChanges);
 
@@ -43,6 +50,13 @@ export function ReplyLockSettings() {
         setLocks(d.locks ?? []);
       })
       .catch((e: Error) => setError(e.message));
+    getJson<{ settings: { undo_send_seconds: number } }>(DESK_URL, "Couldn't load the Undo setting.").then(
+      (d) => {
+        setUndo(d.settings.undo_send_seconds);
+        setSavedUndo(d.settings.undo_send_seconds);
+      },
+      (e: Error) => toast("error", e.message)
+    );
   }, []);
 
   if (error && !s) return <PageContainer><p className="notice-error rounded-lg border px-3 py-2 text-sm">{error}</p></PageContainer>;
@@ -87,8 +101,12 @@ export function ReplyLockSettings() {
     try {
       const r = await sendJson<{ settings: HdReplyLockSettings }>(URL_, "PUT", s, "Couldn't save the reply lock settings.");
       setS(r.settings);
-      markClean(JSON.stringify(r.settings));
-      toast("ok", r.settings.enabled ? "Reply locks are on." : "Reply locks are off.");
+      if (undo !== null && undo !== savedUndo) {
+        await sendJson(DESK_URL, "PATCH", { undo_send_seconds: undo }, "Couldn't save the Undo setting.");
+        setSavedUndo(undo);
+      }
+      markClean(JSON.stringify([r.settings, undo]));
+      toast("ok", "Saved.");
     } catch (e) {
       toast("error", (e as Error).message);
     } finally {
@@ -125,6 +143,28 @@ export function ReplyLockSettings() {
               {MINUTES.map((m) => (
                 <option key={m} value={m}>
                   {m === 1 ? "1 minute" : `${m} minutes`}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </Card>
+        <Card id="undo-send" className="scroll-mt-6" title="Undo after Send and Solve" description="For a few seconds the agent can take a reply or a solve back. Nothing reaches the customer until they are over.">
+          <Field
+            label="Time to undo"
+            help="The reply goes out when the time is up, also when the agent has closed the page. It counts from Send for every reply written on the desk. Replies through the API and automations go at once."
+            size="sm"
+          >
+            <Select
+              value={undo ?? UNDO_SEND_SECONDS.usual}
+              disabled={undo === null}
+              onChange={(e) => {
+                markDirty();
+                setUndo(Number(e.target.value));
+              }}
+            >
+              {(undo === null || UNDO_SECONDS.includes(undo) ? UNDO_SECONDS : [...UNDO_SECONDS, undo].sort((a, b) => a - b)).map((n) => (
+                <option key={n} value={n}>
+                  {n === 0 ? "Off, send at once" : `${n} seconds`}
                 </option>
               ))}
             </Select>

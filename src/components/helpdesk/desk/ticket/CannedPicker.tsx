@@ -31,7 +31,7 @@
 // textarea's aria props.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
-import { MessageSquareText, Search } from "lucide-react";
+import { MessageSquareText, Plus, Search } from "lucide-react";
 import { buttonClass } from "@/components/Button";
 import { Popover } from "@/components/Popover";
 import { LoadingRow } from "@/components/Spinner";
@@ -284,11 +284,22 @@ export function useCannedPicker({
         }
       : {};
 
-  return { state, onInput, onKeyDown, onCaret, textareaProps, close };
+  /** One was added: the next open reads the list again. */
+  const refresh = () => cache.delete(number);
+  return { state, onInput, onKeyDown, onCaret, textareaProps, close, refresh };
 }
 
 /** The toolbar's Canned response button and the picker it anchors. */
-export function CannedButton({ picker, disabled }: { picker: ReturnType<typeof useCannedPicker>; disabled?: boolean }) {
+export function CannedButton({
+  picker,
+  disabled,
+  onSave,
+}: {
+  picker: ReturnType<typeof useCannedPicker>;
+  disabled?: boolean;
+  /** 1.29.8: keep what is in the box as a new one (SaveCanned); absent when there is nothing to keep, or no right to. */
+  onSave?: () => void;
+}) {
   const s = picker.state;
   const btn = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -425,6 +436,21 @@ export function CannedButton({ picker, disabled }: { picker: ReturnType<typeof u
               </div>
             ))}
           </div>
+          {onSave && s.open === "button" && (
+            <div className="border-t border-slate-100 px-2 py-1.5">
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-sm font-medium text-slate-700 hover:bg-slate-50"
+                onClick={() => {
+                  s.close();
+                  onSave();
+                }}
+              >
+                <Plus className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                Save this text as a canned response
+              </button>
+            </div>
+          )}
           <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">
             Inserts text at the cursor. Canned responses never change the ticket; use a macro for that.
           </p>

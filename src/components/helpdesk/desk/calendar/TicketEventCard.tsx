@@ -206,7 +206,9 @@ export function TicketEventCard({
           {view?.parking?.parked_until ? (
             <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500" data-testid="event-parked">
               <Hourglass className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
-              Parked: wakes {wakeDay(view.parking.parked_until, tz)}, {prepLabel(view.parking.prep_days)} before setup is due.
+              {view.parking.reason === "until"
+                ? `On hold until ${wakeDay(view.parking.parked_until, tz)}.`
+                : `Parked: wakes ${wakeDay(view.parking.parked_until, tz)}, ${prepLabel(view.parking.prep_days)} before setup is due.`}
             </p>
           ) : view?.parking?.can_park ? (
             <>

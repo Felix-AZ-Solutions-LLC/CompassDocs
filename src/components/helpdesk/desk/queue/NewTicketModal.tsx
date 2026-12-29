@@ -15,6 +15,8 @@
 // 1.29.0: closing the window throws nothing away. It opens again as it was
 // left, with Start over; the text is also kept in this browser
 // (components/drafts) for a reload. Files can be picked, pasted or dropped.
+//
+// 1.29.8: a call from someone without an account: their name, and an email address and phone number if they gave them.
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -36,9 +38,19 @@ import { useFileIntake } from "@/components/files/use-file-intake";
 import { useHelpdeskFiles } from "@/components/helpdesk/help/attachments";
 import { keepableAnswers } from "@/lib/drafts";
 
+/** 1.29.8: someone without an account; the ticket carries what they gave. */
+interface Caller {
+  name: string;
+  email: string;
+  phone: string;
+}
+const NO_ONE: Caller = { name: "", email: "", phone: "" };
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
 /** What the draft keeper keeps of an unfinished ticket. */
 interface TicketDraft {
   requester: number | null;
+  caller: Caller | null;
   subject: string;
   body: string;
   team: string;
@@ -53,6 +65,7 @@ function parseTicketDraft(raw: unknown): TicketDraft | null {
   if (!d || typeof d !== "object" || typeof d.subject !== "string" || typeof d.body !== "string") return null;
   return {
     requester: typeof d.requester === "number" ? d.requester : null,
+    caller: d.caller && typeof d.caller === "object" ? { name: text(d.caller.name, 200), email: text(d.caller.email, 254), phone: text(d.caller.phone, 40) } : null,
     subject: d.subject,
     body: d.body,
     team: typeof d.team === "string" ? d.team : "",
@@ -68,6 +81,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
   const can = useCan();
   const { counts } = useDeskCounts();
   const [requester, setRequester] = useState<number | null>(null);
+  const [caller, setCaller] = useState<Caller | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [team, setTeam] = useState<string>("");
@@ -123,6 +137,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
   if (type) lastForm.current = type.form;
   const written: TicketDraft = {
     requester,
+    caller,
     subject,
     body,
     team,
@@ -130,7 +145,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
     type_id: typeId,
     answers: keepableAnswers(lastForm.current, answers),
   };
-  const wrote = !!subject.trim() || !!body.trim() || requester !== null;
+  const wrote = !!subject.trim() || !!body.trim() || requester !== null || !!(caller && (caller.name || caller.email || caller.phone).trim());
   const draft = useDraft<TicketDraft>({
     thing: open ? "desk:new-ticket" : null,
     value: written,
@@ -142,6 +157,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
     onRestore: (d) => {
       typesFor.current = d.requester;
       setRequester(d.requester);
+      setCaller(d.caller);
       setSubject(d.subject);
       setBody(d.body);
       setTeam(d.team);
@@ -155,6 +171,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
   function startOver() {
     draft.clear();
     setRequester(null);
+    setCaller(null);
     setSubject("");
     setBody("");
     setTeam("");
@@ -179,7 +196,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
   }, [open]);
   const formErrors = useMemo(() => (tried && type ? answerErrors(type.form, answers) : {}), [tried, type, answers]);
   const errs = {
-    requester: !requester ? "Choose who the ticket is for." : undefined,
+    requester: caller ? (!caller.name.trim() ? "Give the caller's name." : undefined) : !requester ? "Choose who the ticket is for." : undefined,
     // A request type's form names the ticket when the subject is left empty, as Get help does.
     subject: !subject.trim() && !type ? "Give the ticket a subject." : undefined,
   };
@@ -212,7 +229,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
         "/api/helpdesk/tickets",
         "POST",
         {
-          requester_id: requester,
+          ...(caller ? { caller: { name: caller.name.trim(), email: caller.email.trim(), phone: caller.phone.trim() } } : { requester_id: requester }),
           subject: subject.trim() || (type ? deriveSubject(type, answers) : ""),
           body: body.trim(),
           ...(files.done.length ? { attachments: files.done.map((f) => f.id) } : {}),
@@ -258,7 +275,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
             <X aria-hidden />
           </button>
         </div>
-        <p className="mt-1 text-sm text-slate-600">Raise a ticket for someone who called or stopped by. They get the usual confirmation email.</p>
+        <p className="mt-1 text-sm text-slate-600">Raise a ticket for someone who called or stopped by. {caller && !caller.email.trim() ? "" : " They get the usual confirmation email."}</p>
         <DraftNotice draft={draft} onStartOver={startOver} className="mt-2" />
         {again && !draft.offer && !draft.restored && (
           <p role="status" className="mt-2 flex flex-wrap items-center gap-x-3 text-sm text-slate-500" data-testid="new-ticket-again">
@@ -277,8 +294,39 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
         )}
         <div className="mt-4 space-y-3">
           <div>
-            <p className="mb-1 text-xs font-medium text-slate-500">Requester</p>
-            {who ? (
+            <p className="mb-1 flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
+              Requester
+              {!who && (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    setCaller(caller ? null : NO_ONE);
+                    setRequester(null);
+                  }}
+                >
+                  {caller ? "Choose someone with an account" : "They don't have an account"}
+                </button>
+              )}
+            </p>
+            {caller ? (
+              <div className="rounded-lg border border-slate-200 p-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Their name" className="sm:col-span-2" error={tried ? errs.requester : undefined}>
+                    <TextInput autoFocus value={caller.name} onChange={(e) => setCaller({ ...caller, name: e.target.value })} maxLength={200} autoComplete="off" />
+                  </Field>
+                  <Field label="Email (optional)">
+                    <TextInput type="email" value={caller.email} onChange={(e) => setCaller({ ...caller, email: e.target.value })} maxLength={254} autoComplete="off" />
+                  </Field>
+                  <Field label="Phone (optional)">
+                    <TextInput type="tel" value={caller.phone} onChange={(e) => setCaller({ ...caller, phone: e.target.value })} maxLength={40} autoComplete="off" />
+                  </Field>
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  {caller.email.trim() ? "They get your replies by email." : "Without an email address nothing is sent to them, so you call them back."} Only agents see the phone number.
+                </p>
+              </div>
+            ) : who ? (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
                 <span className="truncate font-medium text-slate-800">{who.name || who.username}</span>
                 <button type="button" className="link text-xs" onClick={() => setRequester(null)}>
@@ -293,7 +341,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
                 placeholder="Search people…"
               />
             )}
-            {tried && errs.requester && (
+            {tried && !caller && errs.requester && (
               <p role="alert" className="mt-1 text-xs text-red-600">
                 {errs.requester}
               </p>

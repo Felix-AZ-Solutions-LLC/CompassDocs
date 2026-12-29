@@ -27,6 +27,7 @@ import { ApiError, getJson } from "../api";
 import { useCan, useDeskMe } from "../me";
 import { statusChip } from "../ui";
 import { Composer, type ComposerHandle, type ComposerMode } from "../ticket/Composer";
+import type { Wait } from "../ticket/undo-send";
 import { Conversation } from "../ticket/Conversation";
 import { ClaudeDraftCard } from "../ticket/ClaudeDraftCard";
 import { TicketCcRow, useTicketPeople } from "../ticket/TicketPeople";
@@ -116,9 +117,9 @@ export function ReplyPopout({ number }: { number: number }) {
     return () => clearInterval(t);
   }, [load]);
 
-  async function afterSend({ macro, mode, review, warning }: { macro: HdMacro | null; status: HdStatus | null; mode?: ComposerMode; review?: boolean; warning?: string }) {
+  async function afterSend({ macro, status, mode, review, warning, wait }: { macro: HdMacro | null; status: HdStatus | null; mode?: ComposerMode; review?: boolean; warning?: string; wait?: Wait }) {
     // Sent: the desk hears it first (its toast and reload never wait on what follows).
-    owner.sent(mode === "internal" ? "internal" : review ? "review" : "public", warning);
+    owner.sent(mode === "internal" ? "internal" : review ? "review" : "public", warning, wait && { ...wait, solves: status === "solved" });
     setSentHere(true);
     // A macro's other changes, as the pane applies them (the route checks each one). `keepalive`, so closing
     // this window now still lets them through; the desk reloads once they are in.

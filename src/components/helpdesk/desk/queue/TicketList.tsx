@@ -134,7 +134,7 @@ export function TicketList({
         const lock = locks.get(t.number);
         const time = cardTime(t, tz);
         // One line under the person for what no single time can say: "Wakes Tue 3 Mar · event Sun 15 Mar", or why the clock is stopped.
-        const parked = t.parked_until && t.status === "on_hold" ? `Wakes ${wakeDay(t.parked_until, tz)}${t.parked_event ? ` · event ${eventDay(t.parked_event, tz)}` : ""}` : null;
+        const parked = t.parked_until && t.status === "on_hold" ? `${t.park_reason === "until" ? "Back" : "Wakes"} ${wakeDay(t.parked_until, tz)}${t.parked_event && t.park_reason !== "until" ? ` · event ${eventDay(t.parked_event, tz)}` : ""}` : null;
         const note = parked ?? cardNote(t);
         return (
           <li

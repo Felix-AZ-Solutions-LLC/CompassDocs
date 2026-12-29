@@ -149,11 +149,14 @@ export function AttachFilesButton({
   onOpen,
   disabled = false,
   size = "md",
+  variant = "bordered",
 }: {
   onFiles: (files: File[]) => void;
   onOpen?: () => void;
   disabled?: boolean;
   size?: "sm" | "md";
+  /** "quiet" among a toolbar's buttons (the desk's reply box, 1.29.8). */
+  variant?: "bordered" | "quiet";
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -179,7 +182,7 @@ export function AttachFilesButton({
         disabled={disabled}
         aria-label="Attach files"
         data-tt="Attach files (or paste or drop them)"
-        className={iconButtonClass("bordered", size)}
+        className={iconButtonClass(variant, size)}
       >
         <Paperclip aria-hidden />
       </button>

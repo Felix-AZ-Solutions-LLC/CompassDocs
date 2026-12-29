@@ -3308,6 +3308,16 @@ runs the reverse call once ("Undoing…"), says how it went in plain words
 - **No Undo on what can't come back**: a password or 2FA reset, a delete
   without a Trash, a revoked key or link, anything sent (mail, a chat
   message, a publish's notices, a reminder). Those ask first.
+- **What is sent can wait a moment first** (1.29.8, `toastWaiting` from
+  `components/toast-undo`): a reply and a solve on the desk go out a few
+  seconds after the click, and the notice counts down with Undo ("#4127 ·
+  Sending in 8 seconds"). Only where the server does the waiting
+  (`lib/helpdesk/undo-send`): closing the page, a restart or a lost
+  connection changes nothing, and nothing the customer can see happens
+  before the time is up. Unlike other notices its clock doesn't stop under
+  the pointer, because the server's doesn't. A screen reader hears the time
+  once, not every second. What couldn't be sent comes back to its writer
+  with the reason, on the ticket and in the bell.
 - **Drop the question, keep it for many.** A single, low-risk change with
   an Undo has no `confirmDialog`. A bulk change to live things, and one
   many readers notice (Unpublish, archiving a training deck), still asks

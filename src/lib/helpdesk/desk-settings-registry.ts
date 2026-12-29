@@ -201,6 +201,7 @@ export const DESK_SETTINGS_GROUPS: DeskSettingsGroup[] = [
           { href: `${S}/reply-lock`, label: "Reply lock", icon: LockKeyhole, caps: ADMIN_CAPS, topics: [
               { anchor: "reply-lock", label: "Reply lock", keywords: "lock collision reply lock takeover take over on off" },
               { anchor: "reply-lock-idle", label: "When a lock lets go", keywords: "idle timeout minutes release expire away" },
+              { anchor: "undo-send", label: "Undo after Send and Solve", keywords: "undo send take back unsend recall reply seconds delay solve mistake" },
               { anchor: "reply-lock-now", label: "Replies being written now", keywords: "release locks held stuck hoarding release all who is replying" },
             ] },
         ] },

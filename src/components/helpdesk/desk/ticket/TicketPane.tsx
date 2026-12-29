@@ -39,6 +39,8 @@ import { PickMenu } from "../PickMenu";
 import { useQueue } from "../queue/QueueLayout";
 import { STATUS_TONE, statusChip } from "../ui";
 import { Composer, type ComposerHandle } from "./Composer";
+import { PendingSends } from "./PendingSends";
+import { SEND_SETTLED, announceWait, type Wait } from "./undo-send";
 import { TicketPresence } from "../presence/TicketPresence";
 import { latestMessageId } from "../presence/presence";
 import { ClaudeDraftCard } from "./ClaudeDraftCard";
@@ -157,6 +159,17 @@ export function TicketPane({ number }: { number: number }) {
     return () => clearInterval(t);
   }, [load]);
 
+  // 1.29.8: a reply or a solve of this ticket went out, or was taken back (./undo-send).
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<{ number: number }>).detail.number !== number) return;
+      void load(true);
+      refreshQueue();
+    };
+    window.addEventListener(SEND_SETTLED, on);
+    return () => window.removeEventListener(SEND_SETTLED, on);
+  }, [number, load, refreshQueue]);
+
   // Returns whether the change went through (1.20.0: Claude's Apply cards read it).
   const patch = useCallback(
     async (p: HdTicketPatch & { via?: "claude_desk" }, ok?: string): Promise<boolean> => {
@@ -172,7 +185,10 @@ export function TicketPane({ number }: { number: number }) {
       // 1.20.5: a "Before you solve" requirement set asks for what the ticket still needs; cancelling keeps it open.
       // What the dialog collects goes in this same PATCH, so it is saved only if the ticket is solved.
       const withExtras = (extra: SolveExtras | null) => (extra ? { ...p, ...extra.solve_fields, solve_answers: extra.solve_answers } : p);
-      let body: typeof p & { solve_answers?: unknown } = p;
+      // 1.29.8: Solve can be taken back for a few seconds (lib/helpdesk/undo-send); not one Claude's card applies, nor
+      // one with a maintenance record, which this page writes as soon as the ticket is solved.
+      const undo = p.status === "solved" && !p.via && !maintenance;
+      let body: typeof p & { solve_answers?: unknown; undo?: boolean } = p;
       if (p.status === "solved") {
         const extra = await askBeforeYouSolve(number, { applies: d?.before_solve === true, subject: d?.ticket.subject });
         if (extra === false) return false;
@@ -182,7 +198,7 @@ export function TicketPane({ number }: { number: number }) {
       try {
         let r: unknown;
         try {
-          r = await sendJson(`/api/helpdesk/tickets/${number}`, "PATCH", body, "Couldn't update the ticket.");
+          r = await sendJson(`/api/helpdesk/tickets/${number}`, "PATCH", undo ? { ...body, undo } : body, "Couldn't update the ticket.");
         } catch (e) {
           // A set switched on since this ticket was loaded: the server said what it needs, so ask now and try once more.
           if (!(e instanceof ApiError && p.status === "solved" && body === p && isSolveRequirementBlock(e.message))) throw e;
@@ -191,7 +207,13 @@ export function TicketPane({ number }: { number: number }) {
           if (extra === false) return false;
           if (!extra) throw e;
           setBusy(true);
-          r = await sendJson(`/api/helpdesk/tickets/${number}`, "PATCH", withExtras(extra), "Couldn't update the ticket.");
+          r = await sendJson(`/api/helpdesk/tickets/${number}`, "PATCH", { ...withExtras(extra), ...(undo ? { undo } : {}) }, "Couldn't update the ticket.");
+        }
+        const wait = (r as { pending?: Wait } | null)?.pending;
+        if (wait) {
+          announceWait(wait, { uid: me.id, number, what: "solve", go: (href) => router.push(href) });
+          await load(true);
+          return true;
         }
         // The route may answer with the detail, the ticket, or nothing useful.
         const t = itemOf<Partial<HdTicketDetail>>(r, "detail");
@@ -214,7 +236,7 @@ export function TicketPane({ number }: { number: number }) {
         setBusy(false);
       }
     },
-    [number, load, refreshQueue, d?.parent, d?.ticket.subject, d?.before_solve, me.id]
+    [number, load, refreshQueue, d?.parent, d?.ticket.subject, d?.before_solve, me.id, router]
   );
 
   // Claude in the desk (1.20.0): the panel works on this ticket while it is open here.
@@ -310,6 +332,7 @@ export function TicketPane({ number }: { number: number }) {
   // The reply area: Claude's draft, then the composer (or what stands in its place). On paper it is left out.
   const reply = (
     <div className={`flex min-w-0 flex-col gap-3 print:hidden ${newest ? "" : "order-last"}`} data-testid="ticket-reply-area">
+      {can && d.pending_sends && <PendingSends list={d.pending_sends} onChanged={() => void load(true).then(refreshQueue)} />}
       {can && !merged && !elsewhere.away && <ClaudeDraftCard number={t.number} onUse={(body, files) => composer.current?.fill(body, "public", null, files)} />}
       {can && merged ? (
         <MergedComposerLock d={d} />
@@ -323,6 +346,12 @@ export function TicketPane({ number }: { number: number }) {
           onKeepWaiting={elsewhere.keepWaiting}
         />
       ) : can ? (
+        <>
+        {!t.requester_id && !t.requester_email && t.automated !== 1 && t.requester_name && (
+          <p className="notice-info mb-2 rounded-lg border px-3 py-2 text-sm" data-testid="no-address">
+            {t.requester_name} left no email address, so a reply isn&apos;t emailed to anyone.
+          </p>
+        )}
         <Composer
           // 1.20.18: one composer per ticket, so a reply handed back from a pop-out is picked up on arrival.
           key={t.number}
@@ -344,6 +373,7 @@ export function TicketPane({ number }: { number: number }) {
           handoff={elsewhere.pendingAck ? "peek" : "take"}
           onPopOut={elsewhere.popOut}
         />
+        </>
       ) : (
         <p className="notice-warn rounded-lg border px-3 py-2 text-sm">You can read this ticket but not work it: it belongs to a team you're not in.</p>
       )}
@@ -414,6 +444,7 @@ export function TicketPane({ number }: { number: number }) {
               <ParkedChip
                 number={t.number}
                 parkedUntil={t.parked_until}
+                until={t.park_reason === "until"}
                 event={d.event}
                 canChange={can && can$("tickets.change_status") && !merged}
                 onChanged={() => void load(true).then(refreshQueue)}

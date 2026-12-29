@@ -19,7 +19,9 @@
 //                          desk took the reply back, and closes on sign-out.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "@/components/Toasts";
+import { announceWait } from "../ticket/undo-send";
 import { clearTyping, noteTyping } from "../presence/presence";
 import {
   POPOUT_ANSWER_MS,
@@ -366,10 +368,14 @@ export function useReplyElsewhere(
 
 /** The desk window's toast for a reply sent from a pop-out (any ticket of this agent). */
 export function useReplyPopoutToasts(u: number, enabled: boolean): void {
+  const router = useRouter();
+  const goRef = useRef((href: string) => router.push(href));
+  goRef.current = (href) => router.push(href);
   useEffect(() => {
     if (!enabled) return;
     const ch = openChannel((m) => {
       if (m.type !== "sent" || m.u !== u) return;
+      if (m.wait) return announceWait(m.wait, { uid: u, number: m.n, what: m.kind === "internal" ? "note" : "reply", solves: m.wait.solves, go: (href) => goRef.current(href) });
       const what = m.kind === "internal" ? "Note added" : m.kind === "review" ? "Sent for review" : "Reply sent";
       toast("ok", `${what} on #${m.n}.`);
       if (m.warning) toast("error", `Sent, but the status didn't change. ${m.warning}`);
@@ -395,7 +401,7 @@ export interface PopoutOwner {
   /** The agent typed (throttled relay to the desk window). */
   typing: () => void;
   /** Sent: tell the desk, stop the heartbeat; nothing is handed back. */
-  sent: (kind: "public" | "internal" | "review", warning?: string) => void;
+  sent: (kind: "public" | "internal" | "review", warning?: string, wait?: { id: number; seconds: number; solves: boolean }) => void;
   /** A macro's other changes were applied after the send: the desk reloads. */
   changed: () => void;
   /** Before a send: does this window still own the reply? (Not: it goes read-only.) */
@@ -553,12 +559,12 @@ export function usePopoutOwner(
   }, [n, u]);
 
   const sent = useCallback(
-    (kind: "public" | "internal" | "review", warning?: string) => {
+    (kind: "public" | "internal" | "review", warning?: string, wait?: { id: number; seconds: number; solves: boolean }) => {
       done.current = true;
       if (mine.current) clearAlive(u, n, mine.current);
       claimed.current = false;
       stopBeat();
-      chan.current?.post(warning ? { type: "sent", n, u, kind, warning } : { type: "sent", n, u, kind });
+      chan.current?.post({ type: "sent", n, u, kind, ...(warning ? { warning } : {}), ...(wait ? { wait } : {}) });
     },
     [n, u]
   );

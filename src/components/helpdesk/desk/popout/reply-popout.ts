@@ -70,7 +70,8 @@ export type PopoutMessage =
   /** The agent typed in the pop-out (keeps the pane's presence "replying"). */
   | (Base & { type: "typing" })
   /** The pop-out sent the reply or note. `warning`: sent, but the status stayed (shown as text only). */
-  | (Base & { type: "sent"; kind: "public" | "internal" | "review"; warning?: string })
+  /** `wait` (1.29.8): it goes out in that many seconds, and the desk offers Undo (../ticket/undo-send). */
+  | (Base & { type: "sent"; kind: "public" | "internal" | "review"; warning?: string; wait?: { id: number; seconds: number; solves: boolean } })
   /** The pop-out applied a macro's other changes after sending: reload. */
   | (Base & { type: "changed" })
   /** The pop-out went away without sending (it saved the hand-off). */
@@ -113,7 +114,11 @@ export function parsePopoutMessage(raw: unknown): PopoutMessage | null {
   if (o.type === "sent") {
     if (o.kind !== "public" && o.kind !== "internal" && o.kind !== "review") return null;
     const warning = typeof o.warning === "string" && o.warning.trim() ? o.warning.trim().slice(0, 300) : undefined;
-    return warning ? { type: "sent", n, u, kind: o.kind, warning } : { type: "sent", n, u, kind: o.kind };
+    const w = (o.wait ?? {}) as Record<string, unknown>;
+    const id = posInt(w.id);
+    const seconds = posInt(w.seconds);
+    const wait = id && seconds && seconds <= 60 ? { id, seconds, solves: w.solves === true } : undefined;
+    return { type: "sent", n, u, kind: o.kind, ...(warning ? { warning } : {}), ...(wait ? { wait } : {}) };
   }
   if (o.type === "fill") {
     if (typeof o.text !== "string" || !o.text || o.text.length > 20_000) return null;
@@ -272,6 +277,34 @@ export function readDraft(u: number, n: number, mode: PopoutMode): string {
 export function writeDraft(u: number, n: number, mode: PopoutMode, text: string): void {
   if (text) set(draftKey(u, n, mode), text);
   else del(draftKey(u, n, mode));
+}
+
+// 1.29.8: the files and macro of an unsent reply stay with its text, for as long as the server keeps an upload nobody sent
+// (a day, less an hour so a send still finds them).
+const FILES_MAX_AGE_MS = HANDOFF_MAX_AGE_MS - 60 * 60 * 1000;
+const filesKey = (u: number, n: number, mode: PopoutMode) => `compass-desk-reply-files:${u}:${n}:${mode}`;
+
+export interface DraftExtras {
+  files: HdAttachment[];
+  macro: HdMacro | null;
+}
+
+/** What was attached to this agent's unsent reply or note; empty when there is nothing, or the server let the files go. */
+export function readDraftExtras(u: number, n: number, mode: PopoutMode, now = Date.now()): DraftExtras {
+  const raw = json(filesKey(u, n, mode));
+  const h = raw && parseHandoff({ ...raw, mode }, u, now);
+  if (raw && (!h || now - h.at > FILES_MAX_AGE_MS)) {
+    del(filesKey(u, n, mode));
+    return { files: [], macro: null };
+  }
+  return { files: h?.files ?? [], macro: h?.macro ?? null };
+}
+
+/** `at` is when the oldest file went up, near enough: kept while there are files, so adding one doesn't stretch the others' day. */
+export function writeDraftExtras(u: number, n: number, mode: PopoutMode, x: DraftExtras, now = Date.now()): void {
+  if (!x.files.length && !x.macro) return del(filesKey(u, n, mode));
+  const had = readDraftExtras(u, n, mode, now).files.length ? json(filesKey(u, n, mode)) : null;
+  set(filesKey(u, n, mode), JSON.stringify({ u, files: x.files, macro: x.macro, at: typeof had?.at === "number" ? had.at : now }));
 }
 
 /** The hand-off record; one that is too old or malformed is deleted as it is found. */
