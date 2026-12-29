@@ -82,7 +82,7 @@ describe("the front page", () => {
   const mail: AttentionItem = { key: "mail_off", icon: "mail", title: "Email isn't set up", detail: "Reminders can't be sent.", href: "/admin/notifications/email", action: "Set up email", optional: true };
   const secret: AttentionItem = { key: "connection_x", icon: "key", serious: true, title: "Sign-in (Microsoft): expired", detail: "The secret.", href: "/admin/sso", action: "Renew" };
   const reach = { reachable: ["/admin/users", "/admin/notifications", "/admin/sso", "/admin/system"], desk: { caps: ["macros.manage_all"] } };
-  const home = (extra: object = {}) => React.createElement(SettingsHome, { reach, attention: [secret, mail], used: ["/admin/users", "/desk/settings/macros", "/admin/spaces"], recent: [{ id: "1", at: "2026-12-01T10:00:00.000Z", who: "Tom", what: "Created macro", target: "VPN steps", href: "/desk/settings/macros" }], ...extra } as never);
+  const home = (extra: object = {}) => React.createElement(SettingsHome as React.FC<any>, { reach, attention: [secret, mail], used: ["/admin/users", "/desk/settings/macros", "/admin/spaces"], recent: [{ id: "1", at: "2026-12-01T10:00:00.000Z", who: "Tom", what: "Created macro", target: "VPN steps", href: "/desk/settings/macros" }], ...extra });
 
   test("each thing has its one button, the first is the primary, and only the optional one can be hidden", async () => {
     await arrive("/admin", home());
@@ -160,7 +160,7 @@ describe("desk settings", () => {
       return undefined;
     };
     const { MacrosSettings } = await import("../src/components/helpdesk/desk/settings/MacrosSettings");
-    await arrive("/desk/settings/macros", React.createElement(MacrosSettings, {} as never));
+    await arrive("/desk/settings/macros", React.createElement(MacrosSettings as React.FC<any>, {}));
     await wait();
     await menu("VPN steps", "Duplicate");
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -185,7 +185,7 @@ describe("desk settings", () => {
       return undefined;
     };
     const { AutomationsSettings } = await import("../src/components/helpdesk/desk/settings/AutomationsSettings");
-    await arrive("/desk/settings/automations", React.createElement(AutomationsSettings, {} as never));
+    await arrive("/desk/settings/automations", React.createElement(AutomationsSettings as React.FC<any>, {}));
     await wait();
     await menu("VPN", "Duplicate");
     await click(byText('[role="dialog"] button', "Try it"));
@@ -205,7 +205,7 @@ describe("desk settings", () => {
       return undefined;
     };
     const { RequestTypesSettings } = await import("../src/components/helpdesk/desk/settings/RequestTypesSettings");
-    await arrive("/desk/settings/request-types", React.createElement(RequestTypesSettings, {} as never));
+    await arrive("/desk/settings/request-types", React.createElement(RequestTypesSettings as React.FC<any>, {}));
     await wait();
     const preview = () => document.querySelector('[data-testid="rt-preview"]')!;
     assert.match(text(preview()), /Laptop.*Which model\?/);
@@ -223,6 +223,76 @@ describe("desk settings", () => {
     assert.deepEqual(last("POST")!.body, { id: 1, after: 2 });
     await click(byText("button", "Undo"));
     assert.deepEqual(last("POST")!.body, { id: 1, before: 2 });
+  });
+});
+
+describe("workspace settings", () => {
+  const last = (method: string) => calls.filter((c) => c.method === method).at(-1);
+
+  test("the logo: a wrong file is told at once; one dropped is uploaded; Remove comes back with Undo", async () => {
+    const { LogoField } = await import("../src/components/LogoField");
+    const Page = () => {
+      const [url, setUrl] = React.useState("");
+      return React.createElement(LogoField, { name: "Acme", value: url, onStored: setUrl, onType: setUrl });
+    };
+    answer = (c) => ({ body: c.method === "DELETE" ? { ok: true, undo: "tok" } : { logo_url: "/api/brand/logo?v=1" } });
+    await arrive("/admin/workspace", React.createElement(Page));
+    const area = document.querySelector('[data-testid="logo-drop"]')!;
+    assert.deepEqual(all("figcaption").map(text), ["On light", "On dark"]);
+    assert.equal(byText("button", "Remove logo"), undefined);
+    const drop = async (file: File) => {
+      const e = new dom.window.Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "dataTransfer", { value: { types: ["Files"], files: [file], items: [{ kind: "file", getAsFile: () => file, webkitGetAsEntry: () => ({ isDirectory: false }) }] } });
+      await act(async () => void area.dispatchEvent(e));
+      await settle();
+    };
+    await drop(new File(["x"], "logo.svg", { type: "image/svg+xml" }));
+    assert.match(text(document.querySelector('[role="alert"]')), /Use a PNG, JPEG/);
+    assert.equal(calls.length, 0);
+    await drop(new File(["x"], "logo.png", { type: "image/png" }));
+    assert.equal(last("POST")!.url, "/api/admin/branding/logo");
+    assert.equal(all('[data-testid="logo-drop"] img[src="/api/brand/logo?v=1"]').length, 2);
+    await click(byText("button", "Remove logo"));
+    assert.equal(all('[data-testid="logo-drop"] img[src="/brand/mark.png"]').length, 2);
+    await click(byText("button", "Undo"));
+    assert.deepEqual(last("POST")!.body, { undo: "tok" });
+    assert.equal(all('[data-testid="logo-drop"] img[src="/api/brand/logo?v=1"]').length, 2);
+  });
+
+  test("users: Disable asks first, one or several; the question names how many, the notice who was left alone, and Undo", async () => {
+    const { UsersClient } = await import("../src/components/UsersClient");
+    const u = (id: number, name: string, over: object = {}) => ({ id, username: name.toLowerCase(), name, email: "", role: "viewer", status: "active", auth_provider: "local", totp_enabled: 0, email_self_set: 0, ...over });
+    const users = [u(1, "Ada", { role: "admin" }), u(2, "Ben"), u(3, "Cy", { auth_provider: "oidc" })];
+    answer = (c) => (c.url === "/api/admin/users/bulk" ? { body: { changed: 2, same: 0, skipped: [{ name: "Ada", reason: "you can't disable your own account here." }], undo: "tok" } } : undefined);
+    await arrive("/admin/users", React.createElement(UsersClient as React.FC<any>, { users, currentUserId: 1, bulk: { change: true, groups: [{ id: 7, name: "Staff" }] } }));
+    assert.equal(document.querySelector('[aria-label="Selected users"]'), null);
+
+    await click(all("button").find((b) => b.getAttribute("aria-label") === "More actions for Ada"));
+    assert.equal(byText('[role="menuitem"]', /Disable/), undefined, "not their own");
+    await click(all("button").find((b) => b.getAttribute("aria-label") === "More actions for Ben"));
+    await click(byText('[role="menuitem"]', "Disable…"));
+    assert.match(text(document.querySelector('[role="dialog"], [role="alertdialog"]')), /Disable Ben\?/);
+    assert.equal(calls.length, 0, "nothing until they say so");
+    await click(byText("button", "Cancel"));
+
+    await click(document.querySelector('input[aria-label="Select all users"]'));
+    const bar = document.querySelector('[aria-label="Selected users"]')!;
+    assert.match(text(bar), /3 selected/);
+    await click([...bar.querySelectorAll("button")].find((b) => text(b) === "Disable…"));
+    const asked = text(document.querySelector('[role="dialog"], [role="alertdialog"]'));
+    assert.match(asked, /Disable 3 people\?.*Your own account is left as it is\..*identity provider/);
+    await click(byText("button", "Disable 3 people"));
+    assert.deepEqual(last("POST")!.body, { action: "disable", ids: [1, 2, 3] });
+    assert.match(text(document.body), /2 people are disabled and signed out\. Ada: you can't disable your own account here\./);
+    assert.equal(document.querySelector('[aria-label="Selected users"]'), null);
+    await click(byText("button", "Undo"));
+    assert.deepEqual(last("POST")!.body, { undo: "tok" });
+  });
+
+  test("users: without the rights there is nothing to check", async () => {
+    const { UsersClient } = await import("../src/components/UsersClient");
+    await arrive("/admin/users", React.createElement(UsersClient as React.FC<any>, { users: [], currentUserId: 1 }));
+    assert.equal(all('input[type="checkbox"]').length, 0);
   });
 });
 void address;

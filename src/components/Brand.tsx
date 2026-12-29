@@ -8,6 +8,7 @@ export function Brand({
   size = "md",
   layout = "row",
   showName = true,
+  inheritInk = false,
 }: {
   name: string;
   logoUrl?: string;
@@ -15,12 +16,14 @@ export function Brand({
   layout?: "row" | "col";
   /** Hide the workspace name (icon-only contexts, e.g. a collapsed sidebar). */
   showName?: boolean;
+  /** The name in the color of what it sits on (the logo's preview on light and dark). */
+  inheritInk?: boolean;
 }) {
   const box = size === "lg" ? "h-12 w-12 rounded-xl text-2xl" : "h-8 w-8 rounded-lg text-lg";
   const nameCls =
     size === "lg"
-      ? "mt-3 text-2xl font-bold text-slate-900"
-      : "text-lg font-bold tracking-tight text-slate-900";
+      ? "mt-3 text-2xl font-bold"
+      : "text-lg font-bold tracking-tight";
 
   const mark = logoUrl ? (
     // A customer-supplied logo (white-label): keep it on a light chip since we
@@ -42,7 +45,7 @@ export function Brand({
       {mark}
       {/* Row layout truncates: a 16-character firm name used to collide with
           the bell in the sidebar header (the login column keeps it whole). */}
-      {showName && <span className={`${nameCls} ${layout === "row" ? "min-w-0 truncate" : ""}`}>{name}</span>}
+      {showName && <span className={`${nameCls} ${inheritInk ? "" : "text-slate-900"} ${layout === "row" ? "min-w-0 truncate" : ""}`}>{name}</span>}
     </span>
   );
 }

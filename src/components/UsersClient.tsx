@@ -5,17 +5,19 @@ import { PASSWORD_HELP, passwordProblem } from "@/lib/password-policy";
 import { buttonClass } from "@/components/Button";
 import { Chip, labelCase } from "@/components/Chip";
 import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
-import { Download, FileCheck, Mail, Plus, ShieldOff, Trash2, Unlink, UserCheck, UserX, VenetianMask } from "lucide-react";
+import { Download, FileCheck, Mail, Plus, ShieldOff, Trash2, Unlink, UserCheck, UserCog, UserX, UsersRound, VenetianMask } from "lucide-react";
+import { BulkBar, BulkButton } from "@/components/BulkBar";
 import { MoreMenu } from "@/components/MoreMenu";
 import { useRouter } from "next/navigation";
 import { ROLE_ORDER, ROLE_LABEL, ROLE_BLURB } from "@/lib/types";
 import type { User, Role } from "@/lib/types";
 import { toast } from "@/components/Toasts";
 import { toastUndo } from "@/components/toast-undo";
-import { confirmDialog, promptDialog } from "@/components/Dialog";
+import { confirmDialog, formDialog, promptDialog } from "@/components/Dialog";
 import { Field, SectionEmpty, Select, TextInput } from "@/components/form";
 import { ListFilter } from "@/components/ListFilter";
 import { useAction } from "@/lib/use-action";
+import { USERS_BULK_MAX, skippedInWords, type UsersBulkResult } from "@/lib/users-bulk-shared";
 import { text, useListParam } from "@/lib/use-list-state";
 
 export function UsersClient({
@@ -26,6 +28,7 @@ export function UsersClient({
   canAnonymise = false,
   recordLinks = false,
   canExportPersonalData = false,
+  bulk = { change: false, groups: [] },
 }: {
   users: User[];
   currentUserId: number;
@@ -44,6 +47,8 @@ export function UsersClient({
   recordLinks?: boolean;
   /** "Download personal data" on each row (1.19.1): the viewer holds user.delete, as the export route requires. */
   canExportPersonalData?: boolean;
+  /** 1.29.14: what this person may do to several at once: set a role or disable (user.update_role), add to one of these groups (group.update). */
+  bulk?: { change: boolean; groups: { id: number; name: string }[] };
 }) {
   // The filter state sits here so the ListFilter's count and the table rows
   // always agree.
@@ -88,6 +93,7 @@ export function UsersClient({
         canAnonymise={canAnonymise}
         recordLinks={recordLinks}
         canExportPersonalData={canExportPersonalData}
+        bulk={bulk}
         users={visible}
         currentUserId={currentUserId}
         filtered={needle.length > 0}
@@ -102,6 +108,7 @@ function UserTable({
   canAnonymise,
   recordLinks,
   canExportPersonalData,
+  bulk,
   users,
   currentUserId,
   filtered,
@@ -111,6 +118,7 @@ function UserTable({
   canAnonymise: boolean;
   recordLinks: boolean;
   canExportPersonalData: boolean;
+  bulk: { change: boolean; groups: { id: number; name: string }[] };
   users: User[];
   currentUserId: number;
   filtered: boolean;
@@ -118,6 +126,100 @@ function UserTable({
   // One action per row at a time; the row stays dimmed until the refreshed
   // page commits, so a changed role or status never flickers back.
   const { run, isBusy, busy } = useAction();
+
+  // Several at once (1.29.14): the checked rows the filter shows.
+  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
+  const checks = bulk.change || bulk.groups.length > 0;
+  const chosen = users.filter((u) => picked.has(u.id));
+  const allChosen = users.length > 0 && chosen.length === users.length;
+  const head = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (head.current) head.current.indeterminate = chosen.length > 0 && !allChosen;
+  }, [chosen.length, allChosen]);
+  const over = chosen.length > USERS_BULK_MAX ? `Up to ${USERS_BULK_MAX} people at a time.` : undefined;
+  const count = chosen.length === 1 ? "1 person" : `${chosen.length} people`;
+  const includesMe = chosen.some((u) => u.id === currentUserId);
+  // Said before a role or an account changes: the caller is left out, and an identity provider may have its own say.
+  const caveats = [
+    includesMe ? "Your own account is left as it is." : "",
+    chosen.some((u) => u.auth_provider !== "local") ? "Some of them sign in through your identity provider. If it also manages accounts here, its next update can change this again." : "",
+  ].filter(Boolean);
+
+  const sendBulk = (body: Record<string, unknown>) =>
+    fetch("/api/admin/users/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+  async function runBulk(key: string, body: Record<string, unknown>, say: (n: string) => string, done: string, fallback: string) {
+    let r: UsersBulkResult | null = null;
+    const ok = await run(
+      key,
+      async () => {
+        const res = await sendBulk({ ...body, ids: chosen.map((u) => u.id) });
+        if (res.ok) r = await res.clone().json().catch(() => null);
+        return res;
+      },
+      { fallback }
+    );
+    const got = r as UsersBulkResult | null;
+    if (!ok || !got) return;
+    setPicked(new Set());
+    const left = skippedInWords(got.skipped);
+    if (got.changed === 0) {
+      toast(left ? "error" : "ok", left ? `Nothing changed. ${left}` : "Nothing to change: it was already so for everyone chosen.");
+      return;
+    }
+    const n = got.changed === 1 ? "1 person" : `${got.changed} people`;
+    const text = [say(n), left].filter(Boolean).join(" ");
+    const { undo } = got;
+    if (!undo) toast("ok", text);
+    else
+      toastUndo(
+        text,
+        async () => {
+          const res = await sendBulk({ undo });
+          const back = res.ok ? ((await res.clone().json().catch(() => null)) as UsersBulkResult | null) : null;
+          if (back?.skipped.length) toast("error", skippedInWords(back.skipped));
+          return res;
+        },
+        { done, fallback: "Couldn't undo that." }
+      );
+  }
+
+  async function bulkRole() {
+    const v = await formDialog({
+      title: `Change the role of ${count}`,
+      body: ["Everyone chosen gets the same role, now. Roles they hold beyond it stay.", ...caveats].join(" "),
+      fields: [{ key: "role", label: "Role", options: ROLE_ORDER.map((r) => ({ value: r, label: `${ROLE_LABEL[r]}: ${ROLE_BLURB[r]}` })) }],
+      confirmLabel: `Change ${count}`,
+    });
+    const role = v?.role as Role | undefined;
+    if (!role) return;
+    // The one role that opens everything asks once more.
+    if (role === "admin" && !(await confirmDialog({ title: `Make ${count} administrators?`, body: "Each of them can change every setting, and every account.", confirmLabel: "Make administrators", danger: true }))) return;
+    await runBulk("bulk-role", { action: "role", role }, (n) => `${n} ${n === "1 person" ? "has" : "have"} the role ${ROLE_LABEL[role]} now.`, "Their roles are back as they were.", "Couldn't change the roles.");
+  }
+
+  async function bulkDisable() {
+    const ok = await confirmDialog({
+      title: `Disable ${count}?`,
+      body: [`They're signed out now and can't sign in until they're enabled again. What they wrote stays.`, ...caveats].join(" "),
+      confirmLabel: `Disable ${count}`,
+      danger: true,
+    });
+    if (!ok) return;
+    await runBulk("bulk-disable", { action: "disable" }, (n) => `${n} ${n === "1 person" ? "is" : "are"} disabled and signed out.`, "They're active again and can sign in.", "Couldn't disable them.");
+  }
+
+  async function bulkGroup() {
+    const v = await formDialog({
+      title: `Add ${count} to a group`,
+      body: "They get what the group gives: its spaces, its roles, and the policies it has to confirm. Groups synced from your directory are filled there, so they aren't listed.",
+      fields: [{ key: "group", label: "Group", options: bulk.groups.map((g) => ({ value: String(g.id), label: g.name })) }],
+      confirmLabel: `Add ${count}`,
+    });
+    const group = bulk.groups.find((g) => String(g.id) === v?.group);
+    if (!group) return;
+    await runBulk("bulk-group", { action: "group", group_id: group.id }, (n) => `${n} added to ${group.name}.`, `Out of ${group.name} again.`, "Couldn't add them to the group.");
+  }
 
   function send(id: number, body: Record<string, unknown>) {
     return fetch(`/api/admin/users/${id}`, {
@@ -154,6 +256,16 @@ function UserTable({
       await patch(u.id, { status: "active" }, { fallback: "Couldn't enable the user.", ok: "User enabled." });
       return;
     }
+    // 1.29.14: signing somebody out in the middle of their work asks first; the Undo stays for second thoughts.
+    if (
+      !(await confirmDialog({
+        title: `Disable ${u.name || u.username}?`,
+        body: "They're signed out now and can't sign in until the account is enabled again. What they wrote stays.",
+        confirmLabel: "Disable",
+        danger: true,
+      }))
+    )
+      return;
     let token: string | undefined;
     const ok = await run(
       u.id,
@@ -290,10 +402,42 @@ function UserTable({
   return (
     /* Scrolls rather than clips on a narrow screen (below ~45rem). From
        1.29.0 a row keeps one action inline and the rest in its More menu, so at 1440 the table fits its column and names never clip. */
+    <>
+    {chosen.length > 0 && (
+      <BulkBar label="Selected users" count={chosen.length} busy={busy} onClear={() => setPicked(new Set())}>
+        {bulk.change && (
+          <BulkButton icon={<UserCog />} busy={isBusy("bulk-role")} disabled={busy} over={over} onClick={() => void bulkRole()}>
+            Change role…
+          </BulkButton>
+        )}
+        {bulk.groups.length > 0 && (
+          <BulkButton icon={<UsersRound />} busy={isBusy("bulk-group")} disabled={busy} over={over} onClick={() => void bulkGroup()}>
+            Add to group…
+          </BulkButton>
+        )}
+        {bulk.change && (
+          <BulkButton icon={<UserX />} danger busy={isBusy("bulk-disable")} disabled={busy} over={over} onClick={() => void bulkDisable()}>
+            Disable…
+          </BulkButton>
+        )}
+      </BulkBar>
+    )}
     <div className="rounded-xl border border-slate-200 bg-surface shadow-xs">
       <Table scroll minWidth="42rem" aria-busy={busy}>
         <thead className={TABLE_HEAD_ROW}>
           <tr>
+            {checks && (
+              <Th fit>
+                <input
+                  ref={head}
+                  type="checkbox"
+                  aria-label={filtered ? "Select all users shown" : "Select all users"}
+                  checked={allChosen}
+                  disabled={users.length === 0}
+                  onChange={() => setPicked(allChosen ? new Set() : new Set(users.map((u) => u.id)))}
+                />
+              </Th>
+            )}
             <Th>User</Th>
             <Th>Role</Th>
             <Th fit>Status</Th>
@@ -303,13 +447,23 @@ function UserTable({
         <tbody>
           {users.length === 0 && (
             <tr>
-              <td colSpan={4} className="px-4 py-10 text-center">
+              <td colSpan={checks ? 5 : 4} className="px-4 py-10 text-center">
                 <SectionEmpty>{filtered ? "No users match your filter." : "No users yet."}</SectionEmpty>
               </td>
             </tr>
           )}
           {users.map((u) => (
-            <tr key={u.id} className={`${TR} ${isBusy(u.id) ? "opacity-50" : ""}`.trim()}>
+            <tr key={u.id} className={`${TR} ${isBusy(u.id) ? "opacity-50" : ""} ${picked.has(u.id) ? "bg-compass-50/60" : ""}`.trim()}>
+              {checks && (
+                <Td fit>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${u.name || u.username}`}
+                    checked={picked.has(u.id)}
+                    onChange={(e) => setPicked((was) => new Set(e.target.checked ? [...was, u.id] : [...was].filter((id) => id !== u.id)))}
+                  />
+                </Td>
+              )}
               {/* w-full max-w-0: the column takes the spare width and its
                   lines truncate inside it, so one long email never pushes
                   the actions off the table; min-w-48 keeps it readable when
@@ -388,9 +542,10 @@ function UserTable({
                     disabled={isBusy(u.id)}
                     items={[
                       { key: "email", label: "Email…", icon: <Mail />, onClick: () => editEmail(u) },
-                      {
+                      // Their own account they can't disable: someone else would have to let them back in.
+                      u.id !== currentUserId && {
                         key: "status",
-                        label: u.status === "active" ? "Disable" : "Enable",
+                        label: u.status === "active" ? "Disable…" : "Enable",
                         icon: u.status === "active" ? <UserX /> : <UserCheck />,
                         tt: u.status === "active" ? "They're signed out and can't sign in until the account is enabled again" : undefined,
                         onClick: () => toggleStatus(u),
@@ -468,6 +623,7 @@ function UserTable({
         </tbody>
       </Table>
     </div>
+    </>
   );
 }
 

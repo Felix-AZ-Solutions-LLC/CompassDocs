@@ -1,5 +1,5 @@
 import { requireSettingsSection } from "@/lib/auth";
-import { listUsers, extraRolesByUser, attestationCountsByUser } from "@/lib/db";
+import { listGroups, listUsers, extraRolesByUser, attestationCountsByUser } from "@/lib/db";
 import { featureEnabled } from "@/lib/ee";
 import { canAccessSection } from "@/lib/section-access";
 import { UsersClient } from "@/components/UsersClient";
@@ -11,13 +11,14 @@ export const metadata = settingsMetadata("/admin/users");
 
 export default async function UsersPage() {
   const admin = await requireSettingsSection("/admin/users");
-  const [users, extraRoles, attestations, canAnonymise, recordLinks, canExportPersonalData] = await Promise.all([
+  const [users, extraRoles, attestations, canAnonymise, recordLinks, canExportPersonalData, bulk] = await Promise.all([
     listUsers(),
     extraRolesByUser(),
     attestationCountsByUser(),
     canAnonymiseCompliance(admin.id),
     canOpenRecords(admin),
     canExportPersonal(admin),
+    bulkFor(admin),
   ]);
   return (
     <SettingsPage href="/admin/users">
@@ -29,6 +30,7 @@ export default async function UsersPage() {
         canAnonymise={canAnonymise}
         recordLinks={recordLinks}
         canExportPersonalData={canExportPersonalData}
+        bulk={bulk}
       />
     </SettingsPage>
   );
@@ -42,6 +44,22 @@ export default async function UsersPage() {
 async function canOpenRecords(admin: Parameters<typeof canAccessSection>[0]): Promise<boolean> {
   if (!(await featureEnabled("policy_ack"))) return false;
   return canAccessSection(admin, "compliance");
+}
+
+/**
+ * What several users at once can have done to them (1.29.14), by the rights
+ * POST /api/admin/users/bulk checks. Only groups CompassDocs keeps: a synced
+ * one is filled in the directory.
+ */
+async function bulkFor(admin: { id: number; role: string }): Promise<{ change: boolean; groups: { id: number; name: string }[] }> {
+  const { grantsFor, admits, legacyAuthzEnforcement } = await import("@/lib/authz");
+  const legacy = legacyAuthzEnforcement() ? admin.role === "admin" : null;
+  const grants = legacy === null ? await grantsFor(admin.id) : null;
+  const may = (p: "user.update_role" | "group.update") => (grants ? admits(grants, p) : legacy === true);
+  return {
+    change: may("user.update_role"),
+    groups: may("group.update") ? (await listGroups()).filter((g) => g.source === "manual").map((g) => ({ id: g.id, name: g.name })) : [],
+  };
 }
 
 /** The erasure action needs the licence plus both rights the API checks. */

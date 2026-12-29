@@ -163,6 +163,17 @@
   --dark-panel-muted: 148 163 184;
 }
 
+/* The logo's preview (components/LogoField): how it looks on each theme's
+ * surface, whichever theme the page wears, so these two don't turn. */
+.logo-on-light {
+  background-color: rgb(255 255 255);
+  color: rgb(15 23 42);
+}
+.logo-on-dark {
+  background-color: rgb(19 26 40);
+  color: rgb(237 241 247);
+}
+
 /* Dark mode, Slate: the ramp dark mode has always had, and the default dark
  * style (lib/dark-style). Graphite and Black below override every variable
  * this block sets except the accent ink, which is derived from the accent

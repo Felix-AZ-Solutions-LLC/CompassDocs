@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { buttonClass } from "@/components/Button";
 import { useRouter } from "next/navigation";
-import { Brand } from "./Brand";
+import { LogoField } from "./LogoField";
 import {
   DATE_FORMATS,
   DATE_FORMAT_LABEL,
@@ -59,69 +59,14 @@ export function WorkspaceSettings({ initial, scope }: { initial: AppSettings; sc
   const [here, setHere] = useState("");
   useEffect(() => setHere(browserZone()), []);
   const [saving, setSaving] = useState(false);
-  const [siteUrl, setSiteUrl] = useState("");
-  const [logoBusy, setLogoBusy] = useState(false);
-  const [logoMsg, setLogoMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(s));
   useLeaveGuard(dirty, hasUnsavedChanges);
 
-  /** User edits only — the logo actions below persist on their own. */
+  /** User edits only: the logo is stored on its own (LogoField). */
   function set<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     markDirty();
     setS((prev) => ({ ...prev, [key]: value }));
-  }
-
-  // Logo fetch/upload/remove apply immediately (they store a file server-side),
-  // unlike the text fields which wait for "Save changes".
-  async function fetchSiteIcon() {
-    if (!siteUrl.trim()) return;
-    setLogoBusy(true);
-    setLogoMsg(null);
-    const res = await fetch("/api/admin/branding/logo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ site_url: siteUrl }),
-    });
-    const data = await res.json().catch(() => ({}));
-    setLogoBusy(false);
-    if (res.ok) {
-      setS((prev) => ({ ...prev, logo_url: data.logo_url }));
-      setLogoMsg({ ok: true, text: "Icon fetched and set as your logo." });
-      router.refresh();
-    } else {
-      setLogoMsg({ ok: false, text: data?.error || "Could not fetch an icon." });
-    }
-  }
-
-  async function uploadLogo(file: File | undefined | null) {
-    if (!file) return;
-    setLogoBusy(true);
-    setLogoMsg(null);
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/admin/branding/logo", { method: "POST", body: fd });
-    const data = await res.json().catch(() => ({}));
-    setLogoBusy(false);
-    if (res.ok) {
-      setS((prev) => ({ ...prev, logo_url: data.logo_url }));
-      setLogoMsg({ ok: true, text: "Logo uploaded." });
-      router.refresh();
-    } else {
-      setLogoMsg({ ok: false, text: data?.error || "The upload failed." });
-    }
-  }
-
-  async function removeLogo() {
-    setLogoBusy(true);
-    setLogoMsg(null);
-    const res = await fetch("/api/admin/branding/logo", { method: "DELETE" });
-    setLogoBusy(false);
-    if (res.ok) {
-      setS((prev) => ({ ...prev, logo_url: "" }));
-      setLogoMsg({ ok: true, text: "Logo removed — back to the compass mark." });
-      router.refresh();
-    }
   }
 
   // Bounded numbers validate inline (STYLEGUIDE §Forms): the server used to
@@ -168,90 +113,23 @@ export function WorkspaceSettings({ initial, scope }: { initial: AppSettings; sc
       {/* Branding */}
       <div id="branding" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h3 className="mb-3 font-semibold text-slate-900">Branding</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Company name">
-            <TextInput
-              value={s.company_name}
-              onChange={(e) => set("company_name", e.target.value)}
-              placeholder="CompassDocs"
-              maxLength={80}
-            />
-          </Field>
-          <Field
-            label={
-              <>
-                Logo URL <span className="text-slate-500">(optional — or use the options below)</span>
-              </>
-            }
-          >
-            <TextInput
-              value={s.logo_url}
-              onChange={(e) => set("logo_url", e.target.value)}
-              placeholder="https://…/logo.png or leave blank for the compass mark"
-            />
-          </Field>
+        <Field label="Company name" className="max-w-md">
+          <TextInput
+            value={s.company_name}
+            onChange={(e) => set("company_name", e.target.value)}
+            placeholder="CompassDocs"
+            maxLength={80}
+          />
+        </Field>
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          {/* The logo is stored at once; only a typed address waits for Save. */}
+          <LogoField
+            name={s.company_name}
+            value={s.logo_url}
+            onStored={(logo_url) => setS((prev) => ({ ...prev, logo_url }))}
+            onType={(logo_url) => set("logo_url", logo_url)}
+          />
         </div>
-
-        {/* Logo from a website or an upload — these apply immediately. */}
-        <div className="mt-4 grid gap-4 border-t border-slate-100 pt-3 sm:grid-cols-2">
-          <div>
-            <span className="mb-1 block text-xs font-medium text-slate-500">
-              Use a website&apos;s icon
-            </span>
-            <p className="mb-2 text-xs text-slate-500">
-              Enter your company site — we&apos;ll fetch its favicon and use it as the logo.
-            </p>
-            <div className="flex gap-2">
-              <TextInput
-                value={siteUrl}
-                onChange={(e) => setSiteUrl(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && fetchSiteIcon()}
-                placeholder="yourcompany.com"
-              />
-              <button
-                type="button"
-                onClick={fetchSiteIcon}
-                disabled={logoBusy || !siteUrl.trim()}
-                className={buttonClass("secondary")}
-              >
-                {logoBusy ? "Working…" : "Fetch icon"}
-              </button>
-            </div>
-          </div>
-          <div>
-            <span className="mb-1 block text-xs font-medium text-slate-500">Upload a logo</span>
-            <p className="mb-2 text-xs text-slate-500">
-              PNG, JPEG, GIF, WebP, or ICO up to 1 MB. Square images look best.
-            </p>
-            <div className="flex items-center gap-2">
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp,image/x-icon,image/vnd.microsoft.icon"
-                disabled={logoBusy}
-                onChange={(e) => {
-                  uploadLogo(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-                className="text-xs"
-              />
-              {s.logo_url && (
-                <button
-                  type="button"
-                  onClick={removeLogo}
-                  disabled={logoBusy}
-                  className="shrink-0 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-red-600 hover-danger disabled:opacity-50"
-                >
-                  Remove logo
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-        {logoMsg && (
-          <p className={`mt-2 text-xs ${logoMsg.ok ? "text-emerald-600" : "text-red-600"}`}>
-            {logoMsg.text}
-          </p>
-        )}
         <div className="mt-4 border-t border-slate-100 pt-3">
           <span className="mb-1 block text-xs font-medium text-slate-500">Accent color</span>
           <p className="mb-2 text-xs text-slate-500">
@@ -300,10 +178,6 @@ export function WorkspaceSettings({ initial, scope }: { initial: AppSettings; sc
             light accent is darkened for those, while tinted surfaces keep the color you chose.
           </p>
           <p className="mt-1 text-xs text-slate-500">Applies everywhere after saving (pages refresh with the new color).</p>
-        </div>
-        <div className="mt-4 flex items-center gap-3 border-t border-slate-100 pt-3">
-          <span className="text-xs font-medium text-slate-500">Preview</span>
-          <Brand name={s.company_name || "CompassDocs"} logoUrl={s.logo_url || undefined} />
         </div>
         <p className="mt-3 text-xs text-slate-500">
           The sign-in page has its own artwork and text:{" "}

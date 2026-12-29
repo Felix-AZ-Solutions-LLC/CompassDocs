@@ -169,6 +169,8 @@ export async function register() {
     try {
       const { runDbMaintenance } = await import("./lib/db");
       await runDbMaintenance();
+      // 1.29.14: a removed logo is kept an hour for its Undo.
+      await (await import("./lib/brand-logo")).sweepRemovedLogo();
     } catch (e) {
       jobError("[maintenance] scheduler error:", e);
     }
