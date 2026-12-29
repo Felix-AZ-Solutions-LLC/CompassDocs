@@ -7,8 +7,6 @@ import {
   countOverdueAcksFor,
   listActiveAnnouncementsFor,
   listDashboardNewslettersFor,
-  listChangeRequests,
-  listSuggestions,
 } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { draftScopeFor, spaceScopeFor, userHolds, type SpaceScope } from "@/lib/access";
@@ -29,6 +27,8 @@ import { aiAvailable } from "@/lib/ai-config";
 import { SEARCH_QUERY_MAX } from "@/lib/search-query";
 import { TextInput } from "@/components/form";
 import { myDrafts as listMyDrafts, reviewsDue as listReviewsDue, type WorkPage } from "@/lib/work-lists";
+import { reviewWaiting } from "@/lib/review-queue";
+import type { ReviewPart } from "@/lib/review-shared";
 import { formatDue, settingsForUser } from "@/lib/format";
 import { EditDashboardButton } from "@/components/dashboard/EditDashboardButton";
 import { StatusStrip } from "@/components/dashboard/StatusStrip";
@@ -61,6 +61,7 @@ export const metadata = { title: "Dashboard" };
 
 type AppSettings = Awaited<ReturnType<typeof getAppSettings>>;
 const NO_WORK: WorkPage = { rows: [], total: 0 };
+const NO_REVIEWS: ReviewPart = { rows: [], total: 0 };
 
 /**
  * The pick-up cards' documents, started once and awaited twice: the cards
@@ -252,8 +253,7 @@ async function PinnedBlocks({
     announcements,
     newsletters,
     { rows: reviewsDue, total: reviewTotal },
-    pendingCrs,
-    openSuggestions,
+    { changes: pendingCrs, suggestions: openSuggestions },
     helpdeskRows,
   ] = await Promise.all([
     pickUp,
@@ -264,8 +264,7 @@ async function PinnedBlocks({
     listActiveAnnouncementsFor(user.id),
     listDashboardNewslettersFor(user.id),
     isEditor ? listReviewsDue(user, { limit: 3 }) : Promise.resolve(NO_WORK),
-    isApprover ? listChangeRequests("pending", scope) : Promise.resolve([]),
-    isEditor ? listSuggestions("open", scope) : Promise.resolve([]),
+    isApprover ? reviewWaiting(user, 3) : Promise.resolve({ changes: NO_REVIEWS, suggestions: NO_REVIEWS }),
     // Helpdesk 1.19.0: approvals waiting for this person and their requests
     // waiting on them. A helpdesk that cannot answer adds no rows.
     caps.showHelp ? helpdeskAttention(user).catch(() => []) : Promise.resolve([]),
@@ -274,8 +273,8 @@ async function PinnedBlocks({
   const attentionCount =
     pendingAcks.length +
     reviewTotal +
-    pendingCrs.length +
-    openSuggestions.length +
+    pendingCrs.total +
+    openSuggestions.total +
     helpdeskRows.reduce((n, r) => n + r.count, 0);
 
   const board = (list: typeof announcements) => (
@@ -305,15 +304,13 @@ async function PinnedBlocks({
             Needs your attention ({attentionCount})
           </h2>
           <div className="divide-y divide-amber-200/60 dark:divide-amber-800/40">
-            {pendingCrs.length > 0 && (
+            {pendingCrs.total > 0 && (
               <AttentionRow
                 href="/review"
                 icon={<GitPullRequest className="h-4 w-4" aria-hidden />}
-                label={`${pendingCrs.length} change request${pendingCrs.length === 1 ? "" : "s"} waiting for your review`}
-                detail={pendingCrs
-                  .map((cr) => cr.document_title || cr.title)
-                  .filter(Boolean)
-                  .slice(0, 3)
+                label={`${pendingCrs.total} change request${pendingCrs.total === 1 ? "" : "s"} waiting for your review`}
+                detail={pendingCrs.rows
+                  .map((cr) => cr.title)
                   .join(" · ")}
               />
             )}
@@ -373,11 +370,11 @@ async function PinnedBlocks({
                 label={r.label}
               />
             ))}
-            {openSuggestions.length > 0 && (
+            {openSuggestions.total > 0 && (
               <AttentionRow
                 href="/review"
                 icon={<MessageSquareText className="h-4 w-4" aria-hidden />}
-                label={`${openSuggestions.length} open suggestion${openSuggestions.length === 1 ? "" : "s"} from readers`}
+                label={`${openSuggestions.total} open suggestion${openSuggestions.total === 1 ? "" : "s"} from readers`}
               />
             )}
           </div>

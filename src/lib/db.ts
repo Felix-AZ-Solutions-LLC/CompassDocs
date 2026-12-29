@@ -85,7 +85,6 @@ import type {
   User,
   SessionUser,
   ApprovalMode,
-  Suggestion,
   ChangeRequest,
   Attachment,
   AckPolicy,
@@ -103,6 +102,7 @@ import { conceptsIn, conceptsOf, spaced, type Concept } from "./everyday-words";
 import { fileTerms, FILE_WORDS_SQL, rankedSql } from "./search-rank";
 import { updatedSince } from "./search-query";
 import { changeSummary, suggestReconfirm, RESET_MIN_PCT } from "./diff";
+import { LIVE_COLUMNS, ReviewChangedError, reviewSeen, type SeenRow } from "./review-seen";
 import type { ChangeSummary } from "./diff";
 import type { EditDefault } from "./compliance-settings";
 import { storedReadSeconds } from "./read-evidence";
@@ -819,6 +819,8 @@ const SCHEMA_SQL = `
     resolved_at timestamptz
   );
   CREATE INDEX IF NOT EXISTS idx_suggestions_status ON suggestions(status);
+  -- 1.29.13: what the reviewer answered whoever sent it ('' = nobody was told).
+  ALTER TABLE suggestions ADD COLUMN IF NOT EXISTS reply text NOT NULL DEFAULT '';
 
   CREATE TABLE IF NOT EXISTS change_requests (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -5712,11 +5714,15 @@ export async function runDbMaintenance(): Promise<{ sessions: number; oauthCodes
 }
 
 /** Distinct authors of live documents (analytics filter options). */
-export async function listAuthors(): Promise<string[]> {
+/** Who wrote the documents this person can open: a name met only where they cannot look is not theirs to see (1.29.13). */
+export async function listAuthors(scope: SpaceScope, drafts: DraftScope): Promise<string[]> {
+  const params: unknown[] = [];
+  const space = Array.isArray(scope) ? ` AND d.space_id = ANY($${params.push([...scope])}::int[])` : "";
   return (
     await q<{ author: string }>(
-      `SELECT DISTINCT author FROM documents
-       WHERE deleted_at IS NULL AND branch_of IS NULL AND author <> '' ORDER BY author`
+      `SELECT DISTINCT d.author FROM documents d
+       WHERE d.deleted_at IS NULL AND d.branch_of IS NULL AND d.author <> ''${draftFilterSql(drafts)}${space} ORDER BY d.author`,
+      params
     )
   ).map((r) => r.author);
 }
@@ -7721,11 +7727,13 @@ export async function insertNotifications(
 export async function listNotificationsFor(
   userId: number,
   limit = 30,
-  beforeId?: number
+  beforeId?: number,
+  /** Only the ones not read yet (1.29.13). */
+  unread = false
 ): Promise<Notification[]> {
   return q(
     `SELECT id, kind, title, body, link, actor_name, created_at, read_at
-     FROM notifications WHERE user_id = $1 AND ($3::int IS NULL OR id < $3)
+     FROM notifications WHERE user_id = $1 AND ($3::int IS NULL OR id < $3)${unread ? " AND read_at IS NULL" : ""}
      ORDER BY created_at DESC, id DESC LIMIT $2`,
     [userId, limit, beforeId ?? null]
   );
@@ -7746,6 +7754,11 @@ export async function markNotificationRead(userId: number, id: number): Promise<
     "UPDATE notifications SET read_at = now() WHERE id = $1 AND user_id = $2 AND read_at IS NULL",
     [id, userId]
   );
+}
+
+/** Keep one of the user's own for later (1.29.13); no-op on others' rows. */
+export async function markNotificationUnread(userId: number, id: number): Promise<void> {
+  await q("UPDATE notifications SET read_at = NULL WHERE id = $1 AND user_id = $2", [id, userId]);
 }
 
 export async function markAllNotificationsRead(userId: number): Promise<void> {
@@ -18434,68 +18447,41 @@ export async function createSuggestion(input: {
   return r[0].id;
 }
 
-const SUGGESTION_SELECT = `
-  SELECT sg.*, u.name AS author_name, d.title AS document_title
-  FROM suggestions sg
-  JOIN users u ON u.id = sg.created_by
-  LEFT JOIN documents d ON d.id = sg.document_id`;
-
-export async function listSuggestions(
-  status: "open" | undefined,
-  scope: SpaceScope
-): Promise<Suggestion[]> {
-  // Hide suggestions attached to a trashed document; keep general (doc-less) ones.
-  const conds = ["(sg.document_id IS NULL OR d.deleted_at IS NULL)"];
-  const params: unknown[] = [];
-  if (status) conds.push("sg.status = 'open'");
-  // Scope: doc-less suggestions are general feedback (no private content) and
-  // stay visible; doc-attached ones only when the doc's space is in scope.
-  if (Array.isArray(scope)) {
-    params.push(scope);
-    conds.push(`(sg.document_id IS NULL OR d.space_id = ANY($${params.length}))`);
-  }
-  return q(`${SUGGESTION_SELECT} WHERE ${conds.join(" AND ")} ORDER BY sg.created_at DESC`, params);
-}
-
 export async function resolveSuggestion(
   id: number,
   resolverId: number,
   status: "accepted" | "dismissed",
-  scope: SpaceScope
+  scope: SpaceScope,
+  /** What the reviewer answers whoever sent it (1.29.13); '' when nobody is told. */
+  reply = ""
 ): Promise<boolean> {
   // Enforce space scope in the UPDATE (race-free): an approver may only resolve
   // a suggestion that is doc-less or attached to a doc in a space they can see.
-  const params: unknown[] = [status, resolverId, id];
+  const params: unknown[] = [status, resolverId, id, reply];
   let scopeClause = "";
   if (Array.isArray(scope)) {
     params.push(scope);
     scopeClause = ` AND (document_id IS NULL OR document_id IN (SELECT id FROM documents WHERE space_id = ANY($${params.length})))`;
   }
   const res = await q(
-    `UPDATE suggestions SET status = $1, resolved_by = $2, resolved_at = now() WHERE id = $3 AND status = 'open'${scopeClause} RETURNING id`,
+    `UPDATE suggestions SET status = $1, resolved_by = $2, resolved_at = now(), reply = $4 WHERE id = $3 AND status = 'open'${scopeClause} RETURNING id`,
     params
   );
   return res.length > 0;
 }
 
-/** The space of the document a suggestion is about; null for one without a document (or that is not there). */
-export async function suggestionSpaceId(id: number): Promise<number | null> {
-  if (!Number.isInteger(id)) return null;
-  const rows = await q<{ space_id: number | null }>(
-    `SELECT d.space_id FROM suggestions sg LEFT JOIN documents d ON d.id = sg.document_id WHERE sg.id = $1`,
-    [id]
-  );
-  return rows[0]?.space_id ?? null;
-}
-
-export async function countOpenSuggestions(): Promise<number> {
+/** One suggestion with the space of the document it is about (null for one about no document). */
+export async function getSuggestion(id: number): Promise<
+  { id: number; document_id: number | null; proposed_title: string; created_by: number; space_id: number | null; document_title: string | null } | undefined
+> {
+  if (!rowId(id)) return undefined;
   return (
-    await q<{ n: number }>(
-      `SELECT COUNT(*)::int AS n FROM suggestions sg
-       LEFT JOIN documents d ON d.id = sg.document_id
-       WHERE sg.status = 'open' AND (sg.document_id IS NULL OR d.deleted_at IS NULL)`
+    await q(
+      `SELECT sg.id, sg.document_id, sg.proposed_title, sg.created_by, d.space_id, d.title AS document_title
+       FROM suggestions sg LEFT JOIN documents d ON d.id = sg.document_id WHERE sg.id = $1`,
+      [id]
     )
-  )[0].n;
+  )[0];
 }
 
 // --- Change requests ---------------------------------------------------------
@@ -18577,35 +18563,11 @@ export async function getChangeRequest(id: number): Promise<ChangeRequest | unde
   return (await q<ChangeRequest>(`${CR_SELECT} WHERE cr.id = $1`, [id]))[0];
 }
 
-export async function listChangeRequests(
-  status: "pending" | undefined,
-  scope: SpaceScope
-): Promise<ChangeRequest[]> {
-  // Exclude change requests whose document has been trashed.
-  const conds = ["d.deleted_at IS NULL"];
-  if (status) conds.push("cr.status = 'pending'");
-  if (Array.isArray(scope)) conds.push("d.space_id = ANY($1)");
-  return q(
-    `${CR_SELECT} WHERE ${conds.join(" AND ")} ORDER BY cr.created_at DESC`,
-    Array.isArray(scope) ? [scope] : []
-  );
-}
-
 export async function listPendingForDocument(documentId: number): Promise<ChangeRequest[]> {
   return q(
     `${CR_SELECT} WHERE cr.document_id = $1 AND cr.status = 'pending' ORDER BY cr.created_at DESC`,
     [documentId]
   );
-}
-
-export async function countPendingChangeRequests(): Promise<number> {
-  return (
-    await q<{ n: number }>(
-      `SELECT COUNT(*)::int AS n FROM change_requests cr
-       JOIN documents d ON d.id = cr.document_id
-       WHERE cr.status = 'pending' AND d.deleted_at IS NULL`
-    )
-  )[0].n;
 }
 
 /** What approving a change request did to the document and its confirmations. */
@@ -18633,6 +18595,8 @@ export interface ApproveChangeRequestOptions {
   ackPolicy?: "keep" | "reset";
   ackReason?: string;
   ackKeepReasonRequired?: boolean;
+  /** The mark of what the reviewer was shown (lib/review-seen, 1.29.13): a document changed since throws ReviewChangedError. Absent from a caller that shows nothing. */
+  seen?: string;
 }
 
 /**
@@ -18672,15 +18636,8 @@ export async function approveChangeRequest(
       return false;
     }
     const live = (
-      await client.query<{
-        title: string;
-        content: string;
-        status: string;
-        ack_required: number;
-        ack_version_id: number | null;
-        ack_edit_default: string;
-      }>(
-        "SELECT title, content, status, ack_required, ack_version_id, ack_edit_default FROM documents WHERE id = $1 FOR UPDATE",
+      await client.query<SeenRow & { status: string; ack_required: number; ack_version_id: number | null; ack_edit_default: string }>(
+        `SELECT ${LIVE_COLUMNS}, ack_required, ack_version_id, ack_edit_default FROM documents WHERE id = $1 FOR UPDATE`,
         [cr.document_id]
       )
     ).rows[0];
@@ -18688,6 +18645,7 @@ export async function approveChangeRequest(
       await client.query("ROLLBACK");
       return false;
     }
+    if (opts.seen !== undefined && opts.seen !== reviewSeen(cr, live)) throw new ReviewChangedError();
 
     // The same rules as updateDocument, on the proposed row.
     const versionWorthy = cr.title !== live.title || cr.content !== live.content;
@@ -18853,16 +18811,33 @@ export async function approveChangeRequest(
   }
 }
 
-export async function rejectChangeRequest(
-  id: number,
-  reviewerId: number,
-  note = ""
-): Promise<boolean> {
-  const res = await pool().query(
-    "UPDATE change_requests SET status='rejected', reviewed_by=$1, reviewed_at=now(), review_note=$2 WHERE id=$3 AND status='pending'",
-    [reviewerId, note, id]
-  );
-  return (res.rowCount ?? 0) > 0;
+/**
+ * Turn a change request down. With `seen` (the mark of what the reviewer was
+ * shown, 1.29.13) the document is compared first, on the locked rows as an
+ * approval's is: a reason may be about words that are no longer there.
+ */
+export async function rejectChangeRequest(id: number, reviewerId: number, note = "", seen?: string): Promise<boolean> {
+  await ready();
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    if (seen !== undefined) {
+      const cr = (await client.query("SELECT * FROM change_requests WHERE id = $1 AND status = 'pending' FOR UPDATE", [id])).rows[0];
+      const live = cr && (await client.query(`SELECT ${LIVE_COLUMNS} FROM documents WHERE id = $1 FOR SHARE`, [cr.document_id])).rows[0];
+      if (cr && live && seen !== reviewSeen(cr, live)) throw new ReviewChangedError();
+    }
+    const res = await client.query(
+      "UPDATE change_requests SET status='rejected', reviewed_by=$1, reviewed_at=now(), review_note=$2 WHERE id=$3 AND status='pending'",
+      [reviewerId, note, id]
+    );
+    await client.query("COMMIT");
+    return (res.rowCount ?? 0) > 0;
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 // --- RBAC introspection (0.91) ---------------------------------------------

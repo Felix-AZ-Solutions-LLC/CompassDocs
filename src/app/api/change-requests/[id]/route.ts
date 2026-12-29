@@ -15,7 +15,10 @@ import { apiGuard } from "@/lib/api-auth";
 import { spaceScopeFor, scopeAllows, userHolds } from "@/lib/access";
 import { audit, actorFrom, ipFrom, auditAckDecision } from "@/lib/audit";
 import { notifyWebhooks } from "@/lib/webhooks";
-import { notify, ackOutcomeSentence, crResolvedBody } from "@/lib/notifications";
+import { ackOutcomeSentence } from "@/lib/notifications";
+import { tellAuthor } from "@/lib/review-notices";
+import { ReviewChangedError } from "@/lib/review-seen";
+import { REVIEW_NOTE_MAX } from "@/lib/review-shared";
 import { notifySpaceSubscribers } from "@/lib/subscriptions";
 import type { SessionUser } from "@/lib/types";
 
@@ -28,7 +31,18 @@ export const dynamic = "force-dynamic";
  * document (A6); without it the submitter's recommendation on the request
  * applies, and when the request carries none either the call is answered 428
  * with the same body the editor's question shows, so the review UI opens it.
+ *
+ * `note` goes to the author by bell and email (lib/review-notices). `seen`
+ * (1.29.13) is the mark GET /api/review/changes-N handed out: with it, a
+ * document that changed since is answered 409 with changed: true and nothing
+ * is decided; without it the call behaves as it always did.
  */
+const alreadyDone = async (id: number) => {
+  const now = await getChangeRequest(id);
+  const how = now?.status === "approved" ? "approved" : now?.status === "rejected" ? "sent back" : null;
+  return NextResponse.json({ error: how ? `This change was already ${how}.` : "Already reviewed or not found.", decided: true }, { status: 409 });
+};
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await apiGuard("approver", "change_request.decide");
   if (gate instanceof NextResponse) return gate;
@@ -42,7 +56,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
   const action = body?.action;
-  const note = String(body?.note ?? "").trim();
+  const note = typeof body?.note === "string" ? body.note.trim() : "";
+  if (note.length > REVIEW_NOTE_MAX) {
+    return NextResponse.json({ error: `Keep the note under ${REVIEW_NOTE_MAX} characters.` }, { status: 400 });
+  }
+  const seen = typeof body?.seen === "string" ? body.seen.slice(0, 100) : undefined;
   // Snapshot the title/space before the decision mutates the row.
   const cr = await getChangeRequest(Number(id));
   const crDoc = cr ? await getDocument(cr.document_id) : undefined;
@@ -131,14 +149,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         ackPolicy: reviewerPolicy,
         ackReason: reviewerReason,
         ackKeepReasonRequired: keepReasonRequired,
+        seen,
       });
     } catch (e) {
+      if (e instanceof ReviewChangedError) return NextResponse.json({ error: e.message, changed: true }, { status: 409 });
       if (e instanceof AckReasonRequiredError) {
         return NextResponse.json({ error: e.message }, { status: 400 });
       }
       throw e;
     }
-    if (!ok) return NextResponse.json({ error: "Already reviewed or not found." }, { status: 409 });
+    if (!ok) return alreadyDone(cr.id);
     // The decision taken, when one was, rides on the row as {ack_policy,
     // confirmations_reset} in the scheduler's vocabulary: null when nothing
     // was decided (a metadata-only approval, a draft, no requirement), so a
@@ -165,13 +185,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     });
     // The author hears their change was approved, and what it did to the
     // confirmations when a decision was taken (A6).
-    void notify([cr.created_by], {
-      kind: "cr_resolved",
-      title: `${user.name || user.username} approved "${cr.title}"`,
-      body: crResolvedBody(note, ackOutcomeSentence(ok.ack_outcome)),
-      link: `/doc/${cr.document_id}`,
-      actorName: user.name || user.username,
-      origin: await mailOrigin(),
+    void tellAuthor({
+      request: cr,
+      reviewer: { id: user.id, name: user.name || user.username },
+      decision: "approved",
+      note,
+      outcome: ackOutcomeSentence(ok.ack_outcome),
     });
     // Subscribers hear about the change landing (the doc may have moved
     // spaces as part of the approval — notify its current space).
@@ -198,8 +217,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ ok: true, result: "approved", ack_outcome: ok.ack_outcome });
   }
   if (action === "reject") {
-    const ok = await rejectChangeRequest(Number(id), user.id, note);
-    if (!ok) return NextResponse.json({ error: "Already reviewed or not found." }, { status: 409 });
+    let ok: boolean;
+    try {
+      ok = await rejectChangeRequest(cr.id, user.id, note, seen);
+    } catch (e) {
+      if (e instanceof ReviewChangedError) return NextResponse.json({ error: e.message, changed: true }, { status: 409 });
+      throw e;
+    }
+    if (!ok) return alreadyDone(cr.id);
     await audit({
       actor: actorFrom(user),
       action: "change_request.reject",
@@ -215,14 +240,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       spaceId: crDoc?.space_id,
       spaceName: crDoc?.space_name,
     });
-    void notify([cr.created_by], {
-      kind: "cr_resolved",
-      title: `${user.name || user.username} declined "${cr.title}"`,
-      body: note || undefined,
-      link: `/doc/${cr.document_id}`,
-      actorName: user.name || user.username,
-      origin: await mailOrigin(),
-    });
+    void tellAuthor({ request: cr, reviewer: { id: user.id, name: user.name || user.username }, decision: "sent back", note });
     return NextResponse.json({ ok: true, result: "rejected" });
   }
   return NextResponse.json({ error: "action must be 'approve' or 'reject'." }, { status: 400 });

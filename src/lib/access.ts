@@ -158,6 +158,25 @@ export async function userHolds(
   return admits(await grantsFor(user.id), permission, opts?.spaceId);
 }
 
+/**
+ * The spaces this person can open AND holds `permission` in: what a list or
+ * a count of that permission's things may name (1.29.13, the review queue).
+ * spaceScopeFor alone lists what somebody can merely read, so a reviewer for
+ * one space met the pending changes of every space they could open.
+ */
+export async function holdingScopeFor(
+  user: { id: number; role: Role },
+  permission: import("./permissions").PermissionKey,
+  legacyMin: Role
+): Promise<SpaceScope> {
+  const { grantsFor, spacesWith, legacyAuthzEnforcement } = await import("./authz");
+  const visible = await spaceScopeFor(user);
+  if (legacyAuthzEnforcement()) return roleAtLeast(user.role, legacyMin) ? visible : scope([]);
+  const held = spacesWith(await grantsFor(user.id), permission);
+  if (held === "all") return visible;
+  return visible === "all" ? scope(held) : scope(held.filter((id) => visible.includes(id)));
+}
+
 // getApprovalMode is an uncached settings read, and canPublishDirectly is
 // called per document in the bulk route (up to 200 in one request). Once per
 // request is enough — the mode cannot change mid-request.

@@ -9,7 +9,7 @@ import { DraftOwner } from "@/components/drafts/DraftOwner";
 import { accountDrafts } from "@/lib/drafts";
 import { getAppSettings } from "@/lib/settings-store";
 import { settingsForUser } from "@/lib/format";
-import { countOpenSuggestions, countPendingChangeRequests } from "@/lib/db";
+import { reviewWaiting } from "@/lib/review-queue";
 import { ToastHost } from "@/components/Toasts";
 import { DialogHost } from "@/components/Dialog";
 import { ReachableSettingsProvider } from "@/components/SettingsLink";
@@ -45,11 +45,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const caps = await navCapabilities(user);
   const reachable = await reachableSettingsSections(user);
   const [reviewCount, paletteSpaces, workspaceSettings, waitingFiles, favorites, handbooks] = await Promise.all([
-    caps.isApprover
-      ? Promise.all([countOpenSuggestions(), countPendingChangeRequests()]).then(
-          ([a, b]) => a + b
-        )
-      : Promise.resolve(0),
+    // What this person may review, never the whole workspace's (1.29.13).
+    caps.isApprover ? reviewWaiting(user).then((w) => w.changes.total + w.suggestions.total) : Promise.resolve(0),
     spaceScopeFor(user).then((scope) => listSpaces(scope)),
     getAppSettings(),
     // 1.29.1: files Claude is waiting for (none, in one indexed read, for almost everyone).

@@ -18,6 +18,8 @@ export interface WorkDoc {
   type: string;
   updated_at: string;
   review_due_at: string | null;
+  /** Who last said it is still correct (1.29.13). */
+  last_reviewed_by: string | null;
   space_id: number;
   space_name: string;
   space_icon: string;
@@ -53,7 +55,7 @@ async function page(user: SessionUser, own: string, order: string, params: unkno
   const from = `FROM documents d JOIN spaces s ON s.id = d.space_id WHERE ${where}`;
   const [rows, count] = await Promise.all([
     pool().query(
-      `SELECT d.id, d.title, d.type, d.updated_at, d.review_due_at, d.space_id, s.name AS space_name, s.icon AS space_icon, s.color AS space_color
+      `SELECT d.id, d.title, d.type, d.updated_at, d.review_due_at, d.last_reviewed_by, d.space_id, s.name AS space_name, s.icon AS space_icon, s.color AS space_color
        ${from} ORDER BY ${order} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, offset]
     ),

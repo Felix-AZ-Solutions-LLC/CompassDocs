@@ -49,6 +49,50 @@ export async function markReviewed(docId: number, reviewerName: string): Promise
   return (r.rowCount ?? 0) > 0;
 }
 
+/** A document's review dates before somebody said it is still correct, and the due date that set. */
+export interface ReviewedBefore {
+  id: number;
+  due: string;
+  reminded: string | null;
+  last_at: string | null;
+  last_by: string | null;
+  now: string;
+}
+
+const SAME_MOMENT = (column: string, param: string) => `date_trunc('milliseconds', ${column}) = date_trunc('milliseconds', ${param}::timestamptz)`;
+
+/**
+ * "Still correct" (1.29.13): markReviewed for a published document that is due
+ * at exactly `due`, the date the person was shown. Null when it isn't any
+ * more: someone else checked it, or edited it, first. One of two presses at
+ * the same moment finds the other's date and gets null.
+ */
+export async function confirmStillCorrect(docId: number, due: string, reviewerName: string): Promise<ReviewedBefore | null> {
+  const rows = await q<ReviewedBefore>(
+    `WITH was AS (
+       SELECT id, review_due_at, review_reminded_at, last_reviewed_at, last_reviewed_by FROM documents
+        WHERE id = $1 AND deleted_at IS NULL AND branch_of IS NULL AND status = 'published'
+          AND review_interval_days IS NOT NULL AND review_due_at <= now() AND ${SAME_MOMENT("review_due_at", "$2")}
+        FOR UPDATE)
+     UPDATE documents d SET last_reviewed_at = now(), last_reviewed_by = $3,
+       review_due_at = now() + make_interval(days => d.review_interval_days), review_reminded_at = NULL
+     FROM was WHERE d.id = was.id
+     RETURNING d.id, was.review_due_at AS due, was.review_reminded_at AS reminded, was.last_reviewed_at AS last_at, was.last_reviewed_by AS last_by, d.review_due_at AS now`,
+    [docId, due, reviewerName]
+  );
+  return rows[0] ?? null;
+}
+
+/** Undo of "Still correct": the dates as they were. False when the due date moved again since. */
+export async function takeReviewBack(was: ReviewedBefore): Promise<boolean> {
+  const r = await pool().query(
+    `UPDATE documents SET review_due_at = $2::timestamptz, review_reminded_at = $3::timestamptz, last_reviewed_at = $4::timestamptz, last_reviewed_by = $5
+     WHERE id = $1 AND deleted_at IS NULL AND ${SAME_MOMENT("review_due_at", "$6")}`,
+    [was.id, was.due, was.reminded, was.last_at, was.last_by, was.now]
+  );
+  return (r.rowCount ?? 0) > 0;
+}
+
 /**
  * Email approvers/admins about reviews that just came due (one email per
  * document, sent once per due-cycle). Driven by the hourly scheduler tick.
