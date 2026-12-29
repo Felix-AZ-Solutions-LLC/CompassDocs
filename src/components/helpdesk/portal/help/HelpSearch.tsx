@@ -174,9 +174,10 @@ export function HelpSearch({
       action="/support/search"
       method="get"
       role="search"
+      // Its own text colour: the home's blue band sets white, which the box would inherit on white.
       // Submitted here: the results page's answer card may ask (a link's q alone never does).
       onSubmit={() => markTypedHere(query)}
-      className={`mx-auto w-full text-left ${wide ? "" : "max-w-xl"} ${className}`.replace(/\s+/g, " ").trim()}>
+      className={`mx-auto w-full text-left text-slate-800 ${wide ? "" : "max-w-xl"} ${className}`.replace(/\s+/g, " ").trim()}>
       {/* overflow-x: clip: the Ask button's resting tooltip never widens a phone's page (TooltipPlacer slides it inside); the margin keeps the focus ring. */}
       <div className="relative [overflow-clip-margin:0.25rem] [overflow-x:clip]">
         <Search className="pointer-events-none absolute left-4 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-slate-500" aria-hidden />

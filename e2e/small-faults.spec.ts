@@ -188,3 +188,16 @@ test("Status: one declared incident is one issue", async ({ page }) => {
     await api(page, `/api/admin/status?id=${serviceId}`, { method: "DELETE" });
   }
 });
+
+test("the button that clears a filter sits inside the filter's box", async ({ page }) => {
+  await login(page, ADMIN);
+  await page.goto("/admin/users");
+  const filter = page.getByLabel("Filter users");
+  await filter.fill("e2e");
+  const box = (await filter.boundingBox())!;
+  const clear = (await page.getByRole("button", { name: "Clear filter" }).boundingBox())!;
+  expect(clear.y).toBeGreaterThanOrEqual(box.y);
+  expect(clear.y + clear.height).toBeLessThanOrEqual(box.y + box.height + 1);
+  expect(clear.x).toBeGreaterThan(box.x + box.width / 2);
+  expect(clear.x + clear.width).toBeLessThanOrEqual(box.x + box.width);
+});

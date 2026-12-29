@@ -6,7 +6,7 @@
 // anyone was told it worked.
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, type LucideIcon } from "lucide-react";
 import { buttonClass, type ButtonSize, type ButtonVariant } from "./Button";
 
 /** Put it on the clipboard; the selection fallback is for older browsers and insecure addresses. */
@@ -33,7 +33,9 @@ export function CopyButton({
   variant = "secondary",
   size = "sm",
   iconOnly = false,
+  labelClass,
   className = "",
+  icon = Copy,
   onCopied,
 }: {
   /** The text to copy, or a function that produces it on click. */
@@ -44,7 +46,11 @@ export function CopyButton({
   size?: ButtonSize;
   /** Icon only (28px box); the label becomes the tooltip and name. */
   iconOnly?: boolean;
+  /** For the words beside the icon, such as "max-sm:sr-only" where a phone has no room for them. */
+  labelClass?: string;
   className?: string;
+  /** What it shows until it is copied: Link2 where it copies an address. */
+  icon?: LucideIcon;
   onCopied?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -60,7 +66,7 @@ export function CopyButton({
   }
 
   const glyph = size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4";
-  const Icon = copied ? Check : Copy;
+  const Icon = copied ? Check : icon;
   if (iconOnly) {
     return (
       <button
@@ -78,7 +84,9 @@ export function CopyButton({
   return (
     <button type="button" onClick={copy} className={buttonClass(variant, size, className)}>
       <Icon className={glyph} aria-hidden />
-      <span aria-live="polite">{copied ? copiedLabel : label}</span>
+      <span aria-live="polite" className={labelClass}>
+        {copied ? copiedLabel : label}
+      </span>
     </button>
   );
 }

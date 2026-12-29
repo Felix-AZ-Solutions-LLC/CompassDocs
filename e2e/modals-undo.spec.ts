@@ -27,7 +27,8 @@ test("Move to Trash does not ask; the toast's Undo restores the document", async
   await login(page, ADMIN);
   const id = await createDoc(page, `E2E Undo ${Date.now()}`);
   await page.goto(`/doc/${id}`);
-  await page.getByRole("button", { name: "Move document to Trash" }).first().click();
+  await page.getByRole("button", { name: /^More actions for / }).first().click();
+  await page.getByRole("menuitem", { name: "Move to Trash" }).click();
   await expect(page).toHaveURL(/\/spaces\//);
   const toast = page.locator('[role="status"]').getByText(/moved to the trash/i);
   await expect(toast).toBeVisible();
@@ -42,7 +43,8 @@ test("a trashed document is listed in the Trash and Restore says so", async ({ p
   const title = `E2E Trashed ${Date.now()}`;
   const id = await createDoc(page, title);
   await page.goto(`/doc/${id}`);
-  await page.getByRole("button", { name: "Move document to Trash" }).first().click();
+  await page.getByRole("button", { name: /^More actions for / }).first().click();
+  await page.getByRole("menuitem", { name: "Move to Trash" }).click();
   await expect(page).toHaveURL(/\/spaces\//);
   await page.goto("/trash");
   // The Trash is paged and filtered by the server: narrow it to this title.

@@ -6,14 +6,11 @@
 
 import { useRouter } from "next/navigation";
 import { FilePlus2, FolderInput, History, Pencil, Star } from "lucide-react";
-import { promptDialog } from "@/components/Dialog";
+import { useMoveDocument } from "@/components/doc/use-move-document";
 import { toast } from "@/components/Toasts";
-import { toastUndo } from "@/components/toast-undo";
-import { undoDocuments } from "@/components/undo-documents";
 import { usePageCommands, type PageCommand } from "@/components/palette/palette-store";
 import type { FavoriteKind } from "@/lib/favorites-shared";
 import { useFavorites } from "./Favorites";
-import { pagesChanged } from "./nav-place";
 
 function useFavoriteCommand(kind: FavoriteKind, id: number): PageCommand {
   const { has, add, remove } = useFavorites();
@@ -48,34 +45,7 @@ export function DocPageCommands({
   const router = useRouter();
   const favorite = useFavoriteCommand("doc", id);
 
-  async function move() {
-    const to = await promptDialog({
-      title: "Move to another space",
-      body: "People who can open that space will be able to read it there. Links to it keep working.",
-      label: "Space",
-      options: moveTargets.map((s) => ({ value: String(s.id), label: s.name })),
-      validate: (v) => (v ? undefined : "Choose a space."),
-      confirmLabel: "Move",
-    });
-    const target = moveTargets.find((s) => String(s.id) === to);
-    if (!target) return;
-    const res = await fetch("/api/documents/bulk", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "move", ids: [id], space_id: target.id }),
-    }).catch(() => null);
-    const data = (await res?.json().catch(() => null)) as { error?: string; updated?: number; skipped?: { reason: string }[]; undo?: string } | null;
-    if (!res?.ok || !data?.updated) {
-      const reason = data?.skipped?.[0]?.reason;
-      toast("error", data?.error || (reason ? `It wasn't moved: ${reason}.` : "Couldn't move this document."));
-      return;
-    }
-    router.refresh();
-    pagesChanged();
-    const text = `Moved to ${target.name}.`;
-    if (data.undo) toastUndo(text, () => undoDocuments(data.undo!));
-    else toast("ok", text);
-  }
+  const move = useMoveDocument(id, moveTargets);
 
   const commands: PageCommand[] = [];
   if (canEdit) commands.push({ id: "edit", label: "Edit this document", icon: Pencil, keywords: "change write update", hotkey: "e", run: () => router.push(`/doc/${id}/edit`) });

@@ -6,17 +6,7 @@
 // none (or the viewer is anonymous — the proxy needs a session).
 
 import { useState } from "react";
-
-export function externalHost(href?: string): string | null {
-  if (!href || !/^https?:\/\//i.test(href)) return null;
-  try {
-    const u = new URL(href);
-    if (typeof window !== "undefined" && u.host === window.location.host) return null;
-    return u.hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-}
+import { externalHost } from "@/lib/external-host";
 
 export function DocLink({
   href,

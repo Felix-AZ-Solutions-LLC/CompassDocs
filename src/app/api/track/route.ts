@@ -41,6 +41,8 @@ export async function POST(req: Request) {
   if (!Number.isInteger(docId) || docId <= 0) {
     return NextResponse.json({ error: "docId required." }, { status: 400 });
   }
+  // A CompassDocs support session is nobody's reading: no view, no read time (1.29.3).
+  if (user?.support) return NextResponse.json({ viewId: null });
   const doc = await getDocument(docId);
   if (!doc) return NextResponse.json({ error: "Not found." }, { status: 404 });
 

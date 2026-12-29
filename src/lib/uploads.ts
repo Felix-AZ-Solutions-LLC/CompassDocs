@@ -44,6 +44,14 @@ export async function saveUploadFile(path: string, ext: string): Promise<string>
   return name;
 }
 
+/** A second copy of a stored file under a name of its own, streamed; rejects when the file is missing. */
+export async function copyUpload(storedName: string): Promise<string> {
+  if (!isValidStoredName(storedName) || !(await uploadExists(storedName))) throw Object.assign(new Error("Not a stored file."), { code: "ENOENT" });
+  const name = randomBytes(16).toString("hex") + safeExt(storedName);
+  await fileStore().writeStream(name, fileStore().readStream(storedName));
+  return name;
+}
+
 export function uploadReadStream(storedName: string, range?: { start: number; end: number }) {
   if (!isValidStoredName(storedName)) return null;
   return fileStore().readStream(storedName, range);

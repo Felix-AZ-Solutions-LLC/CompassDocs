@@ -356,7 +356,7 @@ export function TrainingPlayer({
           </div>
         ) : (
           <>
-            <MarkdownView content={slides[idx]} docKey={`training-${assignmentId}-${idx}`} />
+            <MarkdownView content={slides[idx]} docKey={`training-${assignmentId}-${idx}`} checklistProgress={false} />
             {quizzes[idx]?.length > 0 && (
               <div className="mt-6 rounded-xl border border-compass-200 bg-compass-50/60 p-4 dark:bg-compass-100/20">
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">

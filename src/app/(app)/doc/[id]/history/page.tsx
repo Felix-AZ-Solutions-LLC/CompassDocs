@@ -6,6 +6,7 @@ import { getDocument, listVersions, listBranches, getApprovalMode, listAckDecisi
 import type { AckDecision } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { canPublishDirectly, canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
+import { replacedFiles } from "@/lib/attachment-files";
 import { getAppSettings } from "@/lib/settings-store";
 import { formatDateTime, settingsForUser } from "@/lib/format";
 import { timeAgo } from "@/lib/ui";
@@ -38,7 +39,7 @@ export default async function HistoryPage({
   if (!scopeAllows(await spaceScopeFor(user), doc.space_id)) notFound();
   if (doc.status === "draft" && !(await canSeeDrafts(user, doc.space_id))) notFound();
 
-  const [versions, branches, settings, canEdit, canPublishDirect, decisions] = await Promise.all([
+  const [versions, branches, settings, canEdit, canPublishDirect, decisions, files] = await Promise.all([
     listVersions(doc.id),
     listBranches(doc.id),
     getAppSettings(),
@@ -47,6 +48,7 @@ export default async function HistoryPage({
     // The read-confirmation ledger (C1): which versions asked everyone again
     // and which were kept. Only a document that requires confirmation has one.
     doc.ack_required === 1 ? listAckDecisions(doc.id) : Promise.resolve([] as AckDecision[]),
+    replacedFiles(doc.id),
   ]);
 
   // The compare the link asked for (the card's "Open in version history",
@@ -127,6 +129,7 @@ export default async function HistoryPage({
         initialOld={initialOld}
         initialNew={initialNew}
         ackRequired={doc.ack_required === 1}
+        replacedFiles={files}
       />
     </PageContainer>
   );

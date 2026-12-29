@@ -400,6 +400,12 @@ export interface Attachment {
   placed_markdown?: string;
   /** 1.29.1: the change request that text waits in, when an approver decides first. */
   placed_request_id?: number | null;
+  /**
+   * 1.29.3, listAttachments only: a number that changes when the file is
+   * replaced, null for one that never was. On a picture's address as `?v=`,
+   * so a page that already shows the old one asks for the new one.
+   */
+  replaced?: number | null;
 }
 
 export interface DocVersion {

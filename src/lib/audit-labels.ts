@@ -59,6 +59,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "document.restore": "Restored document",
   "document.purge": "Deleted document permanently",
   "document.restore_version": "Restored previous version",
+  "document.duplicate": "Duplicated document",
   "document.branch_create": "Created draft branch",
   "document.branch_merge": "Merged draft branch",
   "document.review_schedule": "Changed review schedule",
@@ -79,11 +80,15 @@ export const AUDIT_LABELS: Record<string, string> = {
   "document.bulk_remove_tag": "Untagged documents",
   "document.change_undone": "Undid a change to documents",
   "attachment.upload": "Uploaded attachment",
+  "attachment.replace": "Replaced attachment",
+  "attachment.replace_undone": "Put back a replaced attachment",
+  "attachment.rename": "Renamed attachment",
   // 1.29.1: files from the Claude connector (lib/file-intake).
   "attachment.undo": "Undid a file Claude added",
   "attachment.link_created": "Created an upload link",
   "document.import": "Imported documents",
   "comment.create": "Added comment",
+  "comment.update": "Edited comment",
   "comment.delete": "Deleted comment",
   "content.migrate": "Migrated content",
 

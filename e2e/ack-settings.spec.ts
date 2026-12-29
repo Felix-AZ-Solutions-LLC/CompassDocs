@@ -222,11 +222,12 @@ test("the Settings tab: the three cards save through one Save row; a past next d
     await expect(page.getByLabel("Next re-confirmation")).toHaveValue(ymd(chosen.toISOString()));
     await expect(page.getByLabel("Effective date")).toHaveValue("2026-01-01");
 
-    // The document page: the card's meta line and the shield popover's
+    // The document page: the card's meta line and the Read confirmation panel's
     // status line read the cycle.
     await page.goto(`/doc/${docId}`);
     await expect(page.locator("#confirm-reading").getByText(/^Effective .+ · re-confirm yearly$/)).toBeVisible();
-    await page.getByRole("button", { name: "Read confirmation settings" }).first().click();
+    await page.getByRole("button", { name: /^More actions for / }).first().click();
+    await page.getByRole("menuitem", { name: /^Read confirmation settings/ }).click();
     const panel = page.getByRole("dialog", { name: "Read confirmation" });
     await expect(panel).toBeVisible();
     await expect(panel.getByText(/Re-confirm yearly · next /)).toBeVisible();
@@ -576,7 +577,8 @@ test("1.13.0: the Deadline radio round-trips and moves deadlines, the Reminders 
 
     // The popover keeps its four controls and links the tab.
     await page.goto(`/doc/${docId}`);
-    await page.getByRole("button", { name: "Read confirmation settings" }).first().click();
+    await page.getByRole("button", { name: /^More actions for / }).first().click();
+    await page.getByRole("menuitem", { name: /^Read confirmation settings/ }).click();
     const panel = page.getByRole("dialog", { name: "Read confirmation" });
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("link", { name: "All settings" })).toHaveAttribute("href", `/doc/${docId}/acknowledgements/settings`);

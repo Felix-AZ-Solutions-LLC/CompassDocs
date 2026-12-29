@@ -4,15 +4,16 @@
 // autocomplete. Type "@" and a few letters to get a picker of active users;
 // selecting one inserts their name and queues them for notification (email +
 // dashboard notice) when the comment posts. Admins can remove any comment;
-// authors their own. Deleted comments keep their slot ("removed") so the
-// thread stays coherent.
+// authors their own, and theirs alone they can edit in place (1.29.3): the
+// comment then says "edited", and only people newly mentioned hear of it.
+// Deleted comments keep their slot ("removed") so the thread stays coherent.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { buttonClass } from "@/components/Button";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { buttonClass, iconButtonClass } from "@/components/Button";
 import { confirmDialog } from "@/components/Dialog";
 import { controlClass, SectionEmpty } from "@/components/form";
-import { MessageSquare, Trash2 } from "lucide-react";
-import { timeAgo } from "@/lib/ui";
+import { MessageSquare, Pencil, Trash2 } from "lucide-react";
+import { RelativeTime } from "@/components/RelativeTime";
 import { useAction } from "@/lib/use-action";
 
 interface Mention {
@@ -26,6 +27,7 @@ interface CommentRow {
   author_name: string;
   body: string;
   created_at: string;
+  edited_at: string | null;
   deleted_at: string | null;
   deleted_by: string;
   mentions: Mention[];
@@ -66,48 +68,63 @@ function BodyWithMentions({ body, mentions }: { body: string; mentions: Mention[
   );
 }
 
-export function DocComments({
-  docId,
+/** The most characters of a comment (lib/comments COMMENT_MAX_LEN). */
+const MAX = 4000;
+
+/** The names a text still says, out of the people picked for it (they may have been typed over since). */
+const stillNamed = (body: string, people: Mention[]) => people.filter((m) => body.includes(`@${m.name}`));
+
+/**
+ * Where a comment is written: a new one, or one being edited. The @mention
+ * picker, Escape and the "Will notify" line are the same for both. `submit`
+ * answers with what went wrong, or null.
+ */
+function CommentBox({
+  label,
+  placeholder,
+  initial = "",
+  mentioned = [],
+  told = [],
   currentUserId,
-  isAdmin,
+  loadUsers,
+  action,
+  busyAction,
+  submit,
+  onCancel,
+  autoFocus = false,
 }: {
-  docId: number;
+  label: string;
+  placeholder?: string;
+  initial?: string;
+  /** People already mentioned in it. */
+  mentioned?: Mention[];
+  /** Of those, the ones an edit doesn't tell again. */
+  told?: Mention[];
   currentUserId: number;
-  isAdmin: boolean;
+  loadUsers: () => Promise<MentionableUser[]>;
+  action: string;
+  busyAction: string;
+  submit: (body: string, mentionIds: number[]) => Promise<string | null>;
+  onCancel?: () => void;
+  autoFocus?: boolean;
 }) {
-  const [comments, setComments] = useState<CommentRow[] | null>(null);
-  const [enabled, setEnabled] = useState(true);
-  const [body, setBody] = useState("");
-  const [mentions, setMentions] = useState<Mention[]>([]);
+  const [body, setBody] = useState(initial);
+  const [mentions, setMentions] = useState<Mention[]>(mentioned);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const { run, isBusy } = useAction();
+  const errorId = useId();
 
   // @mention picker state
   const [users, setUsers] = useState<MentionableUser[] | null>(null);
   const [picker, setPicker] = useState<{ query: string; at: number } | null>(null);
   const [pickerIndex, setPickerIndex] = useState(0);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const load = useCallback(async () => {
-    const res = await fetch(`/api/documents/${docId}/comments`);
-    if (!res.ok) return;
-    const data = await res.json();
-    setEnabled(data.enabled);
-    setComments(data.comments ?? []);
-  }, [docId]);
-
+  const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    load();
-  }, [load]);
-
-  async function ensureUsers(): Promise<MentionableUser[]> {
-    if (users) return users;
-    const res = await fetch("/api/users/mentionable");
-    const data = res.ok ? await res.json() : { users: [] };
-    setUsers(data.users);
-    return data.users;
-  }
+    const el = box.current;
+    if (!autoFocus || !el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [autoFocus]);
 
   function onBodyChange(next: string, caret: number) {
     setBody(next);
@@ -115,7 +132,7 @@ export function DocComments({
     const upToCaret = next.slice(0, caret);
     const m = upToCaret.match(/(^|\s)@([\p{L}\p{N} ._-]{0,30})$/u);
     if (m) {
-      void ensureUsers();
+      if (!users) void loadUsers().then(setUsers);
       setPicker({ query: m[2], at: caret - m[2].length - 1 });
       setPickerIndex(0);
     } else {
@@ -140,35 +157,182 @@ export function DocComments({
     const display = u.name || u.username;
     const before = body.slice(0, picker.at);
     const after = body.slice(picker.at + 1 + picker.query.length);
-    const next = `${before}@${display} ${after}`;
-    setBody(next);
+    setBody(`${before}@${display} ${after}`);
     setMentions((prev) => (prev.some((m) => m.id === u.id) ? prev : [...prev, { id: u.id, name: display }]));
     setPicker(null);
-    textareaRef.current?.focus();
+    box.current?.focus();
   }
 
-  async function submit(e: React.FormEvent) {
+  async function send(e: React.FormEvent) {
     e.preventDefault();
     if (!body.trim() || saving) return;
     setSaving(true);
     setError("");
-    // Only send mention ids whose @Name still appears in the body (they may
-    // have been edited out after picking).
-    const stillMentioned = mentions.filter((m) => body.includes(`@${m.name}`));
-    const res = await fetch(`/api/documents/${docId}/comments`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ body, mention_ids: stillMentioned.map((m) => m.id) }),
-    });
-    const data = await res.json().catch(() => ({}));
+    const problem = await submit(body, stillNamed(body, mentions).map((m) => m.id)).catch(() => "Couldn't reach the server. Try again.");
     setSaving(false);
-    if (!res.ok) {
-      setError(data?.error || "Failed to post the comment.");
+    if (problem) {
+      setError(problem);
       return;
     }
     setBody("");
     setMentions([]);
-    setComments((prev) => [...(prev ?? []), data.comment]);
+  }
+
+  const willTell = stillNamed(body, mentions).filter((m) => !told.some((t) => t.id === m.id));
+  return (
+    <form onSubmit={send} className="relative">
+      {error && (
+        <div id={errorId} role="alert" className="mb-2 text-sm text-red-600">
+          {error}
+        </div>
+      )}
+      <textarea
+        ref={box}
+        value={body}
+        onChange={(e) => onBodyChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+        onKeyDown={(e) => {
+          if (picker && suggestions.length > 0) {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setPickerIndex((i) => (i + 1) % suggestions.length);
+              return;
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setPickerIndex((i) => (i - 1 + suggestions.length) % suggestions.length);
+              return;
+            } else if (e.key === "Enter" || e.key === "Tab") {
+              e.preventDefault();
+              pick(suggestions[pickerIndex]);
+              return;
+            } else if (e.key === "Escape") {
+              setPicker(null);
+              return;
+            }
+          }
+          // Leaves the comment as it was; words already changed are not thrown away by a key.
+          if (e.key === "Escape" && onCancel && body === initial) onCancel();
+        }}
+        rows={3}
+        maxLength={MAX}
+        aria-label={label}
+        aria-describedby={error ? errorId : undefined}
+        placeholder={placeholder}
+        className={controlClass(false, "rounded-xl")}
+      />
+      {picker && suggestions.length > 0 && (
+        <ul className="absolute bottom-full left-0 z-20 mb-1 w-72 max-w-full overflow-hidden rounded-lg border border-slate-200 bg-surface shadow-float">
+          {suggestions.map((u, i) => (
+            <li key={u.id}>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pick(u);
+                }}
+                className={`block w-full px-3 py-1.5 text-left text-sm ${
+                  // 700, not 800: only .text-compass-600/700 get a dark-mode
+                  // lightening in globals.css, so 800 is unreadable in dark.
+                  i === pickerIndex
+                    ? "bg-compass-50 text-compass-700"
+                    : "text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                {u.name || u.username}
+                {u.name && <span className="ml-2 text-xs text-slate-500">{u.username}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-slate-500">
+          {willTell.length > 0 && `Will notify: ${willTell.map((m) => m.name).join(", ")}`}
+        </span>
+        <span className="ml-auto flex items-center gap-2">
+          {onCancel && (
+            <button type="button" onClick={onCancel} disabled={saving} className={buttonClass("ghost")}>
+              Cancel
+            </button>
+          )}
+          <button type="submit" disabled={saving || !body.trim()} className={buttonClass("primary")}>
+            {saving ? busyAction : action}
+          </button>
+        </span>
+      </div>
+    </form>
+  );
+}
+
+export function DocComments({
+  docId,
+  currentUserId,
+  isAdmin,
+}: {
+  docId: number;
+  currentUserId: number;
+  isAdmin: boolean;
+}) {
+  const [comments, setComments] = useState<CommentRow[] | null>(null);
+  const [enabled, setEnabled] = useState(true);
+  const [editing, setEditing] = useState<number | null>(null);
+  const { run, isBusy } = useAction();
+  const users = useRef<Promise<MentionableUser[]> | null>(null);
+  /** The Edit button to put focus back on once its box is gone. */
+  const backTo = useRef<number | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/documents/${docId}/comments`);
+    if (!res.ok) return;
+    const data = await res.json();
+    setEnabled(data.enabled);
+    setComments(data.comments ?? []);
+  }, [docId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const loadUsers = useCallback(() => {
+    users.current ??= fetch("/api/users/mentionable")
+      .then(async (res) => (res.ok ? ((await res.json()).users as MentionableUser[]) : []))
+      .catch(() => {
+        users.current = null; // asked again at the next @
+        return [];
+      });
+    return users.current;
+  }, []);
+
+  function stopEditing(id: number) {
+    backTo.current = id;
+    setEditing(null);
+  }
+  useEffect(() => {
+    if (editing !== null || backTo.current === null) return;
+    document.getElementById(`comment-edit-${backTo.current}`)?.focus();
+    backTo.current = null;
+  }, [editing]);
+
+  async function send(method: "POST" | "PATCH", url: string, body: string, mention_ids: number[], fallback: string): Promise<{ comment: CommentRow } | { error: string }> {
+    const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body, mention_ids }) });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data?.comment ? { comment: data.comment } : { error: data?.error || fallback };
+  }
+
+  async function add(body: string, ids: number[]) {
+    const r = await send("POST", `/api/documents/${docId}/comments`, body, ids, "Failed to post the comment.");
+    if ("error" in r) return r.error;
+    setComments((prev) => [...(prev ?? []), r.comment]);
+    return null;
+  }
+
+  async function save(c: CommentRow, body: string, ids: number[]) {
+    if (body.trim() !== c.body) {
+      const r = await send("PATCH", `/api/comments/${c.id}`, body, ids, "Couldn't save the comment.");
+      if ("error" in r) return r.error;
+      setComments((prev) => (prev ?? []).map((x) => (x.id === c.id ? r.comment : x)));
+    }
+    stopEditing(c.id);
+    return null;
   }
 
   async function remove(id: number) {
@@ -193,35 +357,74 @@ export function DocComments({
       </h2>
 
       <ul className="space-y-4">
-        {comments.map((c) => (
-          <li key={c.id} className="rounded-xl border border-slate-200 bg-surface px-4 py-3">
-            {c.deleted_at ? (
-              <p className="text-sm italic text-slate-500">Comment removed by {c.deleted_by || "a moderator"}.</p>
-            ) : (
-              <>
-                <div className="mb-1 flex items-baseline justify-between gap-3">
-                  <span className="text-sm font-semibold text-slate-800">{c.author_name}</span>
-                  <span className="flex items-center gap-3 text-xs text-slate-500">
-                    {timeAgo(c.created_at)}
-                    {(isAdmin || c.user_id === currentUserId) && (
-                      <button
-                        onClick={() => remove(c.id)}
-                        disabled={isBusy(c.id)}
-                        data-tt={isAdmin && c.user_id !== currentUserId ? "Remove (moderation)" : "Delete your comment"} aria-label={isAdmin && c.user_id !== currentUserId ? "Remove (moderation)" : "Delete your comment"}
-                        className="text-slate-300 hover:text-red-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </span>
-                </div>
-                <p className="whitespace-pre-line text-sm text-slate-700">
-                  <BodyWithMentions body={c.body} mentions={c.mentions} />
-                </p>
-              </>
-            )}
-          </li>
-        ))}
+        {comments.map((c) => {
+          const mine = c.user_id === currentUserId;
+          return (
+            <li key={c.id} className="rounded-xl border border-slate-200 bg-surface px-4 py-3">
+              {c.deleted_at ? (
+                <p className="text-sm italic text-slate-500">Comment removed by {c.deleted_by || "a moderator"}.</p>
+              ) : (
+                <>
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3">
+                    <span className="text-sm font-semibold text-slate-800">{c.author_name}</span>
+                    <span className="flex items-center gap-1 text-xs text-slate-500">
+                      <RelativeTime value={c.created_at} />
+                      {c.edited_at && (
+                        <span className="mr-1">
+                          {" · edited "}
+                          <RelativeTime value={c.edited_at} />
+                        </span>
+                      )}
+                      {mine && editing !== c.id && (
+                        <button
+                          id={`comment-edit-${c.id}`}
+                          type="button"
+                          onClick={() => setEditing(c.id)}
+                          data-tt="Edit"
+                          aria-label="Edit your comment"
+                          className={iconButtonClass()}
+                        >
+                          <Pencil aria-hidden />
+                        </button>
+                      )}
+                      {(isAdmin || mine) && (
+                        <button
+                          type="button"
+                          onClick={() => remove(c.id)}
+                          disabled={isBusy(c.id)}
+                          data-tt="Remove"
+                          aria-label={mine ? "Remove your comment" : `Remove the comment by ${c.author_name} (moderation)`}
+                          className={iconButtonClass("quiet", "sm", "hover-danger")}
+                        >
+                          <Trash2 aria-hidden />
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  {editing === c.id ? (
+                    <CommentBox
+                      label="Edit your comment"
+                      initial={c.body}
+                      mentioned={c.mentions}
+                      told={c.mentions}
+                      currentUserId={currentUserId}
+                      loadUsers={loadUsers}
+                      action="Save"
+                      busyAction="Saving…"
+                      submit={(body, ids) => save(c, body, ids)}
+                      onCancel={() => stopEditing(c.id)}
+                      autoFocus
+                    />
+                  ) : (
+                    <p className="whitespace-pre-line text-sm text-slate-700">
+                      <BodyWithMentions body={c.body} mentions={c.mentions} />
+                    </p>
+                  )}
+                </>
+              )}
+            </li>
+          );
+        })}
         {comments.length === 0 && (
           <li>
             <SectionEmpty>No comments yet — start the discussion.</SectionEmpty>
@@ -229,76 +432,17 @@ export function DocComments({
         )}
       </ul>
 
-      <form onSubmit={submit} className="relative mt-4">
-        {error && <div className="mb-2 text-sm text-red-600">{error}</div>}
-        <textarea
-          ref={textareaRef}
-          value={body}
-          onChange={(e) => onBodyChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-          onKeyDown={(e) => {
-            if (picker && suggestions.length > 0) {
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setPickerIndex((i) => (i + 1) % suggestions.length);
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setPickerIndex((i) => (i - 1 + suggestions.length) % suggestions.length);
-              } else if (e.key === "Enter" || e.key === "Tab") {
-                e.preventDefault();
-                pick(suggestions[pickerIndex]);
-              } else if (e.key === "Escape") {
-                setPicker(null);
-              }
-            }
-          }}
-          rows={3}
-          maxLength={4000}
-          aria-label="Add a comment"
+      <div className="mt-4">
+        <CommentBox
+          label="Add a comment"
           placeholder="Add a comment… type @ to mention someone (they'll be notified)"
-          className={controlClass(false, "rounded-xl")}
+          currentUserId={currentUserId}
+          loadUsers={loadUsers}
+          action="Comment"
+          busyAction="Posting…"
+          submit={add}
         />
-        {picker && suggestions.length > 0 && (
-          <ul className="absolute bottom-full left-0 z-20 mb-1 w-72 overflow-hidden rounded-lg border border-slate-200 bg-surface shadow-float">
-            {suggestions.map((u, i) => (
-              <li key={u.id}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    pick(u);
-                  }}
-                  className={`block w-full px-3 py-1.5 text-left text-sm ${
-                    // 700, not 800: only .text-compass-600/700 get a dark-mode
-                    // lightening in globals.css, so 800 is unreadable in dark.
-                    i === pickerIndex
-                      ? "bg-compass-50 text-compass-700"
-                      : "text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  {u.name || u.username}
-                  {u.name && <span className="ml-2 text-xs text-slate-500">{u.username}</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mt-2 flex items-center justify-between">
-          <span className="text-xs text-slate-500">
-            {mentions.filter((m) => body.includes(`@${m.name}`)).length > 0 &&
-              `Will notify: ${mentions
-                .filter((m) => body.includes(`@${m.name}`))
-                .map((m) => m.name)
-                .join(", ")}`}
-          </span>
-          <button
-            type="submit"
-            disabled={saving || !body.trim()}
-            className={buttonClass("primary")}
-          >
-            {saving ? "Posting…" : "Comment"}
-          </button>
-        </div>
-      </form>
+      </div>
     </section>
   );
 }

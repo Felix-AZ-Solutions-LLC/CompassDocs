@@ -60,8 +60,13 @@ import { Attachments } from "@/components/Attachments";
 import { RelatedDocs } from "@/components/RelatedDocs";
 import { relationsFor } from "@/lib/relations";
 import { SubPages } from "@/components/SubPages";
-import { ancestorsOf, childrenOf, MAX_DEPTH } from "@/lib/doc-tree";
+import { ancestorsOf, childrenOf, depthOf, MAX_DEPTH } from "@/lib/doc-tree";
 import { backlinksFor } from "@/lib/backlinks";
+import type { UrlRewrite } from "@/lib/md-url-rewrite";
+import { changedSinceRead } from "@/lib/since-read";
+import { ChangedSinceRead } from "@/components/ChangedSinceRead";
+import { tagSearchHref } from "@/lib/search-query";
+import { replaceRefusal } from "@/lib/attachment-files";
 import { ReviewSchedule } from "@/components/ReviewSchedule";
 import { REVIEW_INTERVALS } from "@/lib/reviews";
 import { ShareCard } from "@/components/ShareCard";
@@ -97,6 +102,16 @@ interface LapseRow {
   reason: string;
   source: string;
   scope?: "all" | "users";
+}
+
+/** Pictures and videos whose file was replaced, under an address a browser hasn't kept (`?v=`); nothing to do for a page without one. */
+function replacedPictures(files: { id: number; replaced?: number | null }[]): UrlRewrite | undefined {
+  const now = new Map(files.filter((f) => f.replaced).map((f) => [String(f.id), f.replaced]));
+  if (!now.size) return undefined;
+  return (url, at) => {
+    const id = /^\/api\/attachments\/(\d+)$/.exec(url)?.[1];
+    return at.attribute !== "href" && id && now.has(id) ? `${url}?v=${now.get(id)}` : url;
+  };
 }
 
 export default async function DocPage({ params }: { params: Promise<{ id: string }> }) {
@@ -161,8 +176,10 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
 
   // Nested pages + backlinks (both admin-gated, and never on draft branches).
   const nestedOn = settings.nested_pages_enabled && doc.branch_of === null;
-  const [ancestors, children, backlinks] = await Promise.all([
-    nestedOn ? ancestorsOf(doc.id) : Promise.resolve([]),
+  const [ancestors, depth, children, backlinks] = await Promise.all([
+    // As far up as this reader can see: a draft parent's title isn't theirs to read.
+    nestedOn ? ancestorsOf(doc.id, { includeDrafts: isStaff, find }) : Promise.resolve([]),
+    nestedOn && hasEditRights ? depthOf(doc.id) : Promise.resolve(MAX_DEPTH),
     nestedOn ? childrenOf(doc.id, { includeDrafts: isStaff, find }) : Promise.resolve([]),
     settings.backlinks_enabled && doc.branch_of === null
       ? backlinksFor(doc.id, scope, seeDraftsAnywhere, find)
@@ -419,6 +436,37 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   const movable = canEdit && doc.branch_of === null && ((doc.status !== "published" && !doc.publish_at) || (await canPublishDirectly(user, doc.space_id)));
   const moveTargets = movable ? (await listSpaces(await editableScopeFor(user))).filter((s) => s.id !== doc.space_id) : [];
 
+  // Duplicate: beside the original for whoever writes here, else into a space they do write in.
+  const mayCreateHere = canEdit && (await userHolds(user, "document.create", { spaceId: doc.space_id }));
+  const copyTo =
+    doc.branch_of !== null
+      ? null
+      : mayCreateHere
+        ? ("here" as const)
+        : (await userHolds(user, "document.create"))
+          ? (await listSpaces(await editableScopeFor(user))).map((s) => ({ id: s.id, name: s.name }))
+          : null;
+  // Why a file here can't be swapped for another behind its link, said when they try.
+  const noReplace = hasEditRights && attachments.length > 0 ? ((await replaceRefusal(user, doc))?.error ?? null) : null;
+  const isDeck = await isTrainingDeckDoc(doc.id);
+  // A deck's text carries its answers: only the people who edit it copy or download that.
+  const duplicate = isDeck && !canEdit ? null : Array.isArray(copyTo) && copyTo.length === 0 ? null : copyTo;
+  // "2 versions since you last read it". Not where the read-confirmation card already shows what changed.
+  const since = showAckCard && prior?.changed ? null : await changedSinceRead(user, doc, versions);
+  const actions = {
+    id: doc.id,
+    title: doc.title,
+    spaceSlug: doc.space_slug,
+    canEdit,
+    canDelete,
+    canSaveAsTemplate,
+    canDownload: canEdit || !isDeck,
+    duplicate,
+    moveTargets: moveTargets.map((s) => ({ id: s.id, name: s.name })),
+    isPublished: doc.status === "published",
+    isBranch: doc.branch_of !== null,
+  };
+
   return (
     <PageWidth>
       <ViewTracker docId={doc.id} />
@@ -428,7 +476,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         spaceId={doc.space_id}
         canEdit={canEdit}
         canFavorite={doc.branch_of === null}
-        moveTargets={moveTargets.map((s) => ({ id: s.id, name: s.name }))}
+        moveTargets={actions.moveTargets}
       />
       <Breadcrumbs
         items={[
@@ -450,13 +498,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           <h1 className="text-3xl font-bold tracking-tight text-slate-900">{doc.title}</h1>
         </div>
         <DocActions
-          id={doc.id}
-          spaceSlug={doc.space_slug}
-          canEdit={canEdit}
-          canDelete={canDelete}
-          canSaveAsTemplate={canSaveAsTemplate}
-          isPublished={doc.status === "published"}
-          isBranch={doc.branch_of !== null}
+          {...actions}
           ack={ackSettings}
           sharePanel={
             sharesOn ? (
@@ -520,7 +562,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           <span className="flex flex-wrap items-center gap-1.5">
             <span>·</span>
             {doc.tags.map((t) => (
-              <Tag key={t} label={t} />
+              <Tag key={t} label={t} href={tagSearchHref(t)} />
             ))}
           </span>
         )}
@@ -546,15 +588,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           {doc.title}
         </span>
         <div className="hidden min-w-0 sm:flex">
-          <DocActions
-            id={doc.id}
-            spaceSlug={doc.space_slug}
-            canEdit={canEdit}
-            canDelete={canDelete}
-            canSaveAsTemplate={canSaveAsTemplate}
-            isPublished={doc.status === "published"}
-            isBranch={doc.branch_of !== null}
-          />
+          <DocActions {...actions} compact />
         </div>
       </StickyDocBar>
 
@@ -586,6 +620,8 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         />
       )}
 
+      <ChangedSinceRead key={doc.id} docId={doc.id} since={since} />
+
       {/* Rail beside the article at Wide/Full, under it at Normal; the table
           of contents rides in the rail when there is one. */}
       <DocLayout
@@ -598,7 +634,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
                 spaceSlug={doc.space_slug}
                 initial={children.map((c) => ({ id: c.id, title: c.title, status: c.status }))}
                 canEdit={isStaff && hasEditRights}
-                canAddChild={ancestors.length + 1 < MAX_DEPTH}
+                canAddChild={depth < MAX_DEPTH}
               />
             )}
             {doc.branch_of === null && (
@@ -635,6 +671,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
                 filename: a.filename,
                 mime_type: a.mime_type,
                 size: a.size,
+                replaced: a.replaced ?? null,
                 claude: claudeAdded[a.id] && {
                   name: claudeAdded[a.id].user_id === user.id ? "" : claudeAdded[a.id].name,
                   at: claudeAdded[a.id].at,
@@ -648,6 +685,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
                 url: l.url,
               }))}
               canEdit={isStaff && hasEditRights}
+              noReplace={noReplace}
               maxMb={settings.max_attachment_mb}
             />
             <SuggestBox documentId={doc.id} />
@@ -667,7 +705,8 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
               dropTitle={doc.title}
               // Training decks use --- as slide breaks: invisible when the doc
               // is read as a page, meaningful only in the deck player.
-              slideBreaks={(await isTrainingDeckDoc(doc.id)) ? "hidden" : undefined}
+              slideBreaks={isDeck ? "hidden" : undefined}
+              rewriteUrl={replacedPictures(attachments)}
             />
           </article>
 

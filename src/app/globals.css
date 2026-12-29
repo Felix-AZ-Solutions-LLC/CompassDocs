@@ -900,8 +900,11 @@ table {
  * automatic (components/TooltipPlacer): a bubble with no room above, in the
  * viewport or in a pane that clips it, opens below (data-tt-auto="bottom"),
  * and one that would cross a side edge slides back inside (--tt-shift).
- * data-tt-pos stays as the explicit override. */
-[data-tt] {
+ * data-tt-pos stays as the explicit override.
+ * The bubble needs a positioned element. One that is placed already (the ×
+ * inside a filter box) keeps its own place: this rule is in no layer, so it
+ * would beat the utility (1.29.3). */
+[data-tt]:not(.absolute, .fixed, .sticky) {
   position: relative;
 }
 [data-tt]::after {

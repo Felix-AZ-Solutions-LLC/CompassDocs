@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { Readable } from "stream";
 import { apiGuard } from "@/lib/api-auth";
 import { getCurrentUser } from "@/lib/auth";
 import { canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
@@ -7,7 +6,9 @@ import { getAttachment, getDocument, deleteAttachmentRow } from "@/lib/db";
 import { recordDownload } from "@/lib/analytics";
 import { getPublicSiteConfig } from "@/lib/public-site";
 import { documentReadVia } from "@/lib/handbooks";
-import { uploadReadStream, deleteUpload, isInlineImage, isInlineVideo } from "@/lib/uploads";
+import { deleteUpload, isInlineImage, isInlineVideo } from "@/lib/uploads";
+import { earlierStoredNames, fileAsOf, refusalResponse, renameAttachment, serveFile, type ServedFile } from "@/lib/attachment-files";
+import { actorFrom, audit, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -58,52 +59,54 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
   }
 
-  const video = isInlineVideo(att.mime_type);
-  const inline = isInlineImage(att.mime_type) || video;
-  const filename = encodeURIComponent(att.filename);
-  const baseHeaders: Record<string, string> = {
-    "Content-Type": inline ? att.mime_type : "application/octet-stream",
-    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${filename}`,
-    "X-Content-Type-Options": "nosniff",
-    "Cache-Control": "private, max-age=3600",
-    "Accept-Ranges": "bytes",
-  };
-
-  // Byte-range support (video seeking; Safari refuses to play without it).
-  const rangeHeader = req.headers.get("range");
-  const m = rangeHeader ? /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim()) : null;
-  if (m && (m[1] || m[2])) {
-    // "start-", "start-end", or the suffix form "-lastN".
-    const start = m[1] ? Number(m[1]) : Math.max(0, att.size - Number(m[2]));
-    const end = m[1] && m[2] ? Math.min(Number(m[2]), att.size - 1) : att.size - 1;
-    if (!Number.isFinite(start) || start >= att.size || start > end) {
-      return new Response(null, {
-        status: 416,
-        headers: { "Content-Range": `bytes */${att.size}` },
-      });
-    }
-    const partial = uploadReadStream(att.stored_name, { start, end });
-    if (!partial) return NextResponse.json({ error: "Not found." }, { status: 404 });
-    return new Response(Readable.toWeb(partial) as unknown as ReadableStream, {
-      status: 206,
-      headers: {
-        ...baseHeaders,
-        "Content-Range": `bytes ${start}-${end}/${att.size}`,
-        "Content-Length": String(end - start + 1),
-      },
-    });
+  // ?at=<version>: the file this attachment had when that version of the page
+  // was saved (1.29.3, Version history). For whoever may read the history:
+  // somebody signed in, reading the page in its space.
+  let file: ServedFile = att;
+  const at = new URL(req.url).searchParams.get("at");
+  if (at && user && /^[1-9]\d{0,9}$/.test(at) && Number(at) <= 2_147_483_647 && scopeAllows(await spaceScopeFor(user), doc.space_id)) {
+    file = (await fileAsOf(att.id, Number(at))) ?? att;
   }
-
-  const stream = uploadReadStream(att.stored_name);
-  if (!stream) return NextResponse.json({ error: "Not found." }, { status: 404 });
+  const served = serveFile(req, file);
+  if (!served) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   // Analytics: real file downloads only — inline images load on every page
   // view (and videos re-request constantly while seeking) and would swamp
   // the download counts.
-  if (!inline) void recordDownload(att.id, doc.id, user?.id ?? null, att.filename).catch(() => {});
-  return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
-    headers: { ...baseHeaders, "Content-Length": String(att.size) },
-  });
+  if (served.whole && !isInlineImage(file.mime_type) && !isInlineVideo(file.mime_type)) {
+    void recordDownload(att.id, doc.id, user?.id ?? null, file.filename).catch(() => {});
+  }
+  return served.res;
+}
+
+// Rename an attachment (1.29.3): { filename }. Its address stays, and so does its ending.
+// The rights to attach a file here.
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await apiGuard("editor", "attachment.upload");
+  if (gate instanceof NextResponse) return gate;
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+  }
+  try {
+    const { was, now, doc } = await renameAttachment(gate, Number((await params).id), body?.filename);
+    if (was !== now.filename) {
+      await audit({
+        actor: actorFrom(gate),
+        action: "attachment.rename",
+        targetType: "document",
+        targetId: doc.id,
+        targetLabel: doc.title,
+        details: { attachment_id: now.id, from: was, to: now.filename },
+        ip: ipFrom(req),
+      });
+    }
+    return NextResponse.json({ attachment: { id: now.id, filename: now.filename }, was });
+  } catch (e) {
+    return refusalResponse(e);
+  }
 }
 
 // Delete an attachment (editors and up, with edit rights on the doc's space).
@@ -126,8 +129,10 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     );
   }
 
+  // The files it had before a replacement go with it.
+  const earlier = await earlierStoredNames(att.id);
   const row = await deleteAttachmentRow(att.id);
   if (!row) return NextResponse.json({ error: "Not found." }, { status: 404 });
-  await deleteUpload(row.stored_name);
+  for (const name of [row.stored_name, ...earlier]) await deleteUpload(name);
   return NextResponse.json({ ok: true });
 }

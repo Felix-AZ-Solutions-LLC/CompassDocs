@@ -45,7 +45,7 @@ export async function GET(req: Request) {
     withPaths = await Promise.all(
       hits.map(async (h: any) => ({
         ...h,
-        path: (await ancestorsOf(h.id)).reverse().map((a) => a.title),
+        path: (await ancestorsOf(h.id, { includeDrafts, find })).reverse().map((a) => a.title),
       }))
     );
   }

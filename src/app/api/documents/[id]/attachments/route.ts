@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
 import { getDocument, createAttachment } from "@/lib/db";
-import { saveUpload, safeExt } from "@/lib/uploads";
-import { getAppSettings } from "@/lib/settings-store";
+import { saveUpload } from "@/lib/uploads";
+import { readIncomingFile, refusalResponse, type IncomingFile } from "@/lib/attachment-files";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -27,37 +27,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     );
   }
 
-  const { max_attachment_mb, max_video_mb } = await getAppSettings();
-
-  let form: FormData;
+  // The same checks a replacement goes through (lib/attachment-files).
+  let file: IncomingFile;
   try {
-    form = await req.formData();
-  } catch {
-    return NextResponse.json({ error: "Expected a file upload." }, { status: 400 });
+    file = await readIncomingFile(req);
+  } catch (e) {
+    return refusalResponse(e);
   }
-  const file = form.get("file");
-  if (!(file instanceof File) || file.size === 0) {
-    return NextResponse.json({ error: "No file provided." }, { status: 400 });
-  }
-  // Videos get their own (larger) cap — screen recordings dwarf documents.
-  const isVideo = (file.type || "").startsWith("video/");
-  const capMb = isVideo ? Math.max(max_video_mb, max_attachment_mb) : max_attachment_mb;
-  if (file.size > capMb * 1024 * 1024) {
-    return NextResponse.json(
-      { error: `File exceeds the ${capMb} MB ${isVideo ? "video " : ""}limit.` },
-      { status: 413 }
-    );
-  }
-
-  const ext = safeExt(file.name);
-  const buf = Buffer.from(await file.arrayBuffer());
-  const stored = await saveUpload(buf, ext);
+  const stored = await saveUpload(file.buf, file.ext);
   const att = await createAttachment({
     document_id: doc.id,
-    filename: (file.name || `file${ext}`).slice(0, 255),
+    filename: file.filename,
     stored_name: stored,
-    mime_type: file.type || "application/octet-stream",
-    size: file.size,
+    mime_type: file.mime,
+    size: file.buf.length,
     created_by: user.id,
   });
 

@@ -1,46 +1,66 @@
 "use client";
 
+// What people do with a document (1.29.3, STYLEGUIDE §One main action, the
+// rest in More, "A document's header"): Edit and Copy link say so, and the
+// rest is named in one menu. It was seven icons without a word, the red
+// Trash as loud as Edit. Share link, Review schedule and Read confirmation
+// open their panel where the menu was.
+
 import { useRouter } from "next/navigation";
-import { Spinner } from "@/components/Spinner";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import {
   CalendarClock,
+  Copy,
+  Download,
+  FolderInput,
   GitBranch,
   History,
   LayoutTemplate,
+  Link2,
   Pencil,
+  Printer,
   Share2,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { PrintButton } from "./PrintButton";
+import { buttonClass, iconButtonClass } from "./Button";
+import { CopyButton } from "./CopyButton";
+import { MoreMenu } from "./MoreMenu";
 import { FavoriteButton } from "./nav/Favorites";
 import { pagesChanged } from "./nav/nav-place";
 import { Popover } from "./Popover";
 import { toast } from "./Toasts";
 import { toastUndo } from "./toast-undo";
-import { confirmDialog, promptDialog } from "./Dialog";
+import { promptDialog } from "./Dialog";
 import { AckSettings, ACK_SETTINGS_TITLE } from "./AckSettings";
 import type { AckSettingsProps } from "./AckSettings";
+import { chooseSpace, useMoveDocument, type SpaceChoice } from "./doc/use-move-document";
 
-/** The shield's tooltip and accessible name (A5). */
+/** The read confirmation panel's item (A5). */
 export const ACK_SHIELD_LABEL = "Read confirmation settings";
 
 export function DocActions({
   id,
+  title,
   spaceSlug,
   canEdit,
   canDelete,
   canSaveAsTemplate = false,
+  canDownload = true,
+  duplicate = null,
+  moveTargets = [],
   isPublished,
   isBranch = false,
   ack,
   sharePanel,
   reviewPanel,
   reviewOverdue = false,
+  compact = false,
 }: {
   id: number;
+  /** Names the menu: "More actions for {title}". */
+  title: string;
   spaceSlug: string;
   /**
    * Both resolved on the server from permissions plus per-space edit rights.
@@ -50,58 +70,98 @@ export function DocActions({
    */
   canEdit: boolean;
   canDelete: boolean;
-  /** Server-resolved `template.manage` — the button POSTs to an admin route. */
+  /** Server-resolved `template.manage` — the item POSTs to an admin route. */
   canSaveAsTemplate?: boolean;
+  /** False for a training deck's readers: its text carries the answers. */
+  canDownload?: boolean;
+  /** Where a copy may go: "here", or the spaces they write in when this isn't one; null hides it. */
+  duplicate?: "here" | SpaceChoice[] | null;
+  /** Spaces they may move it to; none hides the item. */
+  moveTargets?: SpaceChoice[];
   isPublished: boolean;
   /** Branches can't be branched again. */
   isBranch?: boolean;
   /**
-   * The Read confirmation popover's props (enterprise, A5), for holders of
-   * document.ack_require; omit to hide the shield. The sticky-bar copy omits
+   * The Read confirmation panel's props (enterprise, A5), for holders of
+   * document.ack_require; omit to hide the item. The sticky-bar copy omits
    * it on purpose: the requirement's state lives here, and two copies would
    * disagree after a click.
    */
   ack?: Omit<AckSettingsProps, "docId" | "isPublished">;
-  /** Share-link controls, shown in a toolbar popover; omit to hide. */
+  /** Share-link controls; omit to hide. */
   sharePanel?: React.ReactNode;
-  /** Review-schedule controls, shown in a toolbar popover; omit to hide. */
+  /** Review-schedule controls; omit to hide. */
   reviewPanel?: React.ReactNode;
-  /** Tints the review icon when the doc is overdue. */
+  /** Says so on the review item. */
   reviewOverdue?: boolean;
+  /** The sticky bar's smaller buttons. */
+  compact?: boolean;
 }) {
   const router = useRouter();
-  const [deleting, setDeleting] = useState(false);
-  const [branching, setBranching] = useState(false);
-  const [templating, setTemplating] = useState(false);
-  // The requirement as this toolbar last saw it: the popover reports every
-  // switch so the shield's tint follows at once, before the refresh lands.
+  const [busy, setBusy] = useState(false);
+  // The requirement as this menu last saw it: the panel reports every
+  // switch, so it opens on the right state before the refresh lands.
   const [ackRequired, setAckRequired] = useState(ack?.required ?? false);
-  const [popover, setPopover] = useState<null | "share" | "review" | "ack">(null);
-  const shareBtn = useRef<HTMLButtonElement>(null);
-  const reviewBtn = useRef<HTMLButtonElement>(null);
-  const ackBtn = useRef<HTMLButtonElement>(null);
+  const [panel, setPanel] = useState<null | "share" | "review" | "ack">(null);
+  const more = useRef<HTMLButtonElement>(null);
   // Outside click and Escape are handled by Popover (via the overlay stack).
-  // A question opened from inside a panel (the shield's "Require read
-  // confirmation?", the share card's revoke) is a Modal above it: a click
-  // inside that modal is "outside" the panel but must not close it, or the
-  // switch the person is answering about vanishes under them. Escape never
-  // reaches here while the modal is up (the overlay stack is LIFO).
-  const closePopover = useCallback(() => {
+  // A question opened from inside a panel (the "Require read confirmation?"
+  // question, the share card's revoke) is a Modal above it: a click inside
+  // that modal is "outside" the panel but must not close it, or the switch
+  // the person is answering about vanishes under them. Escape never reaches
+  // here while the modal is up (the overlay stack is LIFO).
+  const closePanel = useCallback(() => {
     if (typeof document !== "undefined" && document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-    setPopover(null);
+    setPanel(null);
   }, []);
+  const move = useMoveDocument(id, moveTargets);
+
+  /** One request at a time; the answer's own sentence when it refuses. */
+  async function ask(url: string, init: RequestInit, fallback: string): Promise<any | null> {
+    if (busy) return null;
+    setBusy(true);
+    try {
+      const res = await fetch(url, init);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return data;
+      toast("error", data?.error || fallback);
+    } catch {
+      toast("error", fallback);
+    } finally {
+      setBusy(false);
+    }
+    return null;
+  }
+  const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+  async function onDuplicate() {
+    let spaceId: number | undefined;
+    if (Array.isArray(duplicate)) {
+      const to = await chooseSpace({
+        title: "Duplicate into a space",
+        body: "You don't write in this document's space, so the copy goes to one of yours. It starts as a draft.",
+        confirmLabel: "Duplicate",
+        spaces: duplicate,
+      });
+      if (!to) return;
+      spaceId = to.id;
+    }
+    const data = await ask(`/api/documents/${id}/duplicate`, json(spaceId ? { space_id: spaceId } : {}), "Couldn't duplicate this document.");
+    if (!data?.doc) return;
+    pagesChanged();
+    const lost = (data.missing as string[] | undefined)?.length ?? 0;
+    toast(
+      lost ? "error" : "ok",
+      `“${data.doc.title}” is a draft in ${data.doc.space_name}.${lost ? ` ${lost === 1 ? "One file wasn't" : `${lost} files weren't`} in storage any more, so the copy doesn't have ${lost === 1 ? "it" : "them"}.` : ""}`
+    );
+    router.push(`/doc/${data.doc.id}/edit`);
+  }
 
   async function onBranch() {
-    setBranching(true);
-    const res = await fetch(`/api/documents/${id}/branch`, { method: "POST" });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      router.push(`/doc/${data.branch.id}/edit`);
-      router.refresh();
-    } else {
-      setBranching(false);
-      toast("error", data?.error || "Couldn't create the branch.");
-    }
+    const data = await ask(`/api/documents/${id}/branch`, { method: "POST" }, "Couldn't create the branch.");
+    if (!data?.branch) return;
+    router.push(`/doc/${data.branch.id}/edit`);
+    router.refresh();
   }
 
   async function onSaveAsTemplate() {
@@ -112,225 +172,91 @@ export function DocActions({
       confirmLabel: "Save template",
     });
     if (!name?.trim()) return;
-    setTemplating(true);
-    const res = await fetch("/api/admin/templates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ from_doc_id: id, name: name.trim() }),
-    });
-    const data = await res.json().catch(() => ({}));
-    setTemplating(false);
-    if (res.ok) router.push("/admin/templates");
-    else toast("error", data?.error || "Couldn't create the template.");
+    if (await ask("/api/admin/templates", json({ from_doc_id: id, name: name.trim() }), "Couldn't create the template.")) router.push("/admin/templates");
   }
 
   // Trashing is reversible, so it does not ask — it tells, with Undo
   // (STYLEGUIDE §Feedback). Restore goes through the Trash API.
   async function onDelete() {
-    setDeleting(true);
-    const res = await fetch(`/api/documents/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      const { restorable } = await res.json().catch(() => ({}));
-      router.push(`/spaces/${spaceSlug}`);
-      router.refresh();
-      pagesChanged();
-      // Undo only for a person who may also restore it.
-      if (restorable) {
-        toastUndo("Moved to the Trash.", () => fetch(`/api/trash/${id}`, { method: "POST" }), {
-          done: "Restored.",
-          fallback: "Couldn't restore the document. Look in Settings → Trash.",
-          after: (ok) => {
-            pagesChanged();
-            if (ok) router.push(`/doc/${id}`);
-          },
-        });
-      } else {
-        toast("ok", "Moved to the Trash.");
-      }
+    const data = await ask(`/api/documents/${id}`, { method: "DELETE" }, "Couldn't move this document to the Trash.");
+    if (!data) return;
+    router.push(`/spaces/${spaceSlug}`);
+    router.refresh();
+    pagesChanged();
+    // Undo only for a person who may also restore it.
+    if (data.restorable) {
+      toastUndo("Moved to the Trash.", () => fetch(`/api/trash/${id}`, { method: "POST" }), {
+        done: "Restored.",
+        fallback: "Couldn't restore the document. Look in Settings → Trash.",
+        after: (ok) => {
+          pagesChanged();
+          if (ok) router.push(`/doc/${id}`);
+        },
+      });
     } else {
-      const data = await res.json().catch(() => ({}));
-      setDeleting(false);
-      toast("error", data?.error || "Couldn't move this document to the Trash.");
+      toast("ok", "Moved to the Trash.");
     }
   }
 
-  // Icon-only actions with tooltips + accessible labels for a cleaner header.
-  const iconBtn =
-    "inline-flex items-center rounded-lg border border-slate-200 bg-surface p-2 text-slate-500 hover:bg-slate-50 hover:text-slate-700";
+  const size = compact ? "sm" : "md";
+  const glyph = compact ? "h-3.5 w-3.5" : "h-4 w-4";
+  const PANELS = {
+    share: { label: "Share link", body: sharePanel },
+    review: { label: "Review schedule", body: reviewPanel },
+    ack: {
+      label: ACK_SETTINGS_TITLE,
+      body: ack && <AckSettings {...ack} docId={id} isPublished={isPublished} required={ackRequired} onRequiredChange={setAckRequired} />,
+    },
+  };
 
-  // w-full under sm: the popovers hang from this row's right edge (align
-  // "end"), so the row spans the content width on a phone and a w-80 panel
-  // cannot be pushed past the left edge of the viewport when the row holds
-  // only a few icons. The sticky-bar copy is hidden sm:flex, so it is
-  // unaffected.
+  // w-full under sm: the menu and the panels hang from this row's right edge
+  // (align "end"), so on a phone the row spans the page and a w-80 panel
+  // cannot be pushed past the left edge of the viewport.
   return (
-    <div className="relative flex w-full flex-wrap items-center gap-2 print:hidden sm:w-auto">
-      {sharePanel && (
-        <>
-          <button
-            ref={shareBtn}
-            onClick={() => setPopover((p) => (p === "share" ? null : "share"))}
-            data-tt="Share link"
-            aria-label="Share link"
-            aria-expanded={popover === "share"}
-            aria-haspopup="dialog"
-            className={
-              popover === "share"
-                ? "inline-flex items-center rounded-lg border border-compass-300 bg-compass-50 p-2 text-compass-600"
-                : iconBtn
-            }
-          >
-            <Share2 className="h-4 w-4" />
-          </button>
-          <Popover
-            open={popover === "share"}
-            onClose={closePopover}
-            triggerRef={shareBtn}
-            role="dialog"
-            label="Share link"
-            align="end"
-            width="w-80"
-            padding="p-4"
-            className="mt-2 rounded-xl text-left"
-          >
-            {sharePanel}
-          </Popover>
-        </>
-      )}
-      {reviewPanel && (
-        <>
-          <button
-            ref={reviewBtn}
-            onClick={() => setPopover((p) => (p === "review" ? null : "review"))}
-            data-tt={reviewOverdue ? "Review schedule — overdue" : "Review schedule"}
-            aria-label="Review schedule"
-            aria-expanded={popover === "review"}
-            aria-haspopup="dialog"
-            className={
-              popover === "review"
-                ? "inline-flex items-center rounded-lg border border-compass-300 bg-compass-50 p-2 text-compass-600"
-                : reviewOverdue
-                  ? "inline-flex items-center rounded-lg border border-amber-300 bg-amber-50 p-2 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40"
-                  : iconBtn
-            }
-          >
-            <CalendarClock className="h-4 w-4" />
-          </button>
-          <Popover
-            open={popover === "review"}
-            onClose={closePopover}
-            triggerRef={reviewBtn}
-            role="dialog"
-            label="Review schedule"
-            align="end"
-            width="w-80"
-            padding="p-4"
-            className="mt-2 rounded-xl text-left"
-          >
-            {reviewPanel}
-          </Popover>
-        </>
-      )}
-      {ack && (
-        <>
-          {/* The shield opens the Read confirmation popover (A5): compass
-              tint while the document requires confirmation, the open state
-              like the share and review triggers. The popup trigger keeps
-              data-tt and sets aria-expanded (STYLEGUIDE §Tooltips). */}
-          <button
-            ref={ackBtn}
-            onClick={() => setPopover((p) => (p === "ack" ? null : "ack"))}
-            data-tt={ACK_SHIELD_LABEL}
-            aria-label={ACK_SHIELD_LABEL}
-            aria-expanded={popover === "ack"}
-            aria-haspopup="dialog"
-            className={
-              popover === "ack"
-                ? "inline-flex items-center rounded-lg border border-compass-300 bg-compass-50 p-2 text-compass-600"
-                : ackRequired
-                  ? "inline-flex items-center rounded-lg border border-compass-300 bg-compass-50 p-2 text-compass-600 hover:bg-compass-100"
-                  : iconBtn
-            }
-          >
-            <ShieldCheck className="h-4 w-4" />
-          </button>
-          <Popover
-            open={popover === "ack"}
-            onClose={closePopover}
-            triggerRef={ackBtn}
-            role="dialog"
-            label={ACK_SETTINGS_TITLE}
-            align="end"
-            width="w-80"
-            padding="p-4"
-            className="mt-2 rounded-xl text-left"
-          >
-            <AckSettings
-              {...ack}
-              docId={id}
-              isPublished={isPublished}
-              required={ackRequired}
-              onRequiredChange={setAckRequired}
-            />
-          </Popover>
-        </>
-      )}
-      {!isBranch && <FavoriteButton kind="doc" id={id} className={iconBtn} />}
-      <PrintButton iconOnly />
-      <Link
-        href={`/doc/${id}/history`}
-        data-tt="Version history"
-        aria-label="Version history"
-        className={iconBtn}
-      >
-        <History className="h-4 w-4" />
-      </Link>
-      {canEdit && !isBranch && (
-        <button
-          onClick={onBranch}
-          disabled={branching}
-          data-tt="New draft branch"
-          aria-label="Create a draft branch"
-          className={iconBtn + " disabled:opacity-50"}
-        >
-          {branching ? (
-            <Spinner />
-          ) : (
-            <GitBranch className="h-4 w-4" />
-          )}
-        </button>
-      )}
-      {canSaveAsTemplate && !isBranch && (
-        <button
-          onClick={onSaveAsTemplate}
-          disabled={templating}
-          data-tt="Save as template"
-          aria-label="Save this document as a template"
-          className={iconBtn + " disabled:opacity-50"}
-        >
-          {templating ? (
-            <Spinner />
-          ) : (
-            <LayoutTemplate className="h-4 w-4" />
-          )}
-        </button>
-      )}
+    <div className="flex w-full flex-wrap items-center gap-2 print:hidden sm:w-auto">
       {canEdit && (
-        <Link href={`/doc/${id}/edit`} data-tt="Edit" aria-label="Edit document" className={iconBtn}>
-          <Pencil className="h-4 w-4" />
+        <Link href={`/doc/${id}/edit`} className={buttonClass("primary", size, "px-3!")}>
+          <Pencil className={glyph} aria-hidden />
+          Edit
         </Link>
       )}
-      {canDelete && (
-        <button
-          onClick={onDelete}
-          disabled={deleting}
-          data-tt="Move to Trash"
-          aria-label="Move document to Trash"
-          className="inline-flex items-center rounded-lg border border-red-200 bg-surface p-2 text-red-600 hover-danger disabled:opacity-50 dark:border-red-800/70"
-        >
-          {deleting ? <Spinner /> : <Trash2 className="h-4 w-4" />}
-        </button>
-      )}
+      <CopyButton text={() => `${location.origin}/doc/${id}`} label="Copy link" copiedLabel="Link copied" icon={Link2} size={size} className="px-3!" labelClass="max-sm:sr-only" />
+      <div className="relative">
+        <MoreMenu
+          name={title}
+          labeled
+          size={size}
+          width="w-64"
+          triggerRef={more}
+          disabled={busy}
+          onOpen={() => setPanel(null)}
+          items={[
+            // Once the menu is off the page, or it would be what is printed.
+            { key: "print", label: "Print or save as PDF", icon: <Printer />, onClick: () => void setTimeout(() => window.print(), 50) },
+            { key: "history", label: "Version history", icon: <History />, href: `/doc/${id}/history` },
+            canDownload && {
+              key: "markdown",
+              label: "Download as Markdown",
+              icon: <Download />,
+              onClick: () => window.location.assign(`/api/documents/${id}/markdown`),
+            },
+            !isBranch && duplicate && { key: "duplicate", label: duplicate === "here" ? "Duplicate" : "Duplicate…", icon: <Copy />, tt: "A copy with its files, as a draft", separated: true, onClick: onDuplicate },
+            moveTargets.length > 0 && { key: "move", label: "Move to…", icon: <FolderInput />, onClick: move },
+            canEdit && !isBranch && { key: "branch", label: "New draft branch", icon: <GitBranch />, tt: "A working copy to edit and merge back", onClick: onBranch },
+            canSaveAsTemplate && !isBranch && { key: "template", label: "Save as template…", icon: <LayoutTemplate />, onClick: onSaveAsTemplate },
+            !!sharePanel && { key: "share", label: "Share link…", icon: <Share2 />, separated: true, onClick: () => setPanel("share") },
+            !!reviewPanel && { key: "review", label: reviewOverdue ? "Review schedule (overdue)…" : "Review schedule…", icon: <CalendarClock />, separated: !sharePanel, onClick: () => setPanel("review") },
+            ack && { key: "ack", label: `${ACK_SHIELD_LABEL}…`, icon: <ShieldCheck />, separated: !sharePanel && !reviewPanel, onClick: () => setPanel("ack") },
+            canDelete && { key: "trash", label: "Move to Trash", icon: <Trash2 />, danger: true, onClick: onDelete },
+          ]}
+        />
+        {panel && (
+          <Popover open onClose={closePanel} triggerRef={more} role="dialog" label={PANELS[panel].label} align="end" width="w-80" padding="p-4" className="mt-2 rounded-xl text-left">
+            {PANELS[panel].body}
+          </Popover>
+        )}
+      </div>
+      {!isBranch && <FavoriteButton kind="doc" id={id} className={iconButtonClass("bordered", size)} />}
     </div>
   );
 }

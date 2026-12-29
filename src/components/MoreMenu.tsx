@@ -16,10 +16,10 @@
 // Entries that don't apply are left out by the caller (`cond && {…}`), and a
 // menu with none left renders nothing.
 
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
-import { MoreHorizontal } from "lucide-react";
-import { iconButtonClass } from "@/components/Button";
+import { ChevronDown, MoreHorizontal } from "lucide-react";
+import { buttonClass, iconButtonClass } from "@/components/Button";
 import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
 import { arrangeMenu, type MoreMenuEntry, type MoreMenuItem } from "./more-menu-items";
 
@@ -33,6 +33,9 @@ export function MoreMenu({
   size = "sm",
   width = "w-56",
   align = "end",
+  labeled = false,
+  triggerRef,
+  onOpen,
   children,
 }: {
   /** What the actions are for: "More actions for {name}". */
@@ -44,6 +47,12 @@ export function MoreMenu({
   size?: "sm" | "md";
   width?: string;
   align?: "start" | "end";
+  /** The word "More" with an arrow instead of ⋯, beside a page's labeled buttons (the document page). */
+  labeled?: boolean;
+  /** The trigger, for a panel an item opens in the menu's place. */
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+  /** The menu is opening: whatever hangs from the same trigger goes. */
+  onOpen?: () => void;
   /**
    * For a menu whose items come from elsewhere as MenuItems (the ticket's
    * share and incident hooks): shown instead of `items`. Each calls `close`
@@ -52,7 +61,8 @@ export function MoreMenu({
   children?: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
+  const own = useRef<HTMLButtonElement>(null);
+  const btn = triggerRef ?? own;
   const list = arrangeMenu(items);
   if (!children && !list.length) return null;
   // Focus is on the trigger again before the action runs, so a dialog it
@@ -60,6 +70,10 @@ export function MoreMenu({
   const close = () => {
     setOpen(false);
     btn.current?.focus();
+  };
+  const show = () => {
+    onOpen?.();
+    setOpen(true);
   };
   const label = `More actions for ${name}`;
   return (
@@ -70,17 +84,23 @@ export function MoreMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        data-tt="More"
+        data-tt={labeled ? undefined : "More"}
         disabled={disabled}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={(e) => {
           if (e.key !== "ArrowDown" || open) return;
           e.preventDefault();
-          setOpen(true);
+          show();
         }}
-        className={iconButtonClass(variant, size)}
+        className={labeled ? buttonClass("secondary", size, "px-3!") : iconButtonClass(variant, size)}
       >
-        <MoreHorizontal aria-hidden />
+        {labeled ? (
+          <>
+            More <ChevronDown className={size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} aria-hidden />
+          </>
+        ) : (
+          <MoreHorizontal aria-hidden />
+        )}
       </button>
       <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label={label} align={align} width={width}>
         {children

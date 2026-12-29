@@ -154,7 +154,7 @@ function RenderedDiff({
                   Removed
                 </div>
               )}
-              <MarkdownView content={b.text} docKey={`${docKey}-${b.key}`} />
+              <MarkdownView content={b.text} docKey={`${docKey}-${b.key}`} checklistProgress={false} />
             </div>
           ))
         )
