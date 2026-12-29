@@ -30,6 +30,11 @@ import { RichTextEditor } from "./RichTextEditor";
 import { MarkdownView } from "./MarkdownView";
 import { StatusBadge } from "./NewsletterList";
 import { useFormatDate } from "./SettingsProvider";
+import { useDraft } from "./drafts/use-draft";
+import { DraftKept, DraftNotice, keptLeavePrompt } from "./drafts/DraftNotice";
+import { UnsavedHint, useSaveShortcut } from "./SaveRow";
+import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
+import { versionMark } from "@/lib/drafts";
 import { controlClass, SectionEmpty, SELECT_EXTRA } from "@/components/form";
 import { EntityPicker } from "@/components/EntityPicker";
 
@@ -102,6 +107,30 @@ interface ApproverLite {
 
 const field = controlClass(false);
 
+const idsOf = (csv: string) => (csv || "").split(",").map(Number).filter(Boolean);
+
+/** What an edit covers: two people's versions differ when any of these does (a status or a schedule is no edit). */
+const contentOf = (n: NewsletterDetail) => [n.subject, n.body, n.mode === "groups" ? "groups" : "all", idsOf(n.group_ids), n.from_address || "", n.archive_space_id ?? null];
+const sameContent = (a: NewsletterDetail, b: NewsletterDetail) => JSON.stringify(contentOf(a)) === JSON.stringify(contentOf(b));
+
+const pickContent = (n: NewsletterDetail) => ({ subject: n.subject, body: n.body, mode: n.mode, group_ids: n.group_ids, from_address: n.from_address, archive_space_id: n.archive_space_id });
+
+/** What the draft keeper keeps of a newsletter (1.29.0). */
+interface NewsletterDraft {
+  subject: string;
+  body: string;
+  mode: "all" | "groups";
+  group_ids: number[];
+  approver_ids: number[];
+  from_address: string;
+  archive_space_id: number | null;
+}
+
+function parseNewsletterDraft(raw: unknown): NewsletterDraft | null {
+  const d = raw as NewsletterDraft | null;
+  return d && typeof d === "object" && typeof d.subject === "string" && typeof d.body === "string" && Array.isArray(d.group_ids) && Array.isArray(d.approver_ids) ? d : null;
+}
+
 export function NewsletterWorkspace({
   initial,
   groups,
@@ -173,6 +202,44 @@ export function NewsletterWorkspace({
       archiveSpaceId !== (n.archive_space_id ?? null) ||
       pickedApprovers.join(",") !== approverIds.join(","));
 
+  // 1.29.0: the same care the document editor takes. What is typed is kept in
+  // this browser (components/drafts), leaving asks first, Ctrl/⌘+S saves, and
+  // a save over someone else's newer one is refused (`conflict`).
+  const written: NewsletterDraft = {
+    subject,
+    body,
+    mode,
+    group_ids: groupIds,
+    approver_ids: pickedApprovers,
+    from_address: fromAddress,
+    archive_space_id: archiveSpaceId,
+  };
+  const { dirty: touched, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(written));
+  const unsaved = dirty && touched;
+  const subjectRef = useRef<HTMLInputElement>(null);
+  const [conflict, setConflict] = useState(false);
+  const draft = useDraft<NewsletterDraft>({
+    thing: can.edit ? `newsletter:${n.id}` : null,
+    value: written,
+    dirty: unsaved,
+    base: versionMark(contentOf(n)),
+    parse: parseNewsletterDraft,
+    onRestore: (d) => {
+      markDirty();
+      setSubject(d.subject);
+      setBody(d.body);
+      setMode(d.mode === "groups" ? "groups" : "all");
+      setGroupIds(d.group_ids.filter((id) => groups.some((g) => g.id === id)));
+      setPickedApprovers(d.approver_ids.filter((id) => approverPool.some((a) => a.id === id)));
+      setFromAddress(d.from_address === "" || fromAddresses.includes(d.from_address) ? d.from_address : "");
+      setArchiveSpaceId(spaces.some((s) => s.id === d.archive_space_id) ? d.archive_space_id : null);
+    },
+  });
+  useLeaveGuard(unsaved, hasUnsavedChanges, { message: keptLeavePrompt(draft) });
+  useSaveShortcut(can.edit && n.status !== "sent", () => {
+    if (!busy && dirty) void save();
+  });
+
   const apply = useCallback((data: DetailPayload) => {
     setN(data.newsletter);
     setComments(data.comments);
@@ -190,7 +257,29 @@ export function NewsletterWorkspace({
 
   async function refresh() {
     const res = await fetch(`/api/newsletter/${n.id}`);
+    if (!res.ok) return;
+    const data = (await res.json()) as DetailPayload;
+    if (!hasUnsavedChanges()) return apply(data);
+    // Something is typed and not saved (a schedule can be canceled meanwhile): the text on the page stays. Its base
+    // moves only when nobody changed the text, so a save over someone else's is still refused.
+    setN((cur) => (sameContent(cur, data.newsletter) ? data.newsletter : { ...data.newsletter, ...pickContent(cur), updated_at: cur.updated_at }));
+    setComments(data.comments);
+    setFiles(data.files ?? []);
+    setCan(data.can);
+  }
+
+  /** What was saved meanwhile, in place of the text here, which stays on offer as a draft. */
+  async function loadLatest() {
+    if (!draft.setAside()) {
+      setError("This browser couldn't keep a copy of your text. Copy it somewhere first, then reload the page.");
+      return;
+    }
+    markClean();
+    setError("");
+    setConflict(false);
+    const res = await fetch(`/api/newsletter/${n.id}`);
     if (res.ok) apply(await res.json());
+    else setError("Couldn't load the latest version. Try again.");
   }
 
   async function call(path: string, init: RequestInit, busyKey: string): Promise<any | null> {
@@ -208,9 +297,8 @@ export function NewsletterWorkspace({
   }
 
   async function save(): Promise<boolean> {
-    const data = await call(
-      `/api/newsletter/${n.id}`,
-      {
+    const patch = (base: string) =>
+      fetch(`/api/newsletter/${n.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -221,11 +309,31 @@ export function NewsletterWorkspace({
           from_address: fromAddress,
           archive_space_id: archiveSpaceId,
           approver_ids: pickedApprovers,
+          base_updated_at: base,
         }),
-      },
-      "save"
-    );
-    if (!data) return false;
+      }).catch(() => null);
+    setBusy("save");
+    setError("");
+    setNotice("");
+    setConflict(false);
+    let res = await patch(n.updated_at);
+    let data = await res?.json().catch(() => ({}));
+    if (res?.status === 409 && data?.newsletter && sameContent(n, data.newsletter)) {
+      // Only its status or schedule moved (an approver answered meanwhile): nobody's text is in the way.
+      res = await patch(data.newsletter.updated_at);
+      data = await res?.json().catch(() => ({}));
+    }
+    setBusy("");
+    if (!res?.ok) {
+      setConflict(res?.status === 409);
+      setError(data?.error || "Couldn't save. Your text is still here: try again.");
+      return false;
+    }
+    // Stored trimmed; the box follows, unless it was typed in meanwhile.
+    setSubject((cur) => (cur === subject ? data.newsletter.subject : cur));
+    setGroupIds(idsOf(data.newsletter.group_ids));
+    markClean();
+    draft.clear();
     setN(data.newsletter);
     setApproverIds(data.approver_ids);
     setPickedApprovers(data.approver_ids);
@@ -468,6 +576,8 @@ export function NewsletterWorkspace({
         </div>
       )}
 
+      <DraftNotice draft={draft} focusRef={subjectRef} />
+
       {/* Content: editable while the workflow allows it, read-only otherwise. */}
       <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         {can.edit ? (
@@ -475,8 +585,12 @@ export function NewsletterWorkspace({
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-slate-500">Subject</span>
               <input
+                ref={subjectRef}
                 value={subject}
-                onChange={(e) => setSubject(e.target.value)}
+                onChange={(e) => {
+                  markDirty();
+                  setSubject(e.target.value);
+                }}
                 className={field}
                 placeholder="July company update"
                 maxLength={200}
@@ -484,7 +598,15 @@ export function NewsletterWorkspace({
             </label>
             <div>
               <span className="mb-1 block text-xs font-medium text-slate-500">Content</span>
-              <RichTextEditor value={body} onChange={setBody} onUploadImage={uploadImage} emailBlocks />
+              <RichTextEditor
+                value={body}
+                onChange={(md) => {
+                  markDirty();
+                  setBody(md);
+                }}
+                onUploadImage={uploadImage}
+                emailBlocks
+              />
               <p className="mt-1 text-xs text-slate-500">
                 Images added here (uploaded, pasted, or dragged in) are hosted for inboxes
                 and display for every recipient. Use the button and spacer blocks to shape
@@ -512,7 +634,10 @@ export function NewsletterWorkspace({
                 <span className="mb-1 block text-xs font-medium text-slate-500">From</span>
                 <select
                   value={fromAddress}
-                  onChange={(e) => setFromAddress(e.target.value)}
+                  onChange={(e) => {
+                    markDirty();
+                    setFromAddress(e.target.value);
+                  }}
                   className={`${controlClass(false, "px-2", true)} ${SELECT_EXTRA}`}
                 >
                   <option value="">Workspace default</option>
@@ -531,7 +656,10 @@ export function NewsletterWorkspace({
                 </span>
                 <select
                   value={archiveSpaceId ?? ""}
-                  onChange={(e) => setArchiveSpaceId(e.target.value ? Number(e.target.value) : null)}
+                  onChange={(e) => {
+                    markDirty();
+                    setArchiveSpaceId(e.target.value ? Number(e.target.value) : null);
+                  }}
                   className={`${controlClass(false, "px-2", true)} ${SELECT_EXTRA}`}
                 >
                   <option value="">No archive</option>
@@ -549,7 +677,10 @@ export function NewsletterWorkspace({
                   type="radio"
                   name="nl_mode"
                   checked={mode === "all"}
-                  onChange={() => setMode("all")}
+                  onChange={() => {
+                    markDirty();
+                    setMode("all");
+                  }}
                   className="accent-compass-600"
                 />
                 Everyone (all active accounts)
@@ -562,7 +693,10 @@ export function NewsletterWorkspace({
                   name="nl_mode"
                   disabled={!groups.length}
                   checked={mode === "groups"}
-                  onChange={() => setMode("groups")}
+                  onChange={() => {
+                    markDirty();
+                    setMode("groups");
+                  }}
                   className="accent-compass-600"
                 />
                 Selected groups only
@@ -577,7 +711,10 @@ export function NewsletterWorkspace({
                       sublabel: `${g.member_count} member${g.member_count === 1 ? "" : "s"}`,
                     }))}
                     value={groupIds}
-                    onChange={setGroupIds}
+                    onChange={(ids) => {
+                      markDirty();
+                      setGroupIds(ids);
+                    }}
                     placeholder="Search groups…"
                   />
                 </div>
@@ -604,11 +741,11 @@ export function NewsletterWorkspace({
                       <input
                         type="checkbox"
                         checked={pickedApprovers.includes(a.id)}
-                        onChange={(e) =>
-                          setPickedApprovers((prev) =>
-                            e.target.checked ? [...prev, a.id] : prev.filter((x) => x !== a.id)
-                          )
-                        }
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          markDirty();
+                          setPickedApprovers((prev) => (on ? [...prev, a.id] : prev.filter((x) => x !== a.id)));
+                        }}
                         className="accent-compass-600"
                       />
                       {a.name}
@@ -702,7 +839,21 @@ export function NewsletterWorkspace({
         </p>
       )}
 
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && (
+        <div role="alert" className="text-sm text-red-600 dark:text-red-400">
+          <p>{error}</p>
+          {conflict && (
+            <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+              <a href={`/newsletter/${n.id}`} target="_blank" rel="noreferrer" className="link py-1 font-medium">
+                See the latest version<span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <button type="button" className="link py-1 font-medium" onClick={() => void loadLatest()}>
+                Load it here and keep mine as a draft
+              </button>
+            </p>
+          )}
+        </div>
+      )}
       {notice && <p className="inline-flex items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400"><Check className="inline h-4 w-4" aria-hidden /> {notice}</p>}
 
       {/* Action bar: what you can do next, given the state and your capability. */}
@@ -769,6 +920,12 @@ export function NewsletterWorkspace({
             >
               <CalendarClock className="h-4 w-4" /> Schedule…
             </button>
+          )}
+          {unsaved && (
+            <span className="ml-auto inline-flex flex-wrap items-center gap-x-3">
+              <DraftKept draft={draft} />
+              <UnsavedHint dirty className="max-sm:[&>kbd]:hidden" />
+            </span>
           )}
         </div>
       )}

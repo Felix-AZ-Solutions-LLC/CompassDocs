@@ -16814,12 +16814,17 @@ export async function updateNewsletterContent(
     group_ids: string;
     from_address: string;
     archive_space_id: number | null;
-  }
+  },
+  /** The updated_at this edit started from: nothing is written when someone saved since. */
+  baseUpdatedAt: string | null = null
 ): Promise<Newsletter | undefined> {
   return (
     await q<Newsletter>(
       `UPDATE newsletters SET subject = $2, body = $3, mode = $4, group_ids = $5,
-       from_address = $6, archive_space_id = $7, updated_at = now() WHERE id = $1 RETURNING *`,
+       from_address = $6, archive_space_id = $7, updated_at = now()
+       WHERE id = $1
+         AND ($8::timestamptz IS NULL OR date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $8::timestamptz))
+       RETURNING *`,
       [
         id,
         input.subject.trim().slice(0, 200),
@@ -16828,6 +16833,7 @@ export async function updateNewsletterContent(
         input.group_ids.slice(0, 300),
         input.from_address.slice(0, 200),
         input.archive_space_id,
+        baseUpdatedAt,
       ]
     )
   )[0];
