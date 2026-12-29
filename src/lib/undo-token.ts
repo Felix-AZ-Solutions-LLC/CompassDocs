@@ -31,9 +31,15 @@ function mac(payload: string): Buffer {
   return createHmac("sha256", key).update(payload).digest();
 }
 
-export function sealUndo(kind: UndoKind, userId: number, data: unknown, now = Date.now()): string {
+/** Undefined on a server without its encryption key: the change this follows has been made, and only the Undo is left out. */
+export function sealUndo(kind: UndoKind, userId: number, data: unknown, now = Date.now()): string | undefined {
   const payload = Buffer.from(JSON.stringify({ k: kind, u: userId, x: now + UNDO_TOKEN_MS, d: data })).toString("base64url");
-  return `${payload}.${mac(payload).toString("base64url")}`;
+  try {
+    return `${payload}.${mac(payload).toString("base64url")}`;
+  } catch (e) {
+    console.error("[undo] no Undo offered:", e instanceof Error ? e.message : e);
+    return undefined;
+  }
 }
 
 /** The data of a token this person was given for this kind of change; null for anything else. */
@@ -43,9 +49,9 @@ export function openUndo<T>(token: unknown, kind: UndoKind, userId: number, now 
   if (dot <= 0) return null;
   const payload = token.slice(0, dot);
   const given = Buffer.from(token.slice(dot + 1), "base64url");
-  const want = mac(payload);
-  if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
   try {
+    const want = mac(payload);
+    if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
     const o = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { k: string; u: number; x: number; d: T };
     return o.k === kind && o.u === userId && o.x >= now ? o.d : null;
   } catch {

@@ -14,6 +14,9 @@ import assert from "node:assert/strict";
 import { switchOn } from "./support/assign";
 import { fixtureQuery } from "./support/retry";
 
+// Undo tokens are signed with a key from the master key: CI has no key file.
+process.env.COMPASSDOCS_SECRET_KEY ||= "7c4f0d5e8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5";
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 const db = () => require("../src/lib/db") as typeof import("../src/lib/db");
 const tokens = () => require("../src/lib/undo-token") as typeof import("../src/lib/undo-token");
@@ -68,7 +71,7 @@ describe("the token", () => {
   test("opens for the same person and the same kind of change, for 15 minutes, unaltered", () => {
     const { sealUndo, openUndo, UNDO_TOKEN_MS } = tokens();
     const now = Date.now();
-    const t = sealUndo("documents", 7, { a: 1 }, now);
+    const t = sealUndo("documents", 7, { a: 1 }, now)!;
     assert.deepEqual(openUndo(t, "documents", 7, now), { a: 1 });
     assert.equal(openUndo(t, "documents", 8, now), null, "someone else's");
     assert.equal(openUndo(t, "user.disable", 7, now), null, "another kind of change");
@@ -79,6 +82,28 @@ describe("the token", () => {
     assert.equal(openUndo(`${payload}.`, "documents", 7, now), null);
     for (const junk of [undefined, null, 5, "", ".", "x"]) assert.equal(openUndo(junk, "documents", 7, now), null);
   });
+});
+
+test("a server without its encryption key: the change is made and answered, with no Undo", async () => {
+  const { resetMasterKeyForTests } = require("../src/lib/secretbox") as typeof import("../src/lib/secretbox");
+  const key = process.env.COMPASSDOCS_SECRET_KEY;
+  const id = await fx.user("nokey", "viewer");
+  const doc = await fx.doc(one, `${STAMP} no key`, "draft", "Text.");
+  process.env.COMPASSDOCS_SECRET_KEY = "not a key";
+  resetMasterKeyForTests();
+  try {
+    assert.equal(tokens().sealUndo("documents", admin, {}), undefined);
+    assert.equal(tokens().openUndo("eyJ9.eyJ9", "documents", admin), null);
+    const off = await call(userRoute().PATCH, request("PATCH", `/api/admin/users/${id}`, session, { status: "disabled" }), { id: String(id) });
+    assert.equal(off.status, 200);
+    assert.equal(off.body.user.status, "disabled");
+    assert.equal(off.body.undo, undefined);
+    const moved = await bulk({ action: "move", ids: [doc], space_id: two });
+    assert.deepEqual([moved.status, moved.body.updated, moved.body.undo], [200, 1, undefined]);
+  } finally {
+    process.env.COMPASSDOCS_SECRET_KEY = key;
+    resetMasterKeyForTests();
+  }
 });
 
 describe("bulk changes to documents", () => {

@@ -11,6 +11,9 @@ import { call, fixtures, request, withRequest } from "./support/route-harness";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 
+// Undo tokens are signed with a key from the master key: CI has no key file.
+process.env.COMPASSDOCS_SECRET_KEY ||= "7c4f0d5e8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5";
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 const db = () => require("../src/lib/db") as typeof import("../src/lib/db");
 const bulkRoute = () => require("../src/app/api/documents/bulk/route") as { POST: any };
