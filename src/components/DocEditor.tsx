@@ -8,7 +8,7 @@ import { buttonClass } from "@/components/Button";
 import { SectionEmpty } from "@/components/form";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ChevronDown, ClipboardCheck, House, ListChecks, ShieldCheck, Sparkles, SquareSplitVertical, Table as TableIcon, X } from "lucide-react";
+import { ChevronDown, ClipboardCheck, House, ShieldCheck, Sparkles, X } from "lucide-react";
 import { EmptyState, Field, Select, Textarea, TextInput } from "./form";
 import { StatusBadge } from "./Badges";
 import { confirmDialog } from "./Dialog";
@@ -19,12 +19,25 @@ import { toastUndo } from "./toast-undo";
 import { undoDocuments } from "./undo-documents";
 import { useDraft } from "./drafts/use-draft";
 import { versionMark } from "@/lib/drafts";
+import { FileChips } from "./files/FileChips";
 import { DraftKept, DraftNotice, keptLeavePrompt } from "./drafts/DraftNotice";
 import { Popover } from "./Popover";
 import { EntityPicker } from "./EntityPicker";
 import { MarkdownView } from "./MarkdownView";
 import { PageWidth, usePageWidth } from "./PageWidth";
-import { RichTextEditor, RICH_BLOCK_BUTTONS } from "./RichTextEditor";
+import { asEditorWrites, RichTextEditor } from "./RichTextEditor";
+import { clashOf, resolveClash, type Clash, type ClashFields, type ClashNames } from "./editor/clash";
+import { ClashPanel } from "./editor/ClashPanel";
+import { FoldLine } from "./editor/FoldLine";
+import { InsertMenu } from "./editor/InsertMenu";
+import { markdownInsertItems } from "./editor/insert-items";
+import { MarkdownPane, type MarkdownPaneHandle } from "./editor/MarkdownPane";
+import { fileMarkdown } from "./editor/place-file";
+import { useTextFiles, type SendFile } from "./editor/use-text-files";
+import { TagInput } from "./TagInput";
+import { useFormatDate } from "./SettingsProvider";
+import { postForm } from "@/lib/post-form";
+import type { Side } from "@/lib/merge-text";
 import { blockModKey } from "@/lib/hotkeys";
 import { overlayOpen } from "@/lib/overlay-stack";
 import { DOC_TYPES } from "@/lib/types";
@@ -172,6 +185,98 @@ interface EditorDraft {
   saved_as?: { id: number; updated_at: string | null };
 }
 
+/** What is saved now: what the page loaded, then what each save answered (1.29.4: the editor stays open after one). */
+interface SavedDoc {
+  id: number;
+  space_id: number;
+  category_id: number | null;
+  parent_id: number | null;
+  title: string;
+  type: DocType;
+  status: DocStatus;
+  summary: string;
+  tags: string[];
+  content: string;
+  publish_at: string | null;
+  archive_at: string | null;
+  updated_at: string | null;
+  summary_points: string[];
+  applies_to: string;
+}
+
+/** GET, POST and PUT /api/documents all answer a document in this shape. */
+function savedDoc(d: Record<string, unknown> & Partial<Initial>): SavedDoc {
+  return {
+    id: d.id as number,
+    space_id: d.space_id as number,
+    category_id: d.category_id ?? null,
+    parent_id: d.parent_id ?? null,
+    title: d.title ?? "",
+    type: d.type as DocType,
+    status: d.status as DocStatus,
+    summary: d.summary ?? "",
+    tags: d.tags ?? [],
+    content: d.content ?? "",
+    publish_at: d.publish_at ?? null,
+    archive_at: d.archive_at ?? null,
+    updated_at: typeof d.updated_at === "string" ? d.updated_at : null,
+    summary_points: d.summary_points ?? [],
+    applies_to: d.applies_to ?? "",
+  };
+}
+
+/** The mark of what is saved, for the draft keeper: the same after a save here as after loading the page again. */
+const markOf = (d: SavedDoc): string =>
+  versionMark([d.space_id, d.category_id, d.title, d.type, d.summary, d.tags, d.content, d.parent_id, d.publish_at, d.archive_at, d.summary_points, d.applies_to]);
+
+/** An instant as a datetime-local field holds it, "" for none. */
+function toLocal(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const fieldsOf = (d: SavedDoc): ClashFields => ({
+  title: d.title,
+  content: d.content,
+  summary: d.summary,
+  tags: d.tags.join(", "),
+  type: d.type,
+  space_id: d.space_id,
+  category_id: d.category_id,
+  parent_id: d.parent_id,
+  publish_at: toLocal(d.publish_at),
+  archive_at: toLocal(d.archive_at),
+  points: d.summary_points,
+  applies_to: d.applies_to,
+});
+
+/** Every field a writer can change, serialised, for "is there anything unsaved". */
+const snapshotOf = (f: ClashFields & { change_note: string }): string =>
+  JSON.stringify([
+    f.space_id,
+    f.category_id,
+    f.title,
+    f.type,
+    f.publish_at,
+    f.archive_at,
+    f.summary,
+    f.tags,
+    f.content,
+    f.parent_id,
+    f.change_note,
+    cleanPoints(f.points),
+    f.applies_to.trim(),
+  ]);
+
+/** Saves this close together are one editing run, and one version in the history (the server checks: lib/db lastOfRun). */
+const RUN_MS = 10 * 60_000;
+
+/** Shown in the text; everything else becomes a link (lib/uploads serves only these inline). */
+const SHOWN_IN_TEXT: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
 function parseEditorDraft(raw: unknown): EditorDraft | null {
   const d = raw as EditorDraft | null;
   return d && typeof d === "object" && typeof d.title === "string" && typeof d.content === "string" ? d : null;
@@ -193,6 +298,7 @@ export function DocEditor({
   nestedEnabled = false,
   docLinks = false,
   trainingDeck = false,
+  maxMb = 25,
 }: {
   spaces: Pick<Space, "id" | "name" | "icon">[];
   /** Categories across the offered spaces; filtered by the selected space. */
@@ -206,12 +312,24 @@ export function DocEditor({
   docLinks?: boolean;
   /** This document is a training deck — preview `---` as slide-break markers. */
   trainingDeck?: boolean;
+  /** The workspace's limit for one file, in MB. */
+  maxMb?: number;
 }) {
   const router = useRouter();
   // 1.22.0: a CompassDocs Cloud workspace's monthly AI cap reached (lib/plan-usage): the AI items wait, nothing else does.
   const aiPlan = useAiPlan();
   const aiPaused = !!aiPlan?.pausedUntil;
   const homeSpace = initial.space_id ?? spaces[0]?.id;
+  // What is saved now. The ref is for code that runs between two renders.
+  const [saved, setSaved] = useState<SavedDoc | null>(() => (initial.id ? savedDoc({ ...initial }) : null));
+  const savedRef = useRef(saved);
+  /** A new document that was saved while its editor stayed open: it has an address of its own now. */
+  const [address, setAddress] = useState<number | null>(null);
+  /** Rights where the document is now: a save can move it to another space. */
+  const [mayPublish, setMayPublish] = useState(canPublish);
+  /** Something was saved since this editor opened, so "Cancel" would not be true. */
+  const [savedHere, setSavedHere] = useState(false);
+  const ownId = mode === "edit" ? initial.id : (address ?? undefined);
   const [spaceId, setSpaceId] = useState(homeSpace);
   const [categoryId, setCategoryId] = useState<number | null>(initial.category_id ?? null);
   const [title, setTitle] = useState(initial.title);
@@ -222,13 +340,6 @@ export function DocEditor({
   // review are the actions, and each save names the status it is for.
   const [savedStatus, setSavedStatus] = useState<DocStatus | null>(initial.id ? initial.status : null);
   // Scheduled publish / auto-unpublish (datetime-local strings, "" = off).
-  const toLocal = (iso?: string | null) => {
-    if (!iso) return "";
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "";
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
   const [publishAt, setPublishAt] = useState<string>(toLocal(initial.publish_at));
   const [archiveAt, setArchiveAt] = useState<string>(toLocal(initial.archive_at));
   const [summary, setSummary] = useState(initial.summary);
@@ -250,11 +361,13 @@ export function DocEditor({
     current: initial.ack?.summary.current ?? 0,
     eligible: initial.ack?.summary.eligible ?? 0,
   });
-  // True while the question (or the fetch before it) is up, so a second
-  // Ctrl+S cannot start a second save in the gap before the modal mounts.
-  const askingRef = useRef(false);
+  /** The folded lines someone opened or closed themselves; the rest follow their own rule. */
+  const [fold, setFold] = useState<{ schedule?: boolean; facts?: boolean; note?: boolean }>({});
+  // A document that asks everyone again on every change needs a note for every change.
+  const noteOpen = fold.note ?? ack?.editDefault === "reset";
   const [tab, setTab] = useState<EditorTab>("rich");
-  const [saving, setSaving] = useState(false);
+  /** "stay" is Ctrl S: the buttons wait, and say nothing. */
+  const [saving, setSaving] = useState<"" | "stay" | "close">("");
   const [error, setError] = useState("");
   const [submittedDocId, setSubmittedDocId] = useState<number | null>(null);
   // The doc we attach uploads to. In edit mode it's the doc being edited; in
@@ -262,8 +375,9 @@ export function DocEditor({
   // first image upload triggers (images need a document row to belong to).
   const [docId, setDocId] = useState<number | undefined>(initial.id);
   const [autoDrafted, setAutoDrafted] = useState(false);
-  /** The version this editor saves over: the loaded one, or the draft an image upload created. */
-  const [savedVersion, setSavedVersion] = useState<string | null>(initial.updated_at ?? null);
+  /** Someone saved since: what differs, and who. The editor waits behind it. */
+  const [clash, setClash] = useState<{ clash: Clash; who: string; doc: SavedDoc } | null>(null);
+  /** A clash that couldn't be shown (the other version couldn't be read): the old advice. */
   const [conflict, setConflict] = useState(false);
   const [otherEditors, setOtherEditors] = useState<string[]>([]);
 
@@ -319,8 +433,8 @@ export function DocEditor({
   // anyone else opening the same editor sees a "also editing" banner. Best
   // effort — a closed tab stops heartbeating and ages out server-side.
   useEffect(() => {
-    if (!initial.id) return;
-    const id = initial.id;
+    if (!ownId) return;
+    const id = ownId;
     let alive = true;
     const beat = async () => {
       try {
@@ -345,7 +459,7 @@ export function DocEditor({
         keepalive: true,
       }).catch(() => {});
     };
-  }, [initial.id]);
+  }, [ownId]);
   // Nested pages: optional parent within the selected space. It is cleared by
   // choosing another space (the Space field), never by the list below: that
   // holds 50 pages, and a parent that is not among them is still the parent.
@@ -359,7 +473,7 @@ export function DocEditor({
       .then((r) => (r.ok ? r.json() : { docs: [] }))
       .then((d) => {
         if (cancelled) return;
-        setParentOptions((d.docs as { id: number; title: string }[]).filter((o) => o.id !== initial.id));
+        setParentOptions((d.docs as { id: number; title: string }[]).filter((o) => o.id !== savedRef.current?.id));
       })
       .catch(() => {});
     return () => {
@@ -367,34 +481,31 @@ export function DocEditor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nestedEnabled, spaceId]);
-  const [uploading, setUploading] = useState(false);
-  const mdRef = useRef<HTMLTextAreaElement>(null);
-  // The Markdown pane grows with the document instead of scrolling inside
-  // a fixed box: the page scrolls, as it does for rich text.
-  useEffect(() => {
-    const ta = mdRef.current;
-    if (!ta) return;
-    ta.style.height = "0px";
-    ta.style.height = `${ta.scrollHeight}px`;
-  }, [content, tab]);
+  const paneRef = useRef<MarkdownPaneHandle>(null);
+  const fmt = useFormatDate();
 
   // ── Unsaved work ─────────────────────────────────────────────────────────
-  /** Every field a writer can change, serialised. */
-  const snapshot = JSON.stringify([
-    spaceId,
-    categoryId,
+  const fields: ClashFields & { change_note: string } = {
     title,
-    type,
-    publishAt,
-    archiveAt,
+    content,
     summary,
     tags,
-    content,
-    parentId,
-    changeNote,
-    cleanPoints(points),
-    appliesTo.trim(),
-  ]);
+    type,
+    space_id: spaceId,
+    category_id: categoryId,
+    parent_id: parentId,
+    publish_at: publishAt,
+    archive_at: archiveAt,
+    points,
+    applies_to: appliesTo,
+    change_note: changeNote,
+  };
+  /** The fields as they are now, for whatever finishes between two renders (a save, a file). */
+  const live = useRef(fields);
+  live.current = fields;
+  /** The rich editor has written this text, in its own style. */
+  const richWrote = useRef(false);
+  const snapshot = snapshotOf(fields);
   // Shared with every settings page (lib/use-unsaved): the touched gate, the
   // beforeunload guard and the in-app link guard. The leave prompt is the
   // browser's own on purpose; editor-safety.spec listens for it.
@@ -405,30 +516,32 @@ export function DocEditor({
   // (components/drafts). A new document's draft is not tied to a document
   // yet, so saving one leaves another unfinished one on offer.
   const titleRef = useRef<HTMLInputElement>(null);
-  const [loadedMark] = useState(() =>
-    versionMark([initial.space_id, initial.category_id, initial.title, initial.type, initial.summary, initial.tags, initial.content, initial.parent_id, initial.publish_at, initial.archive_at, initial.summary_points, initial.applies_to])
-  );
+  /** The document this editor stands on, for a save that began before it had one. */
+  const own = useRef(ownId);
+  own.current = ownId;
+  const draftOf = (f: typeof fields): EditorDraft => ({
+    space_id: f.space_id,
+    category_id: f.category_id,
+    title: f.title,
+    type: f.type as DocType,
+    publish_at: f.publish_at,
+    archive_at: f.archive_at,
+    summary: f.summary,
+    tags: f.tags,
+    content: f.content,
+    parent_id: f.parent_id,
+    change_note: f.change_note,
+    points: f.points,
+    applies_to: f.applies_to,
+    ...(!own.current && saved ? { saved_as: { id: saved.id, updated_at: saved.updated_at } } : {}),
+  });
   const draft = useDraft<EditorDraft>({
-    thing: mode === "edit" && initial.id ? `doc:${initial.id}` : "doc:new",
-    value: {
-      space_id: spaceId,
-      category_id: categoryId,
-      title,
-      type,
-      publish_at: publishAt,
-      archive_at: archiveAt,
-      summary,
-      tags,
-      content,
-      parent_id: parentId,
-      change_note: changeNote,
-      points,
-      applies_to: appliesTo,
-      ...(mode === "create" && docId ? { saved_as: { id: docId, updated_at: savedVersion } } : {}),
-    },
+    // A new document gets its own drafts with its own address.
+    thing: ownId ? `doc:${ownId}` : "doc:new",
+    value: draftOf(fields),
     dirty,
-    base: mode === "edit" ? loadedMark : null,
-    separate: mode === "create",
+    base: ownId && saved ? markOf(saved) : null,
+    separate: !ownId,
     parse: parseEditorDraft,
     onRestore: (d) => {
       markDirty();
@@ -446,27 +559,32 @@ export function DocEditor({
       setChangeNote(d.change_note ?? "");
       if (Array.isArray(d.points)) setPoints(d.points);
       setAppliesTo(d.applies_to ?? "");
-      if (mode === "create" && d.saved_as?.id) {
-        setDocId(d.saved_as.id);
-        setSavedVersion(d.saved_as.updated_at);
+      // A new document that already has a row (kept by a release before 1.29.4): go on in it.
+      if (!savedRef.current && d.saved_as?.id && space !== undefined) {
+        const row = savedDoc({ ...d, id: d.saved_as.id, space_id: space, tags: [], status: "draft", publish_at: null, archive_at: null, updated_at: d.saved_as.updated_at ?? undefined });
+        savedRef.current = row;
+        setSaved(row);
+        setDocId(row.id);
         setSavedStatus("draft");
-        setAutoDrafted(true);
       }
     },
   });
 
+  const keeper = useRef(draft);
+  keeper.current = draft;
+
   // Handbooks 1.18.0 (H6): In short and Applies to are reader-facing text a
   // change request cannot carry, so on live content (published, or a draft
   // armed to publish) they need publish rights, as the server enforces.
-  const factsShown = mode === "edit" && initial.summary_points !== undefined;
-  const factsLocked = !canPublish && (savedStatus === "published" || Boolean(initial.publish_at));
-  function factsPayload(): { summary_points?: string[]; applies_to?: string } {
+  const factsShown = mode === "edit" ? initial.summary_points !== undefined : address !== null;
+  const factsLocked = !mayPublish && (savedStatus === "published" || Boolean(saved?.publish_at));
+  function factsPayload(f: ClashFields, from: SavedDoc): { summary_points?: string[]; applies_to?: string } {
     if (factsLocked) return {};
     const out: { summary_points?: string[]; applies_to?: string } = {};
-    const next = cleanPoints(points);
-    const before = initial.summary_points ?? [];
+    const next = cleanPoints(f.points);
+    const before = from.summary_points;
     if (next.length !== before.length || next.some((p, i) => p !== before[i])) out.summary_points = next;
-    if (appliesTo.trim() !== (initial.applies_to ?? "")) out.applies_to = appliesTo.trim();
+    if (f.applies_to.trim() !== from.applies_to) out.applies_to = f.applies_to.trim();
     return out;
   }
   // Properties sit in a sticky rail beside the editor when the page column
@@ -572,135 +690,126 @@ export function DocEditor({
   // draft exists.
   const isPublished = savedStatus === "published";
   const primary: { label: string; status: DocStatus } = isPublished
-    ? canPublish
+    ? mayPublish
       ? { label: "Save changes", status: "published" }
       : { label: "Submit for review", status: "published" }
-    : canPublish
+    : mayPublish
       ? { label: "Publish", status: "published" }
       : savedStatus === "draft"
         ? { label: "Submit for review", status: "published" }
         : { label: "Save draft", status: "draft" };
   const secondary: { label: string; status: DocStatus; confirm?: boolean } | null = isPublished
-    ? canPublish
+    ? mayPublish
       ? { label: "Unpublish", status: "draft", confirm: true }
       : null
     : primary.status === "published"
       ? { label: "Save draft", status: "draft" }
       : null;
 
-  /**
-   * Upload an image and return its serving URL, creating a draft first when
-   * the document doesn't exist yet. Returns null (and sets the error banner)
-   * on failure so callers can simply bail.
-   */
-  async function uploadImage(file: File): Promise<string | null> {
-    setError("");
-    setUploading(true);
-    try {
-      let id = docId;
-      if (!id) {
-        const res = await fetch("/api/documents", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            space_id: spaceId,
-            category_id: categoryId,
-            title: title.trim() || "Untitled",
-            type,
-            status: "draft",
-            summary,
-            tags,
-            content,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error || "Could not save a draft for the image.");
-        id = data.doc.id as number;
-        setDocId(id);
-        setSavedVersion(typeof data.doc.updated_at === "string" ? data.doc.updated_at : null);
-        setSavedStatus("draft");
-        setAutoDrafted(true);
-      }
-      const fd = new FormData();
-      fd.append("file", file, file.name || "image.png");
-      const res = await fetch(`/api/documents/${id}/attachments`, { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Image upload failed.");
-      return data.attachment.url as string;
-    } catch (e: any) {
-      setError(e.message || "Image upload failed.");
-      return null;
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  /** Insert image markdown at the cursor of the raw-markdown textarea. */
-  async function insertImageIntoMarkdown(file: File) {
-    const url = await uploadImage(file);
-    if (!url) return;
-    const alt = (file.name || "image").replace(/\.[a-z0-9]+$/i, "") || "image";
-    const snippet = `![${alt}](${url})`;
+  /** Put a new text in, for whatever comes next too: the next render is a moment away. */
+  function writeContent(next: string) {
     markDirty();
-    const ta = mdRef.current;
-    if (ta) {
-      const start = ta.selectionStart ?? content.length;
-      const end = ta.selectionEnd ?? start;
-      const before = content.slice(0, start);
-      const after = content.slice(end);
-      const pad = before && !before.endsWith("\n") ? "\n\n" : before.endsWith("\n\n") || !before ? "" : "\n";
-      setContent(before + pad + snippet + "\n" + after);
-    } else {
-      setContent(content + (content.endsWith("\n") || !content ? "" : "\n") + snippet + "\n");
-    }
-  }
-
-  // Markdown templates for the rich-block Insert menu.
-  const SNIPPETS: Record<string, string> = {
-    callout: ':::tip[Pro tip]\nYour advice here.\n:::',
-    tabs: '::::tabs\n:::tab[First tab]\nContent for the first tab.\n:::\n:::tab[Second tab]\nContent for the second tab.\n:::\n::::',
-    details: ':::details[Click to expand]\nHidden until the reader opens it.\n:::',
-    mermaid:
-      "```mermaid\nflowchart LR\n  A[Start] --> B{Decision?}\n  B -- Yes --> C[Do the thing]\n  B -- No --> D[Skip it]\n```",
-    plantuml: "```plantuml\nAlice -> Bob: Request\nBob --> Alice: Response\n```",
-    decision:
-      "```decision\nstart: Is the service responding?\n- Yes -> logs\n- No -> Escalate to the on-call engineer.\nlogs: Any errors in the application log?\n- Yes -> Follow the runbook for that error code.\n- No -> Capture details and open a ticket.\n```",
-    video: '::video[Optional caption]{src="https://www.youtube.com/watch?v=VIDEO_ID"}',
-    embed: '::embed{src="https://example.com/status" height="500"}',
-    checklist: "- [ ] First step\n- [ ] Second step\n- [ ] Third step",
-  slideBreak: "---",
-  compliance:
-    ":::compliance\nI confirm that I have completed this training and understood the material.\n:::",
-  quiz:
-    ":::quiz\nQ: Which statement is correct?\n- [ ] A wrong answer\n- [x] The right answer\n- [ ] Another wrong answer\n:::",
-    table: "| Name | Team | Status |\n| --- | --- | --- |\n| Alice | Platform | Active |\n| Bob | Support | Active |",
-  };
-
-  function insertSnippet(kind: string) {
-    const snippet = SNIPPETS[kind];
-    if (!snippet) return;
-    markDirty();
-    const ta = mdRef.current;
-    const start = ta?.selectionStart ?? content.length;
-    const end = ta?.selectionEnd ?? start;
-    const before = content.slice(0, start);
-    const after = content.slice(end);
-    const pad = before && !before.endsWith("\n\n") ? (before.endsWith("\n") ? "\n" : "\n\n") : "";
-    const next = before + pad + snippet + "\n\n" + after;
+    live.current = { ...live.current, content: next };
     setContent(next);
-    requestAnimationFrame(() => {
-      if (!ta) return;
-      const cursor = (before + pad + snippet).length;
-      ta.focus();
-      ta.setSelectionRange(cursor, cursor);
-    });
   }
 
-  function imageFromDataTransfer(items: DataTransferItemList | null): File | null {
-    if (!items) return null;
-    for (const item of Array.from(items)) {
-      if (item.kind === "file" && item.type.startsWith("image/")) return item.getAsFile();
+  /**
+   * The document is saved and this editor stays open on it: what is saved
+   * now, what still isn't (typed while it was being saved), and which draft
+   * may go. `sent` is what the save carried.
+   */
+  function becomeSaved(raw: Record<string, unknown>, sent: typeof fields, may: unknown) {
+    const doc = savedDoc(raw);
+    const isNew = !own.current;
+    savedRef.current = doc;
+    setSaved(doc);
+    setSavedStatus(doc.status);
+    setDocId(doc.id);
+    if (typeof may === "boolean") setMayPublish(may);
+    setSavedHere(true);
+    stale.current = true;
+    // The note went with this save: the next one has its own.
+    const noteSent = live.current.change_note === sent.change_note;
+    if (noteSent) {
+      setChangeNote("");
+      live.current = { ...live.current, change_note: "" };
     }
+    const kept = noteSent ? { ...sent, change_note: "" } : sent;
+    markClean(snapshotOf(kept));
+    if (snapshotOf(live.current) !== snapshotOf(kept)) markDirty();
+    keeper.current.clear(draftOf(kept), { others: true });
+    baselineRef.current = null;
+    if (isNew) {
+      setAddress(doc.id);
+      // Its own address, without loading a page: a reload, a bookmark and the browser's history find this document.
+      window.history.replaceState(null, "", `/doc/${doc.id}/edit`);
+    }
+  }
+
+  /** One request makes the document, however many files and Ctrl S ask for it at once. */
+  const creating = useRef<Promise<SavedDoc> | null>(null);
+  function createDraft(): Promise<SavedDoc> {
+    creating.current ??= (async () => {
+      const sent = { ...live.current };
+      const res = await fetch("/api/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payloadOf(sent, "draft", null)),
+      }).catch(() => null);
+      const data = await res?.json().catch(() => null);
+      if (!res?.ok || !data?.doc) throw new Error(data?.error || "Couldn't save this document as a draft.");
+      runStart.current = Date.now();
+      // A document without a title is not finished: the field stays to be filled in.
+      becomeSaved(data.doc, { ...sent, title: sent.title.trim() ? sent.title : data.doc.title }, data.can_publish);
+      if (data.parentWarning) toast("error", data.parentWarning);
+      return savedRef.current!;
+    })().finally(() => {
+      creating.current = null;
+    });
+    return creating.current;
+  }
+
+  /**
+   * A file for the text. It belongs to the document, so a new one is saved
+   * as a draft first (as a picture always did).
+   */
+  const sendFile: SendFile = async (file, onPercent, signal) => {
+    let id = savedRef.current?.id;
+    if (!id) {
+      try {
+        id = (await createDraft()).id;
+        setAutoDrafted(true);
+      } catch (e) {
+        return { ok: false, error: (e as Error).message, again: true };
+      }
+    }
+    const body = new FormData();
+    body.append("file", file, file.name || "file");
+    const r = await postForm(`/api/documents/${id}/attachments`, body, { signal, onProgress: (sent, all) => onPercent(Math.floor((sent / all) * 100)) });
+    const att = r.data.attachment as { url: string; filename: string } | undefined;
+    if (r.ok && att) return { ok: true, value: { url: att.url, name: att.filename, picture: SHOWN_IN_TEXT.has(file.type) } };
+    return { ok: false, error: typeof r.data.error === "string" ? r.data.error : `Couldn't add “${file.name}”.`, again: r.status === 0 || r.status === 429 || r.status >= 500 };
+  };
+  // Held here, not in the rich editor: a file keeps going up while someone looks at the Markdown or the preview.
+  const textFiles = useTextFiles({
+    // Videos have a limit of their own, which the server knows.
+    check: (f) =>
+      f.size > maxMb * 1024 * 1024 && !f.type.startsWith("video/")
+        ? `“${f.name}” is too big. Files can be up to ${maxMb} MB.`
+        : f.size === 0
+          ? `“${f.name}” is empty.`
+          : null,
+    send: sendFile,
+    onNowhere: (f) => {
+      const now = live.current.content.trimEnd();
+      writeContent(`${now}${now ? "\n\n" : ""}${fileMarkdown(f)}\n`);
+    },
+  });
+  async function uploadVideo(file: File): Promise<string | null> {
+    setError("");
+    const r = await sendFile(file, () => {}, new AbortController().signal);
+    if (r.ok) return r.value.url;
+    setError(r.error);
     return null;
   }
 
@@ -722,21 +831,22 @@ export function DocEditor({
    * under 'reset' never, the change note becomes the reason and the save
    * stops with an inline error when it is too short.
    */
-  async function askReconfirm(status: DocStatus): Promise<Asked> {
-    if (!ack || !docId || status !== "published") return { kind: "none" };
+  async function askReconfirm(status: DocStatus, f: typeof fields): Promise<Asked> {
+    const was = savedRef.current;
+    if (!ack || !was || status !== "published") return { kind: "none" };
     // A non-publisher's save becomes a change request; since 1.11.0 the
     // request carries their recommendation (ack_policy / ack_reason, the
     // "submit" mode below) and the approver decides with it in view.
-    const next: ReconfirmText = { title: title.trim(), content };
-    const loaded: ReconfirmText = { title: initial.title, content: initial.content };
+    const next: ReconfirmText = { title: f.title.trim(), content: f.content };
+    const loaded: ReconfirmText = { title: was.title, content: was.content };
     // Publishing a draft counts at the transition, however many saves the
     // draft took (the marker waited for this moment); otherwise only a save
     // that writes a version can be a change readers see.
-    const publishing = savedStatus !== "published";
+    const publishing = was.status !== "published";
     if (!publishing && sameText(loaded, next)) return { kind: "none" };
     let fetched: AckFetched | null = null;
     try {
-      const res = await fetch(`/api/documents/${docId}/ack?baseline=1`, { cache: "no-store" });
+      const res = await fetch(`/api/documents/${was.id}/ack?baseline=1`, { cache: "no-store" });
       if (res.ok) fetched = (await res.json()) as AckFetched;
     } catch {
       // Measured against the loaded text below; the server still decides.
@@ -761,10 +871,12 @@ export function DocEditor({
     // it since this editor loaded).
     const editDefault = fetched?.edit_default ?? ack.editDefault;
     if (editDefault === "reset") {
-      const note = changeNote.trim();
+      const note = f.change_note.trim();
       if (note.length < NOTE_MIN) {
         setNoteError(`${NOTE_TOO_SHORT} This document asks everyone to re-confirm on every change to its text.`);
-        noteRef.current?.focus();
+        setFold((x) => ({ ...x, note: true }));
+        // The line opens with the next render.
+        requestAnimationFrame(() => noteRef.current?.focus());
         return { kind: "blocked" };
       }
       return { kind: "setting", decision: { policy: "reset", note: note.slice(0, NOTE_MAX) } };
@@ -779,9 +891,9 @@ export function DocEditor({
       return { kind: "none" };
     }
     const answer = await reconfirmDialog({
-      mode: canPublish ? "save" : "submit",
-      docId,
-      docTitle: next.title || initial.title,
+      mode: mayPublish ? "save" : "submit",
+      docId: was.id,
+      docTitle: next.title || was.title,
       current: counts.current,
       eligible: counts.eligible,
       rev,
@@ -789,100 +901,178 @@ export function DocEditor({
       next,
       hint: assessed.hint,
       suggested: assessed.suggested,
-      initialNote: changeNote,
+      initialNote: f.change_note,
       editDefault,
       keepReasonRequired: fetched?.keep_reason_required ?? true,
     });
     return { kind: "asked", answer };
   }
 
-  /** Save with the given status — the status is the action. */
-  async function save(status: DocStatus) {
-    if (!title.trim()) {
-      setError("A title is required.");
-      return;
-    }
-    // The question comes BEFORE the busy state: Cancel leaves the editor
-    // dirty and the button idle, exactly as if nothing had been pressed.
-    if (askingRef.current) return;
-    let decision: ReconfirmResult | undefined;
-    askingRef.current = true;
-    try {
-      const asked = await askReconfirm(status);
-      if (asked.kind === "blocked") return;
-      if (asked.kind === "asked") {
-        if (asked.answer === null) return;
-        decision = asked.answer;
-      }
-      if (asked.kind === "setting") decision = asked.decision;
-    } finally {
-      askingRef.current = false;
-    }
-    // The note travels as the version note and the decision's reason; it
-    // lands in the field too, so a failed save keeps what was typed.
-    if (decision) setChangeNote(decision.note);
-    setSaving(true);
-    setError("");
-    const payload = {
-      space_id: spaceId,
-      category_id: categoryId,
-      title: title.trim(),
-      type,
+  /** What a save sends, whoever starts it. */
+  function payloadOf(f: typeof fields, status: DocStatus, over: SavedDoc | null) {
+    return {
+      space_id: f.space_id,
+      category_id: f.category_id,
+      title: f.title.trim() || "Untitled",
+      type: f.type,
       status,
-      summary,
-      tags,
-      content,
-      ...(nestedEnabled ? { parent_id: parentId } : {}),
-      // Handbooks 1.18.0 (H6): only what changed since this editor loaded, so
-      // a save never writes back facts someone else changed meanwhile.
-      ...(docId && factsShown ? factsPayload() : {}),
-      ...(canPublish && docId
+      summary: f.summary,
+      tags: f.tags,
+      content: f.content,
+      ...(nestedEnabled ? { parent_id: f.parent_id } : {}),
+      // Handbooks 1.18.0 (H6): only what changed since what is saved, so a
+      // save never writes back facts someone else changed meanwhile.
+      ...(over && factsShown ? factsPayload(f, over) : {}),
+      ...(mayPublish && over
         ? {
             // Only the field matching the submitted status applies; the other
             // clears, so a hidden stale value can't ride along on a status flip.
-            publish_at:
-              status === "draft" && publishAt ? new Date(publishAt).toISOString() : null,
-            archive_at:
-              status === "published" && archiveAt ? new Date(archiveAt).toISOString() : null,
+            publish_at: status === "draft" && f.publish_at ? new Date(f.publish_at).toISOString() : null,
+            archive_at: status === "published" && f.archive_at ? new Date(f.archive_at).toISOString() : null,
           }
         : {}),
     };
+  }
+
+  /** When this run of saves began: saves within ten minutes of it are one version. */
+  const runStart = useRef(0);
+  /** A save is on its way (or its question is up): a second one waits its turn. */
+  const busy = useRef(false);
+  /** Ctrl S was pressed meanwhile. */
+  const again = useRef(false);
+  /** Pages behind this one still show what was saved before. */
+  const stale = useRef(false);
+
+  function leaveTo(href: string) {
+    stale.current = false;
+    // Refresh BEFORE navigating: it invalidates the client router cache, so
+    // the doc page fetches the just-saved content instead of briefly (or,
+    // if the refresh races the navigation, persistently) showing the stale
+    // cached copy from before the edit.
+    router.refresh();
+    // A new document's own address took the place of "New document" in the history; Back goes past both.
+    if (address !== null) router.replace(href);
+    else router.push(href);
+  }
+  useEffect(
+    () => () => {
+      // Left by a link in the sidebar after a Ctrl S.
+      if (stale.current) router.refresh();
+    },
+    [router]
+  );
+  // Back in the browser to a new document that has its own address by now: open that one, not an empty form.
+  useEffect(() => {
+    if (mode === "create" && /^\/doc\/\d+\/edit$/.test(window.location.pathname)) window.location.reload();
+  }, [mode]);
+
+  /** This person's save goes to the reviewers, not into the document. */
+  const toReview = !mayPublish && saved !== null && (saved.status === "published" || (saved.status === "draft" && !!saved.publish_at));
+
+  /** Ctrl S where saving means asking for a review: the text is kept here, and nothing is sent. */
+  function keepForReview() {
+    if (draft.flush()) toast("ok", "Kept on this device. Submit for review sends it to the reviewers.");
+    else toast("error", "This browser can't keep your text. Submit for review sends it to the reviewers.");
+  }
+
+  /** Save with the given status — the status is the action. `stay` is Ctrl S: the editor stays as it is. */
+  async function save(status: DocStatus, { stay = false }: { stay?: boolean } = {}) {
+    if (clash) return;
+    // The question comes BEFORE the busy state: Cancel leaves the editor
+    // dirty and the button idle, exactly as if nothing had been pressed.
+    if (busy.current) {
+      if (stay) again.current = true;
+      return;
+    }
+    if (!live.current.title.trim()) {
+      setError("A title is required.");
+      if (stay) toast("error", "Give the document a title, then save.");
+      return;
+    }
+    busy.current = true;
     try {
-      const res = !docId
-        ? await fetch("/api/documents", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
-          })
-        : await fetch(`/api/documents/${docId}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...payload,
-              base_updated_at: savedVersion ?? undefined,
-              versionNote:
-                decision?.note ||
-                changeNote.trim() ||
-                (mode === "create" ? "Created" : "Edited via editor"),
-              // The answer to the re-confirmation question (A2 contract).
-              // Absent, the server resolves the document's default.
-              ...(decision ? { ack_policy: decision.policy, ack_reason: decision.note } : {}),
-            }),
-          });
+      await saveNow(status, stay);
+    } finally {
+      busy.current = false;
+    }
+  }
+
+  async function saveNow(status: DocStatus, stay: boolean) {
+    // A file may be making the document at this moment.
+    await creating.current?.catch(() => {});
+    const fail = (text: string) => {
+      setError(text);
+      // The line at the top may be far away: Ctrl S is pressed deep in the text.
+      if (stay) toast("error", text);
+      setSaving("");
+    };
+    if (!savedRef.current && stay) {
+      setSaving("stay");
+      setError("");
+      try {
+        await createDraft();
+        setSaving("");
+      } catch (e) {
+        fail((e as Error).message);
+      }
+      return;
+    }
+    let sent = { ...live.current };
+    const over = savedRef.current;
+    const asked = await askReconfirm(status, sent);
+    if (asked.kind === "blocked" || (asked.kind === "asked" && asked.answer === null)) return;
+    const decision = asked.kind === "asked" ? asked.answer : asked.kind === "setting" ? asked.decision : null;
+    // The note travels as the version note and the decision's reason; it
+    // lands in the field too, so a failed save keeps what was typed.
+    if (decision) {
+      sent = { ...sent, change_note: decision.note };
+      live.current = { ...live.current, change_note: decision.note };
+      setChangeNote(decision.note);
+    }
+    setSaving(stay ? "stay" : "close");
+    setError("");
+    setConflict(false);
+    const payload = payloadOf(sent, status, over);
+    try {
+      const now = Date.now();
+      const inRun = now - runStart.current < RUN_MS;
+      const res = await fetch(over ? `/api/documents/${over.id}` : "/api/documents", {
+        method: over ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          over
+            ? {
+                ...payload,
+                base_updated_at: over.updated_at ?? undefined,
+                versionNote: sent.change_note.trim() || "Edited via editor",
+                ...(inRun ? { continue_edit: true } : {}),
+                ...(stay ? { stay: true } : {}),
+                // The answer to the re-confirmation question (A2 contract).
+                // Absent, the server resolves the document's default.
+                ...(decision ? { ack_policy: decision.policy, ack_reason: decision.note } : {}),
+              }
+            : payload
+        ),
+      });
       const data = await res.json();
-      if (res.status === 409 && data?.conflict) {
-        setConflict(true);
-        throw new Error(data.error);
+      if (res.status === 409 && data?.conflict && over) {
+        await compare(over, data, status, stay);
+        return;
       }
       if (!res.ok) throw new Error(data?.error || "Save failed.");
-      // Persisted — the fields as they were when this save started are now the
-      // clean baseline, so nothing warns on the way out.
-      markClean(snapshot);
-      draft.clear();
+      if (data.needs_review) {
+        setSaving("");
+        setMayPublish(false);
+        keepForReview();
+        return;
+      }
+      if (!inRun) runStart.current = now;
       if (data.pending) {
         // Editor's change to live content went to the review queue.
+        markClean(snapshotOf(sent));
+        draft.clear();
         setSubmittedDocId(data.docId);
-        setSaving(false);
+        setSaving("");
         return;
       }
       // What the save did to readers' confirmations, as one line. The toast
@@ -890,6 +1080,7 @@ export function DocEditor({
       const outcome = data?.ack_outcome as AckOutcome | undefined;
       if (outcome?.reset) {
         const n = outcome.confirmations_reset ?? 0;
+        setAckCounts((c) => ({ ...c, current: 0 }));
         toast(
           "ok",
           n > 0
@@ -903,6 +1094,16 @@ export function DocEditor({
         // editorial (A5); the ledger row says so.
         toast("ok", "Saved as an editorial fix (document setting). Confirmations kept.");
       }
+      if (stay) {
+        becomeSaved(data.doc, sent, data.can_publish);
+        if (data.parentWarning) toast("error", data.parentWarning);
+        setSaving("");
+        return;
+      }
+      // Persisted — the fields as they were when this save started are now the
+      // clean baseline, so nothing warns on the way out.
+      markClean(snapshotOf(live.current));
+      draft.clear(undefined, { others: lostToTheirs.current });
       // An Unpublish that changed nothing else can be taken back exactly (the
       // server sends the token only then); one that also saved edits can't.
       const undoToken: string | undefined = data?.undo;
@@ -914,33 +1115,139 @@ export function DocEditor({
           done: "Published again. Nobody was notified.",
         });
       }
-      // Refresh BEFORE navigating: it invalidates the client router cache, so
-      // the doc page fetches the just-saved content instead of briefly (or,
-      // if the refresh races the navigation, persistently) showing the stale
-      // cached copy from before the edit.
-      router.refresh();
-      router.push(`/doc/${data.doc.id}`);
-    } catch (e: any) {
-      setError(e.message || "Something went wrong.");
-      setSaving(false);
+      leaveTo(`/doc/${data.doc.id}`);
+    } catch (e) {
+      fail((e as Error).message || "Something went wrong.");
     }
   }
+
+  // ── Two people, one page (1.29.4) ────────────────────────────────────────
+  /** Text of mine gave way to theirs in this editor: it is kept as a draft, also after saving. */
+  const lostToTheirs = useRef(false);
+  const names: ClashNames = {
+    type: (v) => DOC_TYPES.find((t) => t.value === v)?.label ?? v,
+    space: (id) => spaces.find((x) => x.id === id)?.name ?? "Another space",
+    category: (id) => (id === null ? "" : (categories.find((c) => c.id === id)?.name ?? "")),
+    when: (local) => (Number.isNaN(Date.parse(local)) ? local : fmt.dateTime(new Date(local).toISOString())),
+  };
+
+  /** Someone saved since: read theirs and put the two side by side. */
+  async function compare(over: SavedDoc, answer: { error?: string; current_author?: string }, status: DocStatus, stay: boolean) {
+    const res = await fetch(`/api/documents/${over.id}`, { cache: "no-store" }).catch(() => null);
+    const raw = res?.ok ? (await res.json().catch(() => null))?.doc : null;
+    setSaving("");
+    if (!raw) {
+      setConflict(true);
+      setError(answer.error || "This document was changed while you were editing.");
+      return;
+    }
+    const doc = savedDoc(raw);
+    // Fields this person can't change here are never mine to defend.
+    const mine: ClashFields = { ...live.current };
+    const theirs = fieldsOf(doc);
+    const base = fieldsOf(over);
+    if (!factsShown || factsLocked) Object.assign(mine, { points: theirs.points, applies_to: theirs.applies_to });
+    if (!mayPublish) Object.assign(mine, { publish_at: theirs.publish_at, archive_at: theirs.archive_at });
+    // The rich editor writes lists and spacing its own way: only two texts written the same way can be compared.
+    const found = clashOf(base, mine, theirs, names, richWrote.current ? asEditorWrites : undefined);
+    const untouched = found.parts.every((p) => p.kind === "mine");
+    if (untouched) {
+      // Nothing they saved is in the way (or both wrote the same): go on from their version.
+      startFrom(doc, mine);
+      if (doc.status === over.status) {
+        again.current = false;
+        // A third save in between ends up here again, with a new version to compare.
+        await saveNow(status, stay);
+      } else {
+        setError(`${doc.status === "published" ? "This document was published" : "This document was unpublished"} by ${answer.current_author ?? "someone else"} while you were writing. Nothing was saved: check the buttons above and save again.`);
+      }
+      return;
+    }
+    setClash({ clash: found, who: answer.current_author || "Someone else", doc });
+  }
+
+  /** Go on from their version with these fields: the next save replaces it, knowingly. */
+  function startFrom(doc: SavedDoc, next: ClashFields) {
+    savedRef.current = doc;
+    setSaved(doc);
+    setSavedStatus(doc.status);
+    baselineRef.current = null;
+    const now = { ...live.current, ...next };
+    live.current = now;
+    markClean(snapshotOf({ ...fieldsOf(doc), change_note: "" }));
+    setTitle(now.title);
+    setContent(now.content);
+    setSummary(now.summary);
+    setTags(now.tags);
+    setType(now.type as DocType);
+    if (now.space_id !== undefined) setSpaceId(now.space_id);
+    setCategoryId(now.category_id);
+    setParentId(now.parent_id);
+    setPublishAt(now.publish_at);
+    setArchiveAt(now.archive_at);
+    setPoints(now.points);
+    setAppliesTo(now.applies_to);
+    if (snapshotOf(now) !== snapshotOf({ ...fieldsOf(doc), change_note: "" })) markDirty();
+  }
+
+  async function applyChoices(choice: Record<string, Side | undefined>) {
+    if (!clash) return;
+    // A file finished meanwhile and went into my text: compare again, so it isn't lost.
+    if (live.current.content !== clash.clash.mine.content) {
+      const mine = { ...clash.clash.mine, content: live.current.content };
+      setClash({ ...clash, clash: clashOf(fieldsOf(savedRef.current ?? clash.doc), mine, clash.clash.theirs, names, richWrote.current ? asEditorWrites : undefined) });
+      toast("error", "A file was added to your text meanwhile. Look at the parts once more.");
+      return;
+    }
+    const { fields: next, mineLoses } = resolveClash(clash.clash, choice);
+    if (mineLoses) {
+      if (draft.setAside()) lostToTheirs.current = true;
+      else {
+        const go = await confirmDialog({
+          title: "Leave out what you wrote?",
+          body: "This browser can't keep your text for later, so the parts you leave out would be gone. Copy your text first if you may need it.",
+          confirmLabel: "Leave it out",
+          danger: true,
+        });
+        if (go !== true) return;
+      }
+    }
+    startFrom(clash.doc, next);
+    setClash(null);
+    setError("");
+    toast("ok", hasTheirsOnly(next, clash.doc) ? "This is their version now." : "Put together. Read it over, then save.");
+    requestAnimationFrame(() => titleRef.current?.focus());
+  }
+  const hasTheirsOnly = (next: ClashFields, doc: SavedDoc) =>
+    snapshotOf({ ...next, change_note: "" }) === snapshotOf({ ...fieldsOf(doc), change_note: "" });
 
   // ⌘S / Ctrl+S saves. This is the one shortcut in the app that MUST fire
   // while the user is typing — reaching for it mid-sentence is the entire
   // point — so `blockModKey` (which deliberately permits typing) is the only
   // key guard, with no not-typing check. It is still gated on the overlay
   // stack so ⌘S under a modal doesn't save the page behind it.
-  // Ctrl+S keeps the document as it is: a draft stays a draft, a published
-  // document stays published (for a non-publisher that is a review request,
-  // exactly as the button beside Cancel says).
+  // 1.29.4: it saves and stays, and it keeps the document as it is: a draft
+  // stays a draft, a published document stays published. It never publishes
+  // and never submits for review; the buttons do.
   const saveHotkeyRef = useRef<() => void>(() => {});
   useEffect(() => {
     saveHotkeyRef.current = () => {
-      if (saving || askingRef.current) return;
-      void save(savedStatus ?? "draft");
+      if (clash) return;
+      if (saved && !hasUnsavedChanges()) {
+        // Nothing to save: say that it is.
+        setSavedHere(true);
+        return;
+      }
+      if (toReview) keepForReview();
+      else void save(savedStatus ?? "draft", { stay: true });
     };
   });
+  // Ctrl S during a save: what was typed since goes next.
+  useEffect(() => {
+    if (saving || !again.current) return;
+    again.current = false;
+    if (hasUnsavedChanges()) saveHotkeyRef.current();
+  }, [saving, hasUnsavedChanges]);
 
   async function unpublish() {
     // A document that requires read confirmation says what happens to the
@@ -1008,7 +1315,7 @@ export function DocEditor({
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <h1 className="min-w-0 text-xl font-bold text-slate-900">
-            {mode === "create" ? "New document" : "Edit document"}
+            {ownId ? "Edit document" : "New document"}
           </h1>
           {/* The saved state, where the person deciding what to do next can
               see it. A new document has none until its first save. */}
@@ -1028,24 +1335,29 @@ export function DocEditor({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <DraftKept draft={draft} className="mr-1 hidden sm:inline" />
-          <UnsavedHint dirty={dirty} className="mr-1 hidden sm:inline-flex" />
+          <UnsavedHint dirty={dirty} saved={savedHere} className="mr-1 hidden sm:inline-flex" />
           <Link
-            href={mode === "edit" && initial.id ? `/doc/${initial.id}` : "/"}
+            href={ownId ? `/doc/${ownId}` : "/"}
             onClick={(e) => {
-              if (!hasUnsavedChanges()) return;
-              if (!window.confirm(LEAVE_PROMPT)) {
+              if (hasUnsavedChanges() && !window.confirm(LEAVE_PROMPT)) {
                 e.preventDefault();
+                return;
+              }
+              // The pages behind this one were read before it saved.
+              if (savedHere && ownId && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+                e.preventDefault();
+                leaveTo(`/doc/${ownId}`);
               }
             }}
             className={buttonClass("secondary")}
           >
-            Cancel
+            {savedHere ? "Close" : "Cancel"}
           </Link>
           {secondary && (
             <button
               type="button"
               onClick={() => (secondary.confirm ? void unpublish() : void save(secondary.status))}
-              disabled={saving}
+              disabled={!!saving || !!clash}
               className={buttonClass("secondary")}
             >
               {secondary.label}
@@ -1054,10 +1366,12 @@ export function DocEditor({
           <button
             type="button"
             onClick={() => void save(primary.status)}
-            disabled={saving}
+            disabled={!!saving || !!clash}
+            data-tt={toReview ? undefined : "Saves and closes. Ctrl S saves and stays here."}
+            data-tt-pos="bottom"
             className={buttonClass("primary")}
           >
-            {saving ? "Saving…" : primary.label}
+            {saving === "close" ? "Saving…" : primary.label}
           </button>
         </div>
       </div>
@@ -1071,7 +1385,7 @@ export function DocEditor({
       )}
 
       {error && (
-        <div className="notice-error mb-4 rounded-lg border px-4 py-2 text-sm">
+        <div role="alert" className="notice-error mb-4 rounded-lg border px-4 py-2 text-sm">
           {error}
           {conflict && docId && (
             <span className="mt-1 block">
@@ -1090,12 +1404,27 @@ export function DocEditor({
         </div>
       )}
 
-      <DraftNotice draft={draft} latest={mode === "edit" && initial.id ? `/doc/${initial.id}` : undefined} focusRef={titleRef} className="mb-4" />
+      <DraftNotice draft={draft} latest={ownId ? `/doc/${ownId}` : undefined} focusRef={titleRef} className="mb-4" />
+
+      {clash && (
+        <ClashPanel
+          clash={clash.clash}
+          who={clash.who}
+          onUse={(choice) => void applyChoices(choice)}
+          onLater={() => {
+            setClash(null);
+            setError(`${clash.who} saved this document while you were writing. Save again to compare the two.`);
+            requestAnimationFrame(() => titleRef.current?.focus());
+          }}
+        />
+      )}
 
       {/* Title across the top; then the editor with the properties beside
           it (sticky, under the Cancel/Save row) or above it. One DOM for
           both: the grid places the pieces, so no field is rendered twice. */}
       <div
+        // While two versions are being compared nothing else can change.
+        hidden={!!clash}
         className={
           beside ? "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-x-8" : ""
         }
@@ -1136,7 +1465,7 @@ export function DocEditor({
                 markDirty();
                 setSpaceId(next);
                 // A parent belongs to its space; back in the first one, the page's own parent is still right.
-                setParentId(next === homeSpace ? (initial.parent_id ?? null) : null);
+                setParentId(saved ? (next === saved.space_id ? saved.parent_id : null) : next === homeSpace ? (initial.parent_id ?? null) : null);
                 if (categoryId && !categories.some((c) => c.id === categoryId && c.space_id === next)) {
                   setCategoryId(null);
                 }
@@ -1217,32 +1546,6 @@ export function DocEditor({
               ))}
             </Select>
           </Field>
-          {/* Scheduling follows the SAVED status: a draft can be published
-              at a time, a published document unpublished at one. */}
-          {canPublish && docId && savedStatus === "draft" && (
-            <Field label="Publish automatically at (optional)" help={scheduleHint}>
-              <TextInput
-                type="datetime-local"
-                value={publishAt}
-                onChange={(e) => {
-                  markDirty();
-                  setPublishAt(e.target.value);
-                }}
-              />
-            </Field>
-          )}
-          {canPublish && docId && savedStatus === "published" && (
-            <Field label="Unpublish automatically at (optional)">
-              <TextInput
-                type="datetime-local"
-                value={archiveAt}
-                onChange={(e) => {
-                  markDirty();
-                  setArchiveAt(e.target.value);
-                }}
-              />
-            </Field>
-          )}
           <Field label="Summary" className={beside ? "" : "sm:col-span-2"}>
             <TextInput
               value={summary}
@@ -1254,67 +1557,121 @@ export function DocEditor({
             />
           </Field>
           <Field label="Tags (comma separated)">
-            <TextInput
+            <TagInput
               value={tags}
-              onChange={(e) => {
+              onChange={(next) => {
                 markDirty();
-                setTags(e.target.value);
+                setTags(next);
               }}
-              placeholder="deploy, ci-cd, release"
             />
           </Field>
-          {factsShown && (
-            <PolicyFactsFields
-              points={points}
-              appliesTo={appliesTo}
-              onPointsChange={(next) => {
-                markDirty();
-                setPoints(next);
-              }}
-              onAppliesToChange={(next) => {
-                markDirty();
-                setAppliesTo(next);
-              }}
-              disabledReason={
-                factsLocked
-                  ? savedStatus === "published"
-                    ? "Changing these on a published document needs publish rights."
-                    : "Changing these on a document scheduled to publish needs publish rights."
-                  : undefined
-              }
-              className={beside ? "" : "sm:col-span-3"}
-            />
-          )}
-          {mode === "edit" && (
-            <Field
-              label="Change note"
-              help={
-                <>
-                  Kept in version history and on the compliance record.
-                  {/* The per-document edit default (A5) says what a save will do. */}
-                  {ack && ` ${EDIT_DEFAULT_HELP[ack.editDefault]}`}
-                </>
-              }
-              error={noteError}
-              className={beside ? "" : "sm:col-span-3"}
-            >
-              <Textarea
-                ref={noteRef}
-                value={changeNote}
-                onChange={(e) => {
-                  markDirty();
-                  setChangeNote(e.target.value);
-                  if (noteError) setNoteError(undefined);
-                }}
-                placeholder="What changed and why? e.g. Expense cap raised to £75; receipts required over £20"
-                rows={2}
-                maxLength={NOTE_MAX}
-              />
-            </Field>
-          )}
+          {/* 1.29.4: what most saves leave alone is one line each, showing
+              what it is set to; what has to be filled in opens by itself. */}
+          <div className={`divide-y divide-slate-100 border-t border-slate-100 pt-1 ${beside ? "" : "sm:col-span-3"}`}>
+            {/* Scheduling follows the SAVED status: a draft can be published
+                at a time, a published document unpublished at one. */}
+            {mayPublish && docId && savedStatus !== null && (
+              <FoldLine
+                label="Schedule"
+                value={
+                  savedStatus === "published"
+                    ? archiveAt
+                      ? `Unpublishes ${names.when(archiveAt)}`
+                      : "Not scheduled"
+                    : publishAt
+                      ? `Publishes ${names.when(publishAt)}`
+                      : "Not scheduled"
+                }
+                open={fold.schedule ?? scheduleHint !== undefined}
+                onToggle={() => setFold((x) => ({ ...x, schedule: !(x.schedule ?? scheduleHint !== undefined) }))}
+              >
+                {savedStatus === "draft" ? (
+                  <Field label="Publish automatically at (optional)" help={scheduleHint}>
+                    <TextInput
+                      type="datetime-local"
+                      value={publishAt}
+                      onChange={(e) => {
+                        markDirty();
+                        setPublishAt(e.target.value);
+                      }}
+                    />
+                  </Field>
+                ) : (
+                  <Field label="Unpublish automatically at (optional)">
+                    <TextInput
+                      type="datetime-local"
+                      value={archiveAt}
+                      onChange={(e) => {
+                        markDirty();
+                        setArchiveAt(e.target.value);
+                      }}
+                    />
+                  </Field>
+                )}
+              </FoldLine>
+            )}
+            {factsShown && (
+              <FoldLine
+                label="Handbook wording"
+                value={
+                  [cleanPoints(points).length && `${cleanPoints(points).length} in short`, appliesTo.trim() && `for ${appliesTo.trim()}`].filter(Boolean).join(", ") || "None"
+                }
+                open={!!fold.facts}
+                onToggle={() => setFold((x) => ({ ...x, facts: !x.facts }))}
+              >
+                <PolicyFactsFields
+                  points={points}
+                  appliesTo={appliesTo}
+                  onPointsChange={(next) => {
+                    markDirty();
+                    setPoints(next);
+                  }}
+                  onAppliesToChange={(next) => {
+                    markDirty();
+                    setAppliesTo(next);
+                  }}
+                  disabledReason={
+                    factsLocked
+                      ? savedStatus === "published"
+                        ? "Changing these on a published document needs publish rights."
+                        : "Changing these on a document scheduled to publish needs publish rights."
+                      : undefined
+                  }
+                />
+              </FoldLine>
+            )}
+            {ownId && (
+              <FoldLine label="Change note" value={changeNote.trim() || "None"} open={noteOpen} onToggle={() => setFold((x) => ({ ...x, note: !noteOpen }))}>
+                <Field
+                  label="Change note"
+                  help={
+                    <>
+                      Kept in version history and on the compliance record.
+                      {/* The per-document edit default (A5) says what a save will do. */}
+                      {ack && ` ${EDIT_DEFAULT_HELP[ack.editDefault]}`}
+                    </>
+                  }
+                  error={noteError}
+                >
+                  <Textarea
+                    ref={noteRef}
+                    value={changeNote}
+                    onChange={(e) => {
+                      markDirty();
+                      setChangeNote(e.target.value);
+                      if (noteError) setNoteError(undefined);
+                    }}
+                    placeholder="What changed and why? e.g. Expense cap raised to £75; receipts required over £20"
+                    rows={2}
+                    maxLength={NOTE_MAX}
+                  />
+                </Field>
+              </FoldLine>
+            )}
+          </div>
         </div>
 
-        {!canPublish && (
+        {!mayPublish && (
           <p className="notice-warn mt-3 rounded-lg border px-3 py-2 text-xs">
             You can save drafts freely. <strong>Submit for review</strong> sends your change to
             the review queue for an approver to publish.
@@ -1336,56 +1693,10 @@ export function DocEditor({
               Preview
             </TabButton>
             {tab === "markdown" && (
-              <span className="ml-2 flex items-center gap-0.5 border-l border-slate-200 pl-2">
-                {RICH_BLOCK_BUTTONS.map(({ kind, label, Icon }) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    onClick={() => insertSnippet(kind)}
-                    data-tt={label}
-                    aria-label={`Insert ${label}`}
-                    className="rounded-sm p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-                  >
-                    <Icon className="h-4 w-4" />
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => insertSnippet("table")}
-                  data-tt="Table"
-                  aria-label="Insert table"
-                  className="rounded-sm p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <TableIcon className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => insertSnippet("slideBreak")}
-                  data-tt="Training page break — starts a new slide (invisible on the published page)"
-                  aria-label="Insert training page break"
-                  className="rounded-sm p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <SquareSplitVertical className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => insertSnippet("compliance")}
-                  data-tt="Compliance confirmation (training decks)"
-                  aria-label="Insert compliance block"
-                  className="rounded-sm p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => insertSnippet("quiz")}
-                  data-tt="Quiz questions (training decks) — graded in the player, answers stay server-side"
-                  aria-label="Insert quiz block"
-                  className="rounded-sm p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <ListChecks className="h-4 w-4" />
-                </button>
-              </span>
+              <InsertMenu
+                items={markdownInsertItems}
+                onPick={(i) => (i.snippet ? paneRef.current?.insert(i.snippet) : paneRef.current?.pickFiles())}
+              />
             )}
             <span className="relative z-30 ml-auto flex items-center gap-1">
               <div className="relative">
@@ -1483,38 +1794,16 @@ export function DocEditor({
             <RichTextEditor
               value={content}
               onChange={(md) => {
-                markDirty();
-                setContent(md);
+                richWrote.current = true;
+                writeContent(md);
               }}
-              onUploadImage={uploadImage}
+              files={textFiles}
+              onUploadVideo={uploadVideo}
               docLinks={docLinks}
               measure
             />
           ) : tab === "markdown" ? (
-            <textarea
-              ref={mdRef}
-              value={content}
-              onChange={(e) => {
-                markDirty();
-                setContent(e.target.value);
-              }}
-              onPaste={(e) => {
-                const file = imageFromDataTransfer(e.clipboardData?.items ?? null);
-                if (file) {
-                  e.preventDefault();
-                  void insertImageIntoMarkdown(file);
-                }
-              }}
-              onDrop={(e) => {
-                const file = imageFromDataTransfer(e.dataTransfer?.items ?? null);
-                if (file) {
-                  e.preventDefault();
-                  void insertImageIntoMarkdown(file);
-                }
-              }}
-              placeholder="# Start writing…  (paste or drop a screenshot to insert it)"
-              className="min-h-[26.25rem] w-full resize-none overflow-hidden rounded-b-lg px-4 py-3 font-mono text-sm text-slate-700 outline-hidden"
-            />
+            <MarkdownPane ref={paneRef} value={content} read={() => live.current.content} onChange={writeContent} files={textFiles} />
           ) : (
             <div className="doc-edit min-h-[26.25rem] px-5 py-4">
               {content.trim() ? (
@@ -1533,13 +1822,10 @@ export function DocEditor({
           )}
         </div>
 
-        {uploading && (
-          <p className="text-xs text-slate-500">Uploading image…</p>
-        )}
+        {tab === "preview" && <FileChips files={textFiles.files} label="Files going into the text" />}
         {autoDrafted && (
-          <p className="rounded-lg border border-compass-200 bg-compass-50 px-3 py-2 text-xs text-compass-ink-strong">
-            A draft was saved automatically so your image had a document to attach to — keep
-            editing and save as usual.
+          <p role="status" className="rounded-lg border border-compass-200 bg-compass-50 px-3 py-2 text-xs text-compass-ink-strong">
+            Saved as a draft, so your files have a place to live. Keep writing and save as usual.
           </p>
         )}
         {proofError && (

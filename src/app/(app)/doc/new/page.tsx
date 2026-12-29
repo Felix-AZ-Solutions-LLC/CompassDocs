@@ -161,6 +161,7 @@ export default async function NewDocPage({
         categories={categories}
         nestedEnabled={settings.nested_pages_enabled}
         docLinks={settings.backlinks_enabled}
+        maxMb={settings.max_attachment_mb}
         initial={{
           space_id: targetSpace.id,
           title: rendered?.title ?? "",
