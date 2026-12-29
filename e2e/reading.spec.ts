@@ -177,6 +177,12 @@ test.describe.serial("reading a document", () => {
     await expect(comments.getByRole("button", { name: "Edit your comment" })).toBeFocused();
   });
 
+  test("a document with a button in it opens", async () => {
+    const id = await newDoc(`With a button ${s}`, 'Words before.\n\n<a class="email-btn" href="https://example.com/go">Read more</a>\n');
+    expect((await page.goto(`/doc/${id}`))?.status()).toBe(200);
+    await see(page.getByRole("link", { name: "Read more" })).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
   test("a tag finds the other pages with it", async () => {
     const tag = `on call ${s}`;
     const a = await newDoc(`Tagged one ${s}`, "Text.", { tags: [tag] });

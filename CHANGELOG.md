@@ -29,6 +29,8 @@ changed since your last visit, and checklists remember the right steps.
 - **Checklists** show "3 of 8 done" and have **Start over**, with Undo.
 
 ### Fixed
+- A document with a button in it showed "Something went wrong" instead of
+  opening.
 - In the customer portal's Help Center, what a customer typed in the large
   search box was white on white and couldn't be read.
 - Ticking one step of a checklist could show every step ticked on your next

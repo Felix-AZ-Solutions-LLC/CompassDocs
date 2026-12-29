@@ -12,7 +12,8 @@ import { modelOutputUrl, rehypeRewriteUrls, type UrlRewrite } from "@/lib/md-url
 import { CodeBlock } from "./CodeBlock";
 import { EmailTemplate } from "./EmailTemplate";
 import { DocImage } from "./DocImage";
-import { DocLink, externalHost } from "./DocLink";
+import { externalHost } from "@/lib/external-host";
+import { DocLink } from "./DocLink";
 import {
   MermaidBlock,
   PlantUmlBlock,
