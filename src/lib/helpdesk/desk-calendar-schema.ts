@@ -45,7 +45,8 @@
 //                        NULL = not parked. idx_hd_tickets_parked is the
 //                        wake tick's index (only parked rows are in it).
 //   hd_tickets.parked_at / park_reason   since when, and why: 'agent',
-//                        'invite' or 'request_type' ('' when not parked).
+//                        'invite', 'request_type' or 'until' (1.29.8,
+//                        lib/helpdesk/hold-until) ('' when not parked).
 //   hd_tickets.park_prep_days   the ticket's own prep window in working
 //                        days; NULL = the desk's (Desk settings → Event
 //                        calendar). Kept when the ticket wakes.

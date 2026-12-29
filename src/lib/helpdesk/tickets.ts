@@ -263,6 +263,7 @@ export function listRow(t: HdTicket): HdTicketListRow {
     mailbox_name: t.mailbox_name ?? null,
     // 1.20.34: parked until then (lib/helpdesk/desk-calendar-park); listTickets adds its event's start.
     parked_until: t.parked_until ?? null,
+    park_reason: t.park_reason ?? "",
   };
 }
 

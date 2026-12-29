@@ -11,6 +11,7 @@ import { openSecret } from "../secretbox";
 import { withTx } from "./db-core";
 import type { HdQueryable } from "./db-core";
 import { HD_ATTACHMENT_MB, attachmentMbProblem } from "./attachments-shared";
+import { UNDO_SEND_SECONDS, undoSecondsProblem } from "./undo-send-shared";
 import { HD_SETUP_STEPS } from "./types";
 import type { HdBusinessHours, HdSettings, HdSetupStep } from "./types";
 
@@ -34,6 +35,7 @@ export const HD_DEFAULT_SETTINGS: HdSettings = {
   setup_steps_done: [],
   email_from_name: "Helpdesk",
   attachment_max_mb: HD_ATTACHMENT_MB.usual,
+  undo_send_seconds: UNDO_SEND_SECONDS.usual,
   setup_complete: false,
 };
 
@@ -93,6 +95,7 @@ export function normalizeSettings(raw: unknown, fallbackZone?: string | null): H
     setup_steps_done: [...new Set(steps)],
     email_from_name: str(v.email_from_name, d.email_from_name, 80) || d.email_from_name,
     attachment_max_mb: attachmentMbProblem(v.attachment_max_mb) ? envAttachmentMb() : Number(v.attachment_max_mb),
+    undo_send_seconds: undoSecondsProblem(v.undo_send_seconds) ? UNDO_SEND_SECONDS.usual : Number(v.undo_send_seconds),
     setup_complete: v.setup_complete === true,
   };
 }

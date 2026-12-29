@@ -148,7 +148,7 @@ export const HD_NOTIFY_EVENT_INFO: Record<HdNotifyEvent, HdNotifyEventInfo> = {
   },
   event_reminder: {
     label: "Event reminders",
-    hint: "An event on a ticket of yours or your team's is coming up, or has started before its setup was marked complete",
+    hint: "An event on a ticket of yours or your team's is coming up, or has started before its setup was marked complete. Also when a ticket comes back from on hold",
     email: true,
     defaults: { push: true, email: true, bell: true },
   },

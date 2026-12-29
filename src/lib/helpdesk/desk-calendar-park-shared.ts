@@ -30,9 +30,9 @@ export const PARK_LIMITS = {
   minLeadMs: 3_600_000,
 } as const;
 
-/** Why a ticket was parked: by a person (the Event block, the API, Claude), or by itself after a meeting invite or a calendar request type. */
-export type HdParkReason = "agent" | "invite" | "request_type";
-export const HD_PARK_REASONS: readonly HdParkReason[] = ["agent", "invite", "request_type"];
+/** Why a ticket was parked: by a person (the Event block, the API, Claude), or by itself after a meeting invite or a calendar request type; "until" (1.29.8): on hold until a day an agent chose (lib/helpdesk/hold-until). */
+export type HdParkReason = "agent" | "invite" | "request_type" | "until";
+export const HD_PARK_REASONS: readonly HdParkReason[] = ["agent", "invite", "request_type", "until"];
 
 /** The ticket's parking as the desk, the API and the connector read it. */
 export interface HdParking {
@@ -133,7 +133,7 @@ export function checkPrepDays(raw: unknown): { ok: true; value: number | null } 
  * lib/helpdesk/tickets updateTicket, inside its transaction: a status change on a parked ticket ends the parking (any
  * change: a solve, back to open, waiting on the requester). The columns to clear and the agents-only line, or null.
  */
-export function endParkingSets(before: { parked_until?: string | null }, whoMd: string): { sets: Record<string, unknown>; line: string } | null {
+export function endParkingSets(before: { parked_until?: string | null; park_reason?: string }, whoMd: string): { sets: Record<string, unknown>; line: string } | null {
   if (!before.parked_until) return null;
-  return { sets: { parked_until: null, parked_at: null, park_reason: "", park_wake_failures: 0, park_wake_error: "", park_wake_retry_at: null }, line: `${whoMd} ended the parking: the ticket no longer waits for its event` };
+  return { sets: { parked_until: null, parked_at: null, park_reason: "", park_wake_failures: 0, park_wake_error: "", park_wake_retry_at: null }, line: `${whoMd} ${before.park_reason === "until" ? "ended the hold: the ticket no longer waits for its day" : "ended the parking: the ticket no longer waits for its event"}` };
 }

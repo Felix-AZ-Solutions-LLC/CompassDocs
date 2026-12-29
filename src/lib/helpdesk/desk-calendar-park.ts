@@ -47,6 +47,10 @@
 //             Optionally (off by default) one reminder email some days before
 //             the event, once per event date (requesterReminderSweep).
 //
+//   until     1.29.8 (lib/helpdesk/hold-until, reason 'until'): on hold until
+//             a day an agent chose, with or without an event. The same wake;
+//             nothing here moves its day.
+//
 // Every park, wake and prep window change is one agents-only activity line
 // (via 'system', event 'change') and an audit row. Server-only.
 
@@ -126,16 +130,16 @@ interface ParkRow {
 const ROW = `id, number, subject, status, priority, team_id, assignee_id, merged_into, deleted_at, sla_paused_at, sla_paused_ms,
   first_reply_due, resolve_due, first_replied_at, parked_until, parked_at, park_reason, park_prep_days, park_wake_failures`;
 
-const PARKABLE: readonly HdStatus[] = ["new", "open", "pending", "on_hold"];
+export const PARKABLE: readonly HdStatus[] = ["new", "open", "pending", "on_hold"];
 
 /** The ticket's team calendar, with a zone we can count in. */
-async function calendarOf(teamId: number | null, client?: HdQueryable): Promise<HdBusinessHours> {
+export async function calendarOf(teamId: number | null, client?: HdQueryable): Promise<HdBusinessHours> {
   const hours = await hoursForTeam(teamId, client);
   return validZone(hours.timezone) ? hours : { ...hours, timezone: "UTC" };
 }
 
 /** An agents-only activity line (1.20.28: via 'system', event 'change'), and the ticket's updated_at. */
-async function line(client: HdQueryable, ticketId: number, actor: ParkActor, body: string, now: Date): Promise<void> {
+export async function line(client: HdQueryable, ticketId: number, actor: ParkActor, body: string, now: Date): Promise<void> {
   await client.query(
     `INSERT INTO hd_messages (ticket_id, author_id, author_name, kind, body, via, created_at, event) VALUES ($1, $2, $3, 'internal', $4, 'system', $5, $6)`,
     [ticketId, actor.id, actor.name.slice(0, 200), `${body}${viaSuffix(actor)}`, now, HD_CHANGE_EVENT]
@@ -355,7 +359,8 @@ export async function wakeTicket(ticketId: number, actor: ParkActor, opts: WakeO
       client
     );
     if (!t) return null;
-    const e = await eventRow(ticketId, client);
+    const until = t.park_reason === "until";
+    const e = until ? undefined : await eventRow(ticketId, client);
     const hours = await calendarOf(t.team_id, client);
     const tz = hours.timezone;
     const forEvent = e ? mdInline(eventDay(toEvent(e), tz, now.getTime())) : "";
@@ -390,13 +395,13 @@ export async function wakeTicket(ticketId: number, actor: ParkActor, opts: WakeO
     let body: string;
     switch (opts.why) {
       case "due":
-        body = forEvent ? `Woke for the event on ${forEvent}` : "Woke: its wake time came";
+        body = forEvent ? `Woke for the event on ${forEvent}` : until ? "Back from on hold: the day it was put away until came" : "Woke: its wake time came";
         break;
       case "manual":
-        body = `${who} woke the ticket${forEvent ? ` (it was parked for the event on ${forEvent})` : ""}`;
+        body = until ? `${who} took the ticket off hold` : `${who} woke the ticket${forEvent ? ` (it was parked for the event on ${forEvent})` : ""}`;
         break;
       case "requester":
-        body = `Woke for a new message from the requester${forEvent ? ` (it was parked for the event on ${forEvent})` : ""}`;
+        body = until ? "Back from on hold: a new message from the requester" : `Woke for a new message from the requester${forEvent ? ` (it was parked for the event on ${forEvent})` : ""}`;
         break;
       case "message":
         body = `Woke for a message that came with the meeting update${forEvent ? ` (it was parked for the event on ${forEvent})` : ""}`;
@@ -501,7 +506,7 @@ async function wakeFailed(ticketId: number, error: string, now: Date): Promise<v
 }
 
 /** The ticket.updated webhook after a park, wake or move. Never throws. */
-async function afterChange(ticketId: number, changed: string[], actor: ParkActor, origin?: string): Promise<void> {
+export async function afterChange(ticketId: number, changed: string[], actor: ParkActor, origin?: string): Promise<void> {
   try {
     await (await import("./webhooks")).emitHelpdeskWebhookEvent("ticket.updated", { ticketId, changed, actor: { id: actor.id, name: actor.name }, origin });
   } catch (e) {
@@ -519,6 +524,14 @@ async function notifyWoke(t: ParkRow, event: HdTicketEvent | null, tz: string, w
     const { hdLinks, helpdeskOrigin } = await import("./email");
     const base = await helpdeskOrigin(origin).catch(() => "");
     const url = hdLinks.ticket(t.number);
+    if (t.park_reason === "until") {
+      const title = "Back from on hold";
+      const vars = { ticket_number: String(t.number), subject: t.subject, title, message: "The day it was put away until has come. It's open again.", ticket_url: url, thread_ref: "" };
+      for (const id of ids) {
+        await deliverToAgent(id, "event_reminder", { ticketNumber: t.number, title: `#${t.number}: ${title}`, body: t.subject, urgent: false, url, teamId: t.team_id, email: { template: "hd_workflow_notify", vars } }, { origin: base, actorId: why === "manual" ? actor.id : null });
+      }
+      return;
+    }
     const headline =
       why === "cancelled" ? "Back in the queue: the event was canceled" : why === "removed" ? "Back in the queue: the event was removed" : "Back in the queue for its event";
     // Each agent reads the event's times in their own zone (lib/zone), named; a whole-day event is its days.
@@ -571,7 +584,7 @@ export async function setPrepDays(ticketId: number, raw: unknown, actor: ParkAct
     let wake: number | null = null;
     const who = mdInline(actor.name) || "Someone";
     const label = c.value === null ? `the desk's (${prepLabel(prep)})` : prepLabel(prep);
-    if (t.parked_until) {
+    if (t.parked_until && t.park_reason !== "until") {
       const e = await eventRow(ticketId, client);
       if (!e || e.cancelled_at) throw new ParkError("The event was canceled or removed. Wake the ticket instead.");
       const hours = await calendarOf(t.team_id, client);
@@ -614,7 +627,8 @@ export async function followEventChange(ticketId: number, change: "moved" | "can
   const now = opts.now ?? new Date();
   let parked = false;
   try {
-    parked = !!(await hqOne(`SELECT 1 AS x FROM hd_tickets WHERE id = $1 AND parked_until IS NOT NULL`, [ticketId]));
+    // 1.29.8: on hold until a day an agent chose (lib/helpdesk/hold-until): its event doesn't move that.
+    parked = !!(await hqOne(`SELECT 1 AS x FROM hd_tickets WHERE id = $1 AND parked_until IS NOT NULL AND park_reason <> 'until'`, [ticketId]));
   } catch (e) {
     logEvent("error", "helpdesk.park_follow_failed", { ticket_id: ticketId, change, step: "read", error: e instanceof Error ? e.message : String(e) });
     if (change !== "moved") await dueNow(ticketId);
@@ -665,7 +679,7 @@ async function dueNow(ticketId: number): Promise<void> {
 async function recomputeWake(ticketId: number, because: string, opts: { origin?: string; now: Date; pastIsDue?: boolean }): Promise<"moved" | "same" | "past" | null> {
   const settings = await getCalendarSettings();
   const out = await withTx(async (client) => {
-    const cur = await hqOne<ParkRow>(`SELECT ${ROW} FROM hd_tickets WHERE id = $1 AND parked_until IS NOT NULL FOR UPDATE`, [ticketId], client);
+    const cur = await hqOne<ParkRow>(`SELECT ${ROW} FROM hd_tickets WHERE id = $1 AND parked_until IS NOT NULL AND park_reason <> 'until' FOR UPDATE`, [ticketId], client);
     if (!cur) return null;
     const e = await eventRow(ticketId, client);
     if (!e || e.cancelled_at) return "past" as const;
@@ -713,7 +727,7 @@ export async function recomputeParked(scope: RecomputeScope, opts: { now?: Date;
         ? [scope.ticketId]
         : (
             await hq<{ id: number }>(
-              `SELECT id FROM hd_tickets WHERE parked_until IS NOT NULL AND deleted_at IS NULL
+              `SELECT id FROM hd_tickets WHERE parked_until IS NOT NULL AND deleted_at IS NULL AND park_reason <> 'until'
                  ${scope.kind === "desk_prep" ? "AND park_prep_days IS NULL" : "AND (team_id = ANY($1::int[]) OR ($2::boolean AND team_id IS NULL))"}
                ORDER BY parked_until, id LIMIT ${RECOMPUTE_LIMIT + 1}`,
               scope.kind === "desk_prep" ? [] : [scope.teamIds, scope.noTeam]
