@@ -758,6 +758,8 @@ export interface HdApprovalCard {
   answers: { key: string; label: string; value: string }[];
   /** The request's opening message (public), if any. */
   body: string;
+  /** 1.29.7: the files on its public messages (never an internal note's). */
+  attachments: HdAttachment[];
   /** May the caller decide it now (pending, theirs, not their own request, run still going). */
   can_decide: boolean;
 }

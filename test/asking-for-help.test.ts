@@ -8,6 +8,9 @@
 import { call, people, settle, stamp, word, type Person } from "./support/help-harness";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { pool, getSetting } from "../src/lib/db";
 import { fixtureQuery } from "./support/retry";
 import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
@@ -236,5 +239,52 @@ describe("this is sorted", () => {
     await pool().query("UPDATE hd_tickets SET solved_at = solved_at - interval '16 minutes' WHERE id = $1", [t.id]);
     assert.equal((await press(t.number, asker, true)).status, 409);
     assert.equal((await detail(t.number, asker)).body.request.sorted_undo, false);
+  });
+});
+
+describe("approvals show the files", () => {
+  test("the request's own public files, for the approver alone and as long as they may read it", async () => {
+    const steps = [{ key: "a1", kind: "approval", title: "Sara", approver: { kind: "user", user_id: approver.id }, on_decline: "close" }];
+    const wf = (await fixtureQuery("INSERT INTO hd_workflows (slug, title, definition, published) VALUES ($1, 'Quote', $2, 1) RETURNING id", [`${STAMP}-quote`, JSON.stringify({ trigger: {}, steps })])).rows[0].id;
+    const kind = await requestType("quote", "Buy with a quote");
+    await pool().query("UPDATE hd_request_types SET workflow_id = $2 WHERE id = $1", [kind, wf]);
+    const { createTicket } = await import("../src/lib/helpdesk/tickets");
+    const t = await createTicket({ subject: "Standing desk", body: "The quote is attached.", requester: { id: asker.id, name: asker.name, email: asker.email }, request_type_id: kind }, { silent: true });
+    const other = await ticket(asker, "Something else");
+    const first = (await pool().query("SELECT min(id) AS id FROM hd_messages WHERE ticket_id = $1 AND kind = 'public'", [t.id])).rows[0].id as number;
+    const say = async (id: number, kindOf: string, extra: { review?: string; merged?: number } = {}) =>
+      (await pool().query("INSERT INTO hd_messages (ticket_id, author_id, author_name, kind, body, via, review_state, merged_from) VALUES ($1, $2, 'Priya Shah', $3, 'x', 'desk', $4, $5) RETURNING id", [id, agent.id, kindOf, extra.review ?? null, extra.merged ?? null])).rows[0].id as number;
+    const uploads = await mkdtemp(path.join(tmpdir(), "askhelp-"));
+    process.env.COMPASSDOCS_UPLOAD_DIR = uploads;
+    const { saveHelpdeskAttachment } = await import("../src/lib/helpdesk/attachments");
+    const attach = async (ticketId: number, messageId: number, name: string) => {
+      const a = await saveHelpdeskAttachment({ buf: Buffer.from(name), filename: name, ticketId });
+      await pool().query("UPDATE hd_attachments SET message_id = $2 WHERE id = $1", [a.id, messageId]);
+      return a.id;
+    };
+    const quote = await attach(t.id, first, "Quote.txt");
+    const revised = await attach(t.id, await say(t.id, "public"), "Revised quote.txt");
+    const secret = await attach(t.id, await say(t.id, "internal"), "Margin.txt");
+    const held = await attach(t.id, await say(t.id, "public", { review: "pending" }), "Held.txt");
+    await attach(t.id, await say(t.id, "public", { merged: other.id }), "Joined.txt");
+    const elsewhere = await attach(other.id, await say(other.id, "public"), "Elsewhere.txt");
+
+    const list = await import("../src/app/api/helpdesk/approvals/route");
+    const cards = (await call(list.GET, "/api/helpdesk/approvals", { cookie: approver.cookie })).body.approvals;
+    const card = cards.find((c: any) => c.ticket_number === t.number);
+    assert.deepEqual(card.attachments.map((f: any) => f.name), ["Quote.txt", "Revised quote.txt"]);
+    assert.ok(!/Margin|Held|Joined|Elsewhere/.test(JSON.stringify(cards)));
+    for (const who of [asker, stranger]) assert.deepEqual((await call(list.GET, "/api/helpdesk/approvals", { cookie: who.cookie })).body.approvals, []);
+
+    const file = await import("../src/app/api/helpdesk/attachments/[id]/route");
+    const get = async (id: number, who: Person) => (await call(file.GET, `/api/helpdesk/attachments/${id}`, { cookie: who.cookie }, { id: String(id) })).status;
+    assert.deepEqual([await get(quote, approver), await get(revised, approver)], [200, 200]);
+    for (const id of [secret, held, elsewhere]) assert.equal(await get(id, approver), 404);
+    assert.equal(await get(quote, stranger), 404);
+    // Somebody else is asked instead: the right goes, and the files with it.
+    await pool().query("UPDATE hd_approvals SET approver_user_id = $2 WHERE ticket_id = $1", [t.id, copied.id]);
+    assert.equal(await get(quote, approver), 404);
+    assert.deepEqual((await call(list.GET, "/api/helpdesk/approvals", { cookie: approver.cookie })).body.approvals.filter((c: any) => c.ticket_number === t.number), []);
+    await rm(uploads, { recursive: true, force: true });
   });
 });
