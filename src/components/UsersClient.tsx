@@ -291,7 +291,7 @@ function UserTable({
     /* Scrolls rather than clips on a narrow screen (below ~45rem). From
        1.29.0 a row keeps one action inline and the rest in its More menu, so at 1440 the table fits its column and names never clip. */
     <div className="rounded-xl border border-slate-200 bg-surface shadow-xs">
-      <Table scroll minWidth="45rem" aria-busy={busy}>
+      <Table scroll minWidth="42rem" aria-busy={busy}>
         <thead className={TABLE_HEAD_ROW}>
           <tr>
             <Th>User</Th>
