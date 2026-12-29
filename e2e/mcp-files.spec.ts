@@ -81,7 +81,7 @@ test("a file Claude asks for: drop, paste, choose, dismiss; and Undo on the page
     await expect(tray(page).getByRole("link", { name: title })).toHaveAttribute("href", `/doc/${doc.id}`);
     // It takes no focus and is announced.
     expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="waiting-file"]'))).toBe(false);
-    await expect(page.getByRole("status").filter({ hasText: `Claude is waiting for quote.pdf, for ${title}.` })).toHaveCount(1);
+    await expect(page.getByTestId("waiting-file-said")).toHaveText(`Claude is waiting for quote.pdf, for ${title}.`);
 
     // Dropped: it lands on the page, and the assistant sees it.
     await give(page, "drop", { name: "quote.pdf", type: "application/pdf", base64: Buffer.from(PDF).toString("base64") });

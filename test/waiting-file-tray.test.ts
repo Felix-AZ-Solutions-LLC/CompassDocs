@@ -89,7 +89,7 @@ describe("the waiting file tray", () => {
     act(() => announceWaitingFiles([ask(1, "quote.pdf"), ask(2, "b.pdf")]));
     assert.match(tray()!.textContent!, /quote\.pdf, for Supplier quotes/);
     assert.match(tray()!.textContent!, /1 more after this one\./);
-    assert.match(document.querySelector('[role="status"]')!.textContent!, /Claude is waiting for quote\.pdf, for Supplier quotes\./);
+    assert.match(document.querySelector('[aria-live="polite"][data-testid="waiting-file-said"]')!.textContent!, /Claude is waiting for quote\.pdf, for Supplier quotes\./);
     assert.equal(document.activeElement, document.body);
   });
 

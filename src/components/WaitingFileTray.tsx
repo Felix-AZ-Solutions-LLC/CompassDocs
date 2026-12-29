@@ -100,8 +100,9 @@ export function WaitingFileTray({ initial }: { initial: WaitingFile[] }) {
   const current = list[0];
   return (
     <>
-      {/* Always there, so a file asked for later is an announcement. Focus is never taken. */}
-      <div role="status" className="sr-only">
+      {/* Always there, so a file asked for later is an announcement. Focus is never taken.
+          A plain live region: this is on every page, whose own status is the page's. */}
+      <div aria-live="polite" aria-atomic className="sr-only" data-testid="waiting-file-said">
         {current ? `Claude is waiting for ${nameOf(current)}, for ${current.target}.` : ""}
       </div>
       {current && (
