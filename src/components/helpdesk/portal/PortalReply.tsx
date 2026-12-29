@@ -3,53 +3,80 @@
 // The reply box on a portal request (Get help's recipe: a borderless
 // textarea in a card, the paperclip and Send under a hairline). Sends the
 // text and files together to /support/api/requests/[n]/messages, then
-// reloads the page's data.
+// reloads the page's data. 1.29.0: the text is kept in this browser until it
+// is sent (components/drafts): a session that ended while someone was
+// writing sends them to sign in and offers the reply when they are back.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Send } from "lucide-react";
 import { Button } from "@/components/Button";
 import { FormError, Textarea } from "@/components/form";
-import { portalFetch } from "./client";
-import { PortalAttachButton, PortalFileChips } from "./PortalFiles";
+import { useDraft } from "@/components/drafts/use-draft";
+import { DraftNotice } from "@/components/drafts/DraftNotice";
+import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
+import { useFileIntake } from "@/components/files/use-file-intake";
+import { portalUpload } from "./client";
+import { usePortalFiles } from "./portal-files";
 
 export function PortalReply({ number }: { number: number }) {
   const router = useRouter();
   const [body, setBody] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const files = usePortalFiles();
+  const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: busy });
+  const draft = useDraft<{ body: string }>({
+    thing: `reply:${number}`,
+    value: { body },
+    dirty: !!body.trim(),
+    files: files.done.length,
+    parse: (raw) => (typeof (raw as { body?: unknown } | null)?.body === "string" ? (raw as { body: string }) : null),
+    onRestore: (d) => setBody(d.body),
+  });
+  const signIn = `/support?next=/support/requests/${number}`;
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (!body.trim() && !files.length) {
+    if (!body.trim() && !files.done.length) {
       setError("Write a reply.");
       return;
     }
     setBusy(true);
     const form = new FormData();
     form.append("body", body);
-    for (const f of files) form.append("files", f);
-    const r = await portalFetch(`/support/api/requests/${number}/messages`, { method: "POST", body: form }, "Couldn't send your reply. Try again.");
+    for (const f of files.done) form.append("files", f);
+    const r = await portalUpload(`/support/api/requests/${number}/messages`, form, "Couldn't send your reply. Try again.", files.progress);
+    files.progress(null);
     setBusy(false);
     if (!r.ok) {
-      if (r.status === 401) window.location.assign(`/support?next=/support/requests/${number}`);
       setError(r.error);
+      if (r.status === 401) {
+        // Signed out meanwhile. The reply waits here for them; where this browser can't keep it, they copy it first.
+        if (!body.trim() || draft.flush()) window.location.assign(signIn);
+        else setSignedOut(true);
+      }
       return;
     }
+    draft.clear();
     setBody("");
-    setFiles([]);
+    files.clear();
     router.refresh();
   }
 
   return (
-    <form onSubmit={send} className="rounded-xl border border-slate-200 bg-surface shadow-xs">
+    <form onSubmit={send} className="relative rounded-xl border border-slate-200 bg-surface shadow-xs" {...intake.zone}>
+      <DropVeil over={intake.over} />
+      <DraftNotice draft={draft} focusRef={box} className="px-4 pt-2" />
       <label htmlFor="portal-reply" className="sr-only">
         Your reply
       </label>
       <Textarea
         id="portal-reply"
+        ref={box}
         rows={4}
         value={body}
         onChange={(e) => setBody(e.target.value)}
@@ -57,10 +84,19 @@ export function PortalReply({ number }: { number: number }) {
         className="rounded-b-none border-0 bg-transparent px-4 py-3 text-base shadow-none focus:ring-0 sm:text-sm"
       />
       <div className="space-y-2 border-t border-slate-100 px-3 py-2.5">
-        <PortalFileChips files={files} onChange={setFiles} />
+        <FileChips files={files} label="Files to send" locked={busy} />
         {error && <FormError>{error}</FormError>}
+        {signedOut && (
+          <p className="text-sm text-slate-600">
+            This browser couldn&apos;t keep your reply. Copy it first, then{" "}
+            <a href={signIn} className="link font-medium">
+              sign in again
+            </a>
+            .
+          </p>
+        )}
         <div className="flex items-center gap-2">
-          <PortalAttachButton files={files} onChange={setFiles} onError={setError} />
+          <AttachFilesButton onFiles={files.add} disabled={files.full || busy} />
           <Button type="submit" busy={busy} icon={<Send />} className="ml-auto">
             Send
           </Button>

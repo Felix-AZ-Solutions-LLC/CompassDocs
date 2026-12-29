@@ -1,10 +1,13 @@
 // Send one file to the desk (the composer, Get help): in one request up to
 // 8 MB, in parts above that (lib/helpdesk/attachment-parts), a part that
 // fails being sent again twice. Answers the attachment, or the status and
-// the server's sentence.
+// the server's sentence. 1.29.0: `onProgress` moves for a small file too
+// (lib/post-form), and `signal` stops the upload (the file was removed, or
+// the page left).
 
 import { HD_PART_BYTES } from "@/lib/helpdesk/attachments-shared";
 import type { HdAttachment } from "@/lib/helpdesk/types";
+import { postForm } from "@/lib/post-form";
 
 export type UploadResult = { ok: true; attachment: HdAttachment } | { ok: false; status: number; error: string };
 
@@ -23,11 +26,11 @@ const failed = (r: { status: number; data: Record<string, unknown> }): UploadRes
   error: typeof r.data.error === "string" ? r.data.error : "",
 });
 
-export async function uploadHelpdeskFile(file: File, onProgress?: (percent: number) => void): Promise<UploadResult> {
+export async function uploadHelpdeskFile(file: File, onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<UploadResult> {
   if (file.size <= HD_PART_BYTES) {
     const body = new FormData();
     body.append("file", file);
-    const r = await send(URL_, { method: "POST", body });
+    const r = await postForm(URL_, body, { signal, onProgress: (sent, all) => onProgress?.(Math.floor((sent / all) * 100)) });
     return r.ok && r.data.attachment ? { ok: true, attachment: r.data.attachment as HdAttachment } : failed(r);
   }
   const start = await send(`${URL_}/parts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size }) });
@@ -36,6 +39,10 @@ export async function uploadHelpdeskFile(file: File, onProgress?: (percent: numb
   let at = 0;
   let tries = 0;
   for (;;) {
+    if (signal?.aborted) {
+      void send(url, { method: "DELETE" });
+      return { ok: false, status: 0, error: "" };
+    }
     const r = await send(`${url}?offset=${at}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: file.slice(at, at + HD_PART_BYTES) });
     if (r.data.attachment) return { ok: true, attachment: r.data.attachment as HdAttachment };
     const got = typeof r.data.got === "number" ? r.data.got : null;

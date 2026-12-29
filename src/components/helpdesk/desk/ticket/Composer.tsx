@@ -16,20 +16,24 @@
 // draft; the message type, uploaded files and the picked macro travel in the
 // pop-out's hand-off record (`handoff`: the pane takes it back, the pop-out
 // keeps it current).
+//
+// 1.29.0: a screenshot can be pasted and files dropped anywhere on the box.
 
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { replyLabel } from "@/lib/helpdesk/ccs-shared";
-import { BookOpen, ChevronDown, Lock, Paperclip, Reply, SquareArrowOutUpRight, X, Zap } from "lucide-react";
+import { BookOpen, ChevronDown, Lock, Reply, SquareArrowOutUpRight, Zap } from "lucide-react";
 import { buttonClass, iconButtonClass } from "@/components/Button";
 import { Popover, MenuItem } from "@/components/Popover";
 import { Segmented } from "@/components/Segmented";
 import { Spinner } from "@/components/Spinner";
 import { controlClass } from "@/components/form";
 import { toast } from "@/components/Toasts";
-import type { HdAttachment, HdMacro, HdStatus, HdSuggestedArticle } from "@/lib/helpdesk/types";
+import type { HdMacro, HdStatus, HdSuggestedArticle } from "@/lib/helpdesk/types";
 import { sendJson } from "../api";
-import { uploadHelpdeskFile } from "../../upload-file";
-import { bytesLabel, firstName } from "../ui";
+import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
+import { useFileIntake } from "@/components/files/use-file-intake";
+import { useHelpdeskFiles } from "../../help/attachments";
+import { firstName } from "../ui";
 import { MacroPicker, fillMacro } from "./MacroPicker";
 import { ArticlePicker } from "./ArticlePicker";
 import { CannedButton, useCannedPicker } from "./CannedPicker";
@@ -77,7 +81,6 @@ const THEN: { status: HdStatus; label: string }[] = [
   { status: "solved", label: "Send and set Solved" },
 ];
 
-const MAX_FILES = 10;
 
 
 export const Composer = forwardRef<
@@ -151,10 +154,9 @@ export const Composer = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [text, setText] = useState("");
-  const [files, setFiles] = useState<HdAttachment[]>(() => start?.files ?? []);
-  const [uploading, setUploading] = useState(0);
-  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
-  const [uploadError, setUploadError] = useState("");
+  // 1.29.0: picked, pasted or dropped (components/files); `attached` are the ones that are up.
+  const files = useHelpdeskFiles(start?.files);
+  const attached = files.done;
   const [busy, setBusy] = useState(false);
   const [macro, setMacro] = useState<HdMacro | null>(() => start?.macro ?? null);
   const [macroOpen, setMacroOpen] = useState(false);
@@ -163,9 +165,14 @@ export const Composer = forwardRef<
   // 1.20.20: the first change to the Reply box takes the reply lock; someone else's makes the box read-only.
   const lock = useComposerReplyLock(number, mode === "public", !!text.trim());
   const lockRO = mode === "public" && lock.lockedByOther;
+  /** Attaching is writing: it takes the reply lock, as typing does. */
+  function attach(list: File[]) {
+    if (mode === "public") lock.touch(true);
+    files.add(list);
+  }
+  const intake = useFileIntake({ onFiles: attach, onFolders: files.addFolders, disabled: disabled || busy || lockRO });
   const area = useRef<HTMLTextAreaElement>(null);
   const keysHintId = useId();
-  const fileInput = useRef<HTMLInputElement>(null);
   const macroBtn = useRef<HTMLButtonElement>(null);
   const articleBtn = useRef<HTMLButtonElement>(null);
   const thenBtn = useRef<HTMLButtonElement>(null);
@@ -196,9 +203,8 @@ export const Composer = forwardRef<
     const k = `${number}:${mode}`;
     if (draftKeyNow.current === k) return;
     draftKeyNow.current = k;
-    setFiles([]);
+    files.clear();
     setMacro(null);
-    setUploadError("");
   }, [number, mode]);
 
   // 1.20.20: the reply lock's tabs in the hand-off record (the pop-out's and the pane's), kept as they were handed over.
@@ -214,27 +220,27 @@ export const Composer = forwardRef<
   // 1.20.18: the pop-out keeps its hand-off record current, so a reload or a close hands back what is here now.
   const sentOut = useRef(false);
   const persist = () => {
-    if (handoff === "keep" && !sentOut.current) writeHandoff(uid, number, { mode, files, macro, send_id: sendId.current, ...lockFields() });
+    if (handoff === "keep" && !sentOut.current) writeHandoff(uid, number, { mode, files: attached, macro, send_id: sendId.current, ...lockFields() });
   };
   useEffect(() => {
-    if (handoff === "keep" && !sentOut.current) writeHandoff(uid, number, { mode, files, macro, send_id: sendId.current, ...lockFields() });
+    if (handoff === "keep" && !sentOut.current) writeHandoff(uid, number, { mode, files: attached, macro, send_id: sendId.current, ...lockFields() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handoff, uid, number, mode, files, macro]);
+  }, [handoff, uid, number, mode, attached, macro]);
 
   // 1.20.18: what is in progress (a send with its solve questions, an upload), for the pop-out.
   const [phase, setPhase] = useState(0);
-  useEffect(() => onBusy?.(phase > 0 || uploading > 0), [phase, uploading, onBusy]);
+  useEffect(() => onBusy?.(phase > 0 || files.busy), [phase, files.busy, onBusy]);
 
   /** 1.20.18: Pop out. The text is already in the draft; the rest goes in the hand-off record first. */
   function popOut() {
-    if (!onPopOut || busy || uploading > 0 || disabled) return;
+    if (!onPopOut || busy || files.busy || disabled) return;
     writeDraft(uid, number, mode, text);
     // 1.20.20: the reply lock goes with the reply. The pop-out's tab id is minted here and handed to it in the hand-off
     // record (never the address); the lock moves to it before the window opens and comes back if the window is blocked.
     const popTab = newDeskTabId();
     const home = deskTabId();
     lockTabs.current = { tab: popTab, home };
-    writeHandoff(uid, number, { mode, files, macro, send_id: sendId.current, lock_tab: popTab, lock_home: home, lock_at: lastReplyTouch(number) || null });
+    writeHandoff(uid, number, { mode, files: attached, macro, send_id: sendId.current, lock_tab: popTab, lock_home: home, lock_at: lastReplyTouch(number) || null });
     const moving = lock.mine ? handOffReplyLock(number, popTab) : null;
     if (!onPopOut() && moving) void moving.then((moved) => moved && moveReplyLock(number, popTab, home));
   }
@@ -308,30 +314,6 @@ export const Composer = forwardRef<
     canned.onInput(v, caret);
   }
 
-  async function upload(list: FileList | null) {
-    if (!list || list.length === 0) return;
-    setUploadError("");
-    const picked = Array.from(list).slice(0, MAX_FILES - files.length);
-    for (const f of picked) {
-      setUploading((u) => u + 1);
-      try {
-        const res = await uploadHelpdeskFile(f, setUploadPercent);
-        if (!res.ok) {
-          if (res.status === 413) throw new Error(`${f.name} is too large to attach. ${res.error}`.trim());
-          if (res.status === 415) throw new Error(res.error || `${f.name} is a kind of file that can't be attached.`);
-          throw new Error(res.error || `Couldn't attach ${f.name}.`);
-        }
-        setFiles((prev) => [...prev, res.attachment]);
-      } catch (err) {
-        setUploadError((err as Error).message);
-      } finally {
-        setUploading((u) => u - 1);
-        setUploadPercent(null);
-      }
-    }
-    if (fileInput.current) fileInput.current.value = "";
-  }
-
   // 1.19.3: the maintenance record chosen for this send's solve (assets/SolveMaintenance).
   const maintenancePlan = useRef<MaintenancePlan | null>(null);
   // 1.20.5: what the "Before you solve" dialog collected for this send's solve (solve/BeforeYouSolve).
@@ -350,7 +332,7 @@ export const Composer = forwardRef<
   async function sendOnce(then: HdStatus | null, force = false, askedAgain = false) {
     setThenOpen(false);
     if (mode === "public" && lock.lockedByOther) return;
-    if (!text.trim() || busy || uploading) {
+    if (!text.trim() || busy || files.busy) {
       if (!text.trim()) area.current?.focus();
       return;
     }
@@ -400,7 +382,7 @@ export const Composer = forwardRef<
         {
           kind: mode,
           body: text.trim(),
-          attachments: files.map((f) => f.id),
+          attachments: attached.map((f) => f.id),
           then_status: status ?? undefined,
           ...(status === "solved" && solveExtras.current ? { solve_answers: solveExtras.current.solve_answers, solve_fields: solveExtras.current.solve_fields } : {}),
           ...(latestMessageId !== undefined ? { expect_last_message_id: baseline.current ?? latestMessageId } : {}),
@@ -426,7 +408,7 @@ export const Composer = forwardRef<
       if (handoff === "keep") sentOut.current = true;
       clearHandoff(uid, number);
       setText("");
-      setFiles([]);
+      files.clear();
       const used = macro;
       setMacro(null);
       onSent({ macro: used, status, mode, review: mode === "public" && forReview, warning: sent?.status_unchanged || undefined });
@@ -460,10 +442,12 @@ export const Composer = forwardRef<
   return (
     <section
       aria-label="Reply"
-      className={`rounded-xl border shadow-xs ${
+      {...intake.zone}
+      className={`relative rounded-xl border shadow-xs ${
         internal ? "border-amber-200 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/5" : "border-slate-200 bg-surface"
       }`}
     >
+      <DropVeil over={intake.over} />
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2">
         <Segmented
           size="sm"
@@ -484,7 +468,7 @@ export const Composer = forwardRef<
             <button
               type="button"
               onClick={popOut}
-              disabled={busy || uploading > 0 || disabled}
+              disabled={busy || files.busy || disabled}
               aria-label="Pop out the reply"
               aria-keyshortcuts="Shift+O"
               data-tt="Pop out (Shift+O)"
@@ -536,36 +520,7 @@ export const Composer = forwardRef<
           </button>
         </p>
       )}
-      {(files.length > 0 || uploading > 0) && (
-        <ul className="flex flex-wrap gap-2 px-3 pb-2" aria-label="Attachments">
-          {files.map((f) => (
-            <li key={f.id} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-surface py-0.5 pl-2 pr-0.5 text-xs text-slate-600">
-              <Paperclip className="h-3.5 w-3.5 text-slate-400" aria-hidden />
-              <span className="max-w-48 truncate">{f.name}</span>
-              <span className="text-slate-500">· {bytesLabel(f.size)}</span>
-              <button
-                type="button"
-                onClick={() => setFiles((prev) => prev.filter((x) => x.id !== f.id))}
-                aria-label={`Remove ${f.name}`}
-                data-tt="Remove"
-                className={iconButtonClass("quiet", "sm")}
-              >
-                <X aria-hidden />
-              </button>
-            </li>
-          ))}
-          {uploading > 0 && (
-            <li className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-              <Spinner size="sm" /> Uploading…{uploadPercent !== null && ` ${uploadPercent}%`}
-            </li>
-          )}
-        </ul>
-      )}
-      {uploadError && (
-        <p role="alert" className="px-3 pb-2 text-xs text-red-600">
-          {uploadError}
-        </p>
-      )}
+      <FileChips files={files} locked={busy} className="px-3 pb-2" />
       <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-2">
         <div className="relative">
           <button
@@ -625,25 +580,12 @@ export const Composer = forwardRef<
             }}
           />
         </div>
-        <input ref={fileInput} type="file" multiple className="sr-only" tabIndex={-1} onChange={(e) => upload(e.target.files)} aria-hidden />
-        <button
-          type="button"
-          onClick={() => {
-            if (!internal) lock.touch(true);
-            fileInput.current?.click();
-          }}
-          disabled={files.length >= MAX_FILES || lockRO}
-          aria-label="Attach files"
-          data-tt="Attach files"
-          className={iconButtonClass("bordered", "sm")}
-        >
-          <Paperclip aria-hidden />
-        </button>
+        <AttachFilesButton onFiles={attach} onOpen={() => !internal && lock.touch(true)} disabled={files.full || lockRO || disabled || busy} size="sm" />
         <div className="relative ml-auto inline-flex">
           <button
             type="button"
             onClick={() => send(null)}
-            disabled={busy || uploading > 0 || disabled || lockRO}
+            disabled={busy || files.busy || disabled || lockRO}
             aria-busy={busy || undefined}
             className={buttonClass("primary", "sm", "rounded-r-none")}
           >
@@ -654,7 +596,7 @@ export const Composer = forwardRef<
             ref={thenBtn}
             type="button"
             onClick={() => setThenOpen((o) => !o)}
-            disabled={busy || uploading > 0 || disabled || lockRO}
+            disabled={busy || files.busy || disabled || lockRO}
             aria-haspopup="menu"
             aria-expanded={thenOpen}
             aria-label={`${sendLabel} and set the status`}
@@ -688,7 +630,7 @@ export const Composer = forwardRef<
         onDiscard={() => {
           setCollision(null);
           change("");
-          setFiles([]);
+          files.clear();
           setMacro(null);
           clearTyping(number);
         }}

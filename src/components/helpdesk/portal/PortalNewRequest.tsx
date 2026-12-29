@@ -19,14 +19,23 @@
 // description the same way. From triage, the person's own words are the
 // first field, and the article suggestions under the subject stay away
 // while "This might fix it" shows one.
+//
+// 1.29.0: everything typed, the answers too, is kept in this browser until
+// it is sent (components/drafts) and offered back on return; after signing in
+// again (?from=draft) it comes back by itself.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Field, FormError, Select, TextInput, Textarea } from "@/components/form";
 import type { HdFormField } from "@/lib/helpdesk/types";
-import { portalFetch } from "./client";
-import { PortalAttachButton, PortalFileChips } from "./PortalFiles";
+import { useDraft } from "@/components/drafts/use-draft";
+import { DraftNotice } from "@/components/drafts/DraftNotice";
+import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
+import { useFileIntake } from "@/components/files/use-file-intake";
+import { keepableAnswers } from "@/lib/drafts";
+import { portalUpload } from "./client";
+import { usePortalFiles } from "./portal-files";
 import { RequestSuggestions } from "./help/RequestSuggestions";
 import { endJourney, journeyId } from "./help/journey";
 import { saveRequestDraft, signInAgainHref, takeRequestDraft } from "./help/draft";
@@ -42,6 +51,26 @@ export interface PortalTypeForForm {
 
 type Answers = Record<string, string | boolean>;
 
+/** What the draft keeper keeps of a new request, here and on "Tell us what's going on" (PortalTriage). */
+export interface PortalRequestDraft {
+  type_id: number | null;
+  subject: string;
+  body: string;
+  name: string;
+  answers: Answers;
+}
+
+/** Both pages write one draft: a new request, wherever in it someone stopped. */
+export const PORTAL_REQUEST_THING = "new";
+
+export function parsePortalRequestDraft(raw: unknown): PortalRequestDraft | null {
+  const d = raw as PortalRequestDraft | null;
+  if (!d || typeof d !== "object" || typeof d.subject !== "string" || typeof d.body !== "string") return null;
+  const answers: Answers = {};
+  for (const [k, v] of Object.entries(d.answers ?? {})) if (typeof v === "string" || typeof v === "boolean") answers[k] = v;
+  return { type_id: typeof d.type_id === "number" ? d.type_id : null, subject: d.subject, body: d.body, name: typeof d.name === "string" ? d.name : "", answers };
+}
+
 export function PortalNewRequest({
   types,
   askName,
@@ -54,6 +83,7 @@ export function PortalNewRequest({
   bodyFirst = false,
   suggestions = true,
   aboutArticle = null,
+  initialDraft = null,
 }: {
   types: PortalTypeForForm[];
   askName: boolean;
@@ -73,38 +103,80 @@ export function PortalNewRequest({
   suggestions?: boolean;
   /** 1.23.0: "No" on "Was this helpful?": the description starts with this public article's title and address. */
   aboutArticle?: { title: string; href: string } | null;
+  /** 1.29.0: a kept draft restored on "Tell us what's going on". */
+  initialDraft?: PortalRequestDraft | null;
 }) {
-  const [typeId, setTypeId] = useState<number | null>(initialType && types.some((t) => t.id === initialType) ? initialType : types.length === 1 ? types[0].id : null);
+  const startType = initialDraft?.type_id ?? initialType;
+  const [typeId, setTypeId] = useState<number | null>(startType && types.some((t) => t.id === startType) ? startType : types.length === 1 ? types[0].id : null);
   const type = useMemo(() => types.find((t) => t.id === typeId) ?? null, [types, typeId]);
-  const [answers, setAnswers] = useState<Answers>({});
-  const [subject, setSubject] = useState(initialSubject);
-  const [body, setBody] = useState(initialBody);
+  const [answers, setAnswers] = useState<Answers>(initialDraft?.answers ?? {});
+  const [subject, setSubject] = useState(initialDraft?.subject ?? initialSubject);
+  const [body, setBody] = useState(initialDraft?.body ?? initialBody);
   // The type as one row while it is the one suggested (or preselected) and nobody asked to change it.
   const [picking, setPicking] = useState(!(suggested && typeId !== null));
   const [subjectSuggested, setSubjectSuggested] = useState(suggested && !!initialSubject);
 
   // The article it is about, with the address this page is on.
+  const [aboutBody, setAboutBody] = useState("");
   useEffect(() => {
     if (!aboutArticle) return;
-    setBody((cur) => cur || aboutArticleBody(aboutArticle.title, `${window.location.origin}${aboutArticle.href}`));
+    const text = aboutArticleBody(aboutArticle.title, `${window.location.origin}${aboutArticle.href}`);
+    setAboutBody(text);
+    setBody((cur) => cur || text);
   }, [aboutArticle]);
   // A draft was waiting (the answer, or what was typed before signing in): say so while the type is still to choose.
   const [drafted, setDrafted] = useState(false);
+  const handedOver = useRef(false);
   useEffect(() => {
     if (!fromAnswer) return;
     const d = takeRequestDraft();
     if (!d) return;
+    handedOver.current = true;
     if (d.subject) setSubject((cur) => cur || d.subject);
     if (d.body) setBody((cur) => cur || d.body);
     setDrafted(!!(d.subject || d.body));
   }, [fromAnswer]);
-  const [name, setName] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const [name, setName] = useState(initialDraft?.name ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const needsBody = !!type && !type.form.some((f) => f.type === "textarea");
+  const files = usePortalFiles();
+  const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: busy });
+
+  const written: PortalRequestDraft = { type_id: typeId, subject, body, name, answers: keepableAnswers(type?.form ?? [], answers) };
+  // Choosing a type is not writing yet, nor is the article's own title and address.
+  const wrote = !!(body.trim() && body !== aboutBody) || !!name.trim() || (!!subject.trim() && subject !== initialSubject) || Object.values(written.answers).some((v) => v !== "" && v !== false);
+  const draft = useDraft<PortalRequestDraft>({
+    thing: PORTAL_REQUEST_THING,
+    value: written,
+    dirty: wrote,
+    files: files.done.length,
+    separate: true,
+    // Back from signing in: by itself, unless another page handed its text over (help/draft).
+    auto: () => fromAnswer && !handedOver.current,
+    parse: parsePortalRequestDraft,
+    onRestore: (d) => {
+      setTypeId(types.some((t) => t.id === d.type_id) ? d.type_id : types.length === 1 ? types[0].id : null);
+      setPicking(true);
+      setAnswers(d.answers);
+      setSubject(d.subject);
+      setSubjectSuggested(false);
+      setBody(d.body);
+      setName(d.name);
+      setErrors({});
+    },
+  });
+
+  function startOver() {
+    draft.clear();
+    setAnswers({});
+    setSubject("");
+    setBody("");
+    setName("");
+    setErrors({});
+  }
 
   function pick(id: number) {
     setTypeId(id);
@@ -149,19 +221,21 @@ export function PortalNewRequest({
       clean[f.key] = f.type === "number" && typeof a === "string" ? Number(a) : a;
     }
     form.append("answers", JSON.stringify(clean));
-    for (const f of files) form.append("files", f);
+    for (const f of files.done) form.append("files", f);
     // The help centre journey this request ends (the server records it).
     if (helpCentre && journeyId()) form.append("j", journeyId());
-    const r = await portalFetch<{ number: number }>("/support/api/requests", { method: "POST", body: form }, "Couldn't send your request. Try again.");
+    const r = await portalUpload<{ number: number }>("/support/api/requests", form, "Couldn't send your request. Try again.", files.progress);
+    files.progress(null);
     if (r.ok) {
+      draft.clear();
       if (helpCentre) endJourney();
       window.location.assign(`/support/requests/${r.data.number}`);
       return;
     }
     setBusy(false);
     if (r.status === 401) {
-      // Signed out meanwhile: what was written waits for the form after signing in again.
-      saveRequestDraft({ subject, body });
+      // Signed out meanwhile: what was written, the answers too, waits for the form after signing in again.
+      if (!draft.flush()) saveRequestDraft({ subject, body });
       window.location.assign(signInAgainHref());
       return;
     }
@@ -179,6 +253,7 @@ export function PortalNewRequest({
 
   return (
     <form ref={formRef} onSubmit={send} noValidate className="space-y-5">
+      <DraftNotice draft={draft} onStartOver={startOver} />
       {!picking && type ? (
         <div data-field="type" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-surface px-3.5 py-3 text-sm" data-testid="request-type-row">
           <span className="min-w-0">
@@ -227,7 +302,8 @@ export function PortalNewRequest({
       )}
 
       {type && (
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs sm:p-5">
+        <div className="relative space-y-4 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs sm:p-5" {...intake.zone}>
+          <DropVeil over={intake.over} />
           {askName && (
             <Field label="Your name (optional)" size="md">
               <TextInput autoComplete="name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
@@ -252,10 +328,10 @@ export function PortalNewRequest({
             </div>
           ))}
           {!bodyFirst && bodyField}
-          <PortalFileChips files={files} onChange={setFiles} />
+          <FileChips files={files} label="Files to send" locked={busy} />
           <FormError>{formError}</FormError>
           <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
-            <PortalAttachButton files={files} onChange={setFiles} onError={setFormError} />
+            <AttachFilesButton onFiles={files.add} disabled={files.full || busy} />
             <Button href="/support/requests" variant="ghost" className="ml-auto">
               Cancel
             </Button>

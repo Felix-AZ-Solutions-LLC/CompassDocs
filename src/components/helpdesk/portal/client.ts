@@ -2,6 +2,8 @@
 // talk only to /support/api, never to the app's /api. Answers the server's
 // own sentence on a refusal.
 
+import { postForm } from "@/lib/post-form";
+
 export type PortalResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
 export async function portalFetch<T = Record<string, unknown>>(url: string, init: RequestInit, fallback: string): Promise<PortalResult<T>> {
@@ -13,6 +15,14 @@ export async function portalFetch<T = Record<string, unknown>>(url: string, init
   } catch {
     return { ok: false, status: 0, error: "Couldn't reach the server. Check your connection and try again." };
   }
+}
+
+/** Send a portal form with its files, saying how far it has gone up (1.29.0). Same answers as portalFetch. */
+export async function portalUpload<T = Record<string, unknown>>(url: string, form: FormData, fallback: string, onProgress: (loaded: number, total: number) => void): Promise<PortalResult<T>> {
+  const r = await postForm(url, form, { headers: { accept: "application/json" }, onProgress });
+  if (r.ok) return { ok: true, data: r.data as T };
+  if (r.status === 0) return { ok: false, status: 0, error: "Couldn't reach the server. Check your connection and try again." };
+  return { ok: false, status: r.status, error: typeof r.data.error === "string" && r.data.error ? r.data.error : fallback };
 }
 
 /** "4 Nov, 09:12" in the reader's own time zone. */

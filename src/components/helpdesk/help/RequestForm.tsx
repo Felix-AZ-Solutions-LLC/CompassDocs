@@ -38,7 +38,12 @@ import type { HdNextStep } from "@/lib/helpdesk/types";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { PageHeader } from "@/components/PageHeader";
 import { fetchJson, requestTypeIcon } from "./shared";
-import { AttachButton, AttachmentChips, useUploads } from "./attachments";
+import { useHelpdeskFiles } from "./attachments";
+import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
+import { useFileIntake } from "@/components/files/use-file-intake";
+import { useDraft } from "@/components/drafts/use-draft";
+import { DraftNotice } from "@/components/drafts/DraftNotice";
+import { keepableAnswers } from "@/lib/drafts";
 import { TeamClosedNotice } from "./TeamClosedNotice";
 
 export const SUBJECT_MAX = 200;
@@ -154,6 +159,27 @@ export function FormFields({
   );
 }
 
+/** What the draft keeper keeps of a request (1.29.0): not its files, which are attached again. */
+interface RequestDraft {
+  subject: string;
+  body: string;
+  answers: HdFormAnswers;
+  ccs: CcPick[];
+  asset_id: number | null;
+}
+
+function parseRequestDraft(raw: unknown): RequestDraft | null {
+  const d = raw as RequestDraft | null;
+  if (!d || typeof d !== "object" || typeof d.subject !== "string" || typeof d.body !== "string") return null;
+  return {
+    subject: d.subject,
+    body: d.body,
+    answers: d.answers && typeof d.answers === "object" ? d.answers : {},
+    ccs: Array.isArray(d.ccs) ? d.ccs : [],
+    asset_id: typeof d.asset_id === "number" ? d.asset_id : null,
+  };
+}
+
 export function RequestForm({
   type,
   nextSteps = [],
@@ -177,7 +203,8 @@ export function RequestForm({
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const uploads = useUploads();
+  const files = useHelpdeskFiles();
+  const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: busy });
   // People copied on the request once it is sent (1.19.1, agent V3).
   const [ccs, setCcs] = useState<CcPick[]>([]);
   // The device the request is about, if any (1.19.3, RequestDevice).
@@ -187,6 +214,29 @@ export function RequestForm({
   const fields = useMemo(() => type?.form ?? [], [type]);
   // A type without questions asks what a general request asks.
   const freeForm = asksSubject(type);
+
+  // 1.29.0: what is written is kept in this browser until it is sent (components/drafts), never an answer to a
+  // question that asks for a password or a code.
+  const written: RequestDraft = { subject, body, answers: keepableAnswers(fields, answers), ccs, asset_id: assetId };
+  const [blank] = useState(() => JSON.stringify({ ...written, answers: keepableAnswers(fields, defaults) }));
+  // Where the focus goes once a kept draft is restored or discarded: the first question.
+  const firstQuestion = useMemo(() => ({ get current() { return refs.current.get(freeForm ? "__subject" : (fields[0]?.key ?? "")) ?? null; } }), [freeForm, fields]);
+  const draft = useDraft<RequestDraft>({
+    thing: `help:new:${slug ?? "general"}`,
+    value: written,
+    dirty: JSON.stringify(written) !== blank,
+    files: files.done.length,
+    separate: true,
+    parse: parseRequestDraft,
+    onRestore: (d) => {
+      setSubject(d.subject);
+      setBody(d.body);
+      // Only this form's questions, as it asks them now.
+      setAnswers({ ...defaults, ...Object.fromEntries(Object.entries(d.answers).filter(([k]) => fields.some((f) => f.key === k))) });
+      setCcs(d.ccs);
+      setAssetId(d.asset_id);
+    },
+  });
 
   const errors = useMemo(() => {
     const out: Record<string, string> = {};
@@ -215,7 +265,7 @@ export function RequestForm({
       refs.current.get(bad[0])?.focus();
       return;
     }
-    if (uploads.busy) {
+    if (files.busy) {
       setError("Wait for the attachments to finish uploading.");
       return;
     }
@@ -230,7 +280,7 @@ export function RequestForm({
           body: body.trim(),
           answers,
           source: "portal",
-          attachments: uploads.done,
+          attachments: files.done,
           cc: ccs.map((p) => ("user_id" in p ? { user_id: p.user_id } : { email: p.email })),
           ...(assetId ? { asset_id: assetId } : {}),
         }),
@@ -242,6 +292,7 @@ export function RequestForm({
       setError(res.error);
       return;
     }
+    draft.clear();
     const number = res.data.ticket?.number ?? res.data.request?.number;
     toast("ok", number ? `Request #${number} sent.` : "Request sent.");
     router.push(number ? `/help/requests/${number}` : "/help/requests");
@@ -274,7 +325,9 @@ export function RequestForm({
     />
     <TeamClosedNotice message={closedNotice} className="mb-4" />
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
-      <form onSubmit={submit} noValidate className={`${CARD_CLASS} flex flex-col gap-5 p-5 sm:p-6`}>
+      <form onSubmit={submit} noValidate className={`${CARD_CLASS} relative flex flex-col gap-5 p-5 sm:p-6`} {...intake.zone}>
+        <DropVeil over={intake.over} />
+        <DraftNotice draft={draft} focusRef={firstQuestion} />
         {freeForm && (
           <>
             <Field label="What do you need?" error={errors.__subject}>
@@ -310,12 +363,12 @@ export function RequestForm({
 
         <NewRequestPeople value={ccs} onChange={setCcs} />
 
-        <AttachmentChips uploads={uploads} />
+        <FileChips files={files} label="Attached files" />
 
         <FormError>{error}</FormError>
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
           <span className="mr-auto">
-            <AttachButton uploads={uploads} />
+            <AttachFilesButton onFiles={files.add} disabled={files.full || busy} />
           </span>
           <Button variant="secondary" href="/help">
             Cancel

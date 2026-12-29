@@ -3697,11 +3697,10 @@ Components live in `components/helpdesk/help`; the agents' side is
   shared with the portal; a typed line break stays one), and an email the
   reader sent themselves shows as they sent it, with the desk's quiet
   Plain text / Formatted switch and no other control. The reply box is a borderless `Textarea` in a card with
-  the paperclip (`AttachButton`, a bordered `md` icon button) and **Send**
-  under a hairline. Attachments upload as they are picked and show as
-  neutral chips with a remove `X`; a refusal (413 too big, 415 a type the
-  store refuses) is a red `text-xs` line under them, never only a toast.
-  A file over 8 MB shows its percent on the chip while it goes up.
+  the paperclip and **Send** under a hairline. Files follow §Attaching
+  files (`useHelpdeskFiles`; a refusal, 413 too big or 415 a type the
+  store refuses, is on the file's own chip), and an unsent message or
+  request follows §Kept drafts.
 - **A closed team says so, calmly.** When the team that will answer is
   out of office hours or on a holiday (`teamOpenState`, lib/helpdesk/
   calendars), the request form and an open request's page show the
@@ -3740,7 +3739,8 @@ Components live in `components/helpdesk/help`; the agents' side is
   open one dialog recipe, `HelpRequestDialog` (a `Modal`, `max-w-lg`: a
   title that says what is sent, one lede naming what it is about, the
   type's own questions prefilled from what the trigger knows, a subject
-  and description when the type asks none, Cancel and one primary). Their
+  and description when the type asks none, files as in §Attaching files,
+  the paperclip at the footer's start, Cancel and one primary). Their
   places: **Report a problem with this page**, a `ghost` `sm` button with
   `Flag` under Suggest an edit in the document rail; **Ask about this
   policy**, a `secondary` `sm` button with `MessageCircleQuestion` after
@@ -4294,12 +4294,14 @@ open in its own tab beside CompassDocs. Components live in
   text-slate-500` line under it shows the keys as keycaps (`cmd-kbd`):
   "Type / for a macro, ; for a canned response, [[ for an article."
   (1.20.27; the canned responses tab shows `;` the same way). The box is
-  `text-base sm:text-sm` (§Forms, 16px on a phone). Attach is a bordered icon button; an
-  upload refusal (413, 415) is an inline `text-xs text-red-600` line under
-  the files, not a toast. **Send** is a split button: the primary and a
+  `text-base sm:text-sm` (§Forms, 16px on a phone). Files follow
+  §Attaching files, dropped or pasted anywhere on the box; attaching takes
+  the reply lock, as typing does. **Send** is a split button: the primary and a
   chevron opening "Send and set Waiting on requester / On hold / Solved".
   A newbie's button reads **Send for review**. Drafts are kept per ticket
-  in `localStorage` (a per-viewer convenience).
+  and message type and are simply there when the ticket is opened again
+  (`desk/popout/reply-popout`, plain text two windows share; storage and
+  the 30 days are §Kept drafts').
 - **The reply pop-out** (1.20.18, `desk/popout`): the composer's header
   row ends with **Pop out**, a quiet `sm` icon button
   (`SquareArrowOutUpRight`, `aria-label` "Pop out the reply", `data-tt`
@@ -4602,6 +4604,10 @@ components in `components/helpdesk/desk/workflow-start`, rules in
   border-slate-200 p-3`), makes the subject optional (its help shows the
   derived one), turns Team's and Priority's first option into "The request
   type's", and the primary into "Create and start" when it has a workflow.
+  Closing the window keeps everything in it (1.29.0): opened again it says
+  "This is the ticket you hadn't finished." with **Start over**, and only
+  creating the ticket empties it. Files and the kept draft follow
+  §Attaching files and §Kept drafts.
 
 ## Helpdesk: saved views
 
@@ -5423,10 +5429,12 @@ account, so there is no preference to honor and no app shell.
   ("Priya · Support team"): never a surname, email, photo or contact card.
   No system lines (they name people). Files are the same links as Get
   help's (`AttachmentLinks`), from `/support/api/files/[id]`.
-- **Files travel with the message** (`PortalFiles`): a bordered `md`
-  paperclip icon button (`aria-label` and `data-tt` "Attach files") and
-  neutral chips with a remove `X`; nothing uploads ahead. A refusal is the
-  `FormError` above Send, never only a toast (the portal has no toast host).
+- **Files travel with the message** (`usePortalFiles`, §Attaching files):
+  held until Send, nothing uploads ahead, and the chips fill as the message
+  goes up. A refusal of the message is the `FormError` above Send, never
+  only a toast (the portal has no toast host).
+- **A reply or request outlives the session** (§Kept drafts): when it ended
+  meanwhile, Send keeps the text, goes to sign-in and offers it on return.
 - **Dates** render in the reader's own zone (`PortalTime`, "4 Nov,
   09:12"); the app's `RelativeTime` needs the app's settings and is not
   used here.
@@ -5736,7 +5744,7 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   `sr-only` "Source N: title"); the sources as an `ol`; **Did this answer
   it?** with secondary `sm` Yes / No (`aria-pressed`, the other disabled
   once voted, a live "Thanks"); a primary `sm` **Raise a request with this
-  answer** (its draft waits in localStorage for 30 minutes, `help/draft`,
+  answer** (handed over in localStorage for 30 minutes, `help/draft`,
   so signing in through the emailed link's new tab keeps it; the sign-in's
   `next` keeps `?from=answer`); the disclaimer in `text-xs`. While it loads: one muted line
   ("Finding an answer in our articles…", `aria-busy`). **Off, paused,
@@ -5782,7 +5790,8 @@ through it). Components in `components/helpdesk/portal/help/FrontDoor.tsx`
   going on"). No type fits, or the assistant is unavailable: "Choose what
   it's about. We kept what you wrote." over the picker. "Choose the type
   yourself" keeps the text too, and a session that runs out on Continue or
-  Send keeps it through signing in (`?from=draft`).
+  Send keeps it through signing in (`?from=draft`), the answers too
+  (§Kept drafts).
 - **Your requests** (`PortalRequestList`): a `Segmented` **Open · N /
   Solved · N / All · N** and a search ("Subject or #number") above a card
   per request: the subject, "#N · type · updated …", "Part of: {notice}"

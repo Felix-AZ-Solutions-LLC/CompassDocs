@@ -27,7 +27,11 @@ import { ProgressTracker } from "./ProgressTracker";
 import { RequestPeopleCard } from "./RequestPeopleCard";
 import { TeamClosedNotice } from "./TeamClosedNotice";
 import { RequestMessage } from "./RequestMessage";
-import { AttachButton, AttachmentChips, useUploads } from "./attachments";
+import { useHelpdeskFiles } from "./attachments";
+import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
+import { useFileIntake } from "@/components/files/use-file-intake";
+import { useDraft } from "@/components/drafts/use-draft";
+import { DraftNotice } from "@/components/drafts/DraftNotice";
 import { RequestStatusChip, fetchJson, formatAnswer } from "./shared";
 
 const REPLY_MAX = 10000;
@@ -230,25 +234,35 @@ function ReplyBox({ number, solved, onSent }: { number: number; solved: boolean;
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const uploads = useUploads();
+  const files = useHelpdeskFiles();
+  const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: busy });
   const box = useRef<HTMLTextAreaElement>(null);
+  // 1.29.0: an unsent message is kept in this browser (components/drafts).
+  const draft = useDraft<{ body: string }>({
+    thing: `help:reply:${number}`,
+    value: { body },
+    dirty: !!body.trim(),
+    files: files.done.length,
+    parse: (raw) => (typeof (raw as { body?: unknown } | null)?.body === "string" ? (raw as { body: string }) : null),
+    onRestore: (d) => setBody(d.body),
+  });
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (!body.trim() && uploads.done.length === 0) {
+    if (!body.trim() && files.done.length === 0) {
       setError("Write a message or attach a file.");
       box.current?.focus();
       return;
     }
-    if (uploads.busy) {
+    if (files.busy) {
       setError("Wait for the attachments to finish uploading.");
       return;
     }
     setBusy(true);
     const res = await fetchJson(
       `/api/helpdesk/requests/${number}/messages`,
-      { method: "POST", body: JSON.stringify({ body: body.trim(), attachments: uploads.done }) },
+      { method: "POST", body: JSON.stringify({ body: body.trim(), attachments: files.done }) },
       "Couldn't send your message."
     );
     setBusy(false);
@@ -256,14 +270,17 @@ function ReplyBox({ number, solved, onSent }: { number: number; solved: boolean;
       setError(res.error);
       return;
     }
+    draft.clear();
     setBody("");
-    uploads.clear();
+    files.clear();
     toast("ok", solved ? "Message sent. The request is open again." : "Message sent.");
     await onSent();
   }
 
   return (
-    <form onSubmit={send} className={`${CARD_CLASS} overflow-hidden print:hidden`}>
+    <form onSubmit={send} className={`${CARD_CLASS} relative overflow-hidden print:hidden`} {...intake.zone}>
+      <DropVeil over={intake.over} />
+      <DraftNotice draft={draft} focusRef={box} className="px-4 pt-2" />
       <label htmlFor="hd-reply" className="sr-only">
         Add a message
       </label>
@@ -278,10 +295,10 @@ function ReplyBox({ number, solved, onSent }: { number: number; solved: boolean;
         className="resize-none rounded-none border-0 px-4 py-3"
       />
       <div className="border-t border-slate-100 px-4 py-2.5">
-        <AttachmentChips uploads={uploads} />
+        <FileChips files={files} label="Attached files" className="mb-2" />
         <FormError className="my-2">{error}</FormError>
         <div className="flex items-center gap-2">
-          <AttachButton uploads={uploads} />
+          <AttachFilesButton onFiles={files.add} disabled={files.full || busy} />
           <Button type="submit" busy={busy} className="ml-auto">
             Send
           </Button>
