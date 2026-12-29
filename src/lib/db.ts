@@ -14626,8 +14626,12 @@ export async function claimTrainingReminders(): Promise<
 }
 
 /**
- * Store a quiz result (latest attempt wins; only before completion). The
- * per-question outcome array feeds the deck's question analytics.
+ * Store a quiz result, before completion only. The latest attempt wins,
+ * except that a standing pass (at the deck's pass mark, on a quiz of the
+ * same length) is only replaced by a result at least as good. The
+ * per-question outcome array feeds the deck's question analytics. Returns
+ * the standing pass when it was kept instead of this result. A new cycle
+ * (reopenAssignments) clears the score, so nothing is carried into it.
  */
 export async function setTrainingQuizScore(
   assignmentId: number,
@@ -14635,12 +14639,25 @@ export async function setTrainingQuizScore(
   score: number,
   total: number,
   results: boolean[]
-): Promise<void> {
-  await q(
-    `UPDATE training_assignments SET quiz_score = $3, quiz_total = $4, quiz_answers = $5
-     WHERE id = $1 AND user_id = $2 AND completed_at IS NULL`,
+): Promise<{ kept: { score: number; total: number } | null }> {
+  const passStands = `a.quiz_total = $4 AND a.quiz_score > $3
+       AND a.quiz_score::numeric / NULLIF(a.quiz_total, 0) >= t.pass_pct / 100.0`;
+  const stored = await q(
+    `UPDATE training_assignments a SET quiz_score = $3, quiz_total = $4, quiz_answers = $5
+     FROM training_decks t
+     WHERE t.id = a.deck_id AND a.id = $1 AND a.user_id = $2 AND a.completed_at IS NULL
+       AND (${passStands}) IS NOT TRUE
+     RETURNING a.id`,
     [assignmentId, userId, score, total, JSON.stringify(results)]
   );
+  if (stored.length > 0) return { kept: null };
+  const standing = await q<{ score: number; total: number }>(
+    `SELECT a.quiz_score AS score, a.quiz_total AS total
+     FROM training_assignments a JOIN training_decks t ON t.id = a.deck_id
+     WHERE a.id = $1 AND a.user_id = $2 AND a.completed_at IS NULL AND ${passStands}`,
+    [assignmentId, userId, score, total]
+  );
+  return { kept: standing[0] ?? null };
 }
 
 /** Per-question outcome arrays for a deck — live attempts plus prior cycles. */

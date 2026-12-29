@@ -102,6 +102,8 @@ export function TrainingPlayer({
     total: number;
     passed: boolean;
     results: boolean[];
+    /** This attempt, when it scored lower than the pass shown, which still counts. */
+    kept?: { score: number; total: number };
   } | null>(
     quizScore !== null && quizTotal
       ? {
@@ -148,6 +150,7 @@ export function TrainingPlayer({
       total?: number;
       passed?: boolean;
       results?: boolean[];
+      kept?: { score: number; total: number };
     };
     if (!res.ok) setError(data.error || "Could not grade the quiz — try again.");
     else
@@ -156,6 +159,7 @@ export function TrainingPlayer({
         total: data.total ?? 0,
         passed: data.passed === true,
         results: data.results ?? [],
+        kept: data.kept,
       });
     setQuizBusy(false);
   }
@@ -268,7 +272,9 @@ export function TrainingPlayer({
                   <p className={quizResult.passed ? "text-emerald-600" : "text-red-600"}>
                     Quiz: {quizResult.score}/{quizResult.total} correct
                     {quizResult.passed
-                      ? " — passed."
+                      ? quizResult.kept
+                        ? ` — passed. This attempt scored ${quizResult.kept.score}/${quizResult.kept.total}, so your earlier result still counts.`
+                        : " — passed."
                       : ` — ${passPct}% needed. Review the slides and try again.`}
                   </p>
                 ) : (
