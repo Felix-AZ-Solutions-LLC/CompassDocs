@@ -26,6 +26,7 @@ import { HD_CHECKLISTS_SCHEMA } from "./helpdesk/checklists-schema";
 import { HD_INCIDENTS_SCHEMA } from "./helpdesk/incidents-schema";
 import { HD_WHATS_NEW_SCHEMA } from "./helpdesk/whats-new-schema";
 import { recordRunningVersion } from "./whats-new/state";
+import { statusProblems, type StatusProblem } from "./status-problems";
 import { HD_IMPORT_CHECK_SCHEMA } from "./helpdesk/import-check-schema";
 import { HD_STATUS_TEAMS_SCHEMA } from "./helpdesk/status-teams-schema";
 import { HD_ASSETS_SCHEMA } from "./helpdesk/assets-schema";
@@ -4055,26 +4056,15 @@ export async function listStatusIncidents(limit = 50): Promise<StatusIncident[]>
   return incidents.map((i) => ({ ...i, updates: byIncident.get(i.id) ?? [] }));
 }
 
-/** Everything currently wrong: non-operational tracked services + open incidents. */
-export async function listStatusProblems(): Promise<
-  { name: string; status: string; detail: string }[]
-> {
-  // Manual systems surface through their open incidents (below), not here —
-  // listing both would double-count the same outage.
-  const services = await q<{ name: string; status: string; status_detail: string }>(
-    `SELECT name, status, status_detail FROM status_services
-     WHERE status IN ('degraded','outage','maintenance') AND provider <> 'manual'
-     ORDER BY name`
-  );
-  const incidents = await q<{ title: string; severity: string; name: string }>(
-    `SELECT i.title, i.severity, s.name FROM status_incidents i
-     JOIN status_services s ON s.id = i.service_id
-     WHERE i.state = 'open' ORDER BY i.created_at DESC`
-  );
-  return [
-    ...incidents.map((i) => ({ name: i.name, status: i.severity, detail: i.title })),
-    ...services.map((s) => ({ name: s.name, status: s.status, detail: s.status_detail })),
-  ];
+/** Everything currently wrong, by the rule the Status page uses (lib/status-problems). */
+export async function listStatusProblems(): Promise<StatusProblem[]> {
+  const [services, incidents] = await Promise.all([
+    listStatusServices(),
+    q<{ service_id: number; title: string; severity: string; state: string }>(
+      "SELECT service_id, title, severity, state FROM status_incidents WHERE state = 'open' ORDER BY created_at DESC"
+    ),
+  ]);
+  return statusProblems(services, incidents);
 }
 
 /** Every active user id — status-change alerts fan out to the whole org. */
