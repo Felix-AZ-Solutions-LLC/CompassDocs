@@ -4,6 +4,46 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.3] - 2026-12-29
+
+Reading a document: the buttons say what they do, a page tells you what
+changed since your last visit, and checklists remember the right steps.
+
+### Added
+- **"2 versions since you last read it"** at the top of a document, with a
+  link that shows what changed. Your own edits don't count.
+- **Copy link** next to Edit, and under **More**: **Duplicate**, **Move to…**
+  and **Download as Markdown**. A duplicate is a draft with its own copies of
+  the files, in this space or another you can write in.
+- **Replace** a file on a document and every link to it shows the new one.
+  **Rename** it too. The earlier file stays in the version history, and both
+  have Undo.
+- **Edit your own comments.** They say "edited", and people you newly mention
+  are told once.
+- **Tags on a document** open a search for that tag.
+
+### Changed
+- A document's header has **Edit**, **Copy link**, **More** and the star, in
+  place of a row of unnamed icons. Sharing, the review schedule and read
+  confirmation settings are under **More**.
+- **Checklists** show "3 of 8 done" and have **Start over**, with Undo.
+
+### Fixed
+- Ticking one step of a checklist could show every step ticked on your next
+  visit. A tick now belongs to its step's words, so editing the page above it
+  doesn't move it.
+- Breadcrumbs, search results and Claude could show the title of a draft
+  parent page to people who may not read it.
+- A page opened by CompassDocs support no longer counts as a view.
+
+### Upgrade notes
+- Nothing to configure. One table and one column are added by themselves at
+  start.
+- **Checklists someone is partway through start again**, except those with one
+  step: the old ticks didn't record which step they were for.
+- Files can't be replaced on pages people confirm or have confirmed: add the
+  new file and save, where you choose whether everyone confirms again.
+
 ## [1.29.2] - 2026-12-29
 
 Getting around: one labeled row of icons, a panel for the part you're in,

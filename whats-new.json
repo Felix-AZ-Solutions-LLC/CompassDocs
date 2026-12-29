@@ -2,6 +2,38 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.3",
+      "date": "2026-12-29",
+      "title": "Pages that say what they do",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Edit, Copy link, More",
+          "text": "The buttons above a document now have names. Print, history, duplicate and move are together under More."
+        },
+        {
+          "for": "everyone",
+          "title": "See what changed since your last visit",
+          "text": "When someone has updated a page you read before, a line at the top says so. Press it to see exactly what changed."
+        },
+        {
+          "for": "everyone",
+          "title": "Checklists you can trust",
+          "text": "Each tick now stays with its step, and you see how many are done. If you were partway through a checklist, please tick those steps once more."
+        },
+        {
+          "for": "everyone",
+          "title": "Fix a typo in your comment",
+          "text": "Use the menu on your own comment to edit it. Press a tag on a page to find others with the same tag."
+        },
+        {
+          "for": "admins",
+          "title": "Replace a file, keep its link",
+          "text": "In a document's Attachments, Replace puts a new file behind the same link, so nothing pointing to it breaks. Pages people confirm are protected: there you add the new file and save."
+        }
+      ]
+    },
+    {
       "version": "1.29.2",
       "date": "2026-12-29",
       "title": "Find your way faster",
