@@ -4,15 +4,17 @@
 // keep their provider's columns read-only and take manual values on top),
 // pin, hide, link. One page of the directory settings.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buttonClass } from "@/components/Button";
+import { MoreMenu } from "@/components/MoreMenu";
 import { confirmDialog } from "@/components/Dialog";
 import { useRouter } from "next/navigation";
-import { Pin, PinOff, ArrowUp, ArrowDown, Camera, Trash2, Pencil, Eye, EyeOff } from "lucide-react";
+import { Pin, PinOff, ArrowUp, ArrowDown, Camera, Trash2, Plus, Eye, EyeOff } from "lucide-react";
 import { EntityPicker } from "@/components/EntityPicker";
 import { Field, SectionEmpty, TextInput } from "@/components/form";
 import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import Link from "next/link";
 import type { DirectoryPerson, DirectoryField, LinkRow } from "@/lib/directory";
 import type { HealthFinding } from "@/lib/directory-health";
@@ -23,8 +25,6 @@ import { DirectoryImportPanel } from "./DirectoryImportPanel";
 
 const EMPTY_FORM = { name: "", title: "", department: "", email: "", phone: "", mobile: "", office: "" };
 const SOURCE_LABEL: Record<string, string> = { manual: "manual", graph: "Microsoft 365", google: "Google Workspace" };
-/** A 28px icon button for row actions; the label lives in data-tt + aria-label. */
-const ROW_ICON_BUTTON = "rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700";
 
 export function DirectoryPeoplePanel({
   initialPeople,
@@ -64,6 +64,15 @@ export function DirectoryPeoplePanel({
   const [formLinks, setFormLinks] = useState<Record<string, number[]>>({});
   const [formLinkedBy, setFormLinkedBy] = useState<Record<string, number[]>>({});
   const [editing, setEditing] = useState<DirectoryPerson | null>(null);
+  // The form is behind "Add a person" (or a row's Edit): the list comes first.
+  const [adding, setAdding] = useState(false);
+  const formCard = useRef<HTMLDivElement>(null);
+  const formKey = editing ? editing.id : adding ? "new" : null;
+  useEffect(() => {
+    if (formKey === null) return;
+    formCard.current?.scrollIntoView({ block: "nearest" });
+    formCard.current?.querySelector<HTMLElement>("input:not([disabled])")?.focus({ preventScroll: true });
+  }, [formKey]);
   const [busy, setBusy] = useState(false);
 
   const jsonbFields = useMemo(() => fields.filter((f) => !f.builtin && f.kind !== "people"), [fields]);
@@ -80,6 +89,7 @@ export function DirectoryPeoplePanel({
 
   function reset() {
     setEditing(null);
+    setAdding(false);
     setForm({ ...EMPTY_FORM });
     setFormCustom({});
     setRevert(new Set());
@@ -150,9 +160,55 @@ export function DirectoryPeoplePanel({
     setEditing({ ...p, photo: "" });
     await onChange();
   }
-  async function patch(p: DirectoryPerson, body: Record<string, unknown>) {
-    const r = await jsonFetch(`/api/admin/directory/people/${p.id}`, { method: "PATCH", body: JSON.stringify(body) });
-    if (!r.ok) toast("error", r.data?.error || "Could not save.");
+  async function setPinned(p: DirectoryPerson, on: boolean) {
+    const at = pinned.findIndex((x) => x.id === p.id);
+    const r = await jsonFetch(`/api/admin/directory/people/${p.id}`, { method: "PATCH", body: JSON.stringify({ pinned: on }) });
+    if (!r.ok) {
+      toast("error", r.data?.error || "Could not save.");
+      return;
+    }
+    if (!on) {
+      toastUndo(
+        `${p.name} is no longer pinned.`,
+        async () => {
+          // Back at their old place in the order, among the pins as they are now.
+          const now = await jsonFetch("/api/admin/directory/people");
+          if (!now.ok) return { ok: false };
+          const ids = (now.data.people as DirectoryPerson[])
+            .filter((x) => x.pin_order != null && x.id !== p.id)
+            .sort((a, b) => (a.pin_order ?? 0) - (b.pin_order ?? 0))
+            .map((x) => x.id);
+          ids.splice(at, 0, p.id);
+          return fetch("/api/admin/directory/pins", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids }),
+          });
+        },
+        { done: `${p.name} is pinned again.`, refresh: false, after: onChange }
+      );
+    }
+    await onChange();
+  }
+  async function setHidden(p: DirectoryPerson, hidden: boolean) {
+    const send = (to: boolean) =>
+      fetch(`/api/admin/directory/people/${p.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hidden: to }),
+      });
+    const res = await send(hidden).catch(() => null);
+    if (!res?.ok) {
+      toast("error", (await res?.json().catch(() => null))?.error || "Could not save.");
+      return;
+    }
+    if (hidden) {
+      toastUndo(`${p.name} is hidden from the directory.`, () => send(false), {
+        done: `${p.name} is in the directory again.`,
+        refresh: false,
+        after: onChange,
+      });
+    } else toast("ok", `${p.name} is in the directory again.`);
     await onChange();
   }
   async function remove(p: DirectoryPerson) {
@@ -181,7 +237,16 @@ export function DirectoryPeoplePanel({
     <>
       {!missingField && <DirectoryHealthCard findings={health} />}
       {!missingField && <DirectoryImportPanel fields={fields} onImported={onChange} />}
-      <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="font-semibold text-slate-900">People</h3>
+        {formKey === null && (
+          <button type="button" onClick={() => setAdding(true)} className={buttonClass("primary")}>
+            <Plus className="h-4 w-4" aria-hidden /> Add a person
+          </button>
+        )}
+      </div>
+      {formKey !== null && (
+      <div ref={formCard} className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h3 className="mb-1 font-semibold text-slate-900">{editing ? `Edit ${editing.name}` : "Add a person"}</h3>
         {synced && editing && (
           <p className="mb-3 text-xs text-slate-500">
@@ -312,14 +377,13 @@ export function DirectoryPeoplePanel({
             <button type="submit" disabled={busy} className={buttonClass("primary")}>
               {editing ? "Save" : "Add"}
             </button>
-            {editing && (
-              <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50" onClick={reset}>
-                Cancel
-              </button>
-            )}
+            <button type="button" disabled={busy} className={buttonClass("ghost")} onClick={reset}>
+              Cancel
+            </button>
           </div>
         </form>
       </div>
+      )}
 
       {missingField && (
         <div className="notice-warn flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
@@ -378,48 +442,29 @@ export function DirectoryPeoplePanel({
                   )}
                 </Td>
                 <Td fit align="right">
-                  <div className="flex items-center justify-end gap-0.5">
-                    <button
-                      type="button"
-                      className={ROW_ICON_BUTTON}
-                      onClick={() => startEdit(p)}
-                      data-tt="Edit"
-                      aria-label={`Edit ${p.name}`}
-                    >
-                      <Pencil className="h-4 w-4" aria-hidden />
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button type="button" className={buttonClass("secondary", "sm")} onClick={() => startEdit(p)} aria-label={`Edit ${p.name}`}>
+                      Edit
                     </button>
-                    <button
-                      type="button"
-                      className={ROW_ICON_BUTTON}
-                      onClick={() => patch(p, { pinned: p.pin_order == null })}
-                      data-tt={p.pin_order == null ? "Pin" : "Unpin"}
-                      aria-label={`${p.pin_order == null ? "Pin" : "Unpin"} ${p.name}`}
-                    >
-                      {p.pin_order == null ? <Pin className="h-4 w-4" aria-hidden /> : <PinOff className="h-4 w-4" aria-hidden />}
-                    </button>
-                    <button
-                      type="button"
-                      className={ROW_ICON_BUTTON}
-                      onClick={() => patch(p, { hidden: p.hidden === 0 })}
-                      data-tt={p.hidden ? "Show" : "Hide"}
-                      aria-label={`${p.hidden ? "Show" : "Hide"} ${p.name}`}
-                    >
-                      {p.hidden ? <Eye className="h-4 w-4" aria-hidden /> : <EyeOff className="h-4 w-4" aria-hidden />}
-                    </button>
-                    {p.source === "manual" && (
-                      <>
-                        <span className="mx-1 h-4 w-px bg-slate-200" aria-hidden />
-                        <button
-                          type="button"
-                          className="rounded-md p-1.5 text-red-600 hover-danger"
-                          onClick={() => remove(p)}
-                          data-tt="Delete"
-                          aria-label={`Delete ${p.name}`}
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden />
-                        </button>
-                      </>
-                    )}
+                    <MoreMenu
+                      name={p.name}
+                      width="w-48"
+                      items={[
+                        {
+                          key: "pin",
+                          label: p.pin_order == null ? "Pin" : "Unpin",
+                          icon: p.pin_order == null ? <Pin /> : <PinOff />,
+                          onClick: () => setPinned(p, p.pin_order == null),
+                        },
+                        {
+                          key: "hide",
+                          label: p.hidden ? "Show" : "Hide",
+                          icon: p.hidden ? <Eye /> : <EyeOff />,
+                          onClick: () => setHidden(p, p.hidden === 0),
+                        },
+                        p.source === "manual" && { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => remove(p) },
+                      ]}
+                    />
                   </div>
                 </Td>
               </tr>

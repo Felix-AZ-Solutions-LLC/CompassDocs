@@ -9,14 +9,15 @@
 // only; the server refuses it on a restricted one too).
 
 import { useRef, useState } from "react";
-import { buttonClass } from "@/components/Button";
+import { buttonClass, iconButtonClass } from "@/components/Button";
+import { MoreMenu } from "@/components/MoreMenu";
 import { SettingsLink } from "@/components/SettingsLink";
 import {
   Plus,
   Pencil,
   Trash2,
-  ChevronUp,
-  ChevronDown,
+  ArrowDown,
+  ArrowUp,
   RefreshCw,
   ExternalLink,
   Star,
@@ -354,18 +355,19 @@ export function LinksAdmin({
               <span className="text-xs text-slate-500">
                 {links.filter((l) => l.category_id === c.id).length} links
               </span>
-              <button onClick={() => moveCategory(c, -1)} disabled={i === 0 || busy || isBusy(`cat-${c.id}`)} data-tt="Move up" aria-label="Move up" className="rounded-sm p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30">
-                <ChevronUp className="h-4 w-4" />
+              <button type="button" onClick={() => renameCategory(c)} disabled={busy || isBusy(`cat-${c.id}`)} data-tt="Rename" aria-label={`Rename ${c.name}`} className={iconButtonClass("quiet", "sm")}>
+                <Pencil aria-hidden />
               </button>
-              <button onClick={() => moveCategory(c, 1)} disabled={i === categories.length - 1 || busy || isBusy(`cat-${c.id}`)} data-tt="Move down" aria-label="Move down" className="rounded-sm p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30">
-                <ChevronDown className="h-4 w-4" />
-              </button>
-              <button onClick={() => renameCategory(c)} disabled={busy || isBusy(`cat-${c.id}`)} data-tt="Rename" aria-label="Rename" className="rounded-sm p-1 text-slate-400 hover:bg-slate-100">
-                <Pencil className="h-4 w-4" />
-              </button>
-              <button onClick={() => deleteCategory(c)} disabled={busy || isBusy(`cat-${c.id}`)} data-tt="Delete" aria-label="Delete" className="rounded-sm p-1 text-slate-400 hover-danger">
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <MoreMenu
+                name={c.name}
+                width="w-48"
+                disabled={busy || isBusy(`cat-${c.id}`)}
+                items={[
+                  { key: "up", label: "Move up", icon: <ArrowUp />, disabled: i === 0, onClick: () => moveCategory(c, -1) },
+                  { key: "down", label: "Move down", icon: <ArrowDown />, disabled: i === categories.length - 1, onClick: () => moveCategory(c, 1) },
+                  { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => deleteCategory(c) },
+                ]}
+              />
             </li>
           ))}
           {categories.length === 0 && (
@@ -462,17 +464,23 @@ export function LinksAdmin({
                           .map((id) => groups.find((g) => g.id === id)?.name || "?")
                           .join(", ")}
                   </span>
-                  {l.icon_type === "favicon" && (
-                    <button onClick={() => refreshIcon(l)} disabled={busy || isBusy(`link-${l.id}`)} data-tt="Re-fetch site icon" aria-label="Re-fetch site icon" className="rounded-sm p-1 text-slate-400 hover:bg-slate-100">
-                      <RefreshCw className="h-4 w-4" />
-                    </button>
-                  )}
-                  <button onClick={() => startEdit(l)} disabled={busy || isBusy(`link-${l.id}`)} data-tt="Edit" aria-label="Edit" className="rounded-sm p-1 text-slate-400 hover:bg-slate-100">
-                    <Pencil className="h-4 w-4" />
+                  <button
+                    type="button"
+                    onClick={() => startEdit(l)}
+                    disabled={busy || isBusy(`link-${l.id}`)}
+                    aria-label={`Edit ${l.title}`}
+                    className={buttonClass("secondary", "sm")}
+                  >
+                    Edit
                   </button>
-                  <button onClick={() => deleteLink(l)} disabled={busy || isBusy(`link-${l.id}`)} data-tt="Delete" aria-label="Delete" className="rounded-sm p-1 text-slate-400 hover-danger">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <MoreMenu
+                    name={l.title}
+                    disabled={busy || isBusy(`link-${l.id}`)}
+                    items={[
+                      l.icon_type === "favicon" && { key: "icon", label: "Re-fetch site icon", icon: <RefreshCw />, onClick: () => refreshIcon(l) },
+                      { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => deleteLink(l) },
+                    ]}
+                  />
                 </li>
               ))}
               {s.links.length === 0 && (

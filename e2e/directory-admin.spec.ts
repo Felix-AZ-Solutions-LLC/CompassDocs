@@ -14,7 +14,7 @@ const PRESET_CARDS = ["Document", "Page", "Columns", "Order and filter", "Schedu
 test("each directory settings job is a page under one header", async ({ page }) => {
   await login(page, ADMIN);
   for (const [path, heading] of [
-    ["/admin/directory", "Add a person"],
+    ["/admin/directory", "People"],
     ["/admin/directory/display", "Directory page defaults"],
     ["/admin/directory/fields", "Directory fields"],
     ["/admin/directory/offices", "Offices"],

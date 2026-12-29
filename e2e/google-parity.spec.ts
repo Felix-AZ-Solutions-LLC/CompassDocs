@@ -104,6 +104,7 @@ test.describe("Google Chat notifications", () => {
     await login(page, ADMIN);
     try {
       await page.goto("/admin/notifications");
+      await page.locator("#webhooks").getByRole("button", { name: "Add a webhook" }).click();
       const form = page.locator("#webhooks form");
       await form.getByLabel("Name").fill(name);
       await form.getByLabel("Platform").selectOption("google_chat");

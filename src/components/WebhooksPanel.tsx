@@ -7,10 +7,14 @@
 // (components/TestResult) until the next test.
 
 import { useState } from "react";
+import { Plus, Power, Trash2 } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { buttonClass } from "@/components/Button";
 import { confirmDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
+import { MoreMenu } from "@/components/MoreMenu";
+import { useAction } from "@/lib/use-action";
 import { Field, SectionEmpty, Select, TextInput } from "@/components/form";
 import { EntityPicker } from "@/components/EntityPicker";
 import { useFormatDate } from "./SettingsProvider";
@@ -104,6 +108,8 @@ export function WebhooksPanel({
   const [events, setEvents] = useState<string[]>(["change_request.submitted"]);
   const [spaceIds, setSpaceIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const { run, isBusy } = useAction();
   const [testResult, setTestResult] = useState<Record<number, TestOutcome | "sending">>({});
 
   async function reload() {
@@ -128,6 +134,7 @@ export function WebhooksPanel({
     setHooks(data.webhooks);
     setName("");
     setUrl("");
+    setAdding(false);
     toast("ok", "Webhook added.");
   }
 
@@ -144,18 +151,37 @@ export function WebhooksPanel({
   }
 
   async function toggle(h: HookView) {
-    await fetch(`/api/admin/webhooks/${h.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled: !h.enabled }),
+    const send = (enabled: boolean) =>
+      fetch(`/api/admin/webhooks/${h.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+    const name = h.name || "The webhook";
+    const ok = await run(h.id, () => send(!h.enabled), {
+      fallback: h.enabled ? "Couldn't disable the webhook." : "Couldn't enable the webhook.",
+      refresh: false,
     });
-    reload();
+    if (!ok) return;
+    if (h.enabled) {
+      toastUndo(`${name} is off. It gets no messages until you enable it.`, () => send(true), {
+        done: `${name} is on again.`,
+        fallback: "Couldn't enable the webhook.",
+        refresh: false,
+        after: reload,
+      });
+    } else toast("ok", `${name} is on.`);
+    await reload();
   }
 
-  async function remove(id: number) {
-    if (!(await confirmDialog({ title: "Delete this webhook?", confirmLabel: "Delete", danger: true }))) return;
-    await fetch(`/api/admin/webhooks/${id}`, { method: "DELETE" });
-    setHooks(hooks.filter((h) => h.id !== id));
+  async function remove(h: HookView) {
+    if (!(await confirmDialog({ title: h.name ? `Delete the webhook "${h.name}"?` : "Delete this webhook?", confirmLabel: "Delete", danger: true }))) return;
+    const ok = await run(h.id, () => fetch(`/api/admin/webhooks/${h.id}`, { method: "DELETE" }), {
+      fallback: "Couldn't delete the webhook.",
+      ok: "Webhook deleted.",
+      refresh: false,
+    });
+    if (ok) await reload();
   }
 
   const eventCheck = (ev: { value: string; label: string }) => (
@@ -171,17 +197,25 @@ export function WebhooksPanel({
 
   return (
     <div id="webhooks" className="max-w-3xl scroll-mt-6">
-      <h2 className="text-lg font-semibold text-slate-900">Webhooks</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold text-slate-900">Webhooks</h2>
+        {!adding && (
+          <button type="button" onClick={() => setAdding(true)} className={buttonClass("primary")}>
+            <Plus className="h-4 w-4" aria-hidden /> Add a webhook
+          </button>
+        )}
+      </div>
       <p className="mb-4 text-sm text-slate-500">
         Send approval-workflow events to your chat tools or by email. Create an incoming webhook
         in Webex, Teams (via Workflows), Slack or Google Chat — or set up email under the Email tab
         and add an email channel.
       </p>
 
-      <form onSubmit={add} className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      {adding && (
+      <form onSubmit={add} aria-label="Add a webhook" className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Name">
-            <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="#doc-reviews channel" maxLength={80} />
+            <TextInput value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="#doc-reviews channel" maxLength={80} />
           </Field>
           <Field label="Platform">
             <Select value={format} onChange={(e) => setFormat(e.target.value)}>
@@ -242,13 +276,17 @@ export function WebhooksPanel({
           <button type="submit" disabled={busy || !url} className={buttonClass("primary")}>
             {busy ? "Adding…" : "Add webhook"}
           </button>
+          <button type="button" onClick={() => setAdding(false)} disabled={busy} className={buttonClass("ghost")}>
+            Cancel
+          </button>
         </div>
       </form>
+      )}
 
       <ul className="mt-4 space-y-2">
         {hooks.length === 0 && (
           <li>
-            <SectionEmpty>No webhooks yet.</SectionEmpty>
+            <SectionEmpty action={adding ? undefined : { label: "Add your first webhook", onClick: () => setAdding(true) }}>No webhooks yet.</SectionEmpty>
           </li>
         )}
         {hooks.map((h) => (
@@ -263,12 +301,14 @@ export function WebhooksPanel({
               <button onClick={() => test(h)} disabled={testResult[h.id] === "sending"} className={buttonClass("secondary", "sm")}>
                 {testResult[h.id] === "sending" ? "Sending…" : "Test"}
               </button>
-              <button onClick={() => toggle(h)} className={buttonClass("secondary", "sm")}>
-                {h.enabled ? "Disable" : "Enable"}
-              </button>
-              <button onClick={() => remove(h.id)} className={buttonClass("danger", "sm")}>
-                Delete
-              </button>
+              <MoreMenu
+                name={h.name || "this webhook"}
+                disabled={isBusy(h.id)}
+                items={[
+                  { key: "enabled", label: h.enabled ? "Disable" : "Enable", icon: <Power />, onClick: () => toggle(h) },
+                  { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => remove(h) },
+                ]}
+              />
             </div>
             <div className="mt-1 text-xs text-slate-500">
               {h.events.map((ev) => ALL_EVENTS.find((x) => x.value === ev)?.label || ev).join(" · ")}

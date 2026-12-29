@@ -5,10 +5,11 @@ import { chipClass } from "@/components/Chip";
 import { buttonClass, iconButtonClass } from "@/components/Button";
 import { SettingsLink } from "@/components/SettingsLink";
 import { useRouter } from "next/navigation";
-import { Lock, Globe, Building2, PencilRuler, ChevronUp, ChevronDown, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Lock, Globe, Building2, PencilRuler, ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react";
 import { EntityPicker } from "@/components/EntityPicker";
 import { Field, SectionEmpty, Select, TextInput, Toggle, rangeError } from "@/components/form";
 import { ListFilter } from "@/components/ListFilter";
+import { MoreMenu } from "@/components/MoreMenu";
 import { toast } from "@/components/Toasts";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { SpaceIconPicker } from "./SpaceIconPicker";
@@ -264,13 +265,12 @@ export function SpacesManager({
               >
                 Edit
               </button>
-              <button
-                onClick={() => remove(s)}
+              <MoreMenu
+                name={s.name}
+                size="md"
                 disabled={isBusy(s.id)}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-red-600 hover-danger disabled:opacity-50"
-              >
-                Delete
-              </button>
+                items={[{ key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => remove(s) }]}
+              />
             </div>
           )
         )}
@@ -889,18 +889,19 @@ function CategoryEditor({ spaceId, initial }: { spaceId: number; initial: Catego
         {cats.map((c, i) => (
           <li key={c.id} className="flex items-center gap-1.5 text-sm">
             <span className="flex-1 text-slate-700">{c.name}</span>
-            <button type="button" onClick={() => move(c, -1)} disabled={busy || i === 0} data-tt="Move up" aria-label="Move up" className="rounded-sm p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30">
-              <ChevronUp className="h-3.5 w-3.5" />
+            <button type="button" onClick={() => rename(c)} disabled={busy} data-tt="Rename" aria-label={`Rename ${c.name}`} className={iconButtonClass("quiet", "sm")}>
+              <Pencil aria-hidden />
             </button>
-            <button type="button" onClick={() => move(c, 1)} disabled={busy || i === cats.length - 1} data-tt="Move down" aria-label="Move down" className="rounded-sm p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30">
-              <ChevronDown className="h-3.5 w-3.5" />
-            </button>
-            <button type="button" onClick={() => rename(c)} disabled={busy} data-tt="Rename" aria-label="Rename" className="rounded-sm p-1 text-slate-400 hover:bg-slate-100">
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button type="button" onClick={() => remove(c)} disabled={busy} data-tt="Delete" aria-label="Delete" className="rounded-sm p-1 text-slate-400 hover-danger">
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            <MoreMenu
+              name={c.name}
+              width="w-48"
+              disabled={busy}
+              items={[
+                { key: "up", label: "Move up", icon: <ArrowUp />, disabled: i === 0, onClick: () => move(c, -1) },
+                { key: "down", label: "Move down", icon: <ArrowDown />, disabled: i === cats.length - 1, onClick: () => move(c, 1) },
+                { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => remove(c) },
+              ]}
+            />
           </li>
         ))}
         {cats.length === 0 && (
