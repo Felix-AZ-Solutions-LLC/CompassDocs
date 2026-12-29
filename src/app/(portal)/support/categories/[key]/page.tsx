@@ -15,7 +15,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Star } from "lucide-react";
-import { getPortalSettings, offeredTypes } from "@/lib/helpdesk/portal";
+import { offeredTypes } from "@/lib/helpdesk/portal";
+import { helpRobots, portalView } from "@/lib/helpdesk/portal-preview";
 import { articleCount, getHelpCentreSettings, helpCentreCategory, publicHelpArticles, toSuggestion, topicMeta } from "@/lib/helpdesk/help-centre";
 import { liveNotices } from "@/lib/helpdesk/help-front";
 import { ArticleRows, HelpBack, StillNeedHelp } from "@/components/helpdesk/portal/help/HelpCentre";
@@ -28,15 +29,15 @@ export const dynamic = "force-dynamic";
 type Params = Promise<{ key: string }>;
 
 async function load(key: string) {
-  const [hc, portal] = await Promise.all([getHelpCentreSettings(), getPortalSettings()]);
+  const [hc, { settings: portal, preview }] = await Promise.all([getHelpCentreSettings(), portalView()]);
   const category = await helpCentreCategory(key, { hc, portal });
-  return category ? { category, hc, portal } : null;
+  return category ? { category, hc, portal, preview } : null;
 }
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   try {
     const got = await load((await params).key);
-    if (got) return { title: got.category.name, robots: got.hc.indexing ? { index: true, follow: true } : { index: false, follow: false, nocache: true } };
+    if (got) return { title: got.category.name, robots: helpRobots(got.hc.indexing, got) };
   } catch {
     /* no database: the layout's defaults */
   }

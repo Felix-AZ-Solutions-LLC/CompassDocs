@@ -27,7 +27,8 @@ import { notFound } from "next/navigation";
 import { SearchX } from "lucide-react";
 import { EmptyState } from "@/components/form";
 import { ipFrom } from "@/lib/audit";
-import { getPortalSettings, offeredTypes, portalOriginRejection } from "@/lib/helpdesk/portal";
+import { offeredTypes, portalOriginRejection } from "@/lib/helpdesk/portal";
+import { portalView } from "@/lib/helpdesk/portal-preview";
 import {
   HC_LIMITS,
   articleCount,
@@ -50,7 +51,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Search", robots: { index: false, follow: false, nocache: true } };
 
 export default async function HelpSearchPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const [hc, portal] = await Promise.all([getHelpCentreSettings(), getPortalSettings()]);
+  const [hc, { settings: portal, preview }] = await Promise.all([getHelpCentreSettings(), portalView()]);
   if (!(await helpCentreOpen({ hc, portal }))) notFound();
   const sp = await searchParams;
   const q = cleanHelpQuery(typeof sp.q === "string" ? sp.q : "");
@@ -61,7 +62,7 @@ export default async function HelpSearchPage({ searchParams }: { searchParams: P
   const limited = q.length >= 2 && helpSearchLimited(ip);
   const ai = await getPortalAi();
   const [results, types, aiState, anyPublic] = await Promise.all([
-    q.length >= 2 && !limited ? searchHelpCentre(q, { journey: sp.j, source: "home", limit: HC_LIMITS.results, record: fromHere }, { hc, portal }) : Promise.resolve([]),
+    q.length >= 2 && !limited ? searchHelpCentre(q, { journey: sp.j, source: "home", limit: HC_LIMITS.results, record: fromHere && !preview }, { hc, portal }) : Promise.resolve([]),
     offeredTypes(portal),
     portalAiState({ hc, portal, ai }),
     ai.enabled ? publicHelpArticles({ limit: 1 }, { hc, portal }).catch(() => []) : Promise.resolve([]),

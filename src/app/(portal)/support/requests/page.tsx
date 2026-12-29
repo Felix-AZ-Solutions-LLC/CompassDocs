@@ -9,7 +9,8 @@
 import { notFound, redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/Button";
-import { currentPortalContact, getPortalSettings, listContactRequests, offeredTypes, portalOpen } from "@/lib/helpdesk/portal";
+import { listContactRequests, offeredTypes } from "@/lib/helpdesk/portal";
+import { portalView, viewContact } from "@/lib/helpdesk/portal-preview";
 import { PortalRequestList } from "@/components/helpdesk/portal/PortalRequestList";
 import { noticesForRequests, requestStage } from "@/lib/helpdesk/help-front";
 
@@ -17,11 +18,11 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Your requests" };
 
 export default async function PortalRequests() {
-  const settings = await getPortalSettings();
-  if (!(await portalOpen(settings))) notFound();
-  const contact = await currentPortalContact(settings);
-  if (!contact) redirect("/support?next=/support/requests");
-  const [rows, types] = await Promise.all([listContactRequests(contact.id), offeredTypes(settings)]);
+  const view = await portalView();
+  if (!view.open) notFound();
+  const contact = await viewContact(view);
+  if (!contact && !view.preview) redirect("/support?next=/support/requests");
+  const [rows, types] = await Promise.all([contact ? listContactRequests(contact.id) : [], offeredTypes(view.settings)]);
   const canRaise = types.length > 0;
   const notices = await noticesForRequests(rows.map((r) => r.number));
   return (

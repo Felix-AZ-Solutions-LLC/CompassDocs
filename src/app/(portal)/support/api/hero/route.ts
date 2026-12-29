@@ -6,14 +6,15 @@
 // The Help Center's front door (1.23.0).
 
 import { getHelpCentreSettings, helpCentreOpen } from "@/lib/helpdesk/help-centre";
-import { getPortalSettings, portalNotFound } from "@/lib/helpdesk/portal";
+import { portalNotFound } from "@/lib/helpdesk/portal";
+import { portalView, viewCache } from "@/lib/helpdesk/portal-preview";
 import { isValidStoredName, readUpload, sniffImage } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const [hc, portal] = await Promise.all([getHelpCentreSettings(), getPortalSettings()]);
-  if (!(await helpCentreOpen({ hc, portal })) || !hc.hero_image || !isValidStoredName(hc.hero_image)) return portalNotFound();
+  const [hc, view] = await Promise.all([getHelpCentreSettings(), portalView()]);
+  if (!(await helpCentreOpen({ hc, portal: view.settings })) || !hc.hero_image || !isValidStoredName(hc.hero_image)) return portalNotFound();
   let buf: Buffer;
   try {
     buf = await readUpload(hc.hero_image);
@@ -27,7 +28,7 @@ export async function GET() {
       "Content-Type": img.mime,
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Cache-Control": "public, max-age=3600",
+      "Cache-Control": viewCache(view),
     },
   });
 }

@@ -16,7 +16,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { text, useListParam } from "@/lib/use-list-state";
-import { ExternalLink, ImagePlus, Lock, Trash2, UserX, UserCheck } from "lucide-react";
+import { ExternalLink, Eye, ImagePlus, Lock, Trash2, UserX, UserCheck } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { chipClass } from "@/components/Chip";
@@ -127,6 +127,19 @@ export function PortalSettings() {
     set({ types: on ? [...s.types, { id: t.id, team_id: null }] : s.types.filter((x) => x.id !== t.id) });
   }
 
+  /** 1.29.14: the portal while it is off, in a tab of its own (opened at once, or the browser blocks it). */
+  async function preview() {
+    const tab = window.open("", "_blank");
+    try {
+      await sendJson("/api/helpdesk/admin/portal/preview", "POST", {}, "Couldn't open the preview.");
+      if (tab) tab.location.replace(data!.path);
+      else toast("error", "Your browser blocked the new tab. Allow pop-ups for this site, then try again.");
+    } catch (e) {
+      tab?.close();
+      toast("error", (e as Error).message);
+    }
+  }
+
   async function save() {
     if (!s) return;
     setBusy(true);
@@ -190,10 +203,17 @@ export function PortalSettings() {
         <Card
           title="Portal"
           actions={
-            <Button variant="secondary" size="sm" icon={<ExternalLink />} href={data.path} target="_blank" rel="noopener">
-              Open portal
-              <span className="sr-only"> (opens in a new tab)</span>
-            </Button>
+            data.settings.enabled ? (
+              <Button variant="secondary" size="sm" icon={<ExternalLink />} href={data.path} target="_blank" rel="noopener">
+                Open portal
+                <span className="sr-only"> (opens in a new tab)</span>
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" icon={<Eye />} onClick={preview}>
+                Preview portal
+                <span className="sr-only"> (opens in a new tab)</span>
+              </Button>
+            )
           }
         >
           <Toggle
@@ -203,6 +223,11 @@ export function PortalSettings() {
             onChange={(v) => set({ enabled: v })}
             size="full"
           />
+          {!data.settings.enabled && (
+            <p className="mt-2 text-sm text-slate-500">
+              While it&apos;s off, only people who may change this page can see it, with Preview portal.{dirty ? " Save first: the preview shows what is saved." : ""}
+            </p>
+          )}
           <WorkspaceAddressNotice address={data.workspace_address ?? null} portal portalOn={s.enabled} className="mt-3" />
         </Card>
 
