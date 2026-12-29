@@ -527,7 +527,7 @@ export async function consumeSignInLink(
 const SLIDE_EVERY_MS = 3_600_000;
 
 /** The contact a session token belongs to (sliding the expiry), or null. Checks blocked, the portal and the access rule. */
-export async function portalSessionContact(token: string | undefined | null, s?: PortalSettings): Promise<PortalContact | null> {
+export async function portalSessionContact(token: string | undefined | null, s?: PortalSettings, opts: { /** 1.29.7: only look: a page asking by itself is not the person using it, so the session doesn't last longer for it. */ quiet?: boolean } = {}): Promise<PortalContact | null> {
   if (!token || token.length > 200) return null;
   const row = await hqOne<PortalContact & { session_id: number; expires_at: string; mailbox_blocked: boolean }>(
     `SELECT c.*, s.id AS session_id, s.expires_at, ${blockedSql("c")} AS mailbox_blocked
@@ -539,20 +539,20 @@ export async function portalSessionContact(token: string | undefined | null, s?:
   const settings = s ?? (await getPortalSettings());
   if (!(await portalOpen(settings)) || !emailAllowed(row.email, settings)) return null;
   const target = Date.now() + PORTAL_SESSION_TTL_MS;
-  if (target - new Date(row.expires_at).getTime() > SLIDE_EVERY_MS) {
+  if (!opts.quiet && target - new Date(row.expires_at).getTime() > SLIDE_EVERY_MS) {
     await hq("UPDATE hd_portal_sessions SET expires_at = $2 WHERE id = $1", [row.session_id, new Date(target)]);
     await hq("UPDATE hd_portal_contacts SET last_seen_at = now() WHERE id = $1", [row.id]);
   }
   const { session_id: _s, expires_at: _e, mailbox_blocked: _m, ...contact } = row;
   // 1.22.0: a requester who signs in to the portal counts as an active user (Decision 3; cloud mode only).
-  (await import("../plan-usage")).noteActive("portal", row.id);
+  if (!opts.quiet) (await import("../plan-usage")).noteActive("portal", row.id);
   return contact;
 }
 
 /** The signed-in contact of this request (the portal cookie only; never the app's session). */
-export async function currentPortalContact(s?: PortalSettings): Promise<PortalContact | null> {
+export async function currentPortalContact(s?: PortalSettings, opts: { quiet?: boolean } = {}): Promise<PortalContact | null> {
   const token = (await cookies()).get(PORTAL_COOKIE)?.value;
-  return portalSessionContact(token, s);
+  return portalSessionContact(token, s, opts);
 }
 
 export async function revokePortalSession(token: string | undefined | null): Promise<void> {
@@ -615,14 +615,14 @@ export function portalNotFound(): NextResponse {
  * licence included: the portal says nothing about the workspace), writes
  * are same-origin, and a session names a contact (401).
  */
-export async function portalGate(req: Request, opts: { write?: boolean } = {}): Promise<{ contact: PortalContact; settings: PortalSettings } | NextResponse> {
+export async function portalGate(req: Request, opts: { write?: boolean; /** The page asks by itself (portalSessionContact). */ quiet?: boolean } = {}): Promise<{ contact: PortalContact; settings: PortalSettings } | NextResponse> {
   const settings = await getPortalSettings();
   if (!(await portalOpen(settings))) return portalNotFound();
   if (opts.write) {
     const cross = portalOriginRejection(req);
     if (cross) return cross;
   }
-  const contact = await currentPortalContact(settings);
+  const contact = await currentPortalContact(settings, { quiet: opts.quiet });
   if (!contact) return NextResponse.json({ error: "Sign in again." }, { status: 401 });
   return { contact, settings };
 }
@@ -711,6 +711,8 @@ export interface PortalRequestDetail extends PortalRequestRow {
   /** 1.29.7 (lib/helpdesk/sorted): may the contact say "This is sorted", and may they still take it back. */
   can_sort: boolean;
   sorted_undo: boolean;
+  /** 1.29.7 (lib/helpdesk/request-version): changes when what the contact sees here changes. */
+  version: string;
 }
 
 interface PortalTicketRow {
@@ -805,6 +807,7 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
     joined_into: t.joined_into,
     scheduled: t.status === "on_hold" ? (await (await import("./desk-calendar-park")).scheduledFor([t.id])).get(t.id) ?? null : null,
     can_reply: t.status !== "closed" && !t.joined_into,
+    version: await (await import("./request-version")).requestVersion(t.id, "customer"),
     can_sort: !!own && (await sorted.canBeSorted(own)),
     sorted_undo: !!own && t.status === "solved" && (await sorted.sortedByMe(t.id, { userId: null, contactId: contact.id })),
     answers: form

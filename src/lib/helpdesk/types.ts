@@ -1070,6 +1070,8 @@ export interface HdRequestDetail extends HdRequestSummary {
   can_sort?: boolean;
   /** 1.29.7: the caller just said so and may still take it back. */
   sorted_undo?: boolean;
+  /** 1.29.7 (lib/helpdesk/request-version): changes when what the caller sees here changes. */
+  version?: string;
   /** The caller's own pending approval on this request, if any. */
   my_approval: { id: number; title: string } | null;
   /** 1.20.6 (lib/helpdesk/custom-fields): the Public custom fields that have a value, read-only; absent when there are none. Never an agent-only field. */

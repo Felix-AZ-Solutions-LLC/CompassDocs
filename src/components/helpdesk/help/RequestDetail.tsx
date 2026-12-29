@@ -5,7 +5,8 @@
 // it is (ProgressTracker), the conversation (public replies and the
 // timeline's system lines, never an internal note: the API leaves them
 // out), a reply box with attachments, the satisfaction question once it is
-// solved, and "Your answers" beside it all.
+// solved, and "Your answers" beside it all. 1.29.7: a reply shows when it
+// comes (live-request), and the requester can say "This is sorted".
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -32,7 +33,10 @@ import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileC
 import { useFileIntake } from "@/components/files/use-file-intake";
 import { useDraft } from "@/components/drafts/use-draft";
 import { DraftNotice } from "@/components/drafts/DraftNotice";
-import { RequestStatusChip, fetchJson, formatAnswer } from "./shared";
+import { KeepReplyPlace, NewReply, messageAnchor, useRequestVersion } from "./live-request";
+import { SortedRow } from "./SortedRow";
+import { toastUndo } from "@/components/toast-undo";
+import { RequestStatusChip, fetchJson, firstName, formatAnswer } from "./shared";
 
 const REPLY_MAX = 10000;
 
@@ -69,6 +73,19 @@ export function RequestDetail({
     void load();
   }, [load]);
 
+  // Something new on it: loaded in place. What is on screen stays, and so does what someone is typing.
+  useRequestVersion(`/api/helpdesk/requests/${number}/version`, req?.version, () => void load());
+
+  async function sorted(back: boolean): Promise<string | null> {
+    const url = `/api/helpdesk/requests/${number}/sorted`;
+    const res = await fetchJson(url, { method: back ? "DELETE" : "POST" }, back ? "Couldn't undo that. Try again." : "Couldn't mark it as sorted. Try again.");
+    if (!res.ok) return res.error;
+    if (back) toast("ok", "Your request is open again.");
+    else toastUndo("Marked as sorted. Glad it's working.", () => fetch(url, { method: "DELETE" }), { done: "Your request is open again.", after: load, refresh: false });
+    await load();
+    return null;
+  }
+
   const crumbs = (
     <Breadcrumbs
       className="mb-2"
@@ -80,7 +97,8 @@ export function RequestDetail({
     />
   );
 
-  if (missing || error) {
+  // A request already on screen stays there when loading it again fails.
+  if (missing || (error && !req)) {
     return (
       <>
         {crumbs}
@@ -122,10 +140,14 @@ export function RequestDetail({
       )}
 
       <div className="mt-5 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-3 [overflow-anchor:none]">
           {req.can_rate && <CsatCard number={req.number} onDone={load} />}
           <Conversation messages={req.messages} viewerId={viewerId} />
-          {req.can_reply && !closed && <ReplyBox number={req.number} solved={req.status === "solved"} onSent={load} />}
+          <NewReply messages={req.messages.filter((m) => m.kind === "public").map((m) => ({ id: m.id, mine: m.author_id === viewerId, author: firstName(m.author_name) || "the team" }))} />
+          <KeepReplyPlace watch={req} className="flex flex-col gap-3">
+            {req.can_reply && !closed && <ReplyBox number={req.number} solved={req.status === "solved"} onSent={load} />}
+            <SortedRow canSort={!!req.can_sort} canUndo={!!req.sorted_undo} inWorkflow={req.in_workflow} act={sorted} className="px-1" />
+          </KeepReplyPlace>
           {closed && (
             <p className="text-sm text-slate-500">
               This request is closed. Something else? <Link href="/help" className="link font-medium">Send a new request</Link>.
@@ -202,6 +224,7 @@ function Conversation({ messages, viewerId }: { messages: HdMessage[]; viewerId:
         ) : (
           <li
             key={m.id}
+            id={messageAnchor(m.id)}
             className={`${CARD_CLASS} px-4 py-3.5 ${m.author_id !== viewerId ? "border-l-3 border-l-compass-500" : ""}`}
           >
             <RequestMessage

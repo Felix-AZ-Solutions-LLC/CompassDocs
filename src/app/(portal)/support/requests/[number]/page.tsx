@@ -6,7 +6,8 @@
 // where its conversation now is. 1.19.2 (agent W5, lib/helpdesk/portal-csat):
 // a solved request asks "How did we do?" (?rate=&t= from the email's rating
 // links preselects an answer), and the kept request lists the contact's
-// requests that were joined with it.
+// requests that were joined with it. 1.29.7: a reply shows when it comes
+// (PortalLive), and the customer can say "This is sorted".
 
 import { notFound, redirect } from "next/navigation";
 import { ChevronLeft, GitMerge } from "lucide-react";
@@ -19,6 +20,8 @@ import { PortalSurvey } from "@/components/helpdesk/portal/PortalSurvey";
 import { PortalJoinedNotice } from "@/components/helpdesk/portal/PortalJoinedNotice";
 import { RequestMessage } from "@/components/helpdesk/help/RequestMessage";
 import { PortalReply } from "@/components/helpdesk/portal/PortalReply";
+import { PortalLive, PortalSorted } from "@/components/helpdesk/portal/PortalLive";
+import { KeepReplyPlace, messageAnchor } from "@/components/helpdesk/help/live-request";
 import { PortalTime } from "@/components/helpdesk/portal/PortalTime";
 import { PortalScheduledChip } from "@/components/helpdesk/help/ScheduledChip";
 
@@ -47,7 +50,7 @@ export default async function PortalRequest({
   const preset = isPortalRating(sp.rate) ? sp.rate : null;
   const token = typeof sp.t === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(sp.t) ? sp.t : undefined;
   return (
-    <div className="mx-auto mt-6 w-full max-w-3xl sm:mt-8">
+    <div className="mx-auto mt-6 w-full max-w-3xl [overflow-anchor:none] sm:mt-8">
       <Link href="/support/requests" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-compass-700 print:hidden">
         <ChevronLeft className="h-4 w-4" aria-hidden /> Your requests
       </Link>
@@ -112,6 +115,7 @@ export default async function PortalRequest({
         {r.messages.map((m) => (
           <li
             key={m.id}
+            id={messageAnchor(m.id)}
             className={`rounded-xl border border-slate-200 bg-surface p-4 shadow-xs ${m.mine ? "" : "border-l-3 border-l-compass-500"}`}
           >
             <RequestMessage
@@ -131,6 +135,7 @@ export default async function PortalRequest({
           </li>
         ))}
       </ol>
+      <PortalLive number={r.number} version={r.version} messages={r.messages.map((m) => ({ id: m.id, mine: m.mine, author: m.author }))} />
 
       {r.joined_into && (
         <div className="mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-surface px-4 py-3 text-sm text-slate-800 shadow-xs">
@@ -144,15 +149,16 @@ export default async function PortalRequest({
         </div>
       )}
 
-      <div className="mt-5 print:hidden">
+      <KeepReplyPlace watch={r.version} className="mt-5 print:hidden">
         {r.joined_into ? null : r.can_reply ? (
-          <PortalReply number={r.number} />
+          <PortalReply number={r.number} solved={r.status === "solved"} />
         ) : (
           <p className="rounded-xl border border-slate-200 bg-surface px-4 py-3 text-sm text-slate-500">
             This request is closed. <Link href="/support/new" className="link font-medium">Raise a new one</Link> if you still need help.
           </p>
         )}
-      </div>
+        <PortalSorted number={r.number} canSort={r.can_sort} canUndo={r.sorted_undo} />
+      </KeepReplyPlace>
     </div>
   );
 }

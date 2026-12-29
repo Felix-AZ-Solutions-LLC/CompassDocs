@@ -6,10 +6,13 @@
 // reloads the page's data. 1.29.0: the text is kept in this browser until it
 // is sent (components/drafts): a session that ended while someone was
 // writing sends them to sign in and offers the reply when they are back.
+// 1.29.7: it says that the reply went (the portal has no notices of its own,
+// so it is a line in the box, gone at the next letter), and that replying to
+// a solved request opens it again.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Send } from "lucide-react";
+import { CircleCheckBig, Send } from "lucide-react";
 import { Button } from "@/components/Button";
 import { FormError, Textarea } from "@/components/form";
 import { useDraft } from "@/components/drafts/use-draft";
@@ -19,11 +22,12 @@ import { useFileIntake } from "@/components/files/use-file-intake";
 import { portalUpload } from "./client";
 import { usePortalFiles } from "./portal-files";
 
-export function PortalReply({ number }: { number: number }) {
+export function PortalReply({ number, solved = false }: { number: number; solved?: boolean }) {
   const router = useRouter();
   const [body, setBody] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const files = usePortalFiles();
@@ -38,9 +42,15 @@ export function PortalReply({ number }: { number: number }) {
   });
   const signIn = `/support?next=/support/requests/${number}`;
 
+  // From "Answer": straight into the box.
+  useEffect(() => {
+    if (window.location.hash === "#reply") box.current?.focus();
+  }, []);
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setSent("");
     if (!body.trim() && !files.done.length) {
       setError("Write a reply.");
       return;
@@ -64,6 +74,7 @@ export function PortalReply({ number }: { number: number }) {
     draft.clear();
     setBody("");
     files.clear();
+    setSent(solved ? "Sent. Your request is open again." : "Sent. We'll email you when there's a reply.");
     router.refresh();
   }
 
@@ -79,12 +90,28 @@ export function PortalReply({ number }: { number: number }) {
         ref={box}
         rows={4}
         value={body}
-        onChange={(e) => setBody(e.target.value)}
-        placeholder="Write a reply…"
+        onChange={(e) => {
+          setBody(e.target.value);
+          setSent("");
+        }}
+        aria-describedby={solved ? "portal-reply-solved" : undefined}
+        placeholder={solved ? "Not sorted after all? Tell us here…" : "Write a reply…"}
         className="rounded-b-none border-0 bg-transparent px-4 py-3 text-base shadow-none focus:ring-0 sm:text-sm"
       />
       <div className="space-y-2 border-t border-slate-100 px-3 py-2.5">
         <FileChips files={files} label="Files to send" locked={busy} />
+        {solved && !sent && (
+          <p id="portal-reply-solved" className="text-sm text-slate-500">
+            This request is solved. Replying opens it again.
+          </p>
+        )}
+        <p role="status" className={sent ? "flex items-center gap-2 text-sm text-slate-700" : "sr-only"} data-testid="reply-sent">
+          {sent && (
+            <>
+              <CircleCheckBig className="ink-ok h-4 w-4 shrink-0" aria-hidden /> {sent}
+            </>
+          )}
+        </p>
         {error && <FormError>{error}</FormError>}
         {signedOut && (
           <p className="text-sm text-slate-600">
