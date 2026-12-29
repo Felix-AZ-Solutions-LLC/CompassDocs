@@ -728,6 +728,8 @@ function messageOut(m: HdMessage, agent: boolean) {
     kind: m.kind,
     ...(m.via === "mcp" ? { via: "Claude" } : m.via === "email" ? { via: "email" } : {}),
     ...(agent && review ? { review_state: review } : {}),
+    // 1.30.0: an agent reached the requester outside the ticket (lib/helpdesk/contact-log).
+    ...(agent && m.contact ? { contact: { how: m.contact, at: m.contact_at } } : {}),
     body: m.body,
     ...(m.attachments?.length ? { attachments: m.attachments.map((a) => a.name) } : {}),
   };

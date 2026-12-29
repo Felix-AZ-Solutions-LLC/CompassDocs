@@ -367,6 +367,8 @@ function messageOut(m: HdMessage, withReview: boolean) {
     // 1.20.8: the email it came from had an HTML part (kept for the desk's "View original"; the API serves text only).
     has_original_html: m.has_original_html === true,
     ...(withReview && review ? { review_state: review } : {}),
+    // 1.30.0 (additive): an internal note that logs a contact made outside the ticket (lib/helpdesk/contact-log).
+    ...(m.contact ? { contact: { how: m.contact, at: m.contact_at } } : {}),
   };
 }
 

@@ -186,6 +186,15 @@ function measureSrc(m: HdMeasureKey, extra: unknown[]): Src {
         where: [`rm.kind = 'system' AND rm.via = 'system' AND (rm.body LIKE ${bind(REOPEN_LINE("solved"))} OR rm.body LIKE ${bind(REOPEN_LINE("closed"))})`],
         agg: { kind: "count" },
       };
+    case "contacts":
+      return {
+        ...T,
+        from: "hd_messages cm JOIN hd_tickets t ON t.id = cm.ticket_id",
+        person: "cm.author_id",
+        ts: "cm.contact_at",
+        where: ["cm.contact IS NOT NULL"],
+        agg: { kind: "count" },
+      };
     case "backlog":
       return {
         ...T,

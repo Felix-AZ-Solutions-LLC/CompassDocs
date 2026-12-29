@@ -352,7 +352,7 @@ export async function processAlerts(integration: HdIntegrationRow, alerts: HdNor
       }
       // A person who answered publicly is owed a human close.
       const human = await client.query(
-        "SELECT 1 FROM hd_messages WHERE ticket_id = $1 AND kind = 'public' AND author_id IS NOT NULL LIMIT 1",
+        "SELECT 1 FROM hd_messages WHERE ticket_id = $1 AND (kind = 'public' OR contact IS NOT NULL) AND author_id IS NOT NULL LIMIT 1",
         [key.ticket_id]
       );
       if (human.rowCount) {

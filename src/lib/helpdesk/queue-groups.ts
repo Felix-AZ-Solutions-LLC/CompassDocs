@@ -5,7 +5,8 @@
 //   reply   open work where the requester's side has written since the desk
 //           last answered (or, before any answer, since the opening
 //           message). Longest wait first. A reply held for review, a note
-//           and an automatic message are not an answer.
+//           and an automatic message are not an answer; a contact an agent
+//           logged is.
 //   event   open work with an event whose setup isn't complete: tickets
 //           woken for their event, and ones that never parked. Soonest
 //           first. One with a reply is in `reply`.
@@ -35,14 +36,22 @@ const side = (m: string) => `COALESCE(${m}.via IN ('portal', 'customer_portal', 
 /** A public message that reached the other side. */
 const sent = (m: string) => `(${m}.kind = 'public' AND ${m}.via <> 'system' AND COALESCE(${m}.review_state, '') NOT IN ('pending', 'returned'))`;
 
+/**
+ * An agent reached them outside the ticket (1.30.0, lib/helpdesk/contact-log): what they wrote up to then is
+ * answered, whenever it was written down; not once a voicemail went unanswered: then even a ticket nobody has
+ * answered yet needs a reply, its opening message being what waits.
+ */
+const reached = (m: string) => `(${m}.contact IS NOT NULL AND ${m}.contact_lapsed_at IS NULL)`;
+
 /** `since`: when the first unanswered reply came; `last_id`: the newest one, for the preview. */
 const REPLY_JOIN = `CROSS JOIN LATERAL (
     SELECT min(m.created_at) AS since, max(m.id) AS last_id
       FROM hd_messages m
      WHERE m.ticket_id = t.id AND ${sent("m")} AND ${side("m")}
-       AND m.id > (SELECT COALESCE(max(d.id) FILTER (WHERE ${sent("d")} AND NOT ${side("d")}), min(d.id))
+       AND m.id > (SELECT COALESCE(max(d.id) FILTER (WHERE ${sent("d")} AND NOT ${side("d")}), min(d.id) - (bool_or(d.contact_lapsed_at IS NOT NULL))::int)
                      FROM hd_messages d
                     WHERE d.ticket_id = t.id AND d.kind <> 'system' AND d.via <> 'system')
+       AND m.created_at > COALESCE((SELECT max(c.contact_at) FROM hd_messages c WHERE c.ticket_id = t.id AND ${reached("c")}), '-infinity')
   ) x`;
 
 interface GroupRow {

@@ -31,7 +31,8 @@
 // Only the desk's own Send and Solve ask for it (`undo: true` in the body).
 // The API, Claude, automations and bulk changes act at once, as before. A
 // newbie's reply waits for a lead and needs no seconds of its own; a plain
-// internal note is seen by no customer.
+// internal note is seen by no customer. One that logs a contact (1.30.0,
+// lib/helpdesk/contact-log) waits too: it stops the ticket's clock.
 // Server-only.
 
 import "server-only";
@@ -142,7 +143,7 @@ export async function filesTaken(ids: number[]): Promise<boolean> {
 const VIEW = `s.id, t.number AS ticket_number, s.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS name, s.kind, s.state, s.error,
   GREATEST(0, extract(epoch FROM s.due_at - now()) * 1000)::int AS ms_left,
   COALESCE(s.payload -> 'body' ->> 'body', '') AS body, COALESCE(s.payload -> 'body' ->> 'then_status', s.payload -> 'body' ->> 'status') AS then_status,
-  COALESCE(s.payload -> 'attachments', '[]'::jsonb) AS attachments`;
+  COALESCE(s.payload -> 'attachments', '[]'::jsonb) AS attachments, NULLIF(s.payload -> 'body' -> 'contact', 'null'::jsonb) AS contact`;
 const VIEW_FROM = "hd_pending_sends s JOIN hd_tickets t ON t.id = s.ticket_id JOIN users u ON u.id = s.user_id";
 
 /** For an agent who works the ticket: what is on its way (anyone's), and their own that didn't go out. */
@@ -194,7 +195,7 @@ export async function takeBackSend(id: number, userId: number): Promise<HdTakenB
   );
   if (!r) return null;
   if (r.send_id) await releaseSend(userId, r.ticket_id, r.send_id);
-  return { id, ticket_number: was.ticket_number, kind: was.kind, body: was.body, attachments: was.attachments, then_status: was.then_status };
+  return { id, ticket_number: was.ticket_number, kind: was.kind, body: was.body, attachments: was.attachments, then_status: was.then_status, contact: was.contact };
 }
 
 // --- Going out ----------------------------------------------------------------------------------
@@ -257,7 +258,7 @@ async function sendMessage(row: Row, user: SessionUser, t: HdTicket): Promise<vo
     if (by) note = `${by} wrote while the ${row.kind === "public" ? "reply" : "note"} was going out, so the ticket wasn't set to ${HD_STATUS_LABEL[wanted]}.`;
     else {
       const may = await checkDeskMessage(user, t, b);
-      const solve = may instanceof Response ? { refusal: may } : await checkSolve(user, t, wanted, b, row.kind as "public" | "internal");
+      const solve = may instanceof Response ? { refusal: may } : await checkSolve(user, t, wanted, b, row.kind as "public" | "internal", !!m.contact);
       if (solve.refusal) note = await errorOf(solve.refusal);
       else {
         m.then = wanted;

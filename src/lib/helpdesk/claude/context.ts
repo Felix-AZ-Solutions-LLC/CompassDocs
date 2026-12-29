@@ -10,6 +10,7 @@
 import "server-only";
 import type { User } from "../../types";
 import type { HdTicket } from "../types";
+import { contactLine } from "../contact-shared";
 import type { ContextMessage, ContextTicket } from "./prompt";
 
 export async function ticketForClaude(user: User, t: HdTicket): Promise<{ ticket: ContextTicket; notes: string[] }> {
@@ -29,6 +30,7 @@ export async function ticketForClaude(user: User, t: HdTicket): Promise<{ ticket
   }
   const reqEmail = (t.requester_email ?? "").toLowerCase();
   const side = (m: (typeof d.messages)[number]): string => {
+    if (m.contact) return `agent (${contactLine(m.contact, t.requester_name)}, outside the ticket; agents only)`;
     if (m.kind === "internal") return "agent (internal note, agents only)";
     if (m.kind === "system") return "system";
     if (m.author_team_name || m.via === "desk" || m.via === "mcp") return "agent";

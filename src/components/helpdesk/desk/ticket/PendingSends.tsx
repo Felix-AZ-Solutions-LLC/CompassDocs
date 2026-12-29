@@ -14,6 +14,7 @@ import { sendJson } from "../api";
 import { useDeskMe } from "../me";
 import { takeBack } from "./undo-send";
 
+/** 1.30.0: Log contact is "logged", not sent. */
 const WHAT = { public: "reply", internal: "note", solve: "solve" } as const;
 
 export function PendingSends({ list, onChanged }: { list: HdPendingSend[]; onChanged: () => void }) {
@@ -50,7 +51,11 @@ export function PendingSends({ list, onChanged }: { list: HdPendingSend[]; onCha
         const mine = p.user_id === me.id;
         const failed = p.state === "failed";
         const solve = p.kind === "solve";
-        const title = failed
+        const title = p.contact
+          ? failed
+            ? "Your contact wasn't logged."
+            : `${mine ? "Your" : `${p.name}'s`} contact is about to be logged.`
+          : failed
           ? solve
             ? "This ticket wasn't solved."
             : `Your ${WHAT[p.kind]} wasn't sent.`

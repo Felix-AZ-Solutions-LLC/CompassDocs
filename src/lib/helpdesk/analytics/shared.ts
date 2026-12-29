@@ -100,7 +100,7 @@ export const HD_MEASURES = {
     peopleOnly: true,
     group: "Speed",
     drillDate: "created",
-    description: "Business time from a ticket being raised to the first public reply, for tickets created in the period. Half were answered faster.",
+    description: "Business time from a ticket being raised to the first public reply or logged contact, for tickets created in the period. Half were answered faster.",
   },
   first_reply_p90: {
     label: "First reply time (90th percentile)",
@@ -111,7 +111,7 @@ export const HD_MEASURES = {
     peopleOnly: true,
     group: "Speed",
     drillDate: "created",
-    description: "The business time within which nine in ten tickets created in the period had their first public reply.",
+    description: "The business time within which nine in ten tickets created in the period had their first public reply or logged contact.",
   },
   resolution_median: {
     label: "Resolution time (median)",
@@ -202,6 +202,17 @@ export const HD_MEASURES = {
     group: "Quality",
     drillDate: "solved",
     description: "Average public replies from agents on tickets solved in the period.",
+  },
+  // 1.30.0 (lib/helpdesk/contact-log), beside the written replies above.
+  contacts: {
+    label: "Calls, visits and other contact",
+    short: "Contacts",
+    unit: "count",
+    good: "neutral",
+    basis: "event",
+    peopleOnly: true,
+    group: "Volume",
+    description: "Times an agent logged reaching someone outside the ticket in the period: a call, a voicemail, a visit, a chat or an email of their own. By agent, it is who logged it.",
   },
   one_touch_pct: {
     label: "One-touch resolution",

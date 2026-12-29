@@ -4,6 +4,32 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.30.0] - 2026-12-30
+
+Log contact: tell a ticket that you called, visited or wrote from somewhere else, and
+it stops waiting for a reply.
+
+### Added
+- **Log contact**, a third tab beside Reply and Internal note (`l`). Say how you reached
+  the person, when, and what was said. Only agents see it, and no email goes out.
+- **It counts as the answer.** The ticket leaves Needs a reply and the counter stops. If
+  nobody had answered yet, it is the first reply, at the time you give. A new message
+  from the person brings the ticket back with a fresh counter.
+- **Log it**, **Log and wait on them** or **Log and solve**, each with Undo.
+- **Left voicemail** waits on the person. If they haven't answered by the next working
+  day, the ticket comes back to the queue and its owner is told.
+- **Reports** count calls, visits and other contact, by team and by agent.
+- The API and Claude see how and when a person was reached, on the internal note.
+
+### Changed
+- First reply time counts a logged contact as well as a written reply.
+
+### Upgrade notes
+- Nothing to configure. Four columns are added to the messages table by themselves at
+  start.
+- Logging needs the rights to add internal notes and to answer the requester, which
+  agents have.
+
 ## [1.29.14] - 2026-12-29
 
 Settings: a front page that says what needs you, one search over every setting, and

@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import type { SessionUser } from "../types";
 import { attachToMessage, pendingAttachments } from "./attachments";
 import { addMessage, MESSAGE_LIMITS, type AddMessageInput } from "./messages";
+import { noteNeeded, NOTE_NEEDED, readContact, type HdContactWay } from "./contact-shared";
 import { collisionRefusal } from "./presence";
 import { badRequest, notFound, textField } from "./routes";
 import { HD_FORBIDDEN, hdCan } from "./roles";
@@ -26,6 +27,8 @@ export interface DeskMessage {
   text: string;
   then?: HdStatus;
   solve?: { answers?: unknown; fields?: SolveFieldPatch };
+  /** 1.30.0 (lib/helpdesk/contact-log): the note says how and when the agent reached the requester. */
+  contact?: { how: HdContactWay; at: number };
 }
 
 /** Who may write it, and whether the status it asks for may be set: a refusal as the route answers it, else the message. */
@@ -44,7 +47,19 @@ export async function checkDeskMessage(user: SessionUser, t: HdTicket, b: Body):
   if (!may || (then !== undefined && !(await hdCan(user, "tickets.change_status", { teamId })))) {
     return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
   }
-  return { kind: b.kind, text, then };
+  let contact: DeskMessage["contact"];
+  if (b.contact !== undefined && b.contact !== null) {
+    if (b.kind !== "internal") return badRequest("A logged contact is an internal note.");
+    const c = readContact(b.contact);
+    if (!c.ok) return badRequest(c.error);
+    if (!text && noteNeeded(c.how)) return badRequest(NOTE_NEEDED);
+    // It answers the requester, so it is for those who may (a newbie's call needs no review: nothing goes out).
+    if (!(await hdCan(user, "tickets.reply_public", { teamId })) && !(await hdCan(user, "tickets.reply_needs_review", { teamId }))) {
+      return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
+    }
+    contact = { how: c.how, at: c.at };
+  }
+  return { kind: b.kind, text, then, contact };
 }
 
 /** A public reply by someone whose replies a lead reads first (lib/helpdesk/review): it is stored, not sent. */
@@ -64,7 +79,9 @@ export async function checkSolve(
   t: HdTicket,
   then: HdStatus | undefined,
   b: Body,
-  reply: "public" | "internal" | null
+  reply: "public" | "internal" | null,
+  /** 1.30.0: a logged contact counts as the reply a set may require, as a public reply does. */
+  contact = false
 ): Promise<{ refusal: NextResponse } | { refusal: null; solve?: DeskMessage["solve"] }> {
   const no = (body: object, status: number) => ({ refusal: NextResponse.json(body, { status }) });
   // A workflow task asks for its required hand-off before "Send and mark
@@ -118,7 +135,7 @@ export async function checkSolve(
   if ((b.solve_fields as Body | undefined)?.setup_complete === true) fields = { ...(fields ?? {}), setup_complete: true };
   const solve = { answers: b.solve_answers, fields };
   if (!(reply && (await heldForReview(user, t, reply)))) {
-    const needs = await solveReqs.solveRequirementRefusal(t.id, { answers: solve.answers, patch: fields, replyPending: reply === "public" });
+    const needs = await solveReqs.solveRequirementRefusal(t.id, { answers: solve.answers, patch: fields, replyPending: reply === "public" || contact });
     if (needs) return no({ error: needs.error, code: needs.code, missing: needs.missing }, needs.status);
   }
   return { refusal: null, solve };
@@ -129,12 +146,12 @@ export async function checkSolve(
  * message since expect_last_message_id (409 { newer }, unless force), and the
  * files, which must be this agent's own and not on another message.
  */
-export async function readyFiles(user: SessionUser, t: HdTicket, b: Body, text: string): Promise<HdAttachment[] | NextResponse> {
+export async function readyFiles(user: SessionUser, t: HdTicket, b: Body, text: string, mayBeEmpty = false): Promise<HdAttachment[] | NextResponse> {
   const collided = await collisionRefusal(t.id, user.id, b);
   if (collided) return collided;
   const files = await pendingAttachments(b.attachments, { userId: user.id, ticketId: t.id });
   if (!files) return badRequest("One of the files is not available. Upload it again.");
-  if (!text && !files.length) return badRequest("Write a message.");
+  if (!text && !files.length && !mayBeEmpty) return badRequest("Write a message.");
   return files;
 }
 
@@ -147,7 +164,10 @@ export async function postDeskMessage(
   opts: { origin: string; sendId?: string | null; waited?: AddMessageInput["waited"] }
 ): Promise<NextResponse> {
   let res: Awaited<ReturnType<typeof addMessage>>;
+  const c = m.contact;
   try {
+    const waits = c?.how === "voicemail" && m.then !== "solved" && m.then !== "closed";
+    const until = waits ? await (await import("./contact-log")).voicemailUntil(user.id, t.team_id) : null;
     res = await addMessage(
       t.id,
       {
@@ -160,6 +180,7 @@ export async function postDeskMessage(
         then_status: m.then,
         solve: m.solve,
         waited: opts.waited,
+        contact: c && { how: c.how, at: new Date(c.at), until },
       },
       { origin: opts.origin }
     );

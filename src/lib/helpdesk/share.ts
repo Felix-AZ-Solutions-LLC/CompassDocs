@@ -55,6 +55,7 @@ import { othersPresent } from "./presence";
 import { deliverAgentNotification } from "./notify-prefs";
 import { HD_PRIORITY_LABEL, HD_SOURCE_LABEL, HD_STATUS_LABEL, type HdTicket } from "./types";
 import { categoryLabel } from "./categories-shared";
+import { contactLine } from "./contact-shared";
 import {
   HD_SHARE_BINNED,
   HD_SHARE_EVENT,
@@ -376,7 +377,7 @@ export async function ticketPrintView(
     return {
       id: m.id,
       author: fromAgent && m.author_team_name ? `${name} (${m.author_team_name})` : name,
-      meta: [at(m.created_at), via, m.kind === "internal" ? "internal note" : ""].filter(Boolean).join(" · "),
+      meta: [at(m.created_at), via, m.contact ? `${contactLine(m.contact, ticket.requester_name)}${m.contact_at && m.contact_at !== m.created_at ? ` ${at(m.contact_at)}` : ""}` : "", m.kind === "internal" ? "internal note" : ""].filter(Boolean).join(" · "),
       internal: m.kind === "internal",
       system: m.kind === "internal" && m.via === "system",
       body: m.body,

@@ -316,6 +316,14 @@ export interface HdMessage {
    * Agent-side only (lib/helpdesk/messages listMessages mailState).
    */
   mail_delivery?: import("../mail-outbox-shared").MessageMailState | null;
+  /**
+   * 1.30.0 "Log contact" (lib/helpdesk/contact-log), on an internal note: how the agent reached the requester outside
+   * the ticket and when; for a voicemail, when it stops counting as the answer and whether it has. Agent-side only.
+   */
+  contact?: import("./contact-shared").HdContactWay | null;
+  contact_at?: string | null;
+  contact_until?: string | null;
+  contact_lapsed_at?: string | null;
 }
 
 export type HdReviewState = "pending" | "approved" | "returned";
