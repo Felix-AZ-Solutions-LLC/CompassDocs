@@ -2,16 +2,14 @@ import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { mailOrigin } from "@/lib/workspace-origin";
 import {
-  getDocument,
   listDocComments,
   createDocComment,
   getMentionTargets,
   listCommenterIds,
 } from "@/lib/db";
 import { notify } from "@/lib/notifications";
-import { canSeeDrafts, spaceScopeFor, scopeAllows } from "@/lib/access";
 import { getAppSettings } from "@/lib/settings-store";
-import { findBlockedWord, notifyMentions, COMMENT_MAX_LEN } from "@/lib/comments";
+import { commentableDocument, notifyMentions, readComment } from "@/lib/comments";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
@@ -23,15 +21,7 @@ export const dynamic = "force-dynamic";
 
 async function loadDocFor(userGate: Awaited<ReturnType<typeof apiGuard>>, idRaw: string) {
   if (userGate instanceof NextResponse) return userGate;
-  const doc = await getDocument(Number(idRaw));
-  if (!doc) return NextResponse.json({ error: "Document not found." }, { status: 404 });
-  if (!scopeAllows(await spaceScopeFor(userGate), doc.space_id)) {
-    return NextResponse.json({ error: "Document not found." }, { status: 404 });
-  }
-  if (doc.status === "draft" && !(await canSeeDrafts(userGate, doc.space_id))) {
-    return NextResponse.json({ error: "Document not found." }, { status: 404 });
-  }
-  return doc;
+  return (await commentableDocument(userGate, Number(idRaw))) ?? NextResponse.json({ error: "Document not found." }, { status: 404 });
 }
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -67,30 +57,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
-  const body = String(payload.body ?? "").trim();
-  if (!body) return NextResponse.json({ error: "Comment is empty." }, { status: 400 });
-  if (body.length > COMMENT_MAX_LEN) {
-    return NextResponse.json(
-      { error: `Comments are limited to ${COMMENT_MAX_LEN} characters.` },
-      { status: 400 }
-    );
-  }
-
-  // Workplace-safety: restricted words block the whole comment, with a clear
-  // reason so the author can fix it.
-  const blocked = findBlockedWord(body, settings.comments_blocked_words);
-  if (blocked) {
-    return NextResponse.json(
-      { error: `Comment contains a restricted word ("${blocked}"). Please rephrase.` },
-      { status: 400 }
-    );
-  }
-
-  // Mentions: ids come from the composer's picker, but we only honor ones
-  // whose user is active — and notifications only go to users actually
-  // resolvable at save time.
-  const rawIds = Array.isArray(payload.mention_ids) ? payload.mention_ids : [];
-  const mentionIds = [...new Set(rawIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 20);
+  const said = readComment(payload, settings.comments_blocked_words);
+  if (!said.ok) return NextResponse.json({ error: said.error }, { status: 400 });
+  const { body, mentionIds } = said;
 
   const comment = await createDocComment({
     document_id: doc.id,

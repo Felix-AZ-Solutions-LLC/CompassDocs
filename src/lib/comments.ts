@@ -6,7 +6,9 @@
 //     in the notification inbox (the sidebar bell), with a doc link.
 
 import "server-only";
-import { type DocComment } from "./db";
+import { getDocument, type DocComment } from "./db";
+import { canSeeDrafts, scopeAllows, spaceScopeFor } from "./access";
+import type { DocumentWithSpace, Role } from "./types";
 import { notify } from "./notifications";
 import { mailConfigured } from "./mail-config";
 import { sendMail } from "./mailer";
@@ -36,6 +38,30 @@ export function findBlockedWord(body: string, blockedList: string): string | nul
     }
   }
   return null;
+}
+
+/** What a comment says, read from a request: the same bounds when it is written and when it is edited. */
+export function readComment(payload: { body?: unknown; mention_ids?: unknown }, blockedList: string): { ok: true; body: string; mentionIds: number[] } | { ok: false; error: string } {
+  const body = String(payload?.body ?? "").trim();
+  if (!body) return { ok: false, error: "Comment is empty." };
+  if (body.length > COMMENT_MAX_LEN) return { ok: false, error: `Comments are limited to ${COMMENT_MAX_LEN} characters.` };
+  // Workplace-safety: restricted words block the whole comment, with a clear
+  // reason so the author can fix it.
+  const blocked = findBlockedWord(body, blockedList);
+  if (blocked) return { ok: false, error: `Comment contains a restricted word ("${blocked}"). Please rephrase.` };
+  // Mentions: ids come from the composer's picker, but we only honor ones
+  // whose user is active — and notifications only go to users actually
+  // resolvable at save time.
+  const raw = Array.isArray(payload?.mention_ids) ? payload.mention_ids : [];
+  return { ok: true, body, mentionIds: [...new Set(raw.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 2_147_483_647))].slice(0, 20) };
+}
+
+/** The document somebody may read the comments of: they can see it, drafts included only with that right. */
+export async function commentableDocument(user: { id: number; role: Role }, id: number): Promise<DocumentWithSpace | null> {
+  const doc = Number.isInteger(id) && id > 0 && id <= 2_147_483_647 ? await getDocument(id) : undefined;
+  if (!doc || !scopeAllows(await spaceScopeFor(user), doc.space_id)) return null;
+  if (doc.status === "draft" && !(await canSeeDrafts(user, doc.space_id))) return null;
+  return doc;
 }
 
 export interface MentionTarget {
