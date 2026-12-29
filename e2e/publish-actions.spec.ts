@@ -46,6 +46,7 @@ test("publish, unpublish (confirmed) and schedule from the editor's actions", as
     await page.goto(`/doc/${docId}/edit`);
     await expect(page.locator("h1", { hasText: "Edit document" }).locator("..").getByText("Published")).toBeVisible();
     await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
+    await page.getByRole("button", { name: /^Schedule/ }).click();
     await expect(page.getByLabel(/Unpublish automatically at/)).toBeVisible();
     await expect(page.getByLabel(/Status/)).toHaveCount(0);
     await page.getByRole("button", { name: "Unpublish" }).click();
@@ -67,6 +68,7 @@ test("publish, unpublish (confirmed) and schedule from the editor's actions", as
     const pad = (n: number) => String(n).padStart(2, "0");
     // The field is read in the browser's zone, pinned to UTC (playwright.config), never the machine's.
     const local = `${when.getUTCFullYear()}-${pad(when.getUTCMonth() + 1)}-${pad(when.getUTCDate())}T${pad(when.getUTCHours())}:${pad(when.getUTCMinutes())}`;
+    await page.getByRole("button", { name: /^Schedule/ }).click();
     await page.getByLabel(/Publish automatically at/).fill(local);
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.waitForURL(`**/doc/${docId}`);

@@ -45,6 +45,9 @@ import { SaveRow } from "@/components/SaveRow";
 import { toast } from "@/components/Toasts";
 import type { Handbook, HandbookCandidate, HandbookOptions } from "@/lib/handbooks";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
+import { DraftKept, DraftNotice, keptLeavePrompt } from "@/components/drafts/DraftNotice";
+import { useDraft } from "@/components/drafts/use-draft";
+import { versionMark } from "@/lib/drafts";
 import * as api from "./api";
 import { AddPoliciesPanel } from "./AddPoliciesPanel";
 import { ContentsCard } from "./ContentsCard";
@@ -82,6 +85,16 @@ function snapshotOf(details: DraftDetails, sections: DraftSection[]): string {
   ]);
 }
 
+/** The contents are not kept, so leaving with those changed is still losing something. */
+function contentsChanged(saved: Handbook | null, sections: DraftSection[]): boolean {
+  return JSON.stringify(contentsPayload(sectionsFromHandbook(saved))) !== JSON.stringify(contentsPayload(sections));
+}
+
+function parseDetails(raw: unknown): DraftDetails | null {
+  const d = raw as DraftDetails | null;
+  return d && typeof d === "object" && typeof d.title === "string" && typeof d.introduction === "string" && Array.isArray(d.group_ids) ? d : null;
+}
+
 const SUBTITLE = "Pick the policies and SOPs that make up this handbook, put them in order and group them into sections.";
 const NEW_SUBTITLE = "Name the handbook and choose who owns and reads it. You add its policies and SOPs next.";
 
@@ -112,7 +125,31 @@ export function HandbookEditor({
 
   const snapshot = useMemo(() => snapshotOf(details, sections), [details, sections]);
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(snapshot);
-  useLeaveGuard(dirty, hasUnsavedChanges);
+  // 1.29.4: the name, the introduction and the rest of the Details card are
+  // kept in this browser. The contents are not: they are other people's
+  // documents, and which of them may go in is asked afresh each time.
+  const draft = useDraft<DraftDetails>({
+    thing: saved ? `handbook:${saved.id}` : "handbook:new",
+    value: details,
+    dirty,
+    base: saved ? versionMark(detailsPayload(detailsFromHandbook(saved, defaultOwner))) : null,
+    parse: parseDetails,
+    onRestore: (d) => {
+      markDirty();
+      const mayOwn = d.owner === "" ? options.can_create_workspace : options.spaces.some((s) => String(s.id) === d.owner);
+      setDetails((now) => ({
+        ...now,
+        title: d.title,
+        introduction: d.introduction,
+        owner: mayOwn ? d.owner : now.owner,
+        audience: d.audience === "all" || d.audience === "groups" ? d.audience : now.audience,
+        group_ids: d.group_ids.filter((id) => options.groups.some((g) => g.id === id)),
+        confirm_whole: d.confirm_whole === true,
+        require_signature: d.require_signature === true,
+      }));
+    },
+  });
+  useLeaveGuard(dirty, hasUnsavedChanges, { message: contentsChanged(saved, sections) ? undefined : keptLeavePrompt(draft) });
 
   const errors = detailsErrors(details);
   const shownErrors = tried ? errors : {};
@@ -164,6 +201,7 @@ export function HandbookEditor({
       return;
     }
     markClean();
+    draft.clear();
     toast("ok", "Handbook created. Add its policies and SOPs next.");
     router.replace(`/handbooks/${res.value.handbook.id}/edit`);
   }
@@ -244,6 +282,7 @@ export function HandbookEditor({
     setBusy("");
     if (!h) return;
     adopt(h);
+    draft.clear();
     toast("ok", "Handbook saved.");
     router.refresh();
   }
@@ -317,6 +356,7 @@ export function HandbookEditor({
       return;
     }
     markClean();
+    draft.clear();
     toast("ok", "Handbook deleted.");
     router.push("/handbooks");
   }
@@ -372,6 +412,8 @@ export function HandbookEditor({
         }
       />
 
+      <DraftNotice draft={draft} focusRef={titleRef} className="mb-4" />
+
       {isNew ? (
         <div className="space-y-6">
           <DetailsCard details={details} options={options} errors={shownErrors} disabled={working} onChange={editDetails} titleRef={titleRef} introRef={introRef} groupsRef={groupsRef} />
@@ -382,6 +424,7 @@ export function HandbookEditor({
             <Button variant="secondary" href="/handbooks">
               Cancel
             </Button>
+            <DraftKept draft={draft} />
           </div>
         </div>
       ) : (

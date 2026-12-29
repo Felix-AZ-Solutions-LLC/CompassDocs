@@ -58,6 +58,7 @@ export default async function EditDocPage({ params }: { params: Promise<{ id: st
       categories={categories}
       nestedEnabled={settings.nested_pages_enabled && doc.branch_of === null}
       docLinks={settings.backlinks_enabled}
+      maxMb={settings.max_attachment_mb}
       trainingDeck={await isTrainingDeckDoc(doc.id)}
       initial={{
         id: doc.id,

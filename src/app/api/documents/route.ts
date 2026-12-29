@@ -114,7 +114,7 @@ export async function POST(req: Request) {
   });
 
   return NextResponse.json(
-    { doc, downgraded: status !== requested, parentWarning },
+    { doc, downgraded: status !== requested, parentWarning, can_publish: canPublish },
     { status: 201 }
   );
 }

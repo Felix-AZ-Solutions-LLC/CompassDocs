@@ -35,7 +35,7 @@ export interface DraftOffer {
   files: number;
 }
 
-export interface DraftKeeper {
+export interface DraftKeeper<T = unknown> {
   /** A draft waiting for an answer (the newest first), or null. */
   offer: DraftOffer | null;
   /** What was put back on this page, until it is saved. */
@@ -46,8 +46,12 @@ export interface DraftKeeper {
   failed: boolean;
   restore: () => void;
   discard: () => void;
-  /** Saved or sent: the draft goes. */
-  clear: () => void;
+  /**
+   * Saved or sent: the draft goes. Where the page stays open after saving
+   * (1.29.4), pass what was saved: words typed since then are kept on. With
+   * `others`, drafts still on offer stay on offer.
+   */
+  clear(saved?: T, keep?: { others?: boolean }): void;
   /** Keep it now (before leaving the page on purpose). False when it could not be kept. */
   flush: () => boolean;
   /** Move what is typed to the drafts on offer (before the screen loads something else into its place). */
@@ -84,7 +88,7 @@ interface Pending {
   files: number;
 }
 
-export function useDraft<T>(opts: UseDraftOptions<T>): DraftKeeper {
+export function useDraft<T>(opts: UseDraftOptions<T>): DraftKeeper<T> {
   const { owner } = useDraftOwner();
   const { thing, dirty } = opts;
   const base = opts.base ?? null;
@@ -95,6 +99,7 @@ export function useDraft<T>(opts: UseDraftOptions<T>): DraftKeeper {
   const [restored, setRestored] = useState<DraftOffer | null>(null);
   const [keptAt, setKeptAt] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
+  const [turn, setTurn] = useState(0);
 
   const live = useRef({ opts, json, base, files, offers });
   live.current = { opts, json, base, files, offers };
@@ -195,7 +200,7 @@ export function useDraft<T>(opts: UseDraftOptions<T>): DraftKeeper {
     if (cleared.current !== null) return;
     pending.current = { owner, thing, json, base: oldBase.current ?? base, files };
     timer.current ??= setTimeout(flush, DRAFT_DELAY_MS);
-  }, [owner, thing, json, dirty, base, files, flush]);
+  }, [owner, thing, json, dirty, base, files, flush, turn]);
 
   // A closed tab or a phone that puts the page away gets no unmount.
   useEffect(() => {
@@ -239,17 +244,20 @@ export function useDraft<T>(opts: UseDraftOptions<T>): DraftKeeper {
     setOffers(rest);
   }, [owner, thing]);
 
-  const clear = useCallback(() => {
+  const clear = useCallback((saved?: T, keep: { others?: boolean } = {}) => {
     stop();
     pending.current = null;
-    cleared.current = live.current.json;
+    cleared.current = saved === undefined ? live.current.json : (JSON.stringify(saved) ?? "null");
     oldBase.current = null;
-    if (owner && thing) dropDrafts(owner, thing, [screen.current, ...(live.current.opts.separate ? [] : live.current.offers.map((e) => e.s))]);
+    const others = keep.others || live.current.opts.separate;
+    if (owner && thing) dropDrafts(owner, thing, [screen.current, ...(others ? [] : live.current.offers.map((e) => e.s))]);
     written.current = false;
-    if (!live.current.opts.separate) setOffers([]);
+    if (!others) setOffers([]);
     setRestored(null);
     setKeptAt(null);
     setFailed(false);
+    // Words typed while it was being saved are not saved: the effect above looks again and keeps them.
+    setTurn((n) => n + 1);
   }, [owner, thing]);
 
   const setAside = useCallback((): boolean => {

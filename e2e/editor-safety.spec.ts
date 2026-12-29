@@ -19,10 +19,16 @@ async function openDirtyEditor(page: Page) {
   return editor;
 }
 
-test("Ctrl+S saves from inside the editor", async ({ page }) => {
+test("Ctrl+S saves from inside the editor, and stays there", async ({ page }) => {
   await login(page, ADMIN);
-  await openDirtyEditor(page);
+  const editor = await openDirtyEditor(page);
   await page.keyboard.press("Control+s");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  expect(page.url()).toContain("/doc/1/edit");
+  await expect(editor).toBeFocused();
+  // Closing goes to the document as it was just saved.
+  await page.getByRole("link", { name: "Close", exact: true }).click();
   await page.waitForURL("**/doc/1", { timeout: 15000 });
   await expect(page.locator("body")).toContainText(SENTINEL);
 });
