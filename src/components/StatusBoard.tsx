@@ -2,14 +2,15 @@
 
 // The Status page: every tracked SaaS tool with its live state, incident
 // timelines, and (for approvers/admins) manual incident comms + service
-// management. Data arrives server-rendered; mutations refresh the route.
+// management. Data arrives server-rendered; mutations refresh the route, and
+// the board reads itself again every minute while it is on screen (1.29.2).
 
-import { buttonClass } from "@/components/Button";
-import { confirmDialog } from "@/components/Dialog";
+import { buttonClass, iconButtonClass } from "@/components/Button";
+import { confirmDialog, formDialog, promptDialog } from "@/components/Dialog";
 import { Spinner } from "@/components/Spinner";
 import { chipClass } from "@/components/Chip";
 import { controlClass, SectionEmpty, SELECT_EXTRA } from "@/components/form";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Activity,
@@ -20,6 +21,7 @@ import {
   CircleHelp,
   ExternalLink,
   Megaphone,
+  Pencil,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -37,9 +39,48 @@ const BADGE: Record<string, { label: string; dot: string; chip: string; icon: ty
 
 type CatalogEntry = { name: string; provider: string; source_url: string };
 
+const PROVIDERS = [
+  { value: "statuspage", label: "Statuspage JSON" },
+  { value: "rss", label: "RSS / Atom feed" },
+  { value: "manual", label: "Manual (internal system)" },
+];
+
+/** How often the board reads itself again, on screen. */
+const REFRESH_MS = 60_000;
+
+/** The services and incidents as they are: the page's own, then the newest answer. */
+function useLive(services: StatusService[], incidents: StatusIncident[]) {
+  const [live, setLive] = useState({ services, incidents, at: null as string | null });
+  useEffect(() => setLive({ services, incidents, at: new Date().toISOString() }), [services, incidents]);
+  useEffect(() => {
+    let last = Date.now();
+    let gone = false;
+    async function read() {
+      if (document.visibilityState !== "visible" || Date.now() - last < REFRESH_MS / 2) return;
+      last = Date.now();
+      try {
+        const res = await fetch("/api/status");
+        if (!res.ok || gone) return;
+        const d = (await res.json()) as { services: StatusService[]; incidents: StatusIncident[] };
+        if (!gone) setLive({ ...d, at: new Date().toISOString() });
+      } catch {
+        // Offline: what is on screen stays, with the time it was read.
+      }
+    }
+    const every = setInterval(read, REFRESH_MS);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      gone = true;
+      clearInterval(every);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, []);
+  return live;
+}
+
 export function StatusBoard({
-  services,
-  incidents,
+  services: drawnServices,
+  incidents: drawnIncidents,
   catalog,
   isAdmin,
   canManageIncidents,
@@ -53,6 +94,7 @@ export function StatusBoard({
 }) {
   const router = useRouter();
   const fmt = useFormatDate();
+  const { services, incidents, at } = useLive(drawnServices, drawnIncidents);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -103,6 +145,42 @@ export function StatusBoard({
     }
   }
 
+  async function edit(s: StatusService) {
+    const v = await formDialog({
+      title: `Edit ${s.name}`,
+      body: "Its incidents stay with it.",
+      fields: [
+        { key: "name", label: "Name", initial: s.name },
+        { key: "provider", label: "Where its status comes from", initial: s.provider, options: PROVIDERS },
+        {
+          key: "source_url",
+          label: "Status page or feed address",
+          type: "url",
+          initial: s.source_url,
+          required: false,
+          help: "Not needed for an internal system.",
+          validate: (url, all) => (all.provider === "manual" || /^https:\/\/\S+$/.test(url.trim()) ? undefined : "Enter an address that starts with https://."),
+        },
+      ],
+      confirmLabel: "Save",
+    });
+    if (v) await api("/api/admin/status", { id: s.id, name: v.name.trim(), provider: v.provider, source_url: v.provider === "manual" ? "" : v.source_url.trim() }, "PATCH");
+  }
+
+  async function resolve(inc: StatusIncident) {
+    const note = await promptDialog({
+      title: `Resolve "${inc.title}"`,
+      body: "Everyone gets a notification that it's over.",
+      label: "Closing note (optional)",
+      type: "textarea",
+      placeholder: "What was wrong, and what to do now, if anything…",
+      required: false,
+      validate: (v) => (v.trim().length > 2000 ? "Keep it under 2,000 characters." : undefined),
+      confirmLabel: "Mark resolved",
+    });
+    if (note !== null) await api("/api/status/incidents", { action: "resolve", incident_id: inc.id, note: note.trim() });
+  }
+
   async function declare() {
     if (incServiceId === "" || !incTitle.trim()) return setError("Pick a service and a title.");
     if (
@@ -145,7 +223,7 @@ export function StatusBoard({
       >
         <Activity className="h-5 w-5 shrink-0 text-slate-500" />
         <div className="min-w-0">
-          <div className="font-semibold text-slate-900">
+          <div className="font-semibold text-slate-900" role="status">
             {services.length === 0
               ? "No services tracked yet"
               : problems.length
@@ -154,6 +232,7 @@ export function StatusBoard({
           </div>
           <div className="text-xs text-slate-500">
             {services.length} service{services.length === 1 ? "" : "s"} tracked · checked about every 5 minutes
+            {at && <> · updated {fmt.dateTime(at)}</>}
           </div>
         </div>
         {canManageIncidents && (
@@ -232,7 +311,7 @@ export function StatusBoard({
             <span className="text-xs text-slate-500">declared by {inc.created_by}</span>
             {canManageIncidents && (
               <button
-                onClick={() => api("/api/status/incidents", { action: "resolve", incident_id: inc.id })}
+                onClick={() => void resolve(inc)}
                 disabled={busy}
                 className={`${chipBtn} ml-auto`}
               >
@@ -315,9 +394,11 @@ export function StatusBoard({
                 disabled={!!pick}
                 aria-label="Provider"
               >
-                <option value="statuspage">Statuspage JSON</option>
-                <option value="rss">RSS / Atom feed</option>
-                <option value="manual">Manual (internal system)</option>
+                {PROVIDERS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
               </select>
               {customProvider !== "manual" && !pick && (
                 <input
@@ -388,6 +469,17 @@ export function StatusBoard({
                       the same shape VideoPlayer already uses. */}
                   {isAdmin && (
                     <button
+                      type="button"
+                      onClick={() => void edit(s)}
+                      data-tt="Edit"
+                      aria-label={`Edit ${s.name}`}
+                      className={iconButtonClass("quiet", "sm", "focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0")}
+                    >
+                      <Pencil aria-hidden />
+                    </button>
+                  )}
+                  {isAdmin && (
+                    <button
                       onClick={async () => {
                         if (await confirmDialog({ title: `Stop tracking ${s.name}?`, confirmLabel: "Stop tracking", danger: true }))
                           void api(`/api/admin/status?id=${s.id}`, undefined, "DELETE");
@@ -420,6 +512,9 @@ export function StatusBoard({
                 <span className="ml-auto text-xs text-slate-500">
                   {inc.resolved_at ? fmt.dateTime(inc.resolved_at) : ""}
                 </span>
+                {(inc.updates.at(-1)?.body ?? "Resolved.") !== "Resolved." && (
+                  <p className="w-full whitespace-pre-line pl-6 text-slate-600">{inc.updates.at(-1)!.body}</p>
+                )}
               </li>
             ))}
           </ul>

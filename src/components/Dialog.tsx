@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Button } from "./Button";
-import { Field, TextInput, Textarea, rangeError } from "./form";
+import { Field, TextInput, Select, Textarea, rangeError } from "./form";
 import { Modal } from "./Modal";
 
 export interface ConfirmOptions {
@@ -46,6 +46,8 @@ export interface DialogField {
    * the global accent-color rule, so nothing is restyled here.
    */
   type?: "text" | "password" | "number" | "url" | "email" | "textarea" | "date" | "datetime-local";
+  /** A choice from a list instead of a text box (1.29.2). With no `initial` the person has to pick. */
+  options?: { value: string; label: string }[];
   /** Return a message to block, undefined to accept. */
   validate?: (value: string, all: Record<string, string>) => string | undefined;
   /** For type="number": bounds checked with rangeError. */
@@ -216,7 +218,23 @@ function DialogCard({ req, onDone }: { req: Request; onDone: () => void }) {
           <div className="mt-4 space-y-3">
             {fields.map((f, i) => (
               <Field key={f.key} label={f.label} error={errors[f.key]} help={f.help}>
-                {f.type === "textarea" ? (
+                {f.options ? (
+                  <Select
+                    value={values[f.key] ?? ""}
+                    onChange={(e) => {
+                      setValues((v) => ({ ...v, [f.key]: e.target.value }));
+                      if (errors[f.key]) setErrors((er) => ({ ...er, [f.key]: undefined }));
+                    }}
+                    data-autofocus={i === 0 ? "" : undefined}
+                  >
+                    {!f.initial && <option value="">Choose…</option>}
+                    {f.options.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </Select>
+                ) : f.type === "textarea" ? (
                   <Textarea
                     value={values[f.key] ?? ""}
                     onChange={(e) => {

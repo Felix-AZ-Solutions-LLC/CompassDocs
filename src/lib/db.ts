@@ -3934,6 +3934,50 @@ export async function addStatusService(input: {
   )[0];
 }
 
+/**
+ * Change a tracked service in place (1.29.2): its incidents and its place in
+ * the list stay. A new source starts over: a polled one is unknown until the
+ * next check, an internal one is as its worst open incident says, else fine.
+ */
+export async function updateStatusService(
+  id: number,
+  input: { name: string; provider: string; source_url: string }
+): Promise<{ service: StatusService; before: Pick<StatusService, "name" | "provider" | "source_url"> } | undefined> {
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    const before = (await client.query("SELECT name, provider, source_url FROM status_services WHERE id = $1 FOR UPDATE", [id])).rows[0];
+    if (!before) {
+      await client.query("ROLLBACK");
+      return undefined;
+    }
+    const moved = before.provider !== input.provider || before.source_url !== input.source_url;
+    const service = (
+      await client.query(
+        `UPDATE status_services s SET name = $2, provider = $3, source_url = $4
+           ${
+             moved
+               ? `, status_url = '', last_checked_at = NULL,
+              status_detail = CASE WHEN $3 = 'manual' THEN COALESCE((SELECT i.title FROM status_incidents i WHERE i.service_id = s.id AND i.state = 'open'
+                ORDER BY array_position(ARRAY['outage','degraded','maintenance'], i.severity), i.id DESC LIMIT 1), '') ELSE '' END,
+              status = CASE WHEN $3 = 'manual' THEN COALESCE((SELECT i.severity FROM status_incidents i WHERE i.service_id = s.id AND i.state = 'open'
+                ORDER BY array_position(ARRAY['outage','degraded','maintenance'], i.severity), i.id DESC LIMIT 1), 'operational') ELSE 'unknown' END`
+               : ""
+           }
+         WHERE s.id = $1 RETURNING *`,
+        [id, input.name, input.provider, input.source_url]
+      )
+    ).rows[0] as StatusService;
+    await client.query("COMMIT");
+    return { service, before };
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 export async function deleteStatusService(id: number): Promise<boolean> {
   const res = await pool().query("DELETE FROM status_services WHERE id = $1", [id]);
   return (res.rowCount ?? 0) > 0;
@@ -4006,7 +4050,8 @@ export async function addStatusIncidentUpdate(
   return rows.length > 0;
 }
 
-export async function resolveStatusIncident(id: number, author: string): Promise<
+/** `note` is the closing update people read; without one it just says "Resolved." */
+export async function resolveStatusIncident(id: number, author: string, note = ""): Promise<
   { service_id: number; title: string } | undefined
 > {
   const rows = await q<{ service_id: number; title: string }>(
@@ -4016,8 +4061,8 @@ export async function resolveStatusIncident(id: number, author: string): Promise
   );
   if (rows[0]) {
     await q(
-      "INSERT INTO status_incident_updates (incident_id, body, author) VALUES ($1,'Resolved.',$2)",
-      [id, author]
+      "INSERT INTO status_incident_updates (incident_id, body, author) VALUES ($1,$3,$2)",
+      [id, author, note || "Resolved."]
     );
   }
   return rows[0];
@@ -4520,22 +4565,6 @@ export async function listRecentlyViewedBy(
      ) dd JOIN spaces s ON s.id = dd.space_id
      ORDER BY dd.last_viewed_at DESC`,
     params
-  );
-  return rows.map(mapDoc);
-}
-
-/** This author's unpublished drafts, newest first (dashboard "your drafts"). */
-export async function listDraftsByAuthor(
-  author: string,
-  scope: SpaceScope,
-  limit = 4
-): Promise<DocumentWithSpace[]> {
-  const scoped = Array.isArray(scope) ? " AND d.space_id = ANY($3)" : "";
-  const rows = await q(
-    `${DOC_SELECT} WHERE d.deleted_at IS NULL AND d.branch_of IS NULL
-       AND d.status = 'draft' AND d.author = $1${scoped}
-     ORDER BY d.updated_at DESC LIMIT $2`,
-    Array.isArray(scope) ? [author, limit, scope] : [author, limit]
   );
   return rows.map(mapDoc);
 }
@@ -5384,14 +5413,6 @@ export async function runDbMaintenance(): Promise<{ sessions: number; oauthCodes
          WHERE d.id = substring(key from '^ack_deadline_hook_([0-9]{1,18})$')::bigint)`
   );
   return { sessions: sessions.rowCount ?? 0, oauthCodes: codes.rowCount ?? 0 };
-}
-
-export async function countTrashed(): Promise<number> {
-  return (
-    await q<{ n: number }>(
-      "SELECT COUNT(*)::int AS n FROM documents WHERE deleted_at IS NOT NULL"
-    )
-  )[0].n;
 }
 
 /** Distinct authors of live documents (analytics filter options). */

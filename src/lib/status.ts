@@ -212,6 +212,8 @@ export async function alertManualIncident(input: {
   origin?: string;
   /** The service, so desk agents told by their team's status notice aren't told twice. */
   serviceId?: number;
+  /** What was said when it was resolved, for the notice. */
+  note?: string;
 }): Promise<void> {
   const everyone = await listActiveUserIds();
   await notify(await withoutDeskAgents(everyone, input.serviceId, input.resolved ? "up" : "down", input.severity), {
@@ -219,7 +221,7 @@ export async function alertManualIncident(input: {
     title: input.resolved
       ? `Resolved: ${input.serviceName} — ${input.title}`
       : `${input.serviceName}: ${input.title}`,
-    body: input.resolved ? undefined : `Declared ${input.severity}.`,
+    body: input.resolved ? input.note || undefined : `Declared ${input.severity}.`,
     link: "/status",
     origin: input.origin,
   });
