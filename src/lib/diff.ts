@@ -32,7 +32,7 @@ function splitLines(s: string): string[] {
 }
 
 /** Indexes of an LCS between a and b (classic DP, returns pairs [i, j]). */
-function lcsPairs<T>(a: T[], b: T[]): Array<[number, number]> {
+export function lcsPairs<T>(a: T[], b: T[]): Array<[number, number]> {
   const n = a.length;
   const m = b.length;
   if (n === 0 || m === 0) return [];
