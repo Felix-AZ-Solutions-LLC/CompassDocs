@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const id = Number((await params).id);
   const person = Number.isInteger(id) ? await cachedPerson(id).catch(() => undefined) : undefined;
-  return { title: person?.name ? `Team · ${person.name}` : "Team" };
+  return { title: person?.name && !person.hidden ? `Team · ${person.name}` : "Team" };
 }
 
 export default async function TeamPage({ params }: { params: Promise<{ id: string }> }) {

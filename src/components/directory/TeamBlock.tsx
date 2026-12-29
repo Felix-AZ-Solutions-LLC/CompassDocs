@@ -4,10 +4,10 @@
 
 import Link from "next/link";
 import { ChevronRight, Network, Users } from "lucide-react";
-import type { DirectoryPerson } from "@/lib/directory";
+import type { TeamPerson } from "@/lib/directory-profile-shared";
 import { initialsOf } from "@/lib/directory-display";
 
-export function PersonTile({ p }: { p: DirectoryPerson }) {
+export function PersonTile({ p }: { p: TeamPerson }) {
   return (
     <Link href={`/directory/${p.id}`} className="flex min-w-0 items-center gap-2.5 rounded-lg border border-slate-200 bg-surface px-3 py-2 hover:border-compass-300">
       {p.photo ? (
@@ -25,7 +25,7 @@ export function PersonTile({ p }: { p: DirectoryPerson }) {
 }
 
 /** "Reports to: Zed Chief › Ann Vice › Cy Lead" — top of the company first. */
-export function ChainLine({ chain, label }: { chain: DirectoryPerson[]; label: string }) {
+export function ChainLine({ chain, label }: { chain: TeamPerson[]; label: string }) {
   if (chain.length === 0) return null;
   const top = [...chain].reverse();
   return (
@@ -49,12 +49,12 @@ export function TeamBlock({
   peers,
   labels,
 }: {
-  person: DirectoryPerson;
-  chain: DirectoryPerson[];
-  reports: DirectoryPerson[];
+  person: { id: number };
+  chain: TeamPerson[];
+  reports: TeamPerson[];
   /** Everyone below, at any level. */
   teamSize: number;
-  peers: DirectoryPerson[];
+  peers: TeamPerson[];
   labels: { manager: string; reports: string };
 }) {
   if (chain.length === 0 && reports.length === 0 && peers.length === 0) return null;
