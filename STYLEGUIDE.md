@@ -85,9 +85,8 @@ none of those pages writes an `<h1>` of its own.
   properties sit in a sticky 18rem column beside the editor card, placed by a
   CSS grid (`lg:grid-cols-[minmax(0,1fr)_18rem]`) so each field is rendered
   once, and above it otherwise. The column is a `div`, not an `aside` — the
-  sidebar stays the one aside the specs locate. The formatting toolbar is two
-  rows: the tools that apply anywhere, then a fixed-height row for the current
-  block (heading, table, image, panel), so text never shifts as the caret moves.
+  sidebar stays the one aside the specs locate. The formatting toolbar is
+  described in [The editor's tools](#the-editors-tools).
 - The one such column is the **document reading measure**: put `doc-read` on
   the element wrapping the rendered document body, and `globals.css` caps the
   direct children of `.doc-read .doc-prose` at `var(--doc-measure)`, which
@@ -1453,7 +1452,9 @@ screen's own `localStorage` draft.
   over**.
 - **Files are not kept.** Pass how many there were (`files`) and the line
   says to attach them again.
-- **`draft.clear()` once the server has accepted it**, never before. When a
+- **`draft.clear()` once the server has accepted it**, never before. Where
+  the page stays open after saving (1.29.4), pass what was saved:
+  `draft.clear(saved)` keeps the words typed since. When a
   session ended, `draft.flush()` first, then go to sign-in; if it answers
   false, stay and say to copy the text.
 - **Whose, and for how long.** Per signed-in account and per thing
@@ -1496,6 +1497,82 @@ file input with its own chips.
   same sentence; it never allows more. `useFileList` uploads as files
   arrive when given `send` (three at a time), and holds them until Send
   without it (the customer portal). Send waits for uploads (`files.busy`).
+
+- **In a text, the place matters** (1.29.4). A long text (the document, a
+  template, a newsletter) takes files where they are dropped, so the veil
+  must not hide it: `DropVeil outline` draws the dashed edge and a small
+  label, "Drop where it should go". The files go through `useTextFiles`
+  (`components/editor/use-text-files`), which keeps each one's place while
+  someone types on. A picture shows, anything else becomes a link with the
+  file's name. The chips sit under the tools and go 1.5 s after a file is
+  in; one that failed stays, with its reason.
+
+### The editor's tools
+
+1.29.4, "One calm row" (`components/editor`). The rich editor of documents,
+templates and newsletters.
+
+- **One row**: Undo, Redo, the text style, Bold, Italic, the three lists,
+  Link, Picture or file, **More formatting** (`Type` with a chevron: the
+  rest of the character formatting, alignment, indent, font, copy and clear
+  formatting) and, at the right end, **Insert**. In a narrow box
+  (`useRoom`, the row's own width) what is also in a menu leaves the row
+  first; it is one row at 375px. No new button goes into the row.
+- **Under it the tools for the current block** (heading, table, picture,
+  panel), always at one height, so the text never shifts as the caret moves.
+- **Insert is one list** (`insert-items.ts`): the menu, "/" and the
+  Markdown tab's menu all show it. A new block is one entry with a name, a
+  lucide icon, other words people look for it by, and what it does.
+- **"/" inserts by name.** At the start of a line or after a space, not in
+  code, not inside `[[`. The list narrows as you type and is gone when
+  nothing matches, so a path or "and/or" is never in the way. ↑ ↓ choose,
+  Enter or Tab inserts, Escape keeps the text.
+- **Pasted Markdown becomes formatting**, and one Undo gives the plain text
+  back. Never into code, never with Ctrl Shift V, and never when the
+  clipboard has formatting of its own.
+- **What nobody edited is saved back as it was.** Anything that touches
+  how the editor reads or writes Markdown keeps `test/editor-roundtrip`
+  and `test/editor-tools` as they are.
+
+### Save and stay
+
+- In the document editor **Ctrl S saves and stays**: "Saved" where "Unsaved
+  changes" stood, no notice, the caret where it was. The button saves and
+  closes, and says so in its tooltip. Cancel becomes **Close** once
+  something was saved.
+- Ctrl S never does more than save. It doesn't publish, and where a save
+  goes to the reviewers it only keeps the text on this device and says that
+  Submit for review sends it.
+- A page that stays open after a save works from the server's answer
+  (`becomeSaved` in `DocEditor`): its version, its rights, and what was
+  typed meanwhile is still unsaved.
+
+### Folded lines
+
+What most people leave alone in a form is one line that shows what it is
+set to: `FoldLine` ("Schedule · Not scheduled", "Change note · None"). It
+opens by itself when something in it is wrong, has to be filled in, or says
+something about the next save. Never fold a field without showing its value,
+and never fold what most people fill in.
+
+### Tags
+
+`TagInput` for every field that takes tags: one text field, the tags in use
+under it, most used first. Only tags from documents the person can open.
+A new one is allowed, and the line under the field says "“zebra” is a new
+tag."
+
+### When two people changed the same thing
+
+- **Show both.** `ClashPanel`: every part that differs, **Mine** and
+  **Theirs** side by side (stacked on a phone), with a radio each. What only
+  one of the two changed is chosen already; what both changed waits, and the
+  button waits with it. **Keep all mine**, **Take all theirs** and **Copy my
+  text** are always there.
+- **Nothing is replaced unasked, and choosing saves nothing.** The result
+  goes back into the form to be read and saved.
+- **What loses is kept**: theirs in the version history, mine as a draft on
+  this device, offered above the title (§Kept drafts).
 
 ## Wayfinding: back links and breadcrumbs
 
