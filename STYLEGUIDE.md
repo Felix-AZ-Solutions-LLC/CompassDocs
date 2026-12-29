@@ -3963,7 +3963,8 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   in `<mark>`); emptied, or Escape, the contents are back. A place opens the
   document at that heading with the words marked by the CSS Custom Highlight
   API (`::highlight(handbook-find)`; never wrap a rendered document's text in
-  elements of our own) and the first one brought to the middle. The words
+  elements of our own); the heading is at the top, and the page goes on to
+  the first of them only when it would be off screen. The words
   stay in the address (`?q=`). Under `lg` the results go once one is
   followed, and "Show what was found" brings them back.
 - **Continue where you stopped** (1.29.9). The reader keeps the person's

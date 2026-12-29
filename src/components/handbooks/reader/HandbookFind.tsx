@@ -185,7 +185,12 @@ export function useFoundWords(docId: number | null) {
         /* not an id */
       }
       const after = heading && found.find((r) => heading.compareDocumentPosition(r.startContainer) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY));
-      (after ?? found[0]).startContainer.parentElement?.scrollIntoView({ block: "center" });
+      // The heading at the top, so the contents and the kept place name the
+      // part that was chosen; further only when its words would be off screen.
+      heading?.scrollIntoView({ behavior: "instant" });
+      const words = after ?? found[0];
+      const box = words.getBoundingClientRect?.();
+      if (!heading || !box || box.top < 80 || box.bottom > window.innerHeight - 80) words.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "instant" });
     });
     return () => {
       cancelAnimationFrame(frame);
