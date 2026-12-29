@@ -434,6 +434,42 @@ describe("two people, one page", () => {
   });
 });
 
+describe("the tools", () => {
+  test('"/" lists what can be inserted; Enter puts it in and takes the word out; Escape keeps it', async () => {
+    await open(5);
+    act(() => void rich().chain().focus("end").splitBlock().run());
+    await settle(40);
+    act(() => void rich().commands.insertContent("/cal"));
+    const list = document.querySelector('[data-testid="slash-menu"] [role="listbox"]')!;
+    assert.match(list.textContent!, /Callout/);
+    assert.ok(document.querySelector(".ProseMirror")!.getAttribute("aria-activedescendant"));
+    act(() => void document.querySelector(".ProseMirror")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    assert.equal(document.querySelector('[data-testid="slash-menu"]'), null);
+    assert.match(rich().storage.markdown.getMarkdown(), /Third\.\n\n:::tip\nYour advice here\.\n\n:::/);
+    act(() => void rich().chain().focus("end").insertContent({ type: "paragraph", content: [{ type: "text", text: "/tab" }] }).run());
+    assert.ok(document.querySelector('[data-testid="slash-menu"]'));
+    act(() => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    assert.equal(document.querySelector('[data-testid="slash-menu"]'), null);
+    assert.match(rich().getText(), /\/tab/);
+  });
+  test("Undo and Redo are in the row, off while there is nothing to take back", async () => {
+    await open(5);
+    const tool = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    assert.deepEqual([tool("Undo").disabled, tool("Redo").disabled], [true, true]);
+    write("Fourth.");
+    await click(tool("Undo"));
+    assert.doesNotMatch(rich().getText(), /Fourth/);
+    assert.equal(tool("Redo").disabled, false);
+  });
+  test("the Insert menu puts the same blocks into the Markdown", async () => {
+    await open(5);
+    await click(button("Markdown"));
+    await click(button("Insert"));
+    await click(Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((x) => x.textContent === "Quiz question")!);
+    assert.match(document.querySelector<HTMLTextAreaElement>("textarea.font-mono")!.value, /:::quiz\nQ:/);
+  });
+});
+
 describe("the form", () => {
   test("what most saves leave alone is one line that shows its value", async () => {
     Object.assign(docs.get(5)!, { summary_points: ["Short"], applies_to: "Everyone" });

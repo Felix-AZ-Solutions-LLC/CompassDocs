@@ -541,6 +541,8 @@ export function RichTextEditor({
   /** The drop under way moves something of this text, whatever the browser put beside it. */
   const moving = useRef(false);
   const self = useRef<Editor | null>(null);
+  /** The text this editor shows, as the host knows it. */
+  const shown = useRef(value);
 
   const editor = useEditor({
     // Next.js renders this on the server first; defer creation to the client to
@@ -586,7 +588,8 @@ export function RichTextEditor({
       },
     },
     onUpdate: ({ editor }) => {
-      onChange(editor.storage.markdown.getMarkdown());
+      shown.current = editor.storage.markdown.getMarkdown();
+      onChange(shown.current);
     },
   });
 
@@ -626,7 +629,9 @@ export function RichTextEditor({
   // Reflect external changes to `value` (mode switch, AI proofread "Apply")
   // without clobbering the cursor while the user is typing here.
   useEffect(() => {
-    if (!editor) return;
+    // The text it was opened with is in it already, whatever its style: putting it in again would be a step to undo.
+    if (!editor || value === shown.current) return;
+    shown.current = value;
     const current = editor.storage.markdown.getMarkdown();
     if (value !== current) {
       editor.commands.setContent(value, { emitUpdate: false });

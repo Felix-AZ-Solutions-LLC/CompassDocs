@@ -38,7 +38,7 @@ import { TagInput } from "./TagInput";
 import { useFormatDate } from "./SettingsProvider";
 import { postForm } from "@/lib/post-form";
 import type { Side } from "@/lib/merge-text";
-import { blockModKey } from "@/lib/hotkeys";
+import { blockModKey, modLabel } from "@/lib/hotkeys";
 import { overlayOpen } from "@/lib/overlay-stack";
 import { DOC_TYPES } from "@/lib/types";
 import type { DocType, DocStatus, Space } from "@/lib/types";
@@ -482,6 +482,8 @@ export function DocEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nestedEnabled, spaceId]);
   const paneRef = useRef<MarkdownPaneHandle>(null);
+  const [mod, setMod] = useState("Ctrl");
+  useEffect(() => setMod(modLabel()), []);
   const fmt = useFormatDate();
 
   // ── Unsaved work ─────────────────────────────────────────────────────────
@@ -1367,7 +1369,7 @@ export function DocEditor({
             type="button"
             onClick={() => void save(primary.status)}
             disabled={!!saving || !!clash}
-            data-tt={toReview ? undefined : "Saves and closes. Ctrl S saves and stays here."}
+            data-tt={toReview ? undefined : `Saves and closes. ${mod} S saves and stays here.`}
             data-tt-pos="bottom"
             className={buttonClass("primary")}
           >
@@ -1567,6 +1569,7 @@ export function DocEditor({
           </Field>
           {/* 1.29.4: what most saves leave alone is one line each, showing
               what it is set to; what has to be filled in opens by itself. */}
+          {docId !== undefined && (
           <div className={`divide-y divide-slate-100 border-t border-slate-100 pt-1 ${beside ? "" : "sm:col-span-3"}`}>
             {/* Scheduling follows the SAVED status: a draft can be published
                 at a time, a published document unpublished at one. */}
@@ -1669,6 +1672,7 @@ export function DocEditor({
               </FoldLine>
             )}
           </div>
+          )}
         </div>
 
         {!mayPublish && (

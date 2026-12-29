@@ -46,6 +46,27 @@ afterEach(() => {
 });
 
 describe("useDraft", () => {
+  test("a page that stays open after saving: what was saved goes, words typed since are kept (1.29.4)", () => {
+    open();
+    type("saved words");
+    act(() => page.draft.flush() && undefined);
+    assert.deepEqual(kept(), ["saved words"]);
+    type("saved words and more");
+    act(() => page.draft.clear({ text: "saved words" }));
+    assert.deepEqual(kept(), []);
+    leave();
+    assert.deepEqual(kept(), ["saved words and more"]);
+  });
+  test("drafts still on offer stay on offer when a save says so (1.29.4)", () => {
+    open();
+    type("mine");
+    act(() => void page.draft.setAside());
+    type("theirs and mine");
+    act(() => page.draft.clear(undefined, { others: true }));
+    assert.ok(page.draft.offer);
+    leave();
+    assert.deepEqual(kept(), ["mine"]);
+  });
   test("kept while typing, offered on return, put back on Restore", () => {
     open();
     type("my words");

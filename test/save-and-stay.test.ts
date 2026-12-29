@@ -201,7 +201,7 @@ describe("tag suggestions", () => {
     const [book] = await sql("INSERT INTO handbooks (title, status, space_id, published_at) VALUES ($1, 'published', $2, now()) RETURNING id", [`${STAMP} book`, open]);
     const [part] = await sql("INSERT INTO handbook_sections (handbook_id, title) VALUES ($1, 'One') RETURNING id", [book.id]);
     await sql("INSERT INTO handbook_items (handbook_id, section_id, document_id) VALUES ($1, $2, $3)", [book.id, part.id, id]);
-    const seen = async (find: "all" | number[]) => (await db().suggestedTags("all", "all" as never, find as never)).some((t) => t.tag === `${STAMP}quiet`);
+    const seen = async (find: "all" | number[]) => (await db().suggestedTags(undefined as never, "all" as never, find as never)).some((t) => t.tag === `${STAMP}quiet`);
     assert.deepEqual([await seen("all"), await seen([open]), await seen([secret])], [true, true, false]);
   });
   test("nobody signed in, and a reader who writes nothing, get none", async () => {
