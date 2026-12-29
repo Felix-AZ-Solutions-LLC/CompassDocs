@@ -382,6 +382,7 @@ export function HandbookEditor({
     if (!h) return;
     adopt(h);
     draft.clear();
+    toast("ok", "Handbook saved.");
     setPublishing({ id: h.id, title: h.title });
     router.refresh();
   }
