@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { FormError } from "@/components/form";
 import { portalFetch } from "./client";
 import { adoptJourney } from "./help/journey";
+import { keepStep } from "./sign-in-step";
 
 export function PortalContinue({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
@@ -23,6 +24,7 @@ export function PortalContinue({ token }: { token: string }) {
     if (r.ok) {
       // The help centre journey of the tab that asked for the link (1.19.4 C3).
       adoptJourney(r.data.journey);
+      keepStep(null);
       window.location.replace(r.data.next || "/support/requests");
       return;
     }

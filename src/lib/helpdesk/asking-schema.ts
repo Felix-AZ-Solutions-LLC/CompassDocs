@@ -10,9 +10,10 @@
 //                      the desk's own dates. Removed by the Undo, and by the
 //                      next one marked after a day.
 //   hd_portal_links    also the 6-digit code beside a sign-in link, as an
-//                      HMAC with the link's own random salt (`code_hash`),
-//                      the browser that asked (`browser_hash`: only it may
-//                      type the code), and the tries used. '' where there is
+//                      HMAC keyed by the asking browser's cookie
+//                      (`code_hash`), that cookie's hash (`browser_hash`:
+//                      only that browser may type the code), and the wrong
+//                      tries (lib/helpdesk/portal-code). '' where there is
 //                      none.
 //   hd_attachments.portal_contact_id
 //                      the customer who uploaded a file that is not on a

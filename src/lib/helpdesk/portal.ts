@@ -405,7 +405,7 @@ export async function portalHookOrigin(): Promise<string | undefined> {
   return (await configuredOrigin()) ?? undefined;
 }
 
-let linkSpy: ((email: string, url: string) => void) | null = null;
+let linkSpy: ((email: string, url: string, code: string) => void) | null = null;
 /** Tests: see each link as it is mailed. */
 export function setPortalLinkSpyForTests(spy: typeof linkSpy): void {
   linkSpy = spy;
@@ -418,7 +418,7 @@ export function setPortalLinkSpyForTests(spy: typeof linkSpy): void {
 export async function deliverSignInLink(
   rawEmail: string,
   /** `origin` is ignored since 1.20.27 (links use the configured address only). */
-  opts: { origin?: string; next?: string; ip?: string | null; settings?: PortalSettings; journey?: unknown }
+  opts: { origin?: string; next?: string; ip?: string | null; settings?: PortalSettings; journey?: unknown; /** 1.29.7: the asking browser's token (lib/helpdesk/portal-code): the mail then carries a code only it can use. */ browser?: string }
 ): Promise<LinkOutcome> {
   const email = cleanEmail(rawEmail);
   if (!email) return "not_allowed";
@@ -449,13 +449,23 @@ export async function deliverSignInLink(
   }
   const contact = existing ?? (await ensureContact(email));
   const token = newPortalToken();
+  const { codeHash, newPortalCode } = await import("./portal-code");
+  const code = opts.browser ? newPortalCode() : "";
   await hq(
     // hc_journey (1.19.4 C3): the asking tab's help centre journey, handed on with the session.
-    "INSERT INTO hd_portal_links (token_hash, contact_id, next_path, expires_at, hc_journey) VALUES ($1, $2, $3, $4, $5)",
-    [hashPortalToken(token), contact.id, cleanNextPath(opts.next ?? ""), new Date(Date.now() + PORTAL_LINK_TTL_MS), cleanJourneyId(opts.journey)]
+    "INSERT INTO hd_portal_links (token_hash, contact_id, next_path, expires_at, hc_journey, code_hash, browser_hash) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    [
+      hashPortalToken(token),
+      contact.id,
+      cleanNextPath(opts.next ?? ""),
+      new Date(Date.now() + PORTAL_LINK_TTL_MS),
+      cleanJourneyId(opts.journey),
+      opts.browser ? codeHash(code, opts.browser, hashPortalToken(token)) : "",
+      opts.browser ? hashPortalToken(opts.browser) : "",
+    ]
   );
   const url = `${base}${PORTAL_PATH}/signin?token=${encodeURIComponent(token)}`;
-  linkSpy?.(email, url);
+  linkSpy?.(email, url, code);
   const brand = await portalBrand(settings);
   const { sendHelpdeskTemplate } = await import("./email");
   // No origin handed over: the link is already absolute, and a request's
@@ -463,7 +473,13 @@ export async function deliverSignInLink(
   const ok = await sendHelpdeskTemplate(
     email,
     "hd_portal_link",
-    { portal_name: brand.name, signin_url: url, minutes: String(PORTAL_LINK_TTL_MS / 60_000), org_name: brand.name },
+    {
+      portal_name: brand.name,
+      signin_url: url,
+      minutes: String(PORTAL_LINK_TTL_MS / 60_000),
+      org_name: brand.name,
+      code_line: code ? `On another device? Type this code on the page where you asked for it: **${code}**` : "",
+    },
     null,
     await portalHookOrigin()
   );
@@ -482,6 +498,32 @@ export async function peekSignInLink(token: string): Promise<{ email: string } |
   return row ?? null;
 }
 
+export interface PortalSignedIn {
+  sessionToken: string;
+  contact: PortalContact;
+  next: string;
+  journey: string;
+}
+
+interface SpentLink {
+  contact_id: number;
+  next_path: string;
+  hc_journey: string;
+}
+
+/** Spend a link by its hash, once, atomically: its code goes with it, and so does everything else the same browser asked for (1.29.7). */
+export async function spentLink(tokenHash: string): Promise<SpentLink | null> {
+  const used = await hqOne<SpentLink & { browser_hash: string }>(
+    `UPDATE hd_portal_links SET used_at = now()
+      WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+      RETURNING contact_id, next_path, hc_journey, browser_hash`,
+    [tokenHash]
+  );
+  if (!used) return null;
+  if (used.browser_hash) await hq("UPDATE hd_portal_links SET used_at = now() WHERE browser_hash = $1 AND used_at IS NULL", [used.browser_hash]);
+  return used;
+}
+
 /**
  * Spend a link (once, atomically) and open a session. Null when the link
  * is unknown, spent or expired, or the contact can no longer sign in.
@@ -489,15 +531,17 @@ export async function peekSignInLink(token: string): Promise<{ email: string } |
 export async function consumeSignInLink(
   token: string,
   opts: { ip?: string | null; userAgent?: string | null; settings?: PortalSettings } = {}
-): Promise<{ sessionToken: string; contact: PortalContact; next: string; journey: string } | null> {
+): Promise<PortalSignedIn | null> {
   if (!token || token.length > 200) return null;
-  const used = await hqOne<{ contact_id: number; next_path: string; hc_journey: string }>(
-    `UPDATE hd_portal_links SET used_at = now()
-      WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-      RETURNING contact_id, next_path, hc_journey`,
-    [hashPortalToken(token)]
-  );
-  if (!used) return null;
+  const used = await spentLink(hashPortalToken(token));
+  return used ? openSession(used, opts) : null;
+}
+
+/** The session a spent link or code (lib/helpdesk/portal-code) opens; null when its contact can no longer sign in. */
+export async function openSession(
+  used: SpentLink,
+  opts: { ip?: string | null; userAgent?: string | null; settings?: PortalSettings } = {}
+): Promise<PortalSignedIn | null> {
   const settings = opts.settings ?? (await getPortalSettings());
   const contact = await getContact(used.contact_id);
   if (!contact || contact.blocked || (await isBlockedPortalMailbox(contact.email)) || !(await portalOpen(settings)) || !emailAllowed(contact.email, settings)) return null;

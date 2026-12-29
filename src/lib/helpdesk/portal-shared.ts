@@ -15,10 +15,12 @@ export const PORTAL_API = `${PORTAL_PATH}/api`;
 export const PORTAL_COOKIE = "compass_portal";
 
 /** What asking for a link always answers (allowed or not, known or not). */
-export const PORTAL_LINK_SENT = "If that address can use this portal, a sign-in link is on its way. Check your email.";
+export const PORTAL_LINK_SENT = "If that address can use this portal, an email with a sign-in link and a 6-digit code is on its way.";
 
-/** One-time sign-in links last this long. */
+/** One-time sign-in links, and the codes beside them, last this long. */
 export const PORTAL_LINK_TTL_MS = 15 * 60_000;
+/** 1.29.7: tries for one 6-digit sign-in code (lib/helpdesk/portal-code). */
+export const PORTAL_CODE_TRIES = 5;
 /** Sessions last this long since the last visit (sliding). */
 export const PORTAL_SESSION_TTL_MS = 30 * 24 * 3_600_000;
 
