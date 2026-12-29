@@ -55,7 +55,7 @@ export async function helpdeskAttention(user: U): Promise<HdAttentionRow[]> {
       key: "hd_waiting",
       count: waiting,
       label: `${waiting} of your requests ${waiting === 1 ? "is" : "are"} waiting on you`,
-      href: "/help/requests",
+      href: "/help/requests?show=open",
     });
   }
   return rows;

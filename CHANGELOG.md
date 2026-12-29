@@ -4,6 +4,35 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.7] - 2026-12-29
+
+Asking for help: search finds the form as well as the guide, and people can
+close their own requests.
+
+### Added
+- **One search for help.** Get help and the Help Center find the request form
+  as well as the guide.
+- **"Needs your answer" comes first**, with an Answer button. My requests has a
+  search and remembers its filter.
+- **An open request shows a reply when it comes**, without losing what you are
+  typing.
+- **"This is sorted"** lets the person who asked close their own request, with
+  Undo for 15 minutes. The agent who has it is told.
+- **A 6-digit code beside the customer portal's sign-in link**, and Send again.
+  The code only works in the browser that asked for it.
+- **Portal files**: admins choose how many and how large. Large files show
+  their progress.
+- Approvals show the request's files.
+
+### Changed
+- Replies and request forms in Get help and the portal keep what you typed if
+  you leave the page.
+- The portal says when a reply was sent, and that replying to a solved request
+  opens it again.
+- Files added to the portal's first question carry on into the form.
+- The portal's sign-in email has the code in it. If you wrote your own email,
+  the code is added at the end.
+
 ## [1.29.6] - 2026-12-29
 
 Finding things: one box where pages appear as you type, and the AI answers

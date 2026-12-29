@@ -270,6 +270,7 @@ export async function requestDetail(
       myApproval = null;
     }
   }
+  const sorted = await import("./sorted");
   return {
     ...safe.summary,
     current_step: currentStep(workflow),
@@ -284,6 +285,10 @@ export async function requestDetail(
     can_reply: (isRequester || (await isCcOfRequest(user.id, t.id, relation))) && t.status !== "closed",
     can_rate: isRequester && settings.csat_enabled && (t.status === "solved" || t.status === "closed") && t.csat_score === null,
     my_approval: myApproval,
+    // 1.29.7 (lib/helpdesk/sorted): the requester alone closes it, and takes that back for a while.
+    version: await (await import("./request-version")).requestVersion(t.id, "staff"),
+    can_sort: isRequester && (await sorted.canBeSorted(t)),
+    sorted_undo: isRequester && t.status === "solved" && (await sorted.sortedByMe(t.id, { userId: user.id, contactId: null })),
     // 1.20.6: the Public custom fields with a value (lib/helpdesk/custom-fields); agent-only fields are never read here.
     ...(await publicDetails(t)),
     // 1.20.34: a parked request is "Scheduled" with its event's day, time and place (lib/helpdesk/desk-calendar-park).

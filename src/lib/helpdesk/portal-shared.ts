@@ -15,10 +15,12 @@ export const PORTAL_API = `${PORTAL_PATH}/api`;
 export const PORTAL_COOKIE = "compass_portal";
 
 /** What asking for a link always answers (allowed or not, known or not). */
-export const PORTAL_LINK_SENT = "If that address can use this portal, a sign-in link is on its way. Check your email.";
+export const PORTAL_LINK_SENT = "If that address can use this portal, an email with a sign-in link and a 6-digit code is on its way.";
 
-/** One-time sign-in links last this long. */
+/** One-time sign-in links, and the codes beside them, last this long. */
 export const PORTAL_LINK_TTL_MS = 15 * 60_000;
+/** 1.29.7: tries for one 6-digit sign-in code (lib/helpdesk/portal-code). */
+export const PORTAL_CODE_TRIES = 5;
 /** Sessions last this long since the last visit (sliding). */
 export const PORTAL_SESSION_TTL_MS = 30 * 24 * 3_600_000;
 
@@ -36,6 +38,9 @@ export interface PortalLimits {
   links_per_email_hour: number;
   /** New requests one contact may raise in an hour. */
   requests_per_email_hour: number;
+  /** 1.29.7: files on one request or reply, and the largest, MB (never more than Desk settings, Attachments). */
+  max_files: number;
+  max_file_mb: number;
 }
 
 export interface PortalSettings {
@@ -57,6 +62,8 @@ export interface PortalSettings {
 export const PORTAL_LIMIT_BOUNDS = {
   links_per_email_hour: { min: 1, max: 20, default: 5 },
   requests_per_email_hour: { min: 1, max: 50, default: 5 },
+  max_files: { min: 1, max: 10, default: 5 },
+  max_file_mb: { min: 1, max: 500, default: 10 },
 } as const;
 
 export const PORTAL_TEXT_LIMITS = {
@@ -79,6 +86,8 @@ export const DEFAULT_PORTAL_SETTINGS: PortalSettings = {
   limits: {
     links_per_email_hour: PORTAL_LIMIT_BOUNDS.links_per_email_hour.default,
     requests_per_email_hour: PORTAL_LIMIT_BOUNDS.requests_per_email_hour.default,
+    max_files: PORTAL_LIMIT_BOUNDS.max_files.default,
+    max_file_mb: PORTAL_LIMIT_BOUNDS.max_file_mb.default,
   },
   blocked_words: [],
   blocked_domains: [],
@@ -201,6 +210,8 @@ export function cleanPortalSettings(raw: unknown): PortalSettings {
     limits: {
       links_per_email_hour: clampInt(lim.links_per_email_hour, PORTAL_LIMIT_BOUNDS.links_per_email_hour),
       requests_per_email_hour: clampInt(lim.requests_per_email_hour, PORTAL_LIMIT_BOUNDS.requests_per_email_hour),
+      max_files: clampInt(lim.max_files, PORTAL_LIMIT_BOUNDS.max_files),
+      max_file_mb: clampInt(lim.max_file_mb, PORTAL_LIMIT_BOUNDS.max_file_mb),
     },
     blocked_words: cleanList(v.blocked_words, PORTAL_TEXT_LIMITS.words, (x) =>
       typeof x === "string" ? x.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, PORTAL_TEXT_LIMITS.word) || null : null

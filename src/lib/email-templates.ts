@@ -45,6 +45,14 @@ export interface EmailTemplateDef {
    */
   optional?: string[];
   /**
+   * 1.29.7: tags (sentences) the mail is no use without: an admin's own
+   * wording that leaves one out gets it as a last paragraph, so a wording
+   * saved before the tag existed still carries it.
+   */
+  always?: string[];
+  /** 1.29.7: this body as earlier versions shipped it. A workspace that never changed it gets the new one (lib/email-parts seedEmailParts); an edited one stays. */
+  was?: string[];
+  /**
    * 1.19.0: false when the recipients' personal notification settings do
    * not govern this email (an email-type notification channel's arbitrary
    * addresses): a footer's "Manage your notifications" link is left out.
@@ -801,20 +809,29 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     key: "hd_portal_link",
     label: "Helpdesk: customer portal sign-in link",
     description:
-      "Sent to someone outside your organization who asks to sign in to the customer portal. The link works once and for 15 minutes.",
+      "Sent to someone outside your organization who asks to sign in to the customer portal. The link, or the code beside it, works once and for 15 minutes.",
     tags: [
       T("portal_name", "The portal's name (Desk settings, Customer portal)"),
       T("signin_url", "The one-time sign-in link"),
-      T("minutes", "How long the link works, in minutes"),
+      T("code_line", "The 6-digit code, as a sentence (added at the end if you leave it out)"),
+      T("minutes", "How long the link and the code work, in minutes"),
       T("org_name", "The portal's name"),
     ],
     text: ["portal_name"],
+    optional: ["code_line"],
+    always: ["code_line"],
+    was: [
+      "Here's your link to sign in to **{{portal_name}}** and raise or follow your requests:\n\n" +
+        "[Sign in to {{portal_name}}]({{signin_url}})\n\n" +
+        "The link works once and for {{minutes}} minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without it.",
+    ],
     manageLink: false,
     subject: "Your sign-in link for {{portal_name}}",
     body:
       "Here's your link to sign in to **{{portal_name}}** and raise or follow your requests:\n\n" +
       "[Sign in to {{portal_name}}]({{signin_url}})\n\n" +
-      "The link works once and for {{minutes}} minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without it.",
+      "{{code_line}}\n\n" +
+      "Either works once and for {{minutes}} minutes. Don't give them to anyone, whoever asks. If you didn't ask for this, you can ignore this email: nobody can sign in without it.",
   },
   {
     // 1.22.0 (design B3): the CompassDocs Cloud plan's threshold warning.
@@ -1124,6 +1141,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
   hd_portal_link: {
     portal_name: "Acme Support",
     signin_url: "/support/signin?token=sample",
+    code_line: "On another device? Type this code on the page where you asked for it: **402917**",
     minutes: "15",
   },
   plan_usage_threshold: {
@@ -1587,6 +1605,9 @@ export async function renderEmail(
   } catch (e) {
     // The mail still goes out with the shipped default rather than not at all.
     console.error(`[email-templates] composition for ${key} failed:`, e);
+  }
+  for (const tag of def.always ?? []) {
+    if (vars[tag] && !new RegExp(`\\{\\{\\s*${tag}\\s*\\}\\}`).test(parts.body)) parts.body = `${parts.body.trimEnd()}\n\n{{${tag}}}`;
   }
   const settings = await getAppSettings();
   if (!("org_name" in vars)) {

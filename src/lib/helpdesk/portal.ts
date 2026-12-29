@@ -405,7 +405,7 @@ export async function portalHookOrigin(): Promise<string | undefined> {
   return (await configuredOrigin()) ?? undefined;
 }
 
-let linkSpy: ((email: string, url: string) => void) | null = null;
+let linkSpy: ((email: string, url: string, code: string) => void) | null = null;
 /** Tests: see each link as it is mailed. */
 export function setPortalLinkSpyForTests(spy: typeof linkSpy): void {
   linkSpy = spy;
@@ -418,7 +418,7 @@ export function setPortalLinkSpyForTests(spy: typeof linkSpy): void {
 export async function deliverSignInLink(
   rawEmail: string,
   /** `origin` is ignored since 1.20.27 (links use the configured address only). */
-  opts: { origin?: string; next?: string; ip?: string | null; settings?: PortalSettings; journey?: unknown }
+  opts: { origin?: string; next?: string; ip?: string | null; settings?: PortalSettings; journey?: unknown; /** 1.29.7: the asking browser's token (lib/helpdesk/portal-code): the mail then carries a code only it can use. */ browser?: string }
 ): Promise<LinkOutcome> {
   const email = cleanEmail(rawEmail);
   if (!email) return "not_allowed";
@@ -449,13 +449,23 @@ export async function deliverSignInLink(
   }
   const contact = existing ?? (await ensureContact(email));
   const token = newPortalToken();
+  const { codeHash, newPortalCode } = await import("./portal-code");
+  const code = opts.browser ? newPortalCode() : "";
   await hq(
     // hc_journey (1.19.4 C3): the asking tab's help centre journey, handed on with the session.
-    "INSERT INTO hd_portal_links (token_hash, contact_id, next_path, expires_at, hc_journey) VALUES ($1, $2, $3, $4, $5)",
-    [hashPortalToken(token), contact.id, cleanNextPath(opts.next ?? ""), new Date(Date.now() + PORTAL_LINK_TTL_MS), cleanJourneyId(opts.journey)]
+    "INSERT INTO hd_portal_links (token_hash, contact_id, next_path, expires_at, hc_journey, code_hash, browser_hash) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    [
+      hashPortalToken(token),
+      contact.id,
+      cleanNextPath(opts.next ?? ""),
+      new Date(Date.now() + PORTAL_LINK_TTL_MS),
+      cleanJourneyId(opts.journey),
+      opts.browser ? codeHash(code, opts.browser, hashPortalToken(token)) : "",
+      opts.browser ? hashPortalToken(opts.browser) : "",
+    ]
   );
   const url = `${base}${PORTAL_PATH}/signin?token=${encodeURIComponent(token)}`;
-  linkSpy?.(email, url);
+  linkSpy?.(email, url, code);
   const brand = await portalBrand(settings);
   const { sendHelpdeskTemplate } = await import("./email");
   // No origin handed over: the link is already absolute, and a request's
@@ -463,7 +473,13 @@ export async function deliverSignInLink(
   const ok = await sendHelpdeskTemplate(
     email,
     "hd_portal_link",
-    { portal_name: brand.name, signin_url: url, minutes: String(PORTAL_LINK_TTL_MS / 60_000), org_name: brand.name },
+    {
+      portal_name: brand.name,
+      signin_url: url,
+      minutes: String(PORTAL_LINK_TTL_MS / 60_000),
+      org_name: brand.name,
+      code_line: code ? `On another device? Type this code on the page where you asked for it: **${code}**` : "",
+    },
     null,
     await portalHookOrigin()
   );
@@ -482,6 +498,32 @@ export async function peekSignInLink(token: string): Promise<{ email: string } |
   return row ?? null;
 }
 
+export interface PortalSignedIn {
+  sessionToken: string;
+  contact: PortalContact;
+  next: string;
+  journey: string;
+}
+
+interface SpentLink {
+  contact_id: number;
+  next_path: string;
+  hc_journey: string;
+}
+
+/** Spend a link by its hash, once, atomically: its code goes with it, and so does everything else the same browser asked for (1.29.7). */
+export async function spentLink(tokenHash: string): Promise<SpentLink | null> {
+  const used = await hqOne<SpentLink & { browser_hash: string }>(
+    `UPDATE hd_portal_links SET used_at = now()
+      WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+      RETURNING contact_id, next_path, hc_journey, browser_hash`,
+    [tokenHash]
+  );
+  if (!used) return null;
+  if (used.browser_hash) await hq("UPDATE hd_portal_links SET used_at = now() WHERE browser_hash = $1 AND used_at IS NULL", [used.browser_hash]);
+  return used;
+}
+
 /**
  * Spend a link (once, atomically) and open a session. Null when the link
  * is unknown, spent or expired, or the contact can no longer sign in.
@@ -489,15 +531,17 @@ export async function peekSignInLink(token: string): Promise<{ email: string } |
 export async function consumeSignInLink(
   token: string,
   opts: { ip?: string | null; userAgent?: string | null; settings?: PortalSettings } = {}
-): Promise<{ sessionToken: string; contact: PortalContact; next: string; journey: string } | null> {
+): Promise<PortalSignedIn | null> {
   if (!token || token.length > 200) return null;
-  const used = await hqOne<{ contact_id: number; next_path: string; hc_journey: string }>(
-    `UPDATE hd_portal_links SET used_at = now()
-      WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-      RETURNING contact_id, next_path, hc_journey`,
-    [hashPortalToken(token)]
-  );
-  if (!used) return null;
+  const used = await spentLink(hashPortalToken(token));
+  return used ? openSession(used, opts) : null;
+}
+
+/** The session a spent link or code (lib/helpdesk/portal-code) opens; null when its contact can no longer sign in. */
+export async function openSession(
+  used: SpentLink,
+  opts: { ip?: string | null; userAgent?: string | null; settings?: PortalSettings } = {}
+): Promise<PortalSignedIn | null> {
   const settings = opts.settings ?? (await getPortalSettings());
   const contact = await getContact(used.contact_id);
   if (!contact || contact.blocked || (await isBlockedPortalMailbox(contact.email)) || !(await portalOpen(settings)) || !emailAllowed(contact.email, settings)) return null;
@@ -527,7 +571,7 @@ export async function consumeSignInLink(
 const SLIDE_EVERY_MS = 3_600_000;
 
 /** The contact a session token belongs to (sliding the expiry), or null. Checks blocked, the portal and the access rule. */
-export async function portalSessionContact(token: string | undefined | null, s?: PortalSettings): Promise<PortalContact | null> {
+export async function portalSessionContact(token: string | undefined | null, s?: PortalSettings, opts: { /** 1.29.7: only look: a page asking by itself is not the person using it, so the session doesn't last longer for it. */ quiet?: boolean } = {}): Promise<PortalContact | null> {
   if (!token || token.length > 200) return null;
   const row = await hqOne<PortalContact & { session_id: number; expires_at: string; mailbox_blocked: boolean }>(
     `SELECT c.*, s.id AS session_id, s.expires_at, ${blockedSql("c")} AS mailbox_blocked
@@ -539,20 +583,20 @@ export async function portalSessionContact(token: string | undefined | null, s?:
   const settings = s ?? (await getPortalSettings());
   if (!(await portalOpen(settings)) || !emailAllowed(row.email, settings)) return null;
   const target = Date.now() + PORTAL_SESSION_TTL_MS;
-  if (target - new Date(row.expires_at).getTime() > SLIDE_EVERY_MS) {
+  if (!opts.quiet && target - new Date(row.expires_at).getTime() > SLIDE_EVERY_MS) {
     await hq("UPDATE hd_portal_sessions SET expires_at = $2 WHERE id = $1", [row.session_id, new Date(target)]);
     await hq("UPDATE hd_portal_contacts SET last_seen_at = now() WHERE id = $1", [row.id]);
   }
   const { session_id: _s, expires_at: _e, mailbox_blocked: _m, ...contact } = row;
   // 1.22.0: a requester who signs in to the portal counts as an active user (Decision 3; cloud mode only).
-  (await import("../plan-usage")).noteActive("portal", row.id);
+  if (!opts.quiet) (await import("../plan-usage")).noteActive("portal", row.id);
   return contact;
 }
 
 /** The signed-in contact of this request (the portal cookie only; never the app's session). */
-export async function currentPortalContact(s?: PortalSettings): Promise<PortalContact | null> {
+export async function currentPortalContact(s?: PortalSettings, opts: { quiet?: boolean } = {}): Promise<PortalContact | null> {
   const token = (await cookies()).get(PORTAL_COOKIE)?.value;
-  return portalSessionContact(token, s);
+  return portalSessionContact(token, s, opts);
 }
 
 export async function revokePortalSession(token: string | undefined | null): Promise<void> {
@@ -615,14 +659,14 @@ export function portalNotFound(): NextResponse {
  * licence included: the portal says nothing about the workspace), writes
  * are same-origin, and a session names a contact (401).
  */
-export async function portalGate(req: Request, opts: { write?: boolean } = {}): Promise<{ contact: PortalContact; settings: PortalSettings } | NextResponse> {
+export async function portalGate(req: Request, opts: { write?: boolean; /** The page asks by itself (portalSessionContact). */ quiet?: boolean } = {}): Promise<{ contact: PortalContact; settings: PortalSettings } | NextResponse> {
   const settings = await getPortalSettings();
   if (!(await portalOpen(settings))) return portalNotFound();
   if (opts.write) {
     const cross = portalOriginRejection(req);
     if (cross) return cross;
   }
-  const contact = await currentPortalContact(settings);
+  const contact = await currentPortalContact(settings, { quiet: opts.quiet });
   if (!contact) return NextResponse.json({ error: "Sign in again." }, { status: 401 });
   return { contact, settings };
 }
@@ -640,28 +684,32 @@ export interface PortalRequestRow {
   updated_at: string;
   /** The request was joined with (merged into) this one; null when not. */
   joined_into: number | null;
+  /** 1.29.7: the team waits for this contact's answer (their own request, not one theirs was joined with). */
+  waiting?: boolean;
   /** 1.20.34 (lib/helpdesk/desk-calendar-park): parked until its event: shown as "Scheduled · Sun 15 Mar, 10:00 · Room 4" instead of the status. */
   scheduled?: import("./types").HdScheduled | null;
 }
 
 function portalStatus(status: HdStatus, inWorkflow: boolean, joinedInto: number | null = null): { label: string; tone: PortalRequestRow["tone"] } {
   if (joinedInto) return { label: `Joined with #${joinedInto}`, tone: "neutral" };
-  if (inWorkflow && status !== "solved" && status !== "closed") return { label: "In progress", tone: "accent" };
+  // 1.29.7: a question to them says so, whatever step is running.
+  if (inWorkflow && status !== "pending" && status !== "solved" && status !== "closed") return { label: "In progress", tone: "accent" };
   const label = HD_STATUS_LABEL_REQUESTER[status] ?? status;
   const tone = status === "pending" ? "warn" : status === "solved" || status === "closed" ? "ok" : status === "on_hold" ? "neutral" : "accent";
   return { label, tone };
 }
 
-/** A contact's own requests (and those theirs were joined with), newest activity first. */
+/** A contact's own requests (and those theirs were joined with): the ones waiting for their answer (1.29.7), then newest activity first. */
 export async function listContactRequests(contactId: number): Promise<PortalRequestRow[]> {
-  const rows = await hq<{ id: number; number: number; subject: string; status: HdStatus; request_type_title: string | null; created_at: string; updated_at: string; run_state: string | null; joined_into: number | null }>(
+  const rows = await hq<{ id: number; number: number; subject: string; status: HdStatus; request_type_title: string | null; created_at: string; updated_at: string; run_state: string | null; joined_into: number | null; waiting: boolean }>(
     `SELECT t.id, t.number, t.subject, t.status, rt.title AS request_type_title, t.created_at, t.updated_at, r.state AS run_state,
+            (t.status = 'pending' AND t.portal_contact_id IS NOT DISTINCT FROM $1::int) AS waiting,
             (SELECT p.number FROM hd_tickets p WHERE p.id = t.merged_into AND p.deleted_at IS NULL) AS joined_into
        FROM hd_tickets t
        LEFT JOIN hd_request_types rt ON rt.id = t.request_type_id
        LEFT JOIN hd_workflow_runs r ON r.id = t.workflow_run_id
       WHERE t.id IN ${contactReachSql("$1::int")} AND t.parent_ticket_id IS NULL
-      ORDER BY t.updated_at DESC, t.id DESC LIMIT 200`,
+      ORDER BY waiting DESC, t.updated_at DESC, t.id DESC LIMIT 200`,
     [contactId]
   );
   const scheduled = await (await import("./desk-calendar-park")).scheduledFor(rows.filter((r) => r.status === "on_hold").map((r) => r.id));
@@ -678,6 +726,7 @@ export async function listContactRequests(contactId: number): Promise<PortalRequ
       created_at: r.created_at,
       updated_at: r.updated_at,
       joined_into: r.joined_into,
+      waiting: r.waiting,
     };
   });
 }
@@ -703,6 +752,11 @@ export interface PortalRequestDetail extends PortalRequestRow {
   messages: PortalMessage[];
   /** A closed request takes no reply. */
   can_reply: boolean;
+  /** 1.29.7 (lib/helpdesk/sorted): may the contact say "This is sorted", and may they still take it back. */
+  can_sort: boolean;
+  sorted_undo: boolean;
+  /** 1.29.7 (lib/helpdesk/request-version): changes when what the contact sees here changes. */
+  version: string;
 }
 
 interface PortalTicketRow {
@@ -783,6 +837,8 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
   const mineEmail = contact.email.toLowerCase();
   const st = portalStatus(t.status, !!t.run_state && (HD_ACTIVE_RUN_STATES as readonly string[]).includes(t.run_state), t.joined_into);
   const form = Array.isArray(t.form) ? t.form : [];
+  const sorted = await import("./sorted");
+  const own = await sorted.contactsOwn(contact.id, t.id);
   return {
     number: t.number,
     subject: t.subject,
@@ -795,6 +851,9 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
     joined_into: t.joined_into,
     scheduled: t.status === "on_hold" ? (await (await import("./desk-calendar-park")).scheduledFor([t.id])).get(t.id) ?? null : null,
     can_reply: t.status !== "closed" && !t.joined_into,
+    version: await (await import("./request-version")).requestVersion(t.id, "customer"),
+    can_sort: !!own && (await sorted.canBeSorted(own)),
+    sorted_undo: !!own && t.status === "solved" && (await sorted.sortedByMe(t.id, { userId: null, contactId: contact.id })),
     answers: form
       .map((f) => ({ label: f.label, value: answerLine(f, (t.form_answers ?? {})[f.key]) }))
       .filter((a) => a.value !== ""),
@@ -849,14 +908,6 @@ export async function contactAttachment(contactId: number, attachmentId: number)
 
 // --- Files from the portal ---------------------------------------------------------
 
-export const PORTAL_FILE_LIMITS = {
-  perMessage: 5,
-  maxBytes: 10 * 1024 * 1024,
-  /** A contact's files in 24 hours. */
-  dayFiles: 30,
-  dayBytes: 100 * 1024 * 1024,
-} as const;
-
 export class PortalRefusal extends Error {
   constructor(message: string, readonly status = 400) {
     super(message);
@@ -868,69 +919,6 @@ export interface PortalFile {
   buf: Buffer;
 }
 
-/** Check files before anything is stored: count, size, type and the contact's daily quota. */
-export async function checkPortalFiles(contactId: number, files: PortalFile[]): Promise<void> {
-  if (!files.length) return;
-  if (files.length > PORTAL_FILE_LIMITS.perMessage) throw new PortalRefusal(`Attach up to ${PORTAL_FILE_LIMITS.perMessage} files at a time.`);
-  const { attachmentMaxBytes, classifyUpload, AttachmentRejectedError } = await import("./attachments");
-  // The desk's own limit (Desk settings → Attachments) when it is the smaller.
-  const maxBytes = Math.min(PORTAL_FILE_LIMITS.maxBytes, await attachmentMaxBytes());
-  let total = 0;
-  for (const f of files) {
-    if (f.buf.length > maxBytes) throw new PortalRefusal(`“${f.name}” is too big. Files can be up to ${maxBytes / 1024 / 1024} MB.`, 413);
-    try {
-      classifyUpload(f.buf, f.name);
-    } catch (e) {
-      if (e instanceof AttachmentRejectedError) throw new PortalRefusal(`“${f.name}”: ${e.message}`, 415);
-      throw e;
-    }
-    total += f.buf.length;
-  }
-  const used = await hqOne<{ n: number; bytes: string | number }>(
-    `SELECT count(*)::int AS n, coalesce(sum(a.size), 0) AS bytes
-       FROM hd_attachments a JOIN hd_messages m ON m.id = a.message_id
-      WHERE a.ticket_id IN ${contactReachSql("$1::int")} AND m.author_id IS NULL
-        AND lower(m.author_email) = (SELECT lower(c.email) FROM hd_portal_contacts c WHERE c.id = $1)
-        AND a.created_at > now() - interval '1 day'`,
-    [contactId]
-  );
-  if ((used?.n ?? 0) + files.length > PORTAL_FILE_LIMITS.dayFiles || Number(used?.bytes ?? 0) + total > PORTAL_FILE_LIMITS.dayBytes) {
-    throw new PortalRefusal("You've sent as many files as we can take today. Try again tomorrow, or describe it in words.", 413);
-  }
-}
-
-/** Store checked files, unbound and owned by nobody until bindPortalFiles puts them on the message. */
-async function storePortalFiles(files: PortalFile[]): Promise<HdAttachment[]> {
-  const { saveHelpdeskAttachment } = await import("./attachments");
-  const out: HdAttachment[] = [];
-  try {
-    for (const f of files) out.push(await saveHelpdeskAttachment({ buf: f.buf, filename: f.name }));
-  } catch (e) {
-    await dropPortalFiles(out);
-    throw e;
-  }
-  return out;
-}
-
-async function dropPortalFiles(atts: HdAttachment[]): Promise<void> {
-  if (!atts.length) return;
-  const rows = await hq<{ stored_name: string }>(
-    "DELETE FROM hd_attachments WHERE id = ANY($1::bigint[]) AND message_id IS NULL RETURNING stored_name",
-    [atts.map((a) => a.id)]
-  );
-  for (const r of rows) await deleteUpload(r.stored_name);
-}
-
-async function bindPortalFiles(atts: HdAttachment[], ticketId: number, messageId: number, client?: Parameters<typeof hq>[2]): Promise<void> {
-  if (!atts.length) return;
-  await hq(
-    `UPDATE hd_attachments SET ticket_id = $2, message_id = $3
-      WHERE id = ANY($1::bigint[]) AND message_id IS NULL AND ticket_id IS NULL AND uploaded_by IS NULL`,
-    [atts.map((a) => a.id), ticketId, messageId],
-    client
-  );
-}
-
 // --- Raising a request and replying ------------------------------------------------
 
 export interface PortalRequestInput {
@@ -940,6 +928,8 @@ export interface PortalRequestInput {
   answers: unknown;
   name?: string;
   files: PortalFile[];
+  /** 1.29.7: files sent ahead, by id (lib/helpdesk/portal-uploads). */
+  file_ids?: unknown;
 }
 
 const SUBJECT_MAX = 300;
@@ -987,11 +977,12 @@ export async function createPortalRequest(
   if ((recent?.n ?? 0) >= settings.limits.requests_per_email_hour || hdRateLimited(`portal-new:${mailbox}`, settings.limits.requests_per_email_hour, 3_600_000)) {
     throw new PortalRefusal("You've sent several requests in the last hour. Try again a little later.", 429);
   }
-  await checkPortalFiles(contact.id, input.files);
+  const uploads = await import("./portal-uploads");
+  const taken = await uploads.takePortalFiles(contact.id, settings, input, ctx.ip);
   if (name && name !== contact.name) await hq("UPDATE hd_portal_contacts SET name = $2 WHERE id = $1", [contact.id, name]);
   const displayName = name || contact.name || contact.email;
 
-  const atts = await storePortalFiles(input.files);
+  const atts = taken.files;
   let row: { id: number; number: number; request_type_id: number | null; source: string; parent_ticket_id: number | null };
   try {
     const { insertTicketTx } = await import("./tickets");
@@ -1012,12 +1003,12 @@ export async function createPortalRequest(
       await client.query("UPDATE hd_tickets SET portal_contact_id = $2 WHERE id = $1", [r.id, contact.id]);
       if (atts.length) {
         const first = (await client.query<{ id: number }>("SELECT id FROM hd_messages WHERE ticket_id = $1 ORDER BY id LIMIT 1", [r.id])).rows[0];
-        if (first) await bindPortalFiles(atts, r.id, first.id, client);
+        if (first) await uploads.bindPortalFiles(contact.id, atts, r.id, first.id, client);
       }
       return r;
     });
   } catch (e) {
-    await dropPortalFiles(atts);
+    await taken.giveUp();
     throw e;
   }
   const { afterTicketCreated } = await import("./events");
@@ -1030,8 +1021,8 @@ export async function createPortalRequest(
 export async function addPortalReply(
   contact: PortalContact,
   number: number,
-  input: { body: string; files: PortalFile[] },
-  ctx: { settings?: PortalSettings; /** Not used for links (portalHookOrigin). */ origin?: string } = {}
+  input: { body: string; files: PortalFile[]; file_ids?: unknown },
+  ctx: { settings?: PortalSettings; /** Not used for links (portalHookOrigin). */ origin?: string; ip?: string | null } = {}
 ): Promise<{ status: HdStatus }> {
   const settings = ctx.settings ?? (await getPortalSettings());
   const t = await contactTicket(contact.id, number);
@@ -1040,10 +1031,12 @@ export async function addPortalReply(
   if (t.status === "closed") throw new PortalRefusal("This request is closed. Send a new one.", 409);
   const body = (input.body ?? "").trim();
   if (body.length > BODY_MAX) throw new PortalRefusal("The reply is too long.");
-  if (!body && !input.files.length) throw new PortalRefusal("Write a reply.");
+  const ahead = Array.isArray(input.file_ids) && input.file_ids.length > 0;
+  if (!body && !input.files.length && !ahead) throw new PortalRefusal("Write a reply.");
   if (blockedWordIn(body, settings.blocked_words)) throw new PortalRefusal("This reply can't be sent as written. Please rephrase it.");
-  await checkPortalFiles(contact.id, input.files);
-  const atts = await storePortalFiles(input.files);
+  const uploads = await import("./portal-uploads");
+  const taken = await uploads.takePortalFiles(contact.id, settings, input, ctx.ip, t.id);
+  const atts = taken.files;
   const { addMessage } = await import("./messages");
   let res;
   try {
@@ -1061,14 +1054,14 @@ export async function addPortalReply(
       { origin: await portalHookOrigin(), actorId: null, actorName: contact.name || contact.email }
     );
   } catch (e) {
-    await dropPortalFiles(atts);
+    await taken.giveUp();
     throw e;
   }
   if (!res) {
-    await dropPortalFiles(atts);
+    await taken.giveUp();
     throw new PortalRefusal("Not found.", 404);
   }
-  await bindPortalFiles(atts, t.id, res.message.id);
+  await uploads.bindPortalFiles(contact.id, atts, t.id, res.message.id);
   return { status: res.status };
 }
 

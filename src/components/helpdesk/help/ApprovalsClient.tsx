@@ -2,7 +2,8 @@
 
 // Approvals (/help/approvals, 1.19.0, the approved "approval" preview): the
 // requests waiting for this person's decision. One is open at a time: who
-// asks, for what, the answers they gave (what is being approved), then one
+// asks, for what, the answers they gave and the files on the request (what is being approved),
+// then one
 // note box and three actions: Ask a question (the note goes to the
 // requester as a public message; the approval stays open), Decline (the
 // note is required: the requester sees it) and Approve (the note is
@@ -22,6 +23,7 @@ import { RelativeTime } from "@/components/RelativeTime";
 import { useFormatDate } from "@/components/SettingsProvider";
 import { toast } from "@/components/Toasts";
 import type { HdApprovalCard } from "@/lib/helpdesk/types";
+import { AttachmentLinks } from "./attachments";
 import { answerValue, approvalAmount, approvalHeadline, isLongAnswer } from "./approval-text";
 import { fetchJson } from "./shared";
 
@@ -186,7 +188,7 @@ function ApprovalCard({ item: a, onDone }: { item: HdApprovalCard; onDone: () =>
         <Chip tone="warn">Needs your decision</Chip>
       </div>
 
-      {(short.length > 0 || long.length > 0 || a.body) && (
+      {(short.length > 0 || long.length > 0 || a.body || a.attachments?.length > 0) && (
         <dl className="grid gap-x-4 gap-y-3 px-4 py-4 sm:grid-cols-3 sm:px-5">
           {short.map((r) => (
             <div key={r.key} className="min-w-0">
@@ -204,6 +206,14 @@ function ApprovalCard({ item: a, onDone }: { item: HdApprovalCard; onDone: () =>
             <div className="min-w-0 sm:col-span-3">
               <dt className="text-xs text-slate-500">Message</dt>
               <dd className="mt-0.5 whitespace-pre-line break-words leading-relaxed text-slate-700">{a.body}</dd>
+            </div>
+          )}
+          {a.attachments?.length > 0 && (
+            <div className="min-w-0 sm:col-span-3" data-testid="approval-files">
+              <dt className="text-xs text-slate-500">{a.attachments.length === 1 ? "File" : "Files"}</dt>
+              <dd className="-mt-1">
+                <AttachmentLinks files={a.attachments} />
+              </dd>
             </div>
           )}
         </dl>

@@ -589,7 +589,7 @@ describe("routes and the home page", () => {
     assert.ok(r.body.articles.length + r.body.types.length <= 6);
     const typeIdsSeen = r.body.types.map((t: { id: number }) => t.id);
     assert.deepEqual(typeIdsSeen, [rt.first, rt.second], "the first two offered, in order");
-    assert.deepEqual(Object.keys(r.body.types[0]).sort(), ["href", "icon", "id", "title"]);
+    assert.deepEqual(Object.keys(r.body.types[0]).sort(), ["eta_label", "href", "icon", "id", "title"]);
     assert.equal(r.body.types[0].href, `/support/new?type=${rt.first}`);
     const blocked = await call(searchRoute.GET, `/support/api/help/search?q=${encodeURIComponent(`groups ${WORD}`)}`);
     assert.deepEqual(blocked.body.types, [], "a group-only type is never suggested");

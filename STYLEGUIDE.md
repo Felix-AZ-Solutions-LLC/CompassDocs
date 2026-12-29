@@ -1498,6 +1498,9 @@ file input with its own chips.
   same sentence; it never allows more. `useFileList` uploads as files
   arrive when given `send` (three at a time), and holds them until Send
   without it (the customer portal). Send waits for uploads (`files.busy`).
+- **Large files go in parts** (`helpdesk/upload-file`, `uploadInParts`): a
+  request body over 10 MB doesn't arrive whole, so any route that takes
+  larger files takes 8 MB parts. The bar counts the bytes that arrived.
 
 - **In a text, the place matters** (1.29.4). A long text (the document, a
   template, a newsletter) takes files where they are dropped, so the veil
@@ -2313,6 +2316,17 @@ like this, and nothing else in the app invents its own way:
   numbers change at once, the place is kept the same way, and the new-row
   highlight shows as a still background that goes after 2.2 s.
 
+**An open request** (1.29.7, `help/live-request`, Get help and the portal)
+updates without a stream, since a whole company or its customers may have
+one open: `useRequestVersion` asks one small question (`…/version`, a mark
+that changes when what this reader sees changes) every 15 s, slower the
+longer nothing happens up to 2 minutes, never in a hidden tab, and at once
+when the tab is shown. Only a new mark loads the request. `KeepReplyPlace`
+around the reply box holds it where it is when a message arrives above it,
+and the text in it stays. `NewReply` says "New reply from Priya." to a
+screen reader, and shows a `primary` `sm` pill with `ArrowDown` at the
+bottom while that reply is out of sight.
+
 ## Notices (persistent inline state banners)
 
 - **A license gate is `<LicenseGate feature entitlement canManage>`**
@@ -2831,7 +2845,8 @@ with a `useState`, a hand-written `replaceState` or `localStorage` alone.
 - **A remembered view** (the Directory's Cards or List, a space's layout) is
   still this browser's usual one on a plain address; picking one also writes
   it, and the address wins. The picked value's parameter starts at `""`, "not
-  said".
+  said". `useRememberedParam(key, param, storageKey)`
+  (`lib/use-remembered-param`, 1.29.7) is both in one.
 - **Load older** keeps how many rows were on screen (`rows`), and loads as
   many again, up to 500 (`NotificationsInbox`, `MailOutbox`).
 - **Scrolling**: a pane a whole page scrolls in is `<ScrollPane>`
@@ -3278,6 +3293,11 @@ runs the reverse call once ("Undoing…"), says how it went in plain words
   and offers Undo as well.
 - **The sentence says what happened** ("Ana is disabled and signed out."),
   `done` says what is true again ("Ana is active again and can sign in.").
+- **In place, where the thing stays on screen** (1.29.7, `help/SortedRow`):
+  "This is sorted" on a request turns into "You marked this as sorted." with
+  **Undo** in the same row, for as long as the server allows it (15 minutes,
+  a reload too), and says it through a `role="status"`. No notice as well.
+  The portal has no notices, so this is its only form.
 - **Reaching it**: an Undo notice stays 20 seconds, and its clock stops
   while the pointer or the focus is on it. **F8** moves focus to the
   newest notice with a button from anywhere, a text field included; F8
@@ -4151,16 +4171,32 @@ Components live in `components/helpdesk/help`; the agents' side is
   the expected time with a 12px `Clock`. A type stores an icon *name*;
   `requestTypeIcon()` maps it to lucide (kebab, camel and Pascal case
   alike) and falls back to `LifeBuoy`. Never an emoji.
-- **The guide search** (`KbSearch`) is a `TextInput` (h-11, 16px on a
-  phone) whose suggestions hang in a `Popover` (`role="dialog"`, "Suggested
-  guides"): the eyebrow "These might solve it", up to five documents with
-  `BookOpen` and "{space} · {n} min read", then a hairline and "Still
-  stuck?" with a `sm` primary **Send a request** to `/help/new?subject=`.
-  Arrows walk the box and the links; Escape is the Popover's. An empty
-  result is a `SectionEmpty`, never a dead panel: the way on stays.
+- **Search finds everything** (`KbSearch` with `help/Findings`, 1.29.7;
+  shared with the portal's Help Center): one `TextInput` (h-11, 16px on a
+  phone), an ARIA combobox, and one **inline** card under it, never a
+  floating panel. In order: **Request** (the matching forms, the type's own
+  icon in `compass-600`, a bold title, the expected time, a chevron),
+  **Guides** (**Articles** in the portal; `FileText`, the space and read
+  time), then under a hairline **Send a request about "…"** (`Send`). The
+  headings are `EYEBROW_TEXT`; rows are 44px, the active one `bg-compass-50`.
+  Focus stays in the box: arrows move, Enter opens the active row (here the
+  first is active from the start), Escape closes. An empty result is a
+  `SectionEmpty` above the last row, so the way on stays. Everyday words
+  match in both (`lib/everyday-words`); the workspace's own words only here.
+- **What needs an answer comes first** (`help/NeedsAnswer`, 1.29.7). On Get
+  help and the Help Center's home, one amber row (`notice-warn`, `Reply`)
+  per request waiting on the reader, *IT asked you a question about "Add a
+  scanner"* with a primary `sm` **Answer**, which opens the request with the
+  focus in the reply box (`#reply`). In My requests they are a group of
+  their own at the top, "Needs your answer". The page has a search, and
+  remembers its filter.
+- **This is sorted** (`help/SortedRow`, 1.29.7) is a secondary `sm` button
+  (`CircleCheckBig`) in one quiet row under the reply box, with no question
+  first (§Undo on the notice, "In place"). Only for the requester. While a
+  workflow runs, the row says that its steps will stop.
 - **Requester status chips** come from `requesterStatus()` and nothing
-  else: a running workflow is **In progress** (`accent`), Open and New
-  `accent`, **Waiting on you** `warn`, On hold `neutral`, Solved and Closed
+  else: **Waiting on you** `warn` before anything else (1.29.7), a running
+  workflow **In progress** (`accent`), Open and New `accent`, On hold `neutral`, Solved and Closed
   `ok`. The desk's "Waiting on requester" and "In workflow" never reach a
   requester.
 - **A request form** renders the type's field definitions: a choice is
@@ -4215,8 +4251,9 @@ Components live in `components/helpdesk/help`; the agents' side is
   the same card.
 - **Approvals** (`ApprovalsClient`): one card open at a time (who and what
   in the header with a `warn` **Needs your decision** chip, the answers in
-  a three-column `dl`, long ones across the row), then one note box and
-  **Ask a question** (secondary), **Decline** (danger, `X`) and
+  a three-column `dl`, long ones across the row, and since 1.29.7 the
+  files on the request's public messages, `AttachmentLinks`), then one note
+  box and **Ask a question** (secondary), **Decline** (danger, `X`) and
   **Approve** (primary, `Check`). Declining and asking require the note;
   the error is inline under the box and focus goes to it. The others wait
   as one-line cards with **Open**. A decision removes the card and moves
@@ -5907,7 +5944,11 @@ account, so there is no preference to honor and no app shell.
   icon (the h1 is the thing itself, as on the other standalone pages).
 - **Asking for a link always answers the same sentence**
   (`PORTAL_LINK_SENT`), shown in place of the form as "Check your email"
-  with "Use a different address". Never a message that depends on whether
+  with the address they typed, a **6-digit code** field (1.29.7; centered
+  `font-mono`, `autocomplete="one-time-code"`, focused), **Sign in**, then
+  **Send again** (after 20 seconds) and "Use a different address". A wrong
+  code has one sentence, whatever was wrong with it, and never says how many
+  tries are left. Never a message that depends on whether
   the address is known, allowed or blocked. The link page shows who it
   signs in and one **Continue** button: opening it spends nothing.
 - **Status chips** are Get help's words and tones (§Helpdesk: Get help):
@@ -5929,8 +5970,15 @@ account, so there is no preference to honor and no app shell.
   help's (`AttachmentLinks`), from `/support/api/files/[id]`.
 - **Files travel with the message** (`usePortalFiles`, §Attaching files):
   held until Send, nothing uploads ahead, and the chips fill as the message
-  goes up. A refusal of the message is the `FormError` above Send, never
-  only a toast (the portal has no toast host).
+  goes up. How many and how large is the admin's setting (1.29.7), said
+  beside the paperclip ("Up to 5 files, 10 MB each"). A refusal of the
+  message is the `FormError` above Send, never only a toast (the portal has
+  no toast host).
+- **Sent is said in the box** (1.29.7): an emptied box alone looks like a
+  lost reply. A `role="status"` line with `CircleCheckBig` in `ink-ok`, "Sent.
+  We'll email you when there's a reply.", until the next letter. Over a
+  solved request the box says "This request is solved. Replying opens it
+  again."
 - **A reply or request outlives the session** (§Kept drafts): when it ended
   meanwhile, Send keeps the text, goes to sign-in and offers it on return.
 - **Dates** render in the reader's own zone (`PortalTime`, "4 Nov,
@@ -6062,15 +6110,16 @@ Components in `components/helpdesk/portal/help`; the settings in
   `aria-activedescendant`), focus never leaves it, and the card holds a
   `listbox` "Suggestions" of `option`s, `aria-selected` on the active one
   (`bg-compass-50`). From two characters, 200 ms after the last key, up
-  to six: the articles (a 16px `BookOpen` in `text-slate-500`, the title,
-  the space in `text-xs text-slate-500` at the end), then up to two
-  request types (their icon in `text-compass-600`, "New request").
+  to six: since 1.29.7 up to two request types first, then the articles,
+  then **Send a request about "…"** where one can be raised (`Findings`,
+  §Helpdesk: Get help, "Search finds everything"; the first row is not
+  active here, so Enter alone still opens the results page).
   Arrow Down / Up move the active option, Enter opens it, Escape closes
   the list; Enter with none active submits to the results page. An
   `sr-only` live region says how many. Nothing matching is a
   `SectionEmpty` in the card; a rate-limited answer is the server's
-  sentence in a `notice-warn` row over the last suggestions, never "No
-  articles match".
+  sentence in a `notice-warn` row over the last suggestions, never
+  "Nothing matches".
 - **"Still need help?"** (`StillNeedHelp`) is one bordered `bg-surface`
   card: the question bold, "Raise a request and we'll get back to you by
   email." under it, and a primary **New request** at the end (it stays

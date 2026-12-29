@@ -78,8 +78,11 @@ import {
   type HelpCentreStats,
   type HelpSuggestion,
 } from "./help-centre-shared";
+import { askedFor, type AskedFor } from "./find-forms";
+import { needsReading, spaced } from "../everyday-words";
 
 export * from "./help-centre-shared";
+export { matchRequestTypes } from "./find-forms";
 
 // --- Settings ------------------------------------------------------------------------
 
@@ -206,6 +209,28 @@ const PUBLIC_VECTOR_SQL = `(setweight(to_tsvector('english', coalesce(d.title, '
     || setweight(to_tsvector('english', coalesce(d.summary, '')), 'B')
     || setweight(to_tsvector('english', regexp_replace(coalesce(d.content, ''), '${COMMENT_SQL_RE}', '', 'g')), 'C'))`;
 
+/**
+ * A public page has everything asked for, by the words typed or by others
+ * that mean the same. The whole page is read once, through the index's own
+ * words; a term with a small word in it ("sign in") the index can't tell,
+ * so those are looked for in the title and summary, as they read.
+ */
+function publicMeaningSql(asked: AskedFor[], any: boolean, p: (v: unknown) => string): string {
+  const joined = asked.map((a) => {
+    const terms = a.also.filter((t) => !needsReading(t)).map((t) => `phraseto_tsquery('english', ${p(spaced(t))})`);
+    return `(${[`to_tsquery('english', ${p(a.words.map((w) => `${w}:*`).join(" & "))})`, ...terms].join(" || ")})`;
+  });
+  const page = `${PUBLIC_VECTOR_SQL} @@ (${joined.join(any ? " || " : " && ")})`;
+  if (!asked.some((a) => a.also.some(needsReading))) return page;
+  const top = "(coalesce(d.title, '') || ' ' || coalesce(d.summary, ''))";
+  const named = asked.map((a, i) => {
+    const read = a.also.filter(needsReading).map((t) => spaced(t).split(" ").map((w) => w.replace(/[^\p{L}\p{N}]/gu, "\\$&")).join("\\W+"));
+    const inWords = `to_tsvector('english', ${top}) @@ ${joined[i]}`;
+    return read.length ? `(${inWords} OR ${top} ~* ${p(`\\m(?:${read.join("|")})\\M`)})` : inWords;
+  });
+  return `(${page} OR (${named.join(any ? " OR " : " AND ")}))`;
+}
+
 interface PublicScope {
   hc: HelpCentreSettings;
   portal: PortalSettings;
@@ -264,8 +289,15 @@ export async function publicArticleScope(query: Omit<HelpArticleQuery, "limit" |
     if (!words.length) return null;
     const ts = p(words.map((w) => `${w}:*`).join(query.any ? " | " : " & "));
     const likes = p(words.map((w) => `%${w.replace(/[\\%_]/g, (m) => `\\${m}`)}%`));
-    where.push(`(${PUBLIC_VECTOR_SQL} @@ to_tsquery('english', ${ts}) OR lower(d.title) LIKE ${query.any ? "ANY" : "ALL"}(${likes}::text[]))`);
+    const typed = `(${PUBLIC_VECTOR_SQL} @@ to_tsquery('english', ${ts}) OR lower(d.title) LIKE ${query.any ? "ANY" : "ALL"}(${likes}::text[]))`;
     rank = `ts_rank(${PUBLIC_VECTOR_SQL}, to_tsquery('english', ${ts})) + (CASE WHEN lower(d.title) LIKE ALL(${likes}::text[]) THEN 1 ELSE 0 END) DESC, `;
+    // 1.29.7: words that mean the same ("computer" finds a page about laptops), after the pages with the typed ones.
+    // CompassDocs' own list only, never the workspace's (lib/search-words): a stranger would learn what it calls things.
+    const asked = askedFor(query.q);
+    if (asked.some((a) => a.also.length)) {
+      where.push(`(${typed} OR ${publicMeaningSql(asked, query.any === true, p)})`);
+      rank = `(${typed}) DESC, ${rank}`;
+    } else where.push(typed);
   }
   return { hc, portal, where: where.join("\n        AND "), params, rank };
 }

@@ -82,7 +82,7 @@ export default async function HelpSearchPage({ searchParams }: { searchParams: P
     <div className="mx-auto mt-6 w-full max-w-3xl sm:mt-8">
       <HelpBack />
       <h1 className="mt-2 text-2xl font-bold text-slate-900">{asking && !q && answers ? "Ask a question" : "Search the Help Center"}</h1>
-      <HelpSearch initial={q} wide ask={answers} autoFocus={asking && !q} className="mt-4" />
+      <HelpSearch initial={q} wide ask={answers} canRaise={canRaise} autoFocus={asking && !q} className="mt-4" />
       {answers && q.length >= 3 && !limited && (
         <div className="mt-5">
           <AnswerCard q={q} canRaise={canRaise} disclaimer={portalAiDisclaimer(ai)} />

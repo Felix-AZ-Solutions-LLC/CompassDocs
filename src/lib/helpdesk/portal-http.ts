@@ -7,7 +7,8 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { logEvent } from "../log";
 import { readTextCapped } from "../body-reader";
-import { PORTAL_FILE_LIMITS, PortalRefusal, type PortalFile } from "./portal";
+import { PortalRefusal, type PortalFile, type PortalSettings } from "./portal";
+import { portalFileRules } from "./portal-uploads";
 
 /** JSON with no caching: portal answers are per contact. */
 export function portalJson(body: unknown, status = 200): NextResponse {
@@ -33,18 +34,21 @@ export async function readSmallJson(req: Request, maxBytes = 8 * 1024): Promise<
   }
 }
 
-/** Room for every file plus the form's text and the multipart envelope. */
-const MAX_FORM_BYTES = PORTAL_FILE_LIMITS.perMessage * PORTAL_FILE_LIMITS.maxBytes + 1024 * 1024;
+/** A form is held in memory, so whatever the admin allows, one of larger files sends them ahead instead (lib/helpdesk/portal-uploads). */
+const MAX_FORM_BYTES = 51 * 1024 * 1024;
 
 /**
  * A portal form (multipart: text fields and `files`), refused before it is
  * read when it does not state its size or states too much (the body is
- * buffered, so the declared length is the cap).
+ * buffered, so the declared length is the cap). `file_ids`: the files sent
+ * ahead (1.29.7), a JSON list.
  */
-export async function readPortalForm(req: Request): Promise<{ fields: Record<string, string>; files: PortalFile[] }> {
+export async function readPortalForm(req: Request, settings: PortalSettings): Promise<{ fields: Record<string, string>; files: PortalFile[]; file_ids: unknown }> {
+  const rules = await portalFileRules(settings);
+  const most = Math.round(rules.bytes / 1024 / 1024);
   const declared = req.headers.get("content-length");
   if (declared === null || !/^\d+$/.test(declared)) throw new PortalRefusal("The request must state its size.", 411);
-  if (Number(declared) > MAX_FORM_BYTES) throw new PortalRefusal(`Attach up to ${PORTAL_FILE_LIMITS.perMessage} files of up to ${PORTAL_FILE_LIMITS.maxBytes / 1024 / 1024} MB each.`, 413);
+  if (Number(declared) > Math.min(MAX_FORM_BYTES, rules.files * rules.bytes + 1024 * 1024)) throw new PortalRefusal(`Attach up to ${rules.files} files of up to ${most} MB each.`, 413);
   const type = req.headers.get("content-type") ?? "";
   if (!type.includes("multipart/form-data")) throw new PortalRefusal("Send the form as it is.", 415);
   let form: FormData;
@@ -60,12 +64,20 @@ export async function readPortalForm(req: Request): Promise<{ fields: Record<str
       if (key in fields) continue;
       fields[key] = value.slice(0, 40_000);
     } else if (key === "files" && value.size > 0) {
-      if (files.length >= PORTAL_FILE_LIMITS.perMessage) throw new PortalRefusal(`Attach up to ${PORTAL_FILE_LIMITS.perMessage} files at a time.`);
-      if (value.size > PORTAL_FILE_LIMITS.maxBytes) throw new PortalRefusal(`“${value.name}” is too big. Files can be up to ${PORTAL_FILE_LIMITS.maxBytes / 1024 / 1024} MB.`, 413);
+      if (files.length >= rules.files) throw new PortalRefusal(`Attach up to ${rules.files} files at a time.`);
+      if (value.size > rules.bytes) throw new PortalRefusal(`“${value.name}” is too big. Files can be up to ${most} MB.`, 413);
       files.push({ name: value.name || "file", buf: Buffer.from(await value.arrayBuffer()) });
     }
   }
-  return { fields, files };
+  let file_ids: unknown;
+  if (fields.file_ids) {
+    try {
+      file_ids = JSON.parse(fields.file_ids);
+    } catch {
+      throw new PortalRefusal("The form could not be read. Try again.");
+    }
+  }
+  return { fields, files, file_ids };
 }
 
 /** The request number in a route parameter, or null. */

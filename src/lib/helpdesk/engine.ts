@@ -1125,6 +1125,18 @@ export async function cancelRun(
   return withTx(async (client) => {
     const run = await hqOne<Run>("SELECT * FROM hd_workflow_runs WHERE id = $1 FOR UPDATE", [runId], client);
     if (!run || !LIVE_STATES.includes(run.state)) return false;
+    // 1.29.7: stopped because its requester said it is sorted: what it was, so their Undo brings it back (lib/helpdesk/sorted).
+    if (opts.reason === "solved") {
+      await client.query(
+        `UPDATE hd_request_sorted SET runs = runs || jsonb_build_array(jsonb_build_object(
+            'id', r.id, 'state', r.state, 'current', r.current,
+            'steps', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'state', s.state, 'finished_at', s.finished_at)), '[]'::jsonb) FROM hd_workflow_steps s WHERE s.run_id = r.id AND s.state IN ('pending', 'active')),
+            'approvals', (SELECT coalesce(jsonb_agg(a.id), '[]'::jsonb) FROM hd_approvals a WHERE a.run_id = r.id AND a.decision = 'pending')))
+           FROM hd_workflow_runs r
+          WHERE r.id = $1 AND hd_request_sorted.ticket_id = r.ticket_id`,
+        [runId]
+      );
+    }
     await client.query(`UPDATE hd_workflow_steps SET state = 'cancelled', finished_at = $2 WHERE run_id = $1 AND state IN ('pending', 'active')`, [runId, now]);
     await client.query(`UPDATE hd_approvals SET decision = 'cancelled' WHERE run_id = $1 AND decision = 'pending'`, [runId]);
     await client.query(`UPDATE hd_workflow_runs SET state = 'cancelled', finished_at = $2, current = current - 'blocked' WHERE id = $1`, [runId, now]);
@@ -1138,6 +1150,41 @@ export async function cancelRun(
     );
     return true;
   });
+}
+
+/** A run cancelRun stopped, as it was (hd_request_sorted.runs). */
+export interface StoppedRun {
+  id: number;
+  state: RunState;
+  current: unknown;
+  steps: { id: number; state: string; finished_at: string | null }[];
+  approvals: number[];
+}
+
+/**
+ * 1.29.7 (lib/helpdesk/sorted): the requester took "This is sorted" back, so
+ * the run it stopped goes on from where it was: the same steps under way,
+ * the same approvals waiting for the same people. Nobody is told again;
+ * anything that finished meanwhile (a task ticket) is taken in by the
+ * advance after it. False when the run is no longer the one that was stopped.
+ */
+export async function resumeRun(r: StoppedRun, opts: { now?: Date } = {}): Promise<boolean> {
+  const ok = await withTx(async (client) => {
+    const run = await hqOne<Run>("SELECT * FROM hd_workflow_runs WHERE id = $1 FOR UPDATE", [r.id], client);
+    if (!run || run.state !== "cancelled") return false;
+    await client.query(
+      `UPDATE hd_workflow_steps s SET state = x.state, finished_at = x.finished_at
+         FROM jsonb_to_recordset($2::jsonb) AS x(id integer, state text, finished_at timestamptz)
+        WHERE s.id = x.id AND s.run_id = $1 AND s.state = 'cancelled'`,
+      [r.id, JSON.stringify(r.steps)]
+    );
+    await client.query("UPDATE hd_approvals SET decision = 'pending' WHERE run_id = $1 AND id = ANY($2::int[]) AND decision = 'cancelled'", [r.id, r.approvals]);
+    await client.query("UPDATE hd_workflow_runs SET state = $2, finished_at = NULL, current = $3::jsonb WHERE id = $1", [r.id, r.state, JSON.stringify(r.current)]);
+    await sysMsg(client, run.ticket_id, `The ${cursorOf(run).workflow_title} workflow goes on.`);
+    return true;
+  });
+  if (ok) await advanceRun(r.id, { now: opts.now });
+  return ok;
 }
 
 /** The approval decision, applied under the run's lock (lib/helpdesk/approvals decideApproval calls this). */

@@ -562,7 +562,8 @@ export async function updateTicket(
   ctx: HdHookContext = {},
   /** 1.20.5: the closing answers sent with a solve (lib/helpdesk/solve-requirements); stored only if the ticket is solved. */
   /** 1.20.6: `setupComplete` marks the ticket's event setup complete in the same transaction as a solve (lib/helpdesk/desk-calendar). */
-  opts: { solveAnswers?: unknown; setupComplete?: boolean } = {}
+  /** 1.29.7: `requester` solves it as the person who asked (lib/helpdesk/sorted): what the team still owed is noted for them, never a refusal, and the state before is kept for the Undo. */
+  opts: { solveAnswers?: unknown; setupComplete?: boolean; requester?: { userId: number | null; contactId: number | null } } = {}
 ): Promise<UpdateResult | undefined> {
   const now = new Date();
   // 1.20.5: the switched-on "Before you solve" sets, read before the transaction (one cached lookup; none defined: nothing more).
@@ -722,6 +723,8 @@ export async function updateTicket(
     let parkingEnded = false;
     if (patch.status !== undefined && patch.status !== before.status) {
       const to = patch.status;
+      const owed: string[] = [];
+      if (opts.requester) await (await import("./sorted")).keepBeforeTx(client, ticketId, opts.requester, now);
       // A workflow task's required hand-off comes first, whatever solves it
       // (PATCH, a reply's then_status, a macro, an automation): 409.
       if (before.source === "workflow" && (to === "solved" || to === "closed") && HD_OPEN_STATUSES.includes(before.status)) {
@@ -731,7 +734,8 @@ export async function updateTicket(
       }
       // 1.19.2: required checklist items block solving, whatever solves it (lib/helpdesk/checklists, agent W3): 409.
       const held = await (await import("./checklists")).checklistSolveBlockTx(client, ticketId, before.status, to);
-      if (held) throw new HdTicketError(held, 409);
+      if (held && opts.requester) owed.push(held);
+      else if (held) throw new HdTicketError(held, 409);
       // 1.20.5: "Before you solve" requirement sets, whatever solves it (lib/helpdesk/solve-requirements): 409 naming what is
       // missing. The ticket is read as this same change leaves it, and the answers sent with the solve are stored here, so
       // they are saved only if it is solved.
@@ -758,13 +762,15 @@ export async function updateTicket(
           },
           { from: before.status, to, answers: opts.solveAnswers, actor: { id: actor.id, name: actor.name }, now, eventSetupOpen: setup.open }
         );
-        if (sr.refusal) {
+        if (sr.refusal && opts.requester) owed.push(sr.refusal.error);
+        else if (sr.refusal) {
           const err = new HdTicketError(sr.refusal.error, sr.refusal.status);
           err.extra = { code: sr.refusal.code, missing: sr.refusal.missing };
           throw err;
         }
         if (sr.line) lines.push({ kind: "internal", body: sr.line });
       }
+      if (owed.length) lines.push({ kind: "internal", body: `${whoMd} said it is sorted, so it was solved with this still open. ${owed.map(mdInline).join(" ")}` });
       set("status", to);
       changed.push("status");
       lines.push({ kind: "system", body: `${who} changed the status from ${HD_STATUS_LABEL[before.status]} to ${HD_STATUS_LABEL[to]}` });
@@ -1254,7 +1260,7 @@ export async function countViews(user: { id: number; role: Role }): Promise<HdCo
 
 // --- The requester's own list ------------------------------------------------------
 
-/** A requester's own requests (not workflow task tickets), newest activity first. */
+/** A requester's own requests (not workflow task tickets): the ones waiting for their answer (1.29.7), then newest activity first. */
 export async function listMyRequests(
   userId: number,
   opts: { status?: "open" | "solved"; limit?: number; includeCopied?: boolean } = {}
@@ -1269,15 +1275,17 @@ export async function listMyRequests(
   if (opts.status === "open") where.push(OPEN_SQL);
   if (opts.status === "solved") where.push("t.status IN ('solved', 'closed')");
   const limit = Math.min(Math.max(1, opts.limit ?? 50), 200);
+  // Asked of the requester, not of the people copied (they may answer; nobody waits for them).
+  const waiting = (a: string) => `(${a}.status = 'pending' AND ${a}.requester_id = $1)`;
   const rows = await hq<JoinedRow & { last_public_author: string | null; last_public_at: string | null }>(
     `SELECT x.*, lm.author_name AS last_public_author, lm.created_at AS last_public_at
-       FROM (${TICKET_SELECT} WHERE ${where.join(" AND ")} ORDER BY t.updated_at DESC, t.id DESC LIMIT ${limit}) x
+       FROM (${TICKET_SELECT} WHERE ${where.join(" AND ")} ORDER BY ${waiting("t")} DESC, t.updated_at DESC, t.id DESC LIMIT ${limit}) x
        LEFT JOIN LATERAL (SELECT author_name, created_at FROM hd_messages m
                            WHERE m.ticket_id = x.id AND m.kind = 'public'
                              -- A newbie's reply held for review (or returned) was never sent.
                              AND COALESCE(m.review_state, '') NOT IN ('pending', 'returned')
                            ORDER BY m.created_at DESC, m.id DESC LIMIT 1) lm ON TRUE
-      ORDER BY x.updated_at DESC, x.id DESC`,
+      ORDER BY ${waiting("x")} DESC, x.updated_at DESC, x.id DESC`,
     [userId]
   );
   const tz = await teamTimezones(rows);
@@ -1294,6 +1302,7 @@ export async function listMyRequests(
       source: t.source,
       created_at: t.created_at,
       updated_at: t.updated_at,
+      waiting_on_me: t.status === "pending" && t.requester_id === userId,
       solved_at: t.solved_at,
       csat_score: t.csat_score,
       last_public_author: r.last_public_author,

@@ -24,6 +24,7 @@ import { currentPortalContact, getPortalSettings, offeredTypes, portalOpen } fro
 import { PortalNewRequest } from "@/components/helpdesk/portal/PortalNewRequest";
 import { PortalTriage } from "@/components/helpdesk/portal/PortalTriage";
 import { getHelpCentreSettings, helpCentreOpen, publicHelpArticles } from "@/lib/helpdesk/help-centre";
+import { portalFormLimits } from "@/lib/helpdesk/portal-uploads";
 import { getPortalAi, portalAiState } from "@/lib/helpdesk/help-front";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +58,7 @@ export default async function PortalNew({ searchParams }: { searchParams: Promis
   }
   const state = helpCentre && ai.enabled && ai.triage ? await portalAiState({ hc, portal: settings, ai }) : null;
   const triage = !!state && state.on && !state.paused && initial === null && !aboutArticle && !fromAnswer && types.length > 1;
+  const limits = await portalFormLimits(settings);
   const formTypes = types.map((t) => ({ id: t.id, title: t.title, description: t.description, eta_label: t.eta_label, form: t.form }));
   return (
     <div className={`mx-auto mt-6 w-full sm:mt-8 ${triage ? "max-w-4xl" : "max-w-3xl"}`}>
@@ -71,9 +73,9 @@ export default async function PortalNew({ searchParams }: { searchParams: Promis
         {types.length === 0 ? (
           <p className="rounded-xl border border-slate-200 bg-surface px-4 py-6 text-sm text-slate-500">There&apos;s nothing you can raise here at the moment.</p>
         ) : triage ? (
-          <PortalTriage types={formTypes} askName={!contact.name} helpCentre={helpCentre} />
+          <PortalTriage limits={limits} types={formTypes} askName={!contact.name} helpCentre={helpCentre} />
         ) : (
-          <PortalNewRequest types={formTypes} askName={!contact.name} initialType={initial} helpCentre={helpCentre} aboutArticle={aboutArticle} fromAnswer={fromAnswer} />
+          <PortalNewRequest limits={limits} types={formTypes} askName={!contact.name} initialType={initial} helpCentre={helpCentre} aboutArticle={aboutArticle} fromAnswer={fromAnswer} />
         )}
       </div>
     </div>

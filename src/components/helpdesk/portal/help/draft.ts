@@ -25,16 +25,22 @@ export interface RequestDraft {
   body: string;
 }
 
-export function saveRequestDraft(d: RequestDraft, now: number = Date.now()): void {
+/**
+ * `owner` is who wrote it (lib/drafts contactDrafts), when someone was signed
+ * in: only they get it back (1.29.7). Without one it is a visitor's, who is
+ * about to sign in.
+ */
+export function saveRequestDraft(d: RequestDraft, { now = Date.now(), owner }: { now?: number; owner?: string } = {}): void {
   // No storage: New request opens empty.
-  storeSet(REQUEST_DRAFT_KEY, JSON.stringify({ subject: d.subject.slice(0, 300), body: d.body.slice(0, 20000), exp: now + REQUEST_DRAFT_TTL_MS }));
+  storeSet(REQUEST_DRAFT_KEY, JSON.stringify({ subject: d.subject.slice(0, 300), body: d.body.slice(0, 20000), exp: now + REQUEST_DRAFT_TTL_MS, ...(owner ? { owner } : {}) }));
 }
 
-/** The waiting draft, removed as it is read; null when there is none or it is older than 30 minutes. */
-export function takeRequestDraft(now: number = Date.now()): RequestDraft | null {
+/** The waiting draft, removed as it is read; null when there is none, it is older than 30 minutes, or it is another person's. */
+export function takeRequestDraft({ now = Date.now(), owner }: { now?: number; owner?: string } = {}): RequestDraft | null {
   const d = parseJson(storeGet(REQUEST_DRAFT_KEY));
   storeDel(REQUEST_DRAFT_KEY);
   if (!d || typeof d.exp !== "number" || d.exp < now) return null;
+  if (d.owner !== undefined && d.owner !== owner) return null;
   return { subject: typeof d.subject === "string" ? d.subject : "", body: typeof d.body === "string" ? d.body : "" };
 }
 

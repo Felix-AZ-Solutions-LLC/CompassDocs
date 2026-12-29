@@ -28,6 +28,7 @@ import { citationParts, type AnswerSource } from "@/lib/helpdesk/help-front-shar
 import { DocToc, TocPlacementContext, type TocPlacement } from "@/components/DocToc";
 import { ArticleLink } from "./HelpBits";
 import { saveRequestDraft } from "./draft";
+import { useDraftOwner } from "@/components/drafts/DraftOwner";
 import { forgetTypedHere, typedHere } from "./ask-flag";
 
 export function CheckedAgo({ at }: { at: string }) {
@@ -54,6 +55,7 @@ type Vote = "yes" | "no" | null;
 
 export function AnswerCard({ q, canRaise, disclaimer }: { q: string; canRaise: boolean; disclaimer: string }) {
   const router = useRouter();
+  const { owner } = useDraftOwner();
   // "idle": nothing asked yet (the server render, and a `q` from a link): the card offers Ask.
   const [state, setState] = useState<"idle" | "loading" | "done" | "gone">("idle");
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -152,7 +154,7 @@ export function AnswerCard({ q, canRaise, disclaimer }: { q: string; canRaise: b
       ...answer.sources.map((s, i) => `[${i + 1}] ${s.title}: ${s.href}`),
     ];
     // localStorage for 30 minutes (help/draft): signed out, the sign-in link opens a new tab, and the draft must be there.
-    saveRequestDraft({ subject: q.trim().slice(0, 120), body: lines.join("\n").slice(0, 4000) });
+    saveRequestDraft({ subject: q.trim().slice(0, 120), body: lines.join("\n").slice(0, 4000) }, { owner: owner ?? undefined });
     router.push("/support/new?from=answer");
   }
 

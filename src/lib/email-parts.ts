@@ -250,7 +250,8 @@ function parseOverride(raw: string | undefined): { subject: string; body: string
  * a body per EMAIL_TEMPLATES entry (seeded from the admin's old override,
  * so customisations carry over) and the event's 'all' composition. Rows
  * that exist are never touched, so an admin's edits and defaults survive
- * every boot. Exported for the tests (idempotency).
+ * every boot; only a body still exactly as an earlier version shipped it
+ * (EmailTemplateDef.was, 1.29.7) becomes the new one. Exported for the tests (idempotency).
  */
 export async function seedEmailParts(events: string[] = EMAIL_TEMPLATES.map((t) => t.key)): Promise<void> {
   await dbReady();
@@ -264,6 +265,12 @@ export async function seedEmailParts(events: string[] = EMAIL_TEMPLATES.map((t) 
     )
     .then((r) => r.rows[0])
     .catch(() => null); // the tables do not exist yet
+  if (have) {
+    for (const key of events) {
+      const def = templateDef(key);
+      if (def?.was) await pool().query("UPDATE email_template_parts SET content = $2 WHERE builtin_key = $1 AND content = ANY($3)", [bodyBuiltinKey(key), def.body, def.was]);
+    }
+  }
   if (have && have.v2 && have.parts === BUILTIN_FRAMES.length + events.length && have.comps === events.length) return;
 
   await withAdvisoryLock("email_template_parts:seed", async (c) => {

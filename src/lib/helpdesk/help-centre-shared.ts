@@ -40,7 +40,7 @@ export const HC_LIMITS = {
   homeSpaces: 24,
   /** 1.20.37: "What do you need?" tiles before "More". */
   tiles: 8,
-  /** 1.20.37: request types among the suggestions as you type (the rest are articles). */
+  /** 1.20.37: request types among the suggestions as you type (the rest are articles); 1.29.7: they come first. */
   suggestTypes: 2,
   /** 1.20.37: the window Popular articles counts views over (days). */
   popularDays: 90,
@@ -328,25 +328,8 @@ export interface HelpTypeSuggestion {
   title: string;
   href: string;
   icon: string;
-}
-
-/**
- * 1.20.37: the request types whose title or description holds every word
- * of the query as a word prefix ("pass" finds "Password reset"), titles
- * first, in the given (configured) order otherwise. Pure: the caller hands
- * in only the types the portal offers.
- */
-export function matchRequestTypes<T extends { id: number; title: string; description: string }>(types: readonly T[], q: string, limit: number): T[] {
-  const clean = cleanHelpQuery(q);
-  const words = queryWords(clean);
-  if (clean.length < 2 || !words.length || limit <= 0) return [];
-  const has = (text: string) => {
-    const mine = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-    return words.every((w) => mine.some((m) => m.startsWith(w)));
-  };
-  const inTitle = types.filter((t) => has(t.title));
-  const inBody = types.filter((t) => !inTitle.includes(t) && has(`${t.title} ${t.description}`));
-  return [...inTitle, ...inBody].slice(0, limit);
+  /** 1.29.7: "Usually 3 days". */
+  eta_label: string;
 }
 
 export interface HelpCentreStats {

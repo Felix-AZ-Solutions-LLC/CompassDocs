@@ -3,18 +3,19 @@
 // The Help Center's search (Helpdesk 1.19.4, C3, mock h1; a combobox since
 // 1.20.37): one box, and from two characters (200 ms after the last key)
 // suggestions in a card right under it (not a floating panel: the band
-// grows to hold them, as in the mock). Up to six in all: the matching
-// articles ("title · space", BookOpen) and up to two of the request types
-// the portal offers (their own icon, "New request"), from
-// /support/api/help/search, which only ever answers what a visitor may see.
+// grows to hold them, as in the mock). "Search finds everything" (1.29.7,
+// help/Findings, shared with Get help): up to two of the request types the
+// portal offers first, then the matching articles, up to six in all, from
+// /support/api/help/search, which only ever answers what a visitor may see;
+// then Send a request about the words.
 //
 // Keyboard (the ARIA combobox pattern, focus stays in the box): Arrow Down
 // and Up move the active option (aria-activedescendant), Enter opens it,
 // Escape closes the list; Enter with no option active submits the form to
 // the results page. The form is a plain GET to /support/search, so search
 // works without script too. A rate-limited answer shows the server's "Too
-// many searches" sentence over the last suggestions, never "No articles
-// match".
+// many searches" sentence over the last suggestions, never "Nothing
+// matches".
 //
 // 1.23.0 (the front door): in the hero (`hero`) the box is taller and
 // borderless on the accent, and while the assistant answers (`ask`) an Ask
@@ -29,7 +30,10 @@ import { useRouter } from "next/navigation";
 import { BookOpen, Search, Sparkles } from "lucide-react";
 import { SectionEmpty, TextInput } from "@/components/form";
 import { buttonClass } from "@/components/Button";
+import { useDraftOwner } from "@/components/drafts/DraftOwner";
 import { requestTypeIcon } from "@/components/helpdesk/help/request-type-icon";
+import { Findings, sendItem, useActiveOption, type FoundItem } from "@/components/helpdesk/help/Findings";
+import { saveRequestDraft } from "./draft";
 import { journeyId, journeyStep } from "./journey";
 import { markTypedHere } from "./ask-flag";
 import type { HelpSuggestion, HelpTypeSuggestion } from "@/lib/helpdesk/help-centre-shared";
@@ -42,8 +46,6 @@ interface Found {
   types: HelpTypeSuggestion[];
 }
 
-type Option = { kind: "article"; item: HelpSuggestion } | { kind: "type"; item: HelpTypeSuggestion };
-
 function announce(n: number): string {
   if (n === 0) return "No suggestions match that yet.";
   return n === 1 ? "1 suggestion. Use the arrow keys to choose it." : `${n} suggestions. Use the arrow keys to choose one.`;
@@ -55,6 +57,7 @@ export function HelpSearch({
   wide = false,
   hero = false,
   ask = false,
+  canRaise = false,
   className = "",
 }: {
   initial?: string;
@@ -64,13 +67,15 @@ export function HelpSearch({
   hero?: boolean;
   /** 1.23.0: the assistant answers: an Ask button at the end of the box. */
   ask?: boolean;
+  /** 1.29.7: something can be raised here: "Send a request about …" ends the suggestions. */
+  canRaise?: boolean;
   className?: string;
 }) {
+  const { owner } = useDraftOwner();
   const router = useRouter();
   const [q, setQ] = useState(initial);
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
-  const [active, setActive] = useState(-1);
   // The server's sentence when searching is rate-limited (never "no match").
   const [limited, setLimited] = useState("");
   const [journey, setJourney] = useState("");
@@ -98,7 +103,6 @@ export function HelpSearch({
     if (!open || query.length < MIN_QUERY) {
       setFound(null);
       setLimited("");
-      setActive(-1);
       return;
     }
     const ctl = new AbortController();
@@ -119,7 +123,6 @@ export function HelpSearch({
           return;
         }
         setLimited("");
-        setActive(-1);
         setFound(res.ok ? { articles: data.articles ?? [], types: data.types ?? [] } : { articles: [], types: [] });
       } catch {
         if (!ctl.signal.aborted) setFound((cur) => cur ?? { articles: [], types: [] });
@@ -132,41 +135,32 @@ export function HelpSearch({
   }, [query, open]);
 
   const show = open && query.length >= MIN_QUERY && found !== null;
-  const options: Option[] = found ? [...found.articles.map((item) => ({ kind: "article" as const, item })), ...found.types.map((item) => ({ kind: "type" as const, item }))] : [];
-  const optionId = (i: number) => `${baseId}-opt-${i}`;
-  const hasList = show && options.length > 0;
+  const items: FoundItem[] = show
+    ? [
+        ...found.types.map((t) => ({ key: `t${t.id}`, kind: "form" as const, title: t.title, meta: t.eta_label, icon: requestTypeIcon(t.icon), href: t.href })),
+        ...found.articles.map((a) => ({ key: `a${a.id}`, kind: "page" as const, title: a.title, meta: a.space, icon: BookOpen, href: a.href })),
+        // The words wait in this browser and open in the form, through signing in too (help/draft).
+        ...(canRaise ? [sendItem(query, "/support/new?from=answer")] : []),
+      ]
+    : [];
+  const matches = found ? found.types.length + found.articles.length : 0;
+  const { active, setActive, onKeyDown } = useActiveOption({
+    show,
+    count: items.length,
+    open: () => query.length >= MIN_QUERY && setOpen(true),
+    close: () => setOpen(false),
+    // Enter with nothing chosen is the form's own submit: the results page.
+    pick: (i) => {
+      take(items[i]);
+      router.push(items[i].href);
+    },
+  });
+  const hasList = show && items.length > 0;
 
-  function go(o: Option) {
-    if (o.kind === "article") journeyStep("open");
+  function take(item: FoundItem) {
+    if (item.kind === "page") journeyStep("open");
+    if (item.kind === "send") saveRequestDraft({ subject: query, body: "" }, { owner: owner || undefined });
     setOpen(false);
-    router.push(o.item.href);
-  }
-
-  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Escape") {
-      if (show) {
-        e.preventDefault();
-        setOpen(false);
-        setActive(-1);
-      }
-      return;
-    }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (!show) {
-        if (query.length >= MIN_QUERY) setOpen(true);
-        return;
-      }
-      if (!options.length) return;
-      e.preventDefault();
-      if (e.key === "ArrowDown") setActive((i) => (i + 1) % options.length);
-      else setActive((i) => (i <= 0 ? options.length - 1 : i - 1));
-      return;
-    }
-    if (e.key === "Enter" && hasList && active >= 0 && active < options.length) {
-      e.preventDefault();
-      go(options[active]);
-    }
-    // Enter with nothing active: the form's own submit opens the results page.
   }
 
   return (
@@ -188,6 +182,7 @@ export function HelpSearch({
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
+            setActive(-1);
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
@@ -206,7 +201,7 @@ export function HelpSearch({
           aria-haspopup="listbox"
           aria-expanded={hasList}
           aria-controls={listId}
-          aria-activedescendant={hasList && active >= 0 ? optionId(active) : undefined}
+          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           autoComplete="off"
           enterKeyHint="search"
           className={`${hero ? "h-14 border-transparent shadow-sm" : "h-12 shadow-xs"} rounded-xl pl-11 text-base sm:text-[0.95rem] ${ask ? "pr-14 sm:pr-24" : "pr-4"}`}
@@ -230,7 +225,7 @@ export function HelpSearch({
         {journey && <input type="hidden" name="j" value={journey} />}
       </div>
       <p className="sr-only" role="status" aria-live="polite">
-        {show ? (limited ? limited : announce(options.length)) : ""}
+        {show ? (limited ? limited : announce(matches)) : ""}
       </p>
       {/* Always in the DOM, so aria-controls names it; shown while there are suggestions (or a sentence) to show. */}
       <div className={show ? "mt-2 overflow-hidden rounded-xl border border-slate-200 bg-surface shadow-xs" : "hidden"} data-testid="help-suggestions">
@@ -239,30 +234,8 @@ export function HelpSearch({
             {limited}
           </p>
         )}
-        {show && options.length === 0 && !limited && <SectionEmpty className="px-4 py-3">No articles match that yet. Try other words, or raise a request.</SectionEmpty>}
-        <ul id={listId} role="listbox" aria-label="Suggestions" className={hasList ? "" : "hidden"} onMouseDown={(e) => e.preventDefault()}>
-          {hasList &&
-            options.map((o, i) => {
-              const Icon = o.kind === "article" ? BookOpen : requestTypeIcon(o.item.icon);
-              const on = i === active;
-              return (
-                <li
-                  key={`${o.kind}-${o.item.id}`}
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={on}
-                  data-kind={o.kind}
-                  onClick={() => go(o)}
-                  onMouseMove={() => setActive(i)}
-                  className={`flex cursor-pointer items-center gap-2.5 border-b border-slate-100 px-4 py-2.5 text-[0.95rem] last:border-b-0 ${on ? "bg-compass-50" : "hover:bg-slate-50"}`}
-                >
-                  <Icon className={`h-4 w-4 shrink-0 ${o.kind === "article" ? "text-slate-500" : "text-compass-600"}`} aria-hidden />
-                  <span className="min-w-0 flex-1 truncate text-slate-900">{o.item.title}</span>
-                  <span className="max-w-[45%] shrink-0 truncate text-xs text-slate-500">{o.kind === "article" ? o.item.space : "New request"}</span>
-                </li>
-              );
-            })}
-        </ul>
+        {show && matches === 0 && !limited && <SectionEmpty className="px-4 pt-3 last:pb-3">{canRaise ? "Nothing matches that yet. Try other words, or send us a request." : "Nothing matches that yet. Try other words."}</SectionEmpty>}
+        <Findings id={listId} label="Suggestions" items={items} active={active} pages="Articles" onActive={setActive} onPick={take} />
       </div>
     </form>
   );

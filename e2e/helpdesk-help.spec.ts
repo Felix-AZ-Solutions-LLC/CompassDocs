@@ -56,12 +56,16 @@ test.describe("Get help", () => {
     const card = page.getByRole("link", { name: /Report a problem/ });
     await expect(card).toBeVisible();
 
-    // The guide search offers documents first and the request under them.
-    await page.getByRole("searchbox", { name: "Describe what you need" }).fill("password reset");
-    const panel = page.getByRole("dialog", { name: "Suggested guides" });
-    await expect(panel.getByText("These might solve it")).toBeVisible();
-    await expect(panel.getByRole("link", { name: "Send a request" })).toHaveAttribute("href", /\/help\/new\?subject=password%20reset/);
-    await page.keyboard.press("Escape");
+    // 1.29.7: one search finds the form too, first, and ends with a request about the words.
+    const box = page.getByRole("combobox", { name: "Describe what you need" });
+    await box.fill("problem");
+    const found = page.getByRole("listbox", { name: "What we found" });
+    await expect(found.getByRole("option", { name: /Report a problem/ })).toHaveAttribute("href", /\/help\/new\/report-a-problem$/);
+    await expect(found.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+    await expect(found.getByRole("option").last()).toHaveAttribute("href", /\/help\/new\?subject=problem/);
+    await expect(found.getByRole("option").last()).toHaveText("Send a request about “problem”");
+    await box.press("Escape");
+    await expect(found).toBeHidden();
 
     // Report a problem asks for a subject and a description beside its own question.
     await card.click();
@@ -90,6 +94,12 @@ test.describe("Get help", () => {
     await page.getByLabel("Add a message").fill("It happens on A3 paper only.");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("It happens on A3 paper only.")).toBeVisible();
+
+    // 1.29.7: sorted, taken back, and sorted again after a reload.
+    await page.getByRole("button", { name: "This is sorted" }).click();
+    await expect(page.getByText("You marked this as sorted.")).toBeVisible();
+    await page.getByTestId("sorted-row").getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("button", { name: "This is sorted" })).toBeVisible();
 
     // My requests lists it, open.
     await page.goto("/help/requests");

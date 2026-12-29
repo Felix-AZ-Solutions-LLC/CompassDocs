@@ -31,6 +31,8 @@ export interface HdHookContext {
   noAutoFollow?: boolean;
   /** 1.19.2 (agent W5): an email's own To/Cc (lower-case): those people already have it, so the notice mails them no copy. */
   directRecipients?: string[];
+  /** 1.29.7 (lib/helpdesk/sorted): the requester solved it themselves: they get no "is solved" mail (the page asks how it went); the agent hears who did it. */
+  sortedByRequester?: boolean;
   /**
    * 1.20.21 (lib/helpdesk/workflow-start): a request an agent raised from the desk with a workflow:
    * called inside the run's insert transaction (engine startWorkflowForRequest `onStarted`), so the
@@ -203,7 +205,9 @@ export async function afterTicketSolved(ticketId: number, ctx: HdHookContext = {
     const { onTicketSolved } = await import("./engine");
     await onTicketSolved(ticketId);
   });
-  if (!ctx.silent) {
+  if (!ctx.silent && ctx.sortedByRequester) {
+    await safely("notify.sorted", async () => (await import("./notify")).notifySorted(ticketId, false, { origin: ctx.origin, actorId: ctx.actorId, actorName: ctx.actorName }));
+  } else if (!ctx.silent) {
     await safely("notify.solved", async () => {
       const { notifySolvedCsat } = await import("./notify");
       // 1.19.2: a workflow Finish without the survey, held open by its checklist, keeps that choice (agent W3).

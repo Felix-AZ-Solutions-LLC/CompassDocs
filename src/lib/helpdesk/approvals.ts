@@ -31,7 +31,7 @@ import "server-only";
 import { hq, hqOne } from "./db-core";
 import type { HdQueryable } from "./db-core";
 import { answerRows } from "./request-types";
-import type { HdFormField, HdFormAnswers } from "./types";
+import type { HdAttachment, HdFormField, HdFormAnswers } from "./types";
 import type { HdApprovalCard, HdApprovalDecisionB, HdApproverKindB } from "./types";
 
 export const APPROVAL_NOTE_MAX = 2_000;
@@ -220,7 +220,39 @@ function reasonFor(row: CardRow, userId: number): string {
   }
 }
 
-async function toCard(row: CardRow, userId: number): Promise<HdApprovalCard> {
+const FILES_ON_A_CARD = 20;
+
+/**
+ * 1.29.7: the files on each request, so an approver sees the quote they are
+ * approving: on its public messages that were sent (never an internal note,
+ * never a reply held for review), and never one that came with another
+ * request joined to it. Keyed by ticket, at most 20 each, the oldest first.
+ * Only for rows the caller may read: the download route checks again.
+ */
+async function requestFiles(rows: CardRow[]): Promise<Map<number, HdAttachment[]>> {
+  const out = new Map<number, HdAttachment[]>();
+  if (!rows.length) return out;
+  const files = await hq<{ ticket_id: number; id: number | string; filename: string; size: number; mime_type: string }>(
+    `SELECT f.ticket_id, f.id, f.filename, f.size, f.mime_type FROM (
+       SELECT a.ticket_id, a.id, a.filename, a.size, a.mime_type, row_number() OVER (PARTITION BY a.ticket_id ORDER BY m.created_at, m.id, a.id) AS n
+         FROM hd_attachments a JOIN hd_messages m ON m.id = a.message_id AND m.ticket_id = a.ticket_id
+        WHERE a.ticket_id = ANY($1::int[]) AND m.kind = 'public' AND m.merged_from IS NULL
+          AND coalesce(m.review_state, '') NOT IN ('pending', 'returned')) f
+      WHERE f.n <= ${FILES_ON_A_CARD} ORDER BY f.ticket_id, f.n`,
+    [[...new Set(rows.map((r) => r.ticket_id))]]
+  );
+  for (const f of files) out.set(f.ticket_id, [...(out.get(f.ticket_id) ?? []), { id: Number(f.id), name: f.filename, size: f.size, type: f.mime_type }]);
+  return out;
+}
+
+async function toCards(rows: CardRow[], userId: number): Promise<HdApprovalCard[]> {
+  const files = await requestFiles(rows);
+  const out: HdApprovalCard[] = [];
+  for (const r of rows) out.push(await toCard(r, userId, files.get(r.ticket_id) ?? []));
+  return out;
+}
+
+async function toCard(row: CardRow, userId: number, attachments: HdAttachment[]): Promise<HdApprovalCard> {
   return {
     id: row.id,
     decision: row.decision,
@@ -242,6 +274,7 @@ async function toCard(row: CardRow, userId: number): Promise<HdApprovalCard> {
       ...(await answerRows(row.form ?? [], row.form_answers ?? {})),
     ],
     body: (row.body ?? "").slice(0, 20_000),
+    attachments,
     can_decide: row.can_decide,
   };
 }
@@ -262,9 +295,7 @@ export async function listMyApprovals(user: { id: number }, state: ApprovalListS
             ORDER BY a.decided_at DESC, a.id DESC LIMIT ${lim}`,
           [user.id]
         );
-  const out: HdApprovalCard[] = [];
-  for (const r of rows) out.push(await toCard(r, user.id));
-  return out;
+  return toCards(rows, user.id);
 }
 
 /** How many approvals wait for this person (the Get help badge, the dashboard row, HdCounts.approvals_waiting). */
@@ -282,7 +313,7 @@ export async function countMyPendingApprovals(user: { id: number }): Promise<num
 /** One approval for this person, or undefined when they are not asked by it (the route answers 404). */
 export async function getApprovalForUser(user: { id: number }, approvalId: number): Promise<HdApprovalCard | undefined> {
   const row = await hqOne<CardRow>(`${CARD_SELECT("$2::int")} WHERE a.id = $1 AND ${MAY_READ("$2::int")}`, [approvalId, user.id]);
-  return row ? toCard(row, user.id) : undefined;
+  return row ? (await toCards([row], user.id))[0] : undefined;
 }
 
 /**
@@ -300,9 +331,7 @@ export async function listDeskApprovals(user: { id: number }, teams: number[] | 
       ORDER BY a.created_at, a.id LIMIT ${lim}`,
     [user.id, teams === "all" ? null : teams]
   );
-  const out: HdApprovalCard[] = [];
-  for (const r of rows) out.push(await toCard(r, user.id));
-  return out;
+  return toCards(rows, user.id);
 }
 
 // --- Decisions and questions ---------------------------------------------------------
