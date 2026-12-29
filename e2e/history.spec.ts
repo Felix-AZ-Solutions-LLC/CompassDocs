@@ -313,6 +313,7 @@ test("a restore that queues for review asks the submit question, and the request
     // The review queue shows the recommendation; approving without an
     // override applies it, and the decision row records both sides.
     await adminPage.goto("/review");
+    await adminPage.getByRole("link", { name: title }).click();
     const card = adminPage.getByRole("article", { name: title });
     await expect(card.getByText("Keeps 1 confirmation (editorial)")).toBeVisible();
     await expect(card.getByText(`E2E Editor recommends: editorial fix. "${REASON}"`)).toBeVisible();

@@ -56,13 +56,13 @@ pricing on the core product, ever.
 - **Email templates in parts** — every email is a header, a body, a signature, and a footer, with a branded Standard header and footer on by default; preview at desktop or phone width, or send yourself a test.
 
 **Govern**
-- **Roles & approval workflow** — Viewer/Editor/Approver/Admin, with a review queue for changes to live docs (strict mode) or direct publishing (open mode), plus suggestions from any reader.
+- **Roles & approval workflow** — Viewer/Editor/Approver/Admin, with a review queue that shows each change beside the list, open before the buttons, and sends a reason with every no (strict mode) or direct publishing (open mode), plus suggestions from any reader, who hear back, and documents due for review confirmed as still correct one by one or together.
 - **Security** — authenticator-app 2FA with recovery codes, per-device sessions, idle timeout, login throttling with lockout, security headers, and a full audit log.
 - **Encryption at rest** — credentials (SMTP, AI key, SSO secret, backup creds) sealed with AES-256-GCM under a master key that never touches the database; session tokens stored hashed; backups encrypted before they reach disk or a bucket.
 - **Trash & retention**, import/export as front-matter Markdown, scheduled **encrypted** backups with off-site mirroring (S3/R2/MinIO/Google Cloud Storage/Azure).
 
 **Measure**
-- **Knowledge-base analytics** — views, unique readers, time-on-doc, trending / most / least viewed, search analytics with content gaps (searches that found nothing), reader engagement, author reach, and download counts — filterable by range, space, category, author, and tag, with per-document drill-downs.
+- **Knowledge-base analytics** — what to fix first (searches that found nothing, each with a one-click new page, and pages nobody opens), then views, unique readers, time-on-doc, trending / most / least viewed, search analytics, reader engagement, author reach, and download counts — filterable by range, space, category, author, and tag, with per-document drill-downs and CSV downloads.
 
 **Administer & integrate**
 - **Your brand** — fetch your website's icon or upload a logo, pick an accent color, and the whole app re-tints (light/dark/auto).

@@ -1647,6 +1647,13 @@ opens by itself when something in it is wrong, has to be filled in, or says
 something about the next save. Never fold a field without showing its value,
 and never fold what most people fill in.
 
+A whole **section of settings** folds the same way (1.29.13, Account →
+Notifications): one row in a card with its icon, its name and what it is set
+to in words (`notify-prefs/summary`: "Bell and email, daily"; "some email"
+when part of the usual is off; "Off"), `aria-expanded`, `text-sm`. It counts
+only what reaches the person: chat isn't named without an address. A link to
+`#notify-documents` opens it.
+
 ### Tags
 
 `TagInput` for every field that takes tags: one text field, the tags in use
@@ -2851,7 +2858,7 @@ row instead of running off the screen. The chevron is what tells it from
 a status chip; a status chip never has one.
 
 - **The review queue's chip says what approving does** (1.11.0,
-  `ReviewClient` is the worked example). Beside the kind chip ("Edit" /
+  `review/ChangePane` is the worked example). Beside the kind chip ("Edit" /
   "Publish request") a request on a document that requires read
   confirmation carries exactly one of a closed set: **Resets 42
   confirmations** (`warn`), **Keeps 42 confirmations (editorial)** (`info`),
@@ -3046,6 +3053,40 @@ otherwise it is text. The bulk bar has **Restore {n}** and **Delete
 permanently…**, and "Select all {n}" once the page is all checked and the
 filter matches more. Deleting several for good is typed (`typeToConfirm:
 "DELETE"`) and says how many have read confirmations.
+
+## The review queue
+
+`components/review/ReviewScreen` (1.29.13): `/review`, and `/due-for-review`
+as the same screen with `only="due"`. **List and change together**: what
+waits on the left in named groups (Changes, Suggestions, Due for review), the
+open one on the right.
+
+- **The open one is in the address** (`open`). Beside the list the first row
+  opens by itself and stays out of the address; choosing another replaces the
+  entry. Under `lg` the list is the page and a row opens as a page of its own
+  (an entry is added, so Back is the list), with a `BackLink`. This is the one
+  list where opening adds an entry only on a phone.
+- **A pane is an `<article>` named by its title** (`review/pane` `PaneCard`):
+  chips, the title, who and when, then **what changes, open, with how big it
+  is, then the words, then the buttons**. Never a decision above what it is
+  about, and never the change behind a disclosure.
+- **What was shown is what is decided.** The detail carries `seen`
+  (`lib/review-seen`) and the decision sends it back; the server compares it
+  on the locked rows. A 409 with `changed` shows the change again with a
+  `notice-info` and keeps the note. A screen that decides about something
+  others can edit does the same.
+- **Every no carries a reason**: Send back and Dismiss put the error under
+  the field ("Say what needs to change, so Tom can fix it.") and the focus in
+  it. The help line says where the words go ("by bell and email"). Closing
+  one without telling anybody is an item in More that says so.
+- **The primary is Approve, Mark done or Still correct** with `Check`;
+  the other answer is `secondary`, never red: it deletes nothing.
+- After a decision the row goes, the next one opens and its title takes the
+  focus; on a phone the list comes back. **Still correct** offers Undo; an
+  approval and an answer don't: they have been sent.
+- What a person is shown, counted and told here is what they may review
+  (`lib/review-queue`), on the sidebar's badge and the dashboard too: never a
+  number over the whole workspace.
 
 ## Search or ask
 

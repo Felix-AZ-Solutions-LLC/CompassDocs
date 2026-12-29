@@ -216,8 +216,8 @@ test("a change request on a confirmed document carries the recommendation; the a
 
 // 1.11.0 (A6), the review queue itself: the card says what approving does to
 // the readers' confirmations (the chip beside "Edit"), shows the submitter's
-// recommendation and reason, and replaces the preview with "Changes vs live"
-// (the rendered diff with the one-sentence measurement). Approve on a request
+// recommendation and reason, and the rendered diff with the one-sentence
+// measurement, open since 1.29.13. Approve on a request
 // that changes the text of a confirmed document opens the editor's question
 // with the recommendation pre-selected and the note prefilled; the approver's
 // override lands on the decision row beside the recommendation. A request
@@ -249,6 +249,11 @@ test("the review card shows the chip, the recommendation and the diff; Approve a
   expect(docId).toBeTruthy();
   // Each request is an <article> named by its title.
   const card = () => adminPage.getByRole("article", { name: title });
+  // It opens beside the list from its row (1.29.13).
+  const openCard = async () => {
+    await adminPage.goto("/review");
+    await adminPage.getByRole("link", { name: title }).click();
+  };
   try {
     const required = await api(adminPage, `/api/documents/${docId}/ack`, { method: "PATCH", body: { required: true } });
     test.skip(required.status === 402, "policy_ack is not licensed in this build; the EE rig runs the flow");
@@ -263,14 +268,10 @@ test("the review card shows the chip, the recommendation and the diff; Approve a
     });
     expect(edit1.body?.pending).toBe(true);
 
-    await adminPage.goto("/review");
+    await openCard();
     await expect(adminPage.locator("h1")).toContainText("Review queue");
     await expect(card().getByText("Keeps 1 confirmation (editorial)")).toBeVisible();
     await expect(card().getByText('E2E Editor recommends: editorial fix. "fixed the name of the finance team"')).toBeVisible();
-    await expect(card().getByText("Preview proposed content")).toHaveCount(0);
-    const disclosure = card().getByText("Changes vs live");
-    await expect(disclosure).toBeVisible();
-    await disclosure.click();
     await expect(card().getByText(/^(Looks editorial|Looks material|Borderline)/)).toBeVisible();
     await expect(card().locator("article")).toContainText("the finance team");
 
@@ -309,7 +310,7 @@ test("the review card shows the chip, the recommendation and the diff; Approve a
       body: { content: THIRD, status: "published", versionNote: "By email" },
     });
     expect(edit2.body?.pending).toBe(true);
-    await adminPage.goto("/review");
+    await openCard();
     await expect(card().getByText("Decision needed. 1 confirmation")).toBeVisible();
     await expect(card().getByText(/recommends:/)).toHaveCount(0);
     await card().getByRole("button", { name: "Approve" }).click();
@@ -333,7 +334,7 @@ test("the review card shows the chip, the recommendation and the diff; Approve a
       body: { content: THIRD, status: "published", summary: "Who pays, and when" },
     });
     expect(edit3.body?.pending).toBe(true);
-    await adminPage.goto("/review");
+    await openCard();
     await expect(card().getByText("Metadata only. Confirmations unaffected")).toBeVisible();
     await card().getByRole("button", { name: "Approve" }).click();
     await expect(adminPage.locator('[role="status"]').getByText("Approved.", { exact: true })).toBeVisible();
@@ -365,11 +366,15 @@ test("the review card shows the chip, the recommendation and the diff; Approve a
     await submit.getByRole("button", { name: "Submit. Recommend re-confirmation" }).click();
     await expect(submit).toHaveCount(0);
     expect((await api(adminPage, `/api/documents/${docId}`)).body?.doc?.content, "a submission changes nothing yet").toBe(THIRD);
-    await adminPage.goto("/review");
+    await openCard();
     await expect(card().getByText("Resets 1 confirmation")).toBeVisible();
     await expect(card().getByText(`E2E Editor recommends: material change. "${SUBMIT_REASON}"`)).toBeVisible();
-    // Declined, so nothing is left pending on the document the cleanup deletes.
-    await card().getByRole("button", { name: "Reject" }).click();
+    // Sent back, so nothing is left pending on the document the cleanup deletes: with a reason, or not at all.
+    await card().getByRole("button", { name: "Send back" }).click();
+    await expect(card().getByText("Say what needs to change, so E2E Editor can fix it.")).toBeVisible();
+    await card().getByLabel("Note to E2E Editor").fill("Phone claims need Finance to agree first");
+    await card().getByRole("button", { name: "Send back" }).click();
+    await expect(adminPage.locator('[role="status"]').getByText("Sent back to E2E Editor.")).toBeVisible();
     await expect(card()).toHaveCount(0);
   } finally {
     await api(adminPage, `/api/documents/${docId}`, { method: "DELETE" });

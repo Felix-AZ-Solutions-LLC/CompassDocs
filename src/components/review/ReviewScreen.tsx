@@ -60,6 +60,7 @@ export function ReviewScreen({ queue, page, pageSize, only, header, empty }: { q
 
   // Decided here and still in the rows the server drew before.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const here = only ? "/due-for-review" : "/review";
   const kinds = only ? [only] : REVIEW_KINDS.filter((k) => show === "all" || show === k);
   const rows = (k: ReviewKind) => queue[k].rows.filter((r) => !gone.has(r.key));
   const left = (k: ReviewKind) => queue[k].total - (queue[k].rows.length - rows(k).length);
@@ -268,7 +269,7 @@ export function ReviewScreen({ queue, page, pageSize, only, header, empty }: { q
                           </label>
                         )}
                         <Link
-                          href={withParams("", { show: show === "all" ? null : show, q: q || null, page: page ? String(page) : null, open: r.key })}
+                          href={here + withParams("", { show: show === "all" ? null : show, q: q || null, page: page ? String(page) : null, open: r.key })}
                           prefetch={false}
                           onClick={(e) => openRow(e, r.key)}
                           aria-current={on ? "true" : undefined}
@@ -296,7 +297,7 @@ export function ReviewScreen({ queue, page, pageSize, only, header, empty }: { q
         <div className={`min-w-0 ${open ? "" : "max-lg:hidden"}`}>
           {open && (
             <BackLink
-              href={only ? "/due-for-review" : "/review"}
+              href={here}
               label={only ? "Due for review" : "Review queue"}
               className="mb-3 lg:hidden"
               onClick={(e) => {
