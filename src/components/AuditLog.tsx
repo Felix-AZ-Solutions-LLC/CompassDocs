@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useTransition } from "react";
+import { day, oneOf, useListParam, whole } from "@/lib/use-list-state";
+import { useRouter } from "next/navigation";
 import { chipClass } from "@/components/Chip";
 import { buttonClass } from "@/components/Button";
 import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
 import { busyClass } from "@/components/Spinner";
 import { Pager } from "@/components/Pager";
 import { controlClass, SectionEmpty, SELECT_EXTRA } from "@/components/form";
-import { toast } from "@/components/Toasts";
 import { actionLabel, humanise } from "@/lib/audit-labels";
 import { useFormatDate } from "./SettingsProvider";
 
@@ -30,8 +31,8 @@ interface Initial {
   total: number;
   categories: string[];
   limit: number;
-  /** 1.21.4: the category the page opened on (`?category=support`, Support access's link); "" for all. */
-  category?: string;
+  /** The page these rows are (from 0). */
+  page: number;
 }
 
 // Action labels live in lib/audit-labels (shared with the export); the
@@ -66,15 +67,16 @@ export function AuditLog({
   exportEnabled?: boolean;
 }) {
   const fmt = useFormatDate();
-  const [rows, setRows] = useState<AuditRow[]>(initial.rows);
-  const [total, setTotal] = useState(initial.total);
-  const [page, setPage] = useState(0);
-  const [category, setCategory] = useState(initial.category ?? "");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  const limit = initial.limit;
+  const { rows, total, limit, page } = initial;
+  const router = useRouter();
+  const [loading, startTransition] = useTransition();
+  const go = useCallback((href: string) => startTransition(() => router.replace(href, { scroll: false })), [router]);
+  // 1.29.0: the server reads these same names from the address and draws the rows.
+  const clears = ["page"];
+  const [category, setCategory] = useListParam("category", oneOf(["", ...initial.categories], ""), { go, clears });
+  const [from, setFrom] = useListParam("from", day(), { go, clears });
+  const [to, setTo] = useListParam("to", day(), { go, clears });
+  const [, setPage] = useListParam("page", whole(), { go });
 
   function filterParams(f: string, t: string, cat: string): URLSearchParams {
     const params = new URLSearchParams();
@@ -82,25 +84,6 @@ export function AuditLog({
     if (f) params.set("from", f);
     if (t) params.set("to", t);
     return params;
-  }
-
-  async function load(nextPage: number, cat: string, f = from, t = to) {
-    setLoading(true);
-    const params = filterParams(f, t, cat);
-    params.set("page", String(nextPage));
-    params.set("limit", String(limit));
-    try {
-      const res = await fetch(`/api/admin/audit?${params}`);
-      if (!res.ok) throw new Error(String(res.status));
-      const data = await res.json();
-      setRows(data.rows);
-      setTotal(data.total);
-      setPage(data.page);
-    } catch {
-      toast("error", "Couldn't load the audit log.");
-    } finally {
-      setLoading(false);
-    }
   }
 
   function exportHref(format: "csv" | "json"): string {
@@ -123,10 +106,7 @@ export function AuditLog({
             <input
               type="date"
               value={from}
-              onChange={(e) => {
-                setFrom(e.target.value);
-                load(0, category, e.target.value, to);
-              }}
+              onChange={(e) => setFrom(e.target.value)}
               className={controlClass(false, "w-auto px-2", true)}
             />
           </label>
@@ -135,19 +115,13 @@ export function AuditLog({
             <input
               type="date"
               value={to}
-              onChange={(e) => {
-                setTo(e.target.value);
-                load(0, category, from, e.target.value);
-              }}
+              onChange={(e) => setTo(e.target.value)}
               className={controlClass(false, "w-auto px-2", true)}
             />
           </label>
           <select
             value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
-              load(0, e.target.value);
-            }}
+            onChange={(e) => setCategory(e.target.value)}
             className={`${controlClass(false, "w-auto")} ${SELECT_EXTRA}`}
           >
             <option value="">All categories</option>
@@ -158,7 +132,7 @@ export function AuditLog({
             ))}
           </select>
           <button
-            onClick={() => load(page, category)}
+            onClick={() => startTransition(() => router.refresh())}
             disabled={loading}
             className={buttonClass("secondary")}
           >
@@ -192,7 +166,7 @@ export function AuditLog({
         </div>
       </div>
 
-      <Pager page={page} limit={limit} total={total} onPage={(p) => load(p, category)} busy={loading} className="mb-3" />
+      <Pager page={page} limit={limit} total={total} onPage={setPage} busy={loading} className="mb-3" />
       <div className={`rounded-xl border border-slate-200 bg-surface shadow-xs ${busyClass(loading)}`} aria-busy={loading}>
         <Table sticky>
           <thead className={TABLE_HEAD_ROW}>
@@ -249,7 +223,7 @@ export function AuditLog({
         </Table>
       </div>
 
-      <Pager page={page} limit={limit} total={total} onPage={(p) => load(p, category)} busy={loading} />
+      <Pager page={page} limit={limit} total={total} onPage={setPage} busy={loading} />
     </div>
   );
 }

@@ -37,6 +37,7 @@
 // bounces the desk can't see.
 
 import { useEffect, useState } from "react";
+import { oneOf, text, useListParam, whole } from "@/lib/use-list-state";
 import { CircleHelp, Clock, Hourglass, Inbox, RefreshCw, RotateCw, Search, Send, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { Button, buttonClass } from "@/components/Button";
@@ -77,7 +78,7 @@ async function act(body: Record<string, unknown>): Promise<{ ok: boolean; data: 
 export function MailOutbox({ initial, paced }: { initial: OutboxView | null; paced: boolean }) {
   const [v, setV] = useState<OutboxView | null>(initial);
   const [busy, setBusy] = useState<string>("");
-  const [tab, setTab] = useState<"queue" | "sent">("queue");
+  const [tab, setTab] = useListParam("outbox", oneOf(["queue", "sent"], "queue"), { clears: ["q", "status", "rows"] });
   const [now, setNow] = useState(() => Date.now());
   const fmt = useFormatDate();
 
@@ -436,6 +437,12 @@ const BOUNCE_CHIP: Record<"failed" | "delayed", { tone: "warn" | "error"; label:
 const BOUNCES_SEEN =
   "An email is marked Bounced only when its bounce comes back to an address the desk reads (a help address by the inbound webhook, or a connected Microsoft 365 mailbox): a bounce that goes to the workspace's own Microsoft 365 sending mailbox or to a \"Bounces go to\" address the desk doesn't read isn't seen, and neither is a delivery report from Azure Communication Services.";
 
+const SENT_STATUSES = ["all", "sent", "bounced", "problems", "waiting"] as const satisfies readonly NonNullable<OutboxListQuery["status"]>[];
+const SENT_STATUS = oneOf(SENT_STATUSES, "all");
+/** Rows a page, and the most Back loads again. */
+const PAGE = 50;
+const MAX_BACK = 500;
+
 /**
  * 1.25.0: the Outbox's Sent tab: every email, newest first, 50 at a time.
  * The search box takes a recipient, a subject or a ticket ("#1047"); the
@@ -444,8 +451,10 @@ const BOUNCES_SEEN =
  * may have gone out.
  */
 function OutboxSent() {
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState<NonNullable<OutboxListQuery["status"]>>("all");
+  const [q, setQ] = useListParam("q", text(), { clears: ["rows"] });
+  const [status, setStatus] = useListParam("status", SENT_STATUS, { clears: ["rows"] });
+  // How many rows were on screen (Show more), so Back shows as many.
+  const [rows, setRows] = useListParam("rows", whole(PAGE, MAX_BACK));
   const [list, setList] = useState<OutboxList | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState("");
@@ -463,11 +472,22 @@ function OutboxSent() {
     return (await res.json().catch(() => null)) as OutboxList | null;
   }
 
+  /** The newest email, as many rows as were on screen. */
+  async function fetchRows(): Promise<OutboxList | null> {
+    let all = await fetchPage();
+    while (all?.next_before && all.rows.length < rows) {
+      const next = await fetchPage(all.next_before);
+      if (!next) break;
+      all = { rows: [...all.rows, ...next.rows], more: next.more, next_before: next.next_before };
+    }
+    return all;
+  }
+
   useEffect(() => {
     let alive = true;
     setLoading(true);
     const t = setTimeout(async () => {
-      const page = await fetchPage();
+      const page = await fetchRows();
       if (!alive) return;
       setList(page);
       setLoading(false);
@@ -476,7 +496,7 @@ function OutboxSent() {
       alive = false;
       clearTimeout(t);
     };
-    // fetchPage reads q and status, which are the dependencies.
+    // fetchRows reads q and status, which are the dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, status]);
 
@@ -485,7 +505,9 @@ function OutboxSent() {
     setBusy("more");
     const page = await fetchPage(list.next_before);
     setBusy("");
-    if (page) setList({ rows: [...list.rows, ...page.rows], more: page.more, next_before: page.next_before });
+    if (!page) return;
+    setList({ rows: [...list.rows, ...page.rows], more: page.more, next_before: page.next_before });
+    setRows(Math.min(list.rows.length + page.rows.length, MAX_BACK));
   }
 
   async function onAction(row: OutboxListRow, action: "retry" | "resend") {
@@ -508,7 +530,7 @@ function OutboxSent() {
       return;
     }
     toast("ok", action === "resend" ? "Queued to send again as a new email." : "Queued to send again.");
-    const page = await fetchPage();
+    const page = await fetchRows();
     if (page) setList(page);
   }
 

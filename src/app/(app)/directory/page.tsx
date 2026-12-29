@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { listPeople, listFields, getListColumns, getGroupByDefault, getNameSortDefault } from "@/lib/directory";
 import { listExportPresets } from "@/lib/directory-export-config";
 import { cellValue, columnLabel } from "@/lib/directory-display";
-import { DirectoryClient, type View } from "@/components/DirectoryClient";
+import { DirectoryClient } from "@/components/DirectoryClient";
 import { peopleForViewer, viewerScope } from "@/lib/directory-viewer";
 import { getDirectoryGraphConfig } from "@/lib/directory-config";
 import { eePresent, featureEnabled } from "@/lib/ee";
@@ -16,11 +16,10 @@ import { originForDomain } from "@/lib/workspace-origin";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Directory" };
 
-export default async function DirectoryPage({ searchParams }: { searchParams: Promise<{ view?: string; focus?: string }> }) {
+export default async function DirectoryPage({ searchParams }: { searchParams: Promise<{ focus?: string }> }) {
   const user = await requireUser();
   const sp = await searchParams;
-  // /directory?view=org&focus=12 — a profile's "Open in org chart".
-  const initialView = (["cards", "list", "groups", "org"] as const).find((v) => v === sp.view) as View | undefined;
+  // /directory?view=org&focus=12 — a profile's "Open in org chart" (the client reads the view and the filters).
   const focus = Number(sp.focus);
   // What this viewer may see: admin-only fields and restricted contact
   // columns are stripped here, before anything reaches the browser.
@@ -62,7 +61,6 @@ export default async function DirectoryPage({ searchParams }: { searchParams: Pr
           defaultNameSort={defaultNameSort}
           presets={presets.map((p) => ({ id: p.id, name: p.name, is_default: p.is_default, layout: p.layout, split_by: p.split_by }))}
           isAdmin={user.role === "admin"}
-          initialView={initialView}
           focus={Number.isInteger(focus) && focus > 0 ? focus : undefined}
           hiddenColumns={hiddenColumns}
           presence={presence}

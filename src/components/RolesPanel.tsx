@@ -14,6 +14,7 @@
 // and a search box filters across key, label, and description at once.
 
 import { useEffect, useMemo, useState } from "react";
+import { openRow, text, useListParam } from "@/lib/use-list-state";
 import { buttonClass } from "@/components/Button";
 import { confirmDialog } from "@/components/Dialog";
 import {
@@ -187,10 +188,11 @@ function RolesTab({
   assignments: Assignment[];
   onChanged: () => Promise<void>;
 }) {
-  const [selectedId, setSelectedId] = useState<number | null>(roles[0]?.id ?? null);
+  const [chosenId, setSelectedId] = useListParam("role", openRow());
+  const selectedId = chosenId !== null && roles.some((r) => r.id === chosenId) ? chosenId : roles[0]?.id ?? null;
   const [detail, setDetail] = useState<{ id: number; name: string; description: string; is_builtin: boolean; permissions: string[] } | null>(null);
   const [held, setHeld] = useState<Set<string>>(new Set());
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useListParam("q", text());
   const [openFamilies, setOpenFamilies] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -612,7 +614,7 @@ function AssignmentsTab({
   const [subjectId, setSubjectId] = useState<number | null>(null);
   const [spaceId, setSpaceId] = useState<number | "">("");
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useListParam("q", text());
 
   const shown = useMemo(() => {
     const n = filter.trim().toLowerCase();
@@ -842,10 +844,11 @@ interface Effective {
 }
 
 function ExplainTab({ users, spaces }: { users: PickPerson[]; spaces: PickSpace[] }) {
-  const [userId, setUserId] = useState<number | null>(null);
+  const [chosenUser, setUserId] = useListParam("person", openRow(), { clears: ["q"] });
+  const userId = users.some((u) => u.id === chosenUser) ? chosenUser : null;
   const [result, setResult] = useState<Effective[] | null>(null);
   const [loading, setLoading] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useListParam("q", text());
 
   useEffect(() => {
     if (userId === null) return setResult(null);

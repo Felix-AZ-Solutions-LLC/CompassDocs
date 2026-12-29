@@ -10,7 +10,8 @@
 // Segmented Show (All / Outstanding / Overdue / Compliant), the list filter
 // with its live count, and the Pager past 50 rows.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { oneOf, text, useListParam, whole } from "@/lib/use-list-state";
 import Link from "next/link";
 import { Users, Check, CircleAlert, CalendarX2 } from "lucide-react";
 import { chipClass } from "@/components/Chip";
@@ -27,7 +28,8 @@ import { PeopleBulkBar } from "./PortalBulk";
 
 const PEOPLE_PAGE = 50;
 
-type Show = "all" | "outstanding" | "overdue" | "compliant";
+const SHOWS = ["all", "outstanding", "overdue", "compliant"] as const;
+type Show = (typeof SHOWS)[number];
 
 const SHOW_OPTIONS: { value: Show; label: string }[] = [
   { value: "all", label: "All" },
@@ -60,9 +62,9 @@ function shows(u: PersonRow, show: Show): boolean {
 
 export function PortalPeople({ licensed, canManageLicense = false }: PortalPageProps) {
   const portal = usePortal(licensed);
-  const [show, setShow] = useState<Show>("all");
-  const [filter, setFilter] = useState("");
-  const [page, setPage] = useState(0);
+  const [show, setShow] = useListParam("show", oneOf(SHOWS, "all"));
+  const [filter, setFilter] = useListParam("q", text());
+  const [page, setPage] = useListParam("page", whole());
   const needle = filter.trim().toLowerCase();
   const users = portal.data?.users;
 

@@ -6,6 +6,7 @@
 // people actually carry, and an admin can add one nobody is in yet.
 
 import { useMemo, useState } from "react";
+import { matching, useListParam } from "@/lib/use-list-state";
 import { SaveRow } from "@/components/SaveRow";
 import { useLeaveGuard } from "@/lib/use-unsaved";
 import { confirmDialog } from "@/components/Dialog";
@@ -82,7 +83,7 @@ export function DirectoryOfficesPanel({
     return out;
   }, [officeOptions, seen, config.profiles]);
 
-  const [selected, setSelected] = useState<string>(rows[0]?.office ?? "");
+  const [selected, setSelected] = useListParam("office", matching(/\S/, rows[0]?.office ?? ""));
   const current = rows.find((r) => r.office.toLowerCase() === selected.toLowerCase()) ?? rows[0];
   const profile: OfficeProfile =
     config.profiles.find((p) => p.office.toLowerCase() === (current?.office ?? "").toLowerCase()) ??

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { matching, oneOf, sortBy as sortParam, text, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { SettingsLink } from "@/components/SettingsLink";
 import {
@@ -80,6 +81,8 @@ const VIEWS: { id: View; label: string; icon: React.ReactNode }[] = [
 // Storage keys. Columns got a new key in 1.2: the old hard-coded default was
 // title-first, and a browser that had merely opened the list once would keep
 // it forever, hiding the admin's new default from the people it was set for.
+/** A directory field's key in the address (?by=, ?sections=). */
+const FIELD_KEY = /^[A-Za-z0-9_]+$/;
 const LS_VIEW = "compass_dir_view";
 const LS_COLS = "compass_dir_cols_v2";
 const LS_GROUP = "compass_dir_group";
@@ -147,7 +150,6 @@ export function DirectoryClient({
   defaultNameSort = "full",
   presets,
   isAdmin = false,
-  initialView,
   focus,
   hiddenColumns = [],
   presence = false,
@@ -164,8 +166,6 @@ export function DirectoryClient({
   presets: ExportPresetSummary[];
   /** Admins get a link to Settings → Directory from the empty state. */
   isAdmin?: boolean;
-  /** ?view= on the URL: opens this view for this visit without changing the remembered one. */
-  initialView?: View;
   /** ?focus= on the URL: the org chart opens to this person. */
   focus?: number;
   /** Contact columns this viewer may not see (their values arrive blank). */
@@ -178,26 +178,34 @@ export function DirectoryClient({
   // Presence for everyone the Microsoft sync owns, refreshed while the tab is open.
   const presenceIds = useMemo(() => initialPeople.filter((p) => p.source === "graph").map((p) => p.id), [initialPeople]);
   const presenceMap = usePresence(presenceIds, presence);
-  const [q, setQ] = useState("");
-  const [filterValue, setFilterValue] = useState("");
-  const [view, setView] = useState<View>(initialView ?? "cards");
+  // 1.29.0 (lib/use-list-state): the search, the filter, the sort and a view or grouping picked on this visit are
+  // in the address, so Back and a shared link show them. A plain address shows this browser's usual view.
+  const [q, setQ] = useListParam("q", text());
+  const [pickedFilter, setFilterValue] = useListParam("is", matching(/\S/));
+  const [pickedView, setPickedView] = useListParam("view", oneOf(["", "cards", "list", "groups", "org"], ""), { clears: ["sort", "focus", "tree", "turned", "unplaced"] });
+  const [usualView, setUsualView] = useState<View>("cards");
+  const view: View = pickedView || usualView;
   // The org chart is a view only when the registry has a Reports to field.
   const hasOrg = useMemo(() => !!managerField(fields), [fields]);
   const views = useMemo(() => (hasOrg ? VIEWS : VIEWS.filter((v) => v.id !== "org")), [hasOrg]);
+  const allColumns = useMemo(() => availableColumns(fields).filter((c) => !hiddenColumns.includes(c.key)), [fields, hiddenColumns]);
   const [cols, setCols] = useState<string[]>(defaultColumns);
   const [colsOpen, setColsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const colsBtnRef = useRef<HTMLButtonElement>(null);
   const exportBtnRef = useRef<HTMLButtonElement>(null);
-  const [sortBy, setSortBy] = useState("name");
-  const [sortDir, setSortDir] = useState<1 | -1>(1);
+  const [{ key: sortBy, dir: sortDir }, setSort] = useListParam("sort", sortParam(allColumns.map((c) => c.key), { key: "name", dir: 1 }));
   const [nameSort, setNameSort] = useState<NameSortMode>(asNameSort(defaultNameSort) ?? "full");
   // Sorting on Name sorts on the part of it this browser chose; every other
   // column is itself. The export of "what I see" sends the same key.
   const effectiveSort = sortBy === "name" ? nameSortKey(nameSort) : sortBy;
-  const [groupBy, setGroupBy] = useState(defaultGroupBy);
-  const [cardsGroupBy, setCardsGroupBy] = useState("");
+  const [pickedGroup, setPickedGroup] = useListParam("by", matching(FIELD_KEY), { clears: ["is"] });
+  const [usualGroup, setUsualGroup] = useState(defaultGroupBy);
+  const groupBy = pickedGroup || usualGroup;
+  const [pickedSections, setPickedSections] = useListParam("sections", matching(FIELD_KEY));
+  const [usualSections, setUsualSections] = useState("");
+  const cardsGroupBy = pickedSections === "none" ? "" : pickedSections || usualSections;
   const [myPins, setMyPins] = useState<number[]>([]);
   const [officeInfo, setOfficeInfo] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -217,16 +225,14 @@ export function DirectoryClient({
   useEffect(() => {
     try {
       const v = localStorage.getItem(LS_VIEW);
-      if (initialView) {
-        /* the URL chose this visit's view */
-      } else if (v && views.some((x) => x.id === v)) setView(v as View);
-      else if (v === "departments") setView("groups");
+      if (v && views.some((x) => x.id === v)) setUsualView(v as View);
+      else if (v === "departments") setUsualView("groups");
       const c = readJson<string[] | null>(LS_COLS, null);
       if (Array.isArray(c) && c.length) setCols(c);
       const g = localStorage.getItem(LS_GROUP);
-      if (g && groupFields.some((f) => f.key === g)) setGroupBy(g);
+      if (g && groupFields.some((f) => f.key === g)) setUsualGroup(g);
       const cg = localStorage.getItem(LS_CARDS_GROUP);
-      if (cg !== null && (cg === "" || groupFields.some((f) => f.key === cg))) setCardsGroupBy(cg);
+      if (cg !== null && (cg === "" || groupFields.some((f) => f.key === cg))) setUsualSections(cg);
       setMyPins(readJson<number[]>(LS_MY_PINS, []).filter((n) => Number.isInteger(n)));
       setOfficeInfo(readJson<boolean>(LS_OFFICE_INFO, true) !== false);
       const ns = asNameSort(localStorage.getItem(LS_NAME_SORT));
@@ -238,11 +244,11 @@ export function DirectoryClient({
   }, []);
 
   function saveView(v: View) {
-    setView(v);
     // A sort clicked in the list must not leak into the grouped views (it
-    // used to: "attorneys first" would randomly become "by title").
-    setSortBy("name");
-    setSortDir(1);
+    // used to: "attorneys first" would randomly become "by title"): the view
+    // takes it out of the address.
+    setPickedView(v);
+    setUsualView(v);
     try {
       localStorage.setItem(LS_VIEW, v);
     } catch {}
@@ -252,14 +258,20 @@ export function DirectoryClient({
     writeJson(LS_COLS, next);
   }
   function saveGroupBy(key: string) {
-    setGroupBy(key);
-    setFilterValue("");
+    setPickedGroup(key);
+    setUsualGroup(key);
     try {
       localStorage.setItem(LS_GROUP, key);
     } catch {}
   }
+  /** The filter is a value of the field in the menu beside it, so a link says both. */
+  function pickFilter(value: string) {
+    if (value && groupField) setPickedGroup(groupField.key);
+    setFilterValue(value);
+  }
   function saveCardsGroupBy(key: string) {
-    setCardsGroupBy(key);
+    setPickedSections(key || "none");
+    setUsualSections(key);
     try {
       localStorage.setItem(LS_CARDS_GROUP, key);
     } catch {}
@@ -277,7 +289,6 @@ export function DirectoryClient({
     } catch {}
   }
 
-  const allColumns = useMemo(() => availableColumns(fields).filter((c) => !hiddenColumns.includes(c.key)), [fields, hiddenColumns]);
   const activeColumns = useMemo(
     () => cols.map((k) => allColumns.find((c) => c.key === k)).filter((c): c is { key: string; label: string } => !!c),
     [allColumns, cols]
@@ -293,6 +304,9 @@ export function DirectoryClient({
       .filter((g) => g.key !== "")
       .map((g) => ({ key: g.key, label: g.label, count: g.members.length }));
   }, [initialPeople, groupField]);
+
+  // A value from an old link that nobody has any more filters nothing.
+  const filterValue = filterOptions.some((o) => o.key === pickedFilter) ? pickedFilter : "";
 
   const people = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -343,11 +357,7 @@ export function DirectoryClient({
   const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
 
   function clickSort(id: string) {
-    if (sortBy === id) setSortDir((d) => (d === 1 ? -1 : 1));
-    else {
-      setSortBy(id);
-      setSortDir(1);
-    }
+    setSort((s) => ({ key: id, dir: s.key === id && s.dir === 1 ? -1 : 1 }));
   }
 
   async function exportNow(body: Record<string, unknown>, format: "pdf" | "csv" | "vcf") {
@@ -666,7 +676,7 @@ export function DirectoryClient({
           </select>
         )}
         {filterOptions.length > 0 && (
-          <select aria-label={`Filter by ${groupField?.label ?? ""}`} value={filterValue} onChange={(e) => setFilterValue(e.target.value)} className={`${field} ${SELECT_EXTRA}`}>
+          <select aria-label={`Filter by ${groupField?.label ?? ""}`} value={filterValue} onChange={(e) => pickFilter(e.target.value)} className={`${field} ${SELECT_EXTRA}`}>
             <option value="">All {groupField?.label.toLowerCase()}s</option>
             {filterOptions.map((o) => (
               <option key={o.key} value={o.key}>

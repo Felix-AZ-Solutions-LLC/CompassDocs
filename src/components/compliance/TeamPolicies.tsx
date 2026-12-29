@@ -21,6 +21,7 @@
 // tab keeps its one sentence under the shared header.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { oneOf, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { BellRing, CircleAlert, UsersRound } from "lucide-react";
 import { Button } from "@/components/Button";
@@ -94,7 +95,7 @@ export function TeamPolicies() {
   const { run, isBusy } = useAction();
   const [data, setData] = useState<TeamPayload | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [show, setShow] = useState<Show>("all");
+  const [show, setShow] = useListParam("show", oneOf(["all", "open", "overdue"], "all"));
 
   const load = useCallback(async () => {
     try {

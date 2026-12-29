@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { PASSWORD_HELP, passwordProblem } from "@/lib/password-policy";
 import { buttonClass, iconButtonClass } from "@/components/Button";
@@ -46,7 +47,7 @@ export function UsersClient({
 }) {
   // The filter state sits here so the ListFilter's count and the table rows
   // always agree.
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useListParam("q", text());
   const [creating, setCreating] = useState(false);
   const needle = query.trim().toLowerCase();
   const visible = needle

@@ -7,6 +7,7 @@
 // like siblings.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { matching, oneOf, openRow, text, useListParam } from "@/lib/use-list-state";
 import { LoadingRow, Spinner } from "@/components/Spinner";
 import { chipClass } from "@/components/Chip";
 import { TeamLeadsBlock } from "@/components/TeamLeadsBlock";
@@ -126,7 +127,9 @@ export function TrainingPanel({
   manager: boolean;
   teamLead?: boolean;
 }) {
-  const [tab, setTab] = useState<"mine" | "overview" | "matrix" | "decks">("mine");
+  const [tab, setTab] = useListParam("tab", oneOf(["mine", "overview", "matrix", "decks"], "mine"), {
+    clears: ["q", "tag", "sort", "deck", "show", "person"],
+  });
   const [mine, setMine] = useState<MyItem[] | null>(null);
   const [decks, setDecks] = useState<Deck[] | null>(null);
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -756,7 +759,7 @@ const CELL_SHORT: Record<Exclude<MatrixCell, null>, string> = {
 
 function MatrixView() {
   const [data, setData] = useState<MatrixData | null>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useListParam("q", text());
   useEffect(() => {
     void fetch("/api/training/matrix")
       .then((r) => (r.ok ? r.json() : null))
@@ -858,7 +861,8 @@ function MatrixView() {
 
 // --- Manage decks: dense table + expandable cards ---------------------------
 
-type DeckSort = "title" | "progress" | "overdue" | "created";
+const DECK_SORTS = ["created", "title", "progress", "overdue"] as const;
+type DeckSort = (typeof DECK_SORTS)[number];
 
 function ManageDecks({
   decks,
@@ -885,10 +889,10 @@ function ManageDecks({
   const [dueDays, setDueDays] = useState("14");
   const [autoNew, setAutoNew] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [query, setQuery] = useState("");
-  const [tagFilter, setTagFilter] = useState("");
-  const [sort, setSort] = useState<DeckSort>("created");
-  const [openDeck, setOpenDeck] = useState<number | null>(null);
+  const [query, setQuery] = useListParam("q", text());
+  const [pickedTag, setTagFilter] = useListParam("tag", matching(/\S/));
+  const [sort, setSort] = useListParam("sort", oneOf(DECK_SORTS, "created"));
+  const [openDeck, setOpenDeck] = useListParam("deck", openRow(), { clears: ["show", "person"] });
 
   const candidateOpts: PickerOption[] = candidates.map((c) => ({
     id: c.id,
@@ -901,6 +905,8 @@ function ManageDecks({
     () => [...new Set((decks ?? []).map((d) => d.tag).filter(Boolean))].sort(),
     [decks]
   );
+  // A tag from an old link that no deck has any more filters nothing.
+  const tagFilter = tags.includes(pickedTag) ? pickedTag : "";
   const visible = useMemo(() => {
     let list = decks ?? [];
     const needle = query.trim().toLowerCase();
@@ -1791,7 +1797,8 @@ function DeckCard({
 
 // --- People table with filters + bulk actions -------------------------------
 
-type PeopleFilter = "all" | "open" | "overdue" | "completed" | "waived";
+const PEOPLE_FILTERS = ["all", "open", "overdue", "completed", "waived"] as const;
+type PeopleFilter = (typeof PEOPLE_FILTERS)[number];
 
 function PeopleTable({
   deck,
@@ -1806,8 +1813,8 @@ function PeopleTable({
 }) {
   const fmtDay = useFmtDay();
   const fmtDue = useFmtDue();
-  const [filter, setFilter] = useState<PeopleFilter>("all");
-  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useListParam("show", oneOf(PEOPLE_FILTERS, "all"));
+  const [query, setQuery] = useListParam("person", text());
   const [selected, setSelected] = useState<Set<number>>(new Set());
 
   const status = (p: PersonRow): PeopleFilter =>

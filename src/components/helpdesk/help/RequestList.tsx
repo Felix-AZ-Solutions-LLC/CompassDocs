@@ -6,6 +6,7 @@
 // requester's status ("Waiting on you" when someone asked them something).
 
 import { useEffect, useState } from "react";
+import { oneOf, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { Inbox, Plus } from "lucide-react";
 import { CARD_CLASS } from "@/components/Card";
@@ -18,12 +19,11 @@ import { RequestRowMeta } from "./RequestRowMeta";
 import { RequestStatusChip, fetchJson } from "./shared";
 
 type Summary = HdRequestSummary & HdRequestSummaryExtras;
-type Show = "open" | "solved" | "all";
 
 export function RequestList({ viewerName }: { viewerName: string }) {
   const [rows, setRows] = useState<Summary[] | null>(null);
   const [error, setError] = useState("");
-  const [show, setShow] = useState<Show>("open");
+  const [show, setShow] = useListParam("show", oneOf(["open", "solved", "all"], "open"));
 
   async function load() {
     setError("");
