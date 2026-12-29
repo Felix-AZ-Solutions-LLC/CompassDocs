@@ -135,12 +135,12 @@ test.describe("portal Help Center (licensed)", () => {
     await expect(cust.getByText("ask Sam")).toHaveCount(0);
     await expect(cust.getByText("jane.author@corp.example")).toHaveCount(0);
 
-    // Searching rate-limited says so; it never reads as "no articles match".
+    // Searching rate-limited says so; it never reads as "nothing matches".
     await cust.goto("/support");
     await cust.route("**/support/api/help/search?**", (r) => r.fulfill({ status: 429, json: { error: "Too many searches right now. Wait a moment and try again.", limited: true } }));
     await cust.getByRole("combobox", { name: "Search the Help Center" }).fill(`invoice ${W}`);
     await expect(cust.getByTestId("help-limited")).toHaveText(/Too many searches/, { timeout: 30_000 });
-    await expect(cust.getByText("No articles match that yet")).toHaveCount(0);
+    await expect(cust.getByText("Nothing matches that yet")).toHaveCount(0);
     await cust.unroute("**/support/api/help/search?**");
 
     // Enter opens the results page.

@@ -232,6 +232,8 @@ test.describe("customer portal (licensed)", () => {
     number = Number(/\/support\/requests\/(\d+)/.exec(cust.url())![1]);
     expect(number).toBeGreaterThan(0);
 
+    await cust.getByLabel("Your reply").fill("While I wait");
+
     // The agent: the ticket carries the Outside customer chip; reply in the desk.
     const agentCtx = await browser.newContext();
     const desk = await agentCtx.newPage();
@@ -248,14 +250,48 @@ test.describe("customer portal (licensed)", () => {
     expect(posted.message.kind).toBe("public");
     expect(posted.held).toBeFalsy();
 
-    // The customer sees the reply (by first name), and was told by email.
-    await cust.reload();
+    // The customer sees the reply (by first name) without loading the page again (1.29.7), and was told by email.
+    // What they were typing stays.
     await expect(cust.getByText(`We've fixed the export ${stamp}. Can you try again?`)).toBeVisible({ timeout: 60_000 });
+    await expect(cust.getByLabel("Your reply")).toHaveValue("While I wait");
     await expect(cust.getByText("Priya", { exact: true })).toBeVisible();
     await expect(cust.getByText("Shah")).toHaveCount(0);
     await expect.poll(() => inbox.filter((m) => m.to === customer.toLowerCase()).length, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
     const replyMail = inbox.filter((m) => m.to === customer.toLowerCase()).map((m) => m.data.replace(/=\r\n/g, "")).join("\n");
     expect(replyMail).toContain(`/support/requests/${number}`);
+
+    // 1.29.7: a reply says that it went; the customer closes the request themselves, and takes it back.
+    await cust.getByLabel("Your reply").fill("It works now.");
+    await cust.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(cust.getByTestId("reply-sent")).toContainText("Sent.", { timeout: 60_000 });
+    await expect(cust.getByLabel("Your reply")).toHaveValue("");
+    await cust.getByRole("button", { name: "This is sorted" }).click();
+    await expect(cust.getByText("You marked this as sorted.")).toBeVisible({ timeout: 60_000 });
+    await expect(cust.getByText("This request is solved. Replying opens it again.")).toBeVisible();
+    await cust.getByTestId("sorted-row").getByRole("button", { name: "Undo" }).click();
+    await expect(cust.getByRole("button", { name: "This is sorted" })).toBeVisible({ timeout: 60_000 });
+
+    // 1.29.7: another browser signs in with the 6-digit code; a wrong one says so.
+    const other = await browser.newContext();
+    const tab = await other.newPage();
+    const before = inbox.length;
+    await tab.goto("/support");
+    await tab.getByLabel("Email").fill(customer);
+    await tab.getByRole("button", { name: "Email me a sign-in link" }).click();
+    await expect(tab.getByLabel("6-digit code")).toBeFocused();
+    const codeOf = () => {
+      const m = inbox.slice(before).find((x) => x.to === customer.toLowerCase() && /signin\?token/.test(x.data.replace(/=\r\n/g, "")));
+      return m ? (/asked for it:\D*(\d{6})/.exec(m.data.replace(/=\r\n/g, "").replace(/=3D/g, "="))?.[1] ?? "") : "";
+    };
+    await expect.poll(codeOf, { timeout: 30_000 }).toMatch(/^\d{6}$/);
+    const right = codeOf();
+    await tab.getByLabel("6-digit code").fill(String((Number(right) + 1) % 1_000_000).padStart(6, "0"));
+    await tab.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(tab.getByText(/That code isn't right/)).toBeVisible();
+    await tab.getByLabel("6-digit code").fill(right);
+    await tab.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(tab.getByRole("heading", { level: 1, name: "Your requests" })).toBeVisible({ timeout: 90_000 });
+    await other.close();
 
     // Sign out ends the portal session.
     await cust.getByRole("button", { name: /Sign out/ }).click();

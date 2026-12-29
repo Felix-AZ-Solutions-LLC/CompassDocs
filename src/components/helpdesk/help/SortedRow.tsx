@@ -28,11 +28,15 @@ export function SortedRow({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [said, setSaid] = useState("");
   if (!canSort && !canUndo) return null;
   async function go() {
     setBusy(true);
     setError("");
-    setError((await act(canUndo)) ?? "");
+    setSaid("");
+    const refused = await act(canUndo);
+    setError(refused ?? "");
+    if (refused === null) setSaid(canUndo ? "Your request is open again." : "Marked as sorted.");
     setBusy(false);
   }
   return (
@@ -49,6 +53,9 @@ export function SortedRow({
           {canUndo ? "Undo" : "This is sorted"}
         </Button>
       </div>
+      <p className="sr-only" role="status">
+        {said}
+      </p>
       <FormError className="mt-2">{error}</FormError>
     </div>
   );

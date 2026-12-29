@@ -35,7 +35,6 @@ import { useDraft } from "@/components/drafts/use-draft";
 import { DraftNotice } from "@/components/drafts/DraftNotice";
 import { KeepReplyPlace, NewReply, messageAnchor, useRequestVersion } from "./live-request";
 import { SortedRow } from "./SortedRow";
-import { toastUndo } from "@/components/toast-undo";
 import { RequestStatusChip, fetchJson, firstName, formatAnswer } from "./shared";
 
 const REPLY_MAX = 10000;
@@ -80,8 +79,6 @@ export function RequestDetail({
     const url = `/api/helpdesk/requests/${number}/sorted`;
     const res = await fetchJson(url, { method: back ? "DELETE" : "POST" }, back ? "Couldn't undo that. Try again." : "Couldn't mark it as sorted. Try again.");
     if (!res.ok) return res.error;
-    if (back) toast("ok", "Your request is open again.");
-    else toastUndo("Marked as sorted. Glad it's working.", () => fetch(url, { method: "DELETE" }), { done: "Your request is open again.", after: load, refresh: false });
     await load();
     return null;
   }

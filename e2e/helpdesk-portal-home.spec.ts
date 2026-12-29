@@ -6,7 +6,7 @@ import { ADMIN, api, login } from "./helpers";
 // portal's own logo, its name, the admin's greeting and the big search),
 // then "What do you need?" (request tiles that open their form), Popular
 // articles, Recently updated and a card per space; search suggestions as
-// you type, driven by the keyboard (a combobox); a section switched off in
+// you type (request types first since 1.29.7), driven by the keyboard (a combobox); a section switched off in
 // Desk settings → Customer portal → Help Center disappears; the words are
 // US English ("Help Center").
 //
@@ -170,6 +170,10 @@ test.describe("portal Help Center home (licensed)", () => {
     await box.press("ArrowDown");
     await expect(list.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
     await expect(box).toHaveAttribute("aria-activedescendant", (await list.getByRole("option").first().getAttribute("id"))!);
+    // Request types come before articles (1.29.7): on to the article.
+    const vpn = list.getByRole("option", { name: new RegExp(`Connecting to the VPN ${W}`) });
+    for (let i = 0; i < 6 && (await vpn.getAttribute("aria-selected")) !== "true"; i++) await box.press("ArrowDown");
+    await expect(vpn).toHaveAttribute("aria-selected", "true");
     await box.press("Enter");
     await expect(cust.getByRole("heading", { level: 1, name: `Connecting to the VPN ${W}` })).toBeVisible({ timeout: 60_000 });
 
