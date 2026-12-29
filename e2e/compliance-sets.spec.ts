@@ -7,7 +7,7 @@ import { ADMIN, login, api } from "./helpers";
 // the auto-assign switch; Assign names people and groups (or everyone,
 // behind a question) and says beforehand which members will start
 // requiring confirmation; a member not yet switched on is switched on by
-// the assignment; the person's My policies groups the set's rows under
+// the assignment; the person's My to-dos groups the set's rows under
 // "{name} · n of m done" in the set's order; Deactivate tells with Undo;
 // Delete asks and, for a set that auto-assigns, wants the name typed; a
 // program_read-only role sees the sets and no control.
@@ -101,7 +101,7 @@ const subnav = (page: Page) => page.getByRole("navigation", { name: "Compliance"
 /** A set's card, by the id the route gave it. */
 const card = (page: Page, setId: number) => page.locator(`#set-${setId}`);
 
-test("New set takes two policies in order, Assign to a group switches them on and the member's My policies groups them under the set", async ({
+test("New set takes two policies in order, Assign to a group switches them on and the member's to-dos group them under the set", async ({
   page,
   browser,
 }) => {
@@ -202,7 +202,7 @@ test("New set takes two policies in order, Assign to a group switches them on an
     await expect(row.getByText(/\b\d+%/)).toBeVisible();
     await expect(row.getByText("Nobody asked yet")).toHaveCount(0);
 
-    // The member: My policies groups the two rows under the set's label, in
+    // The member: My to-dos under Policies groups the two rows under the set's label, in
     // the set's order, and the rows carry the set in the API.
     const ctx = await browser.newContext();
     try {
@@ -215,14 +215,13 @@ test("New set takes two policies in order, Assign to a group switches them on an
       expect(rowA?.set_names, "A names the set").toEqual([name]);
       expect(rowA?.set_position).toBe(0);
       expect(rowB?.set_position).toBe(1);
-      await mpage.goto("/compliance");
-      const toConfirm = mpage.getByRole("region", { name: "To confirm" });
-      await expect(toConfirm.getByRole("heading", { name: `${name} · 0 of 2 done` })).toBeVisible();
-      const group = toConfirm.getByRole("region", { name: `${name} · 0 of 2 done` });
+      await mpage.goto("/todo?kind=policies");
+      await expect(mpage.getByRole("heading", { name: `${name} · 0 of 2 done` })).toBeVisible();
+      const group = mpage.getByRole("region", { name: `${name} · 0 of 2 done` });
       const rows = group.locator("li");
       await expect(rows).toHaveCount(2);
-      await expect(rows.nth(0).getByRole("link", { name: titleA })).toHaveAttribute("href", `/doc/${docA}#confirm-reading`);
-      await expect(rows.nth(1).getByRole("link", { name: titleB })).toHaveAttribute("href", `/doc/${docB}#confirm-reading`);
+      await expect(rows.nth(0).getByRole("link", { name: titleA, exact: true })).toHaveAttribute("href", `/doc/${docA}#confirm-reading`);
+      await expect(rows.nth(1).getByRole("link", { name: titleB, exact: true })).toHaveAttribute("href", `/doc/${docB}#confirm-reading`);
     } finally {
       await ctx.close();
     }

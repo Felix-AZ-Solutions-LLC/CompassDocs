@@ -4,7 +4,7 @@ import { ADMIN, login, api } from "./helpers";
 // 1.18.3: a person asked to confirm a policy only through a handbook (they
 // can't open the policy's space, the handbook's audience includes them)
 // sees it where they look for their policies, and the compliance desk sees
-// how they are asked. My policies lists it with BookOpen in the icon slot,
+// how they are asked. My to-dos lists it with BookOpen in the icon slot,
 // "In {handbook}" as its subtitle and a link to the handbook reader at its
 // confirm bar; the dashboard's Needs your attention names it "{title} (in
 // {handbook}, …)"; following the row lands on the reader's confirm bar;
@@ -39,7 +39,7 @@ async function makeGroup(page: Page, name: string, memberIds: number[]): Promise
   return id;
 }
 
-test("a policy asked only through a handbook: My policies and the dashboard point at the handbook, the row lands on the reader's confirm bar, the Record tab tags the person", async ({
+test("a policy asked only through a handbook: My to-dos and the dashboard point at the handbook, the row lands on the reader's confirm bar, the Record tab tags the person", async ({
   page,
   browser,
 }) => {
@@ -117,23 +117,21 @@ test("a policy asked only through a handbook: My policies and the dashboard poin
       expect(row0, "the handbook-only policy is listed").toBeTruthy();
       expect(row0?.via_handbook).toEqual({ id: handbookId, title: handbookTitle });
 
-      // The sidebar shows Compliance with a badge for someone whose policy
+      // The sidebar shows My to-dos with a badge for someone whose policy
       // comes only through a handbook.
-      await vpage.goto("/compliance");
-      await expect(vpage.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: /Compliance/ }).first()).toBeVisible();
+      await vpage.goto("/todo?kind=policies");
+      await expect(vpage.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: /^My to-dos \d+ to do$/ })).toBeVisible();
 
-      // My policies: BookOpen in the icon slot, "In {handbook}" in the
-      // subtitle, the title links to the reader's confirm bar.
-      const row = vpage.getByRole("region", { name: "To confirm" }).locator("li", { hasText: policyTitle });
+      // The row names the handbook, and its title links to the reader's
+      // confirm bar.
+      const row = vpage.locator("#main li", { hasText: policyTitle });
       await expect(row).toBeVisible();
-      await expect(row.locator("svg.lucide-book-open")).toHaveCount(1);
-      await expect(row.getByText(`In ${handbookTitle}`)).toBeVisible();
-      const link = row.getByRole("link", { name: policyTitle });
+      await expect(row.getByText(new RegExp(`in ${handbookTitle}`, "i"))).toBeVisible();
+      const link = row.getByRole("link", { name: policyTitle, exact: true });
       await expect(link).toHaveAttribute("href", readerHref);
-      await expect(row.getByText(/To confirm/)).toBeVisible();
 
       // The filter matches the handbook's title (shown past ten rows only).
-      const filter = vpage.getByLabel("Filter policies");
+      const filter = vpage.getByLabel("Filter to-dos");
       if (await filter.count()) {
         await filter.fill(handbookTitle);
         await expect(row).toBeVisible();
@@ -149,12 +147,12 @@ test("a policy asked only through a handbook: My policies and the dashboard poin
       if (pending.findIndex((r) => r.id === docId) < 3) {
         await expect(attention).toContainText(`${policyTitle} (in ${handbookTitle}`);
       }
-      // Alone, the row opens the reader; with others, My policies.
-      await expect(attention).toHaveAttribute("href", pending.length === 1 ? readerHref : "/compliance");
+      // Alone, the row opens the reader; with others, the list.
+      await expect(attention).toHaveAttribute("href", pending.length === 1 ? readerHref : "/todo?kind=policies");
 
       // Following the row lands on the reader's confirm bar.
-      await vpage.goto("/compliance");
-      await vpage.getByRole("region", { name: "To confirm" }).getByRole("link", { name: policyTitle }).click();
+      await vpage.goto("/todo?kind=policies");
+      await vpage.locator("#main li").getByRole("link", { name: policyTitle, exact: true }).click();
       await vpage.waitForURL((u) => u.pathname === `/handbooks/${handbookId}/${docId}` && u.hash === "#confirm-reading");
       await expect(vpage.getByRole("heading", { level: 2, name: policyTitle })).toBeVisible();
       const bar = vpage.locator("#confirm-reading");

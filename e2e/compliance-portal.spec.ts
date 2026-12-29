@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { ADMIN, login, api } from "./helpers";
 
 // 1.10.1 (A8, F7): the compliance portal asks before it sends anything.
@@ -9,14 +9,14 @@ import { ADMIN, login, api } from "./helpers";
 // 1.11.0 (G2): an unpublished policy is paused, not gone: it moves to the
 // collapsed "Paused (unpublished)" group with an Unpublished chip and no
 // row actions, the tiles leave it out, and republishing moves it back.
-// 1.12.0 (B4): /compliance is a routed section. My policies (/compliance)
-// is the first page for everyone with a policy in scope: a standing line,
-// the To confirm and Confirmed groups, each row linking to the confirmation
-// card; the portal's views are /compliance/overview (the tiles),
+// 1.12.0 (B4): /compliance is a routed section. A person's own policies are
+// on My to-dos since 1.29.10 (/todo, with Done; /compliance leads there),
+// each row linking to the confirmation card; the portal's views are
+// /compliance/overview (the tiles, links to their list since 1.29.10),
 // /compliance/policies (Request, the progress list with its actions, the
-// paused group, Export CSV) and /compliance/people; the sidebar's
-// Compliance row carries the count of policies to confirm; a plain viewer
-// with a policy in scope sees the row and only the My policies tab.
+// paused group, Export CSV) and /compliance/people; the sidebar's My to-dos
+// row carries the count of what waits; a plain viewer with a policy in
+// scope sees that row and no Compliance.
 // 1.12.0 (G3): a retired policy moves to the collapsed "Retired · n" group
 // under Paused with a "Retired {date}" chip, its frozen count and version,
 // the reason, the record link and the CSV, no Remind / re-ask / Stop
@@ -150,11 +150,18 @@ async function confirmThrough(page: Page, docId: number, as: Page = page): Promi
 // string matches are whitespace-normalised), so a chip's regex is never
 // anchored at the start; the row scopes it.
 
-/** The section's tab row: the one <nav aria-label="Compliance"> under the header. Tab names are exact: "Policies" is inside "My policies". */
+/** The section's tab row: the one <nav aria-label="Compliance"> under the header. */
 const subnav = (page: Page) => page.getByRole("navigation", { name: "Compliance" });
+const todoTabs = (page: Page) => page.getByRole("navigation", { name: "My to-dos" });
 
-/** The Compliance row of the sidebar's panel (the label plus the badge's sr-only sentence). */
-const sidebarRow = (page: Page) => page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: /^Compliance/ });
+/** The My to-dos row of the sidebar's panel (the label plus the badge's sr-only sentence). */
+const sidebarRow = (page: Page) => page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: /^My to-dos/ });
+
+/** A policy's row keeps Remind; the rest is its More menu (1.29.10), one item per choice with a sentence that explains it. */
+async function openMore(page: Page, row: Locator, title: string) {
+  await row.getByRole("button", { name: `More actions for ${title}` }).click();
+  return page.getByRole("menu", { name: `More actions for ${title}` });
+}
 
 test("request asks with the audience count and Cancel sends nothing; Require and notify switches the policy on", async ({ page }) => {
   test.setTimeout(90_000);
@@ -276,7 +283,7 @@ test("remind asks 'Remind N people?' and is refused inside the hour; stop requir
 
     // Stop requiring: no question (it is reversible), a toast with Undo, the
     // requirement off, the record kept, the audit row carrying the standing.
-    await row.getByRole("button", { name: "Stop requiring" }).click();
+    await (await openMore(page, row, title)).getByRole("menuitem", { name: "Stop requiring" }).click();
     const stopped = page.locator('[role="status"]').getByText(`Read confirmation no longer required for "${title}"`);
     await expect(stopped).toBeVisible();
     expect(await ackRequired(page, docId)).toBe(0);
@@ -332,9 +339,11 @@ test("the row's re-ask opens the question, refuses a short reason, resets the ro
     await page.goto("/compliance/policies");
     const row = page.locator("li", { hasText: title });
     await expect(row).toBeVisible();
-    const reask = row.getByRole("button", { name: "Ask everyone to re-confirm…" });
+    const reask = page.getByRole("menuitem", { name: "Ask everyone to re-confirm…" });
+    await openMore(page, row, title);
     await expect(reask, "nothing to reset yet").toBeDisabled();
-    await expect(row.locator('[data-tt="Nobody has confirmed this version yet. Use Remind."]')).toHaveCount(1);
+    await expect(page.getByText("Nobody has confirmed this version yet. Use Remind.")).toBeVisible();
+    await page.keyboard.press("Escape");
 
     // The admin confirms the current version through the API; the control comes alive.
     const summary = await api(page, `/api/documents/${docId}/ack`);
@@ -342,6 +351,7 @@ test("the row's re-ask opens the question, refuses a short reason, resets the ro
     await confirmThrough(page, docId);
     await page.reload();
     await expect(row).toBeVisible();
+    await openMore(page, row, title);
     await expect(reask).toBeEnabled();
 
     // The question: the policy's name, the standing, one reason field, and
@@ -395,7 +405,9 @@ test("the row's re-ask opens the question, refuses a short reason, resets the ro
     expect(audited[0].details?.version_id).toBe(summary.body?.latest_version_id);
 
     // The row reloaded: 0 confirmed, so the control is off again.
-    await expect(row.getByRole("button", { name: "Ask everyone to re-confirm…" })).toBeDisabled();
+    await openMore(page, row, title);
+    await expect(reask).toBeDisabled();
+    await page.keyboard.press("Escape");
 
     // The API's own rules: the hour guard, the reason rule, and the
     // per-person list (D4): a list that is not a list, and a person with no
@@ -516,8 +528,9 @@ test("an unpublished policy is paused: it moves to the collapsed group with the 
     const back = page.locator("li", { hasText: title });
     await expect(back).toHaveCount(1);
     await expect(page.locator("details", { hasText: "Paused (unpublished)" }).locator("li", { hasText: title })).toHaveCount(0);
-    await expect(back.getByRole("button", { name: "Stop requiring" })).toBeVisible();
-    await expect(back.getByRole("link", { name: "Download this policy's compliance record" })).toBeVisible();
+    const menu = await openMore(page, back, title);
+    await expect(menu.getByRole("menuitem", { name: "Stop requiring" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Download the record" })).toBeVisible();
   } finally {
     if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
   }
@@ -584,7 +597,7 @@ test("the matrix and the per-policy record download as CSV", async ({ page }) =>
   }
 });
 
-test("My policies: the standing line, the two groups, the row's link to the confirmation card, the sidebar badge and the dashboard row", async ({ page }) => {
+test("My to-dos: a policy under To do with its link to the confirmation card, the sidebar badge, the dashboard row, and Done once confirmed", async ({ page }) => {
   test.setTimeout(90_000);
   await login(page, ADMIN);
   const title = `E2E my policies ${stamp()}`;
@@ -611,62 +624,53 @@ test("My policies: the standing line, the two groups, the row's link to the conf
     expect(row0.prior_acknowledged_at).toBeNull();
     expect(row0.rev).toBeNull();
 
-    // /compliance is My policies: the section header, the lit tab, the
-    // standing line and the bar, and the policy in the To confirm group with
-    // its chip and its link to the confirmation card.
+    // The old address opens My to-dos on the policies: the header, the lit
+    // tab, and the policy's row with its link and button to the card.
     await page.goto("/compliance");
-    await expect(page.getByRole("heading", { name: /^Compliance/ })).toBeVisible();
-    await expect(subnav(page).getByRole("link", { name: "My policies", exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByText(/^\d+ of \d+ polic(y|ies) confirmed$/)).toBeVisible();
-    const toConfirm = page.getByRole("region", { name: "To confirm" });
-    await expect(toConfirm.getByRole("heading", { name: "To confirm" })).toBeVisible();
-    const row = toConfirm.locator("li", { hasText: title });
+    await page.waitForURL((u) => u.pathname === "/todo" && u.searchParams.get("kind") === "policies");
+    await expect(page.getByRole("heading", { level: 1, name: "My to-dos" })).toBeVisible();
+    await expect(todoTabs(page).getByRole("link", { name: /^To do/ })).toHaveAttribute("aria-current", "page");
+    const row = page.locator("#main li", { hasText: title });
     await expect(row).toBeVisible();
-    await expect(row.getByRole("link", { name: title })).toHaveAttribute("href", `/doc/${docId}#confirm-reading`);
-    // The chip carries the deadline since 1.13.0 (E1): "To confirm · due {date}".
-    await expect(row.getByText(/To confirm( · due .+)?$/)).toBeVisible();
-    await expect(row.getByText(/^.+ · Updated /)).toBeVisible();
+    await expect(row.getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/doc/${docId}#confirm-reading`);
+    await expect(row.getByRole("link", { name: `Read ${title}` })).toHaveAttribute("href", `/doc/${docId}#confirm-reading`);
     // No history, print or CSV here (those wait for the person record).
     await expect(page.getByRole("link", { name: /Export CSV/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Print/ })).toHaveCount(0);
 
-    // The sidebar's Compliance row counts the policies to confirm, and the
-    // dashboard's row leads to the one policy or to My policies.
-    await expect(sidebarRow(page)).toHaveAccessibleName(/^Compliance \d+ policies to confirm$/);
+    // The sidebar counts everything that waits, and the dashboard's row
+    // leads to the one policy or to the list.
+    await expect(sidebarRow(page)).toHaveAccessibleName(/^My to-dos \d+ to do$/);
     await page.goto("/");
     const attention = page.getByRole("link", { name: /^\d+ polic(y needs|ies need) your read confirmation/ });
     await expect(attention).toBeVisible();
     const label = (await attention.textContent()) ?? "";
     const href = (await attention.getAttribute("href")) ?? "";
     if (/^1 policy needs/.test(label)) expect(href).toBe(`/doc/${docId}#confirm-reading`);
-    else expect(href).toBe("/compliance");
+    else expect(href).toBe("/todo?kind=policies");
 
-    // Confirmed through the API: the row moves to the Confirmed group with
-    // the date and the version, and the API agrees.
+    // Confirmed through the API: the row moves to Done with the date and
+    // the version, and the API agrees.
     await confirmThrough(page, docId);
-    await page.goto("/compliance");
-    const confirmedGroup = page.getByRole("region", { name: "Confirmed" });
-    const done = confirmedGroup.locator("li", { hasText: title });
+    await page.goto("/todo?kind=policies");
+    await expect(page.locator("#main li", { hasText: title })).toHaveCount(0);
+    await todoTabs(page).getByRole("link", { name: /^Done/ }).click();
+    const done = page.getByRole("list", { name: "Done" }).locator("li", { hasText: title });
     await expect(done).toBeVisible();
-    await expect(done.getByText(/Confirmed .+ · v1$/)).toBeVisible();
-    await expect(page.getByRole("region", { name: "To confirm" }).locator("li", { hasText: title })).toHaveCount(0);
+    await expect(done.getByText(/Confirmed /).first()).toBeVisible();
     const after = (await api(page, "/api/compliance/mine")).body?.rows?.find((r: { id: number }) => r.id === docId);
     expect(after?.state).toBe("confirmed");
     expect(after?.rev).toBe(1);
     expect(after?.acknowledged_at).toBeTruthy();
-    // Everything confirmed (on a quiet rig): the up-to-date line under the group.
-    if ((await page.getByRole("region", { name: "To confirm" }).count()) === 0) {
-      await expect(confirmedGroup.getByText(/^You're up to date\. \d+ polic(y|ies) confirmed\.$/)).toBeVisible();
-    }
 
-    // A re-ask lapses the confirmation: the chip says when they last confirmed.
+    // A re-ask lapses the confirmation: the row says when they last confirmed.
     const reask = await api(page, `/api/documents/${docId}/ack/reconfirm`, {
       method: "POST",
       body: { reason: "Section 4 now applies to contractors too" },
     });
     expect(reask.status, "re-asked").toBe(200);
-    await page.goto("/compliance");
-    const changed = page.getByRole("region", { name: "To confirm" }).locator("li", { hasText: title });
+    await page.goto("/todo?kind=policies");
+    const changed = page.locator("#main li", { hasText: title });
     await expect(changed).toBeVisible();
     await expect(changed.getByText(/Changed since you confirmed \S+/)).toBeVisible();
     const lapsed = (await api(page, "/api/compliance/mine")).body?.rows?.find((r: { id: number }) => r.id === docId);
@@ -678,7 +682,7 @@ test("My policies: the standing line, the two groups, the row's link to the conf
   }
 });
 
-test("a viewer with a policy in scope sees the Compliance row with its badge and only the My policies tab; the portal's pages are not found", async ({
+test("a viewer with a policy in scope sees My to-dos with its badge and no Compliance; the portal's pages are not found", async ({
   page,
   browser,
 }) => {
@@ -710,21 +714,19 @@ test("a viewer with a policy in scope sees the Compliance row with its badge and
       const vpage = await ctx.newPage();
       await login(vpage, viewer);
 
-      // The sidebar shows the section (a policy in scope, no section grant)
-      // and the badge counts the policy to confirm.
+      // The sidebar shows My to-dos with what waits, and no program page
+      // (no section grant).
       await expect(sidebarRow(vpage)).toBeVisible();
-      await expect(sidebarRow(vpage)).toHaveAccessibleName(/^Compliance \d+ policies to confirm$/);
+      await expect(sidebarRow(vpage)).toHaveAccessibleName(/^My to-dos \d+ to do$/);
+      await expect(vpage.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Compliance", exact: true })).toHaveCount(0);
 
-      // My policies lists it; the tab row holds My policies and nothing else.
+      // The list has it; the tabs are To do and Done, no My team.
       await vpage.goto("/compliance");
-      await expect(vpage.getByRole("heading", { name: /^Compliance/ })).toBeVisible();
-      const tabs = subnav(vpage).getByRole("link");
-      await expect(tabs).toHaveCount(1);
-      await expect(tabs.first()).toHaveText("My policies");
-      const row = vpage.getByRole("region", { name: "To confirm" }).locator("li", { hasText: title });
+      await expect(vpage.getByRole("heading", { level: 1, name: "My to-dos" })).toBeVisible();
+      await expect(todoTabs(vpage).getByRole("link")).toHaveCount(2);
+      const row = vpage.locator("#main li", { hasText: title });
       await expect(row).toBeVisible();
-      await expect(row.getByRole("link", { name: title })).toHaveAttribute("href", `/doc/${docId}#confirm-reading`);
-      await expect(row.getByText(/To confirm( · due .+)?$/)).toBeVisible();
+      await expect(row.getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/doc/${docId}#confirm-reading`);
 
       // The person's own API opens; the portal's does not, and its pages
       // answer the shell's not-found page, as /training/person does.
@@ -738,14 +740,14 @@ test("a viewer with a policy in scope sees the Compliance row with its badge and
       }
 
       // Confirmed as the viewer (the card's POST; the summary it cites is
-      // the admin's to read): the row moves to Confirmed and the badge
-      // drops with it (the only policy this account owes on a quiet rig).
+      // the admin's to read): the row moves to Done and the badge
+      // drops with it (when this account owes nothing else).
       await confirmThrough(page, docId, vpage);
-      await vpage.goto("/compliance");
-      await expect(vpage.getByRole("region", { name: "Confirmed" }).locator("li", { hasText: title })).toBeVisible();
-      if ((await vpage.getByRole("region", { name: "To confirm" }).count()) === 0) {
-        await expect(sidebarRow(vpage)).toHaveAccessibleName("Compliance");
-      }
+      await vpage.goto("/todo");
+      await expect(vpage.locator("#main li", { hasText: title })).toHaveCount(0);
+      if (await vpage.getByText("You're up to date").count()) await expect(sidebarRow(vpage)).toHaveAccessibleName("My to-dos");
+      await vpage.goto("/todo/done");
+      await expect(vpage.getByRole("list", { name: "Done" }).locator("li", { hasText: title })).toBeVisible();
     } finally {
       await ctx.close();
     }
@@ -818,9 +820,7 @@ test("a retired policy sits in the collapsed Retired group with its chip, count 
     await expect(row.getByRole("link", { name: "View record" })).toHaveAttribute("href", `/doc/${docId}/acknowledgements`);
     await expect(row.getByRole("link", { name: "Download this policy's compliance record" })).toBeVisible();
     await expect(row.getByRole("button", { name: "Remind", exact: true })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "Ask everyone to re-confirm…" })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "Stop requiring" })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "Retire policy…" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: /^More actions/ })).toHaveCount(0);
     const unretire = row.getByRole("button", { name: "Un-retire" });
     await expect(unretire).toBeVisible();
 
@@ -845,7 +845,7 @@ test("a retired policy sits in the collapsed Retired group with its chip, count 
     const back = page.locator("li", { hasText: title });
     await expect(back).toHaveCount(1);
     await expect(page.locator("details", { hasText: /Retired · \d+/ }).locator("li", { hasText: title })).toHaveCount(0);
-    await expect(back.getByRole("button", { name: "Stop requiring" })).toBeVisible();
+    await expect(back.getByRole("button", { name: `More actions for ${title}` })).toBeVisible();
     // Un-retire unmounted the button that was used; focus lands on the
     // resumed row's disclosure button, never on <body>.
     await expect(back.locator("button[aria-expanded]"), "focus after the un-retire toast").toBeFocused();
@@ -856,8 +856,8 @@ test("a retired policy sits in the collapsed Retired group with its chip, count 
     // The live row's own Retire policy…: the question names the standing,
     // Cancel sends nothing, a short reason is refused inline, a real one
     // retires with a toast and the row goes back to the group.
-    const retire = back.getByRole("button", { name: "Retire policy…" });
-    await expect(retire).toBeVisible();
+    const retire = page.getByRole("menuitem", { name: "Retire policy…" });
+    await openMore(page, back, title);
     await retire.click();
     const dialog = page.getByRole("dialog", { name: `Retire "${title}"?` });
     await expect(dialog).toBeVisible();
@@ -867,6 +867,7 @@ test("a retired policy sits in the collapsed Retired group with its chip, count 
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
     expect(await ackRequired(page, docId), "Cancel retires nothing").toBe(1);
+    await openMore(page, back, title);
     await retire.click();
     await expect(dialog).toBeVisible();
     await field.fill("Too short");

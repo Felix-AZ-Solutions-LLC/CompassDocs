@@ -3,9 +3,9 @@ import { ADMIN, login, api } from "./helpers";
 
 // 1.13.0 (E1): a deadline reaches the reader as information, never a wall.
 // Every person enrolled in a policy gets a due date (the cascade's days
-// from assignment, 14 built in). My policies orders the To confirm group
-// overdue first, then the soonest deadline, and its chips say "To confirm ·
-// due {date}" or "Overdue · due {date}"; the dashboard's row counts the
+// from assignment, 14 built in). My to-dos (1.29.10) lists the late
+// ones first, then the soonest deadline, and its chips say "2 days late" or
+// "14 days", the date in the tooltip; the dashboard's row counts the
 // overdue ones ("· 1 overdue") and names each deadline "(due {date})"; the
 // document's notice strip adds " by {date}" to its one sentence; the card
 // carries a "Due {date}" / "Overdue since {date}" chip and, once overdue,
@@ -77,7 +77,7 @@ async function stickyBar(page: Page) {
 // against the raw text, so a chip's regex is never anchored at the start;
 // the row scopes it.
 
-test("a policy with a deadline: My policies names the due date, the dashboard detail says when, the strip says by when, the card carries the Due chip and the sticky bar the days left", async ({ page }) => {
+test("a policy with a deadline: My to-dos says how long is left, the dashboard detail says when, the strip says by when, the card carries the Due chip and the sticky bar the days left", async ({ page }) => {
   test.setTimeout(90_000);
   await login(page, ADMIN);
   const title = `E2E due cues ${stamp()}`;
@@ -98,11 +98,11 @@ test("a policy with a deadline: My policies names the due date, the dashboard de
     expect(row0.due_at, "the deadline rides on the row").toBeTruthy();
     expect(Date.parse(row0.due_at)).toBeGreaterThan(Date.now());
 
-    // My policies: the chip names the day.
-    await page.goto("/compliance");
-    const row = page.getByRole("region", { name: "To confirm" }).locator("li", { hasText: title });
+    // My to-dos: the chip says how long is left, its tooltip names the day.
+    await page.goto("/todo?kind=policies");
+    const row = page.locator("#main li", { hasText: title });
     await expect(row).toBeVisible();
-    await expect(row.getByText(/To confirm · due .+$/)).toBeVisible();
+    await expect(row.locator('[data-tt^="Due "]')).toContainText(/\d+ days/);
 
     // The dashboard: the detail names a deadline; nothing of the admin's is overdue.
     await page.goto("/");
@@ -137,7 +137,7 @@ test("a policy with a deadline: My policies names the due date, the dashboard de
   }
 });
 
-test("an overdue policy: My policies lists it first with its Overdue chip, the dashboard counts it, the card says it was due and still records today, and the sticky chip reads Overdue", async ({ page }) => {
+test("an overdue policy: My to-dos lists it first with its late chip, the dashboard counts it, the card says it was due and still records today, and the sticky chip reads Overdue", async ({ page }) => {
   test.setTimeout(120_000);
   test.skip(!process.env.DATABASE_URL, "needs DATABASE_URL in the Playwright process to move a deadline into the past");
   await login(page, ADMIN);
@@ -166,19 +166,20 @@ test("an overdue policy: My policies lists it first with its Overdue chip, the d
     expect(soon?.state).toBe("pending");
     expect(rows.findIndex((r) => r.id === lateId)).toBeLessThan(rows.findIndex((r) => r.id === soonId));
 
-    // My policies: the overdue row leads the group with the error chip; the
-    // other keeps the warn chip with its date.
-    await page.goto("/compliance");
-    const group = page.getByRole("region", { name: "To confirm" });
-    await expect(group.locator("li").first()).toContainText(titleLate);
-    await expect(group.locator("li", { hasText: titleLate }).getByText(/Overdue · due .+$/)).toBeVisible();
-    await expect(group.locator("li", { hasText: titleSoon }).getByText(/To confirm · due .+$/)).toBeVisible();
+    // My to-dos: the overdue row stands above the other, with how late it
+    // is; the other says how long is left.
+    await page.goto("/todo?kind=policies");
+    const rowOf = (title: string) => page.locator("#main li", { hasText: title });
+    await expect(rowOf(titleLate).locator('[data-tt^="Due "]')).toContainText(/\d+ days? late/);
+    await expect(rowOf(titleSoon).locator('[data-tt^="Due "]')).toContainText(/\d+ days$/);
+    const order = await page.locator("#main li").allTextContents();
+    expect(order.findIndex((t) => t.includes(titleLate))).toBeLessThan(order.findIndex((t) => t.includes(titleSoon)));
 
     // The dashboard: the label counts it and the detail leads with it.
     await page.goto("/");
     const attention = page.getByRole("link", { name: /^\d+ policies need your read confirmation · \d+ overdue/ });
     await expect(attention).toBeVisible();
-    await expect(attention).toHaveAttribute("href", "/compliance");
+    await expect(attention).toHaveAttribute("href", "/todo?kind=policies");
     await expect(attention).toContainText(`${titleLate} (due `);
 
     // The document: the strip still says by when, the card's chip says
@@ -195,18 +196,22 @@ test("an overdue policy: My policies lists it first with its Overdue chip, the d
     await expect(bar.getByText("Overdue", { exact: true })).toBeVisible();
 
     // Confirming is the same button: recorded today, the cues go, My
-    // policies moves it to Confirmed and the API agrees.
+    // to-dos moves it to Done and the API agrees. What is left is offered on
+    // the card itself.
     await card.getByRole("button", { name: CONFIRM }).click();
     await expect(page.locator('[role="status"]').getByText("Confirmation recorded.")).toBeVisible();
     await expect(card.getByText(/^You confirmed version 1 on /)).toBeVisible();
     await expect(card.getByText(OVERDUE_COPY)).toHaveCount(0);
     await expect(card.getByText(/^Overdue since .+$/)).toHaveCount(0);
     await expect(bar.getByText("Overdue", { exact: true })).toHaveCount(0);
+    await expect(card.getByText(/^\d+ left\. Next: /)).toBeVisible();
     const after = ((await api(page, "/api/compliance/mine")).body?.rows ?? []).find((r: { id: number }) => r.id === lateId);
     expect(after?.state).toBe("confirmed");
-    await page.goto("/compliance");
-    await expect(page.getByRole("region", { name: "Confirmed" }).locator("li", { hasText: titleLate })).toBeVisible();
-    await expect(page.getByRole("region", { name: "To confirm" }).locator("li", { hasText: titleLate })).toHaveCount(0);
+    await page.goto("/todo?kind=policies");
+    await expect(rowOf(titleSoon)).toBeVisible();
+    await expect(rowOf(titleLate)).toHaveCount(0);
+    await page.goto("/todo/done?kind=policies");
+    await expect(rowOf(titleLate)).toBeVisible();
   } finally {
     if (lateId) await api(page, `/api/documents/${lateId}`, { method: "DELETE" });
     if (soonId) await api(page, `/api/documents/${soonId}`, { method: "DELETE" });
