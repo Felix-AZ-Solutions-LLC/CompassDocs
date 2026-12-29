@@ -4,6 +4,41 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.4] - 2026-12-29
+
+Writing a document: one calm row of tools, saving that keeps you on the
+page, and files that land where you drop them.
+
+### Added
+- **Ctrl S saves and stays.** The button still saves and closes. A new
+  document's first Ctrl S makes a draft. It never publishes, and never sends
+  anything to review.
+- **Type /** to insert a table, a callout, a diagram or any other block
+  without leaving the keyboard. The **Insert** menu has the same list.
+- **Undo and Redo** in the editor's tools.
+- **Drop any files into the text.** Pictures show and other files become
+  links, right where you drop them, each with its own progress.
+- **Pasted Markdown turns into formatting.** One Undo gives the plain text
+  back.
+- **Two people on one page.** If someone else saved while you were writing,
+  you see both versions side by side and choose, part by part or all at once.
+  Nothing is overwritten until you save.
+- **Tags in use are suggested** as you type, and a new one says it is new.
+
+### Changed
+- The editor has **one row of tools**; everything else is under **Insert** and
+  **More formatting**.
+- **Schedule**, **Handbook wording** and **Change note** fold into one line
+  each that shows its value. One that needs you opens by itself.
+- Saves you make within ten minutes count as one version, unless someone else
+  opened, confirmed or restored it in between or you wrote a change note.
+- Templates and a handbook's name, introduction and audience are kept in your
+  browser while you write, like documents.
+- "Website embed" is now called "Web page".
+
+### Upgrade notes
+- Nothing to configure and no change to the database.
+
 ## [1.29.3] - 2026-12-29
 
 Reading a document: the buttons say what they do, a page tells you what

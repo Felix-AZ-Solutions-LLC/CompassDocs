@@ -2,6 +2,38 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.4",
+      "date": "2026-12-29",
+      "title": "Writing, calmer",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Ctrl S keeps you on the page",
+          "text": "Press Ctrl S (Cmd S on a Mac) to save a document and go on writing. The Save button still saves and closes."
+        },
+        {
+          "for": "everyone",
+          "title": "Type / to add anything",
+          "text": "In the editor, type / for a table, a callout, a picture or a diagram. The same list is under Insert, and Undo and Redo are in the one row of tools."
+        },
+        {
+          "for": "everyone",
+          "title": "Drop files where you want them",
+          "text": "Drop one or several files into the text. Pictures show right there, and other files become links."
+        },
+        {
+          "for": "everyone",
+          "title": "Two people, one page",
+          "text": "If someone else saved while you were writing, you see both versions and choose what to keep. No more copying your text across by hand."
+        },
+        {
+          "for": "admins",
+          "title": "Shorter version history",
+          "text": "Saves one person makes within ten minutes count as one version, unless someone else opened or confirmed it in between. Templates and handbook details are now kept while you write."
+        }
+      ]
+    },
+    {
       "version": "1.29.3",
       "date": "2026-12-29",
       "title": "Pages that say what they do",
