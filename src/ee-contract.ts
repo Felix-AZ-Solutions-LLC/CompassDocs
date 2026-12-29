@@ -64,6 +64,10 @@ export interface AuditExportOptions {
   category?: string;
   /** Restrict to a single actor's entries. */
   actorId?: number;
+  /** 1.29.14: only entries no account made. Passed on to iterAuditLog like the rest. */
+  system?: boolean;
+  /** 1.29.14: the words searched for (lib/audit-search). Passed on to iterAuditLog like the rest. */
+  q?: string;
   /** ISO timestamps: entries at/after `from` and strictly before `to`. */
   from?: string;
   to?: string;

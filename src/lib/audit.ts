@@ -384,6 +384,10 @@ export interface AuditQuery {
   category?: string; // the part before the first dot (e.g. "document")
   from?: string; // ISO timestamp — include entries at/after this instant
   to?: string; // ISO timestamp — include entries before this instant
+  /** 1.29.14: only what no account did: jobs, sign-ins that failed. */
+  system?: boolean;
+  /** 1.29.14: words that each begin a word of the event (lib/audit-search). */
+  q?: string;
 }
 
 /** Shared WHERE-clause builder for list + export so filters can't drift. */
@@ -393,7 +397,7 @@ function auditWhere(opts: AuditQuery): { clause: string; params: any[] } {
   if (opts.actorId != null) {
     params.push(opts.actorId);
     where.push(`actor_id = $${params.length}`);
-  }
+  } else if (opts.system) where.push("actor_id IS NULL");
   if (opts.action) {
     params.push(opts.action);
     where.push(`action = $${params.length}`);
@@ -419,8 +423,29 @@ export async function listAuditLog(
 ): Promise<{ rows: AuditRow[]; total: number }> {
   const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
   const offset = Math.max(0, opts.offset ?? 0);
-  const { clause, params } = auditWhere(opts);
 
+  // Words: the matches first, then their order. Walking the log newest first and testing each event for a rare word
+  // would read all of it.
+  if (opts.q?.trim()) {
+    const { auditIndexReady, runWordQuery, wordMatches } = await import("./audit-search");
+    const indexed = await auditIndexReady();
+    const params: unknown[] = [];
+    const matches = wordMatches(opts.q, opts, params, indexed);
+    const res = await runWordQuery<{ n: string; rows: (AuditRow & { key: number })[] | null }>(
+      `WITH ${matches},
+            p AS (SELECT id FROM m ORDER BY at DESC, id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2})
+       SELECT (SELECT count(*) FROM m)::bigint AS n,
+              (SELECT json_agg(r ORDER BY r.at DESC, r.key DESC) FROM (
+                 SELECT a.id AS key, a.id::text, a.at, a.actor_id, a.actor_name, a.actor_role, a.action, a.target_type, a.target_id, a.target_label, a.details, a.ip
+                   FROM audit_log a JOIN p ON p.id = a.id) r) AS rows`,
+      [...params, limit, offset],
+      indexed
+    );
+    const rows = (res[0]?.rows ?? []).map(({ key: _key, ...r }) => ({ ...r, at: new Date(r.at).toISOString() }));
+    return { rows, total: Number(res[0]?.n ?? 0) };
+  }
+
+  const { clause, params } = auditWhere(opts);
   const totalRes = await pool().query<{ n: string }>(
     `SELECT COUNT(*)::bigint AS n FROM audit_log ${clause}`,
     params
@@ -447,6 +472,23 @@ export async function* iterAuditLog(
   opts: Omit<AuditQuery, "limit" | "offset"> = {},
   batchSize = 1000
 ): AsyncGenerator<AuditRow[]> {
+  // Words: which events first (their numbers alone), then the events themselves.
+  if (opts.q?.trim()) {
+    const { auditIndexReady, runWordQuery, wordMatches } = await import("./audit-search");
+    const indexed = await auditIndexReady();
+    const params: unknown[] = [];
+    const matches = wordMatches(opts.q, opts, params, indexed);
+    const ids = (await runWordQuery<{ id: number }>(`WITH ${matches} SELECT id::float8 AS id FROM m ORDER BY id DESC`, params, indexed)).map((r) => r.id);
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const res = await pool().query<AuditRow>(
+        `SELECT id::text, at, actor_id, actor_name, actor_role, action, target_type, target_id, target_label, details, ip
+           FROM audit_log WHERE id = ANY($1::bigint[]) ORDER BY audit_log.id DESC`,
+        [ids.slice(i, i + batchSize)]
+      );
+      yield res.rows;
+    }
+    return;
+  }
   const { clause, params } = auditWhere(opts);
   let cursor: string | null = null;
   for (;;) {

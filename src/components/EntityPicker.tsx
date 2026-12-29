@@ -31,6 +31,7 @@ export function EntityPicker({
   value,
   onChange,
   onPick,
+  onQuery,
   label,
   name,
   placeholder = "Search…",
@@ -45,6 +46,8 @@ export function EntityPicker({
   onChange?: (ids: number[]) => void;
   /** Single mode: called with the picked id; the box then clears. */
   onPick?: (id: number) => void;
+  /** 1.29.14: the options are looked up: called with what was typed (and "" on opening); the caller answers with new `options`. */
+  onQuery?: (query: string) => void;
   /** Accessible name for the search box ("Spaces", "Groups"). A placeholder is an example, not a name. */
   label?: string;
   /** Form field name: renders `<input type="hidden" name value={id}>` per selected id (multi mode). */
@@ -147,8 +150,12 @@ export function EntityPicker({
           onChange={(e) => {
             setQuery(e.target.value);
             setOpen(true);
+            onQuery?.(e.target.value);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true);
+            if (!open) onQuery?.(query);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               // Never submit a surrounding form from the search box.
