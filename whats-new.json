@@ -1,0 +1,252 @@
+{
+  "schema": 1,
+  "releases": [
+    {
+      "version": "1.28.0",
+      "date": "2026-12-29",
+      "title": "A clearer queue, and what changed after each update",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "This page, after each update",
+          "text": "When an update changes something for you, What's new opens once and shows it. To read it again, choose your name in the sidebar, then What's new."
+        },
+        {
+          "for": "everyone",
+          "title": "Times show whole",
+          "text": "A time like 11:45 in a document or a ticket could show as 11, and an address like server:8080 as server. Both show in full now, in what's already written too."
+        },
+        {
+          "for": "agents",
+          "title": "Each ticket is its own card",
+          "text": "The queue has more room, and each card shows one time, who has the ticket and who is replying right now. A time in red means a deadline has passed.",
+          "picture": "queue",
+          "link": { "label": "Open the queue", "href": "/desk" },
+          "site": "/helpdesk/desk"
+        },
+        {
+          "for": "agents",
+          "title": "Replies without the signature",
+          "text": "The lines under a waiting ticket show what the person wrote, not their name, title and phone number."
+        },
+        {
+          "for": "admins",
+          "title": "Nothing to set up",
+          "text": "Each person sees only the news meant for them, on their first visit after an update. A server without internet access shows the copy that came with the update."
+        }
+      ]
+    },
+    {
+      "version": "1.27.0",
+      "date": "2026-12-28",
+      "title": "See who is waiting, and get every file",
+      "items": [
+        {
+          "for": "everyone",
+          "needs": "helpdesk",
+          "title": "See your requests as you sent them",
+          "text": "Open a request in Get help and you see your own emails with their tables and pictures, and replies with their lists and links. Prefer the text alone? Choose Plain text.",
+          "picture": "request",
+          "link": { "label": "Open your requests", "href": "/help/requests" },
+          "site": "/helpdesk/get-help"
+        },
+        {
+          "for": "everyone",
+          "title": "A password button on the sign-in page",
+          "text": "If you don't use single sign-on, choose Sign in with a password. Your browser remembers it for next time."
+        },
+        {
+          "for": "agents",
+          "title": "Who's waiting comes first",
+          "text": "Needs a reply sits on top, longest wait first, with the first two lines of what they said. Calendar events that are back in the queue come next, then everything else in your own order.",
+          "picture": "queue",
+          "link": { "label": "Open the queue", "href": "/desk" },
+          "site": "/helpdesk/desk"
+        },
+        {
+          "for": "agents",
+          "title": "Zip files and pictures arrive",
+          "text": "Email now takes the same files as the desk. Small pictures and phone photos no longer go missing.",
+          "site": "/helpdesk/email"
+        },
+        {
+          "for": "agents",
+          "title": "Notifications come back after you sign in",
+          "text": "Signing out used to switch them off for good. If this device doesn't show them, the bell offers to turn them on.",
+          "link": { "label": "Check your notifications", "href": "/desk/settings/notifications" }
+        },
+        {
+          "for": "agents",
+          "title": "A quicker desk",
+          "text": "The desk stays quick with many tabs open and a long ticket history."
+        },
+        {
+          "for": "admins",
+          "needs": "helpdesk",
+          "title": "You set the largest file",
+          "text": "Tickets take files up to 50 MB to start with. Raise or lower it for uploads and email together, up to 500 MB. Your mail system's own limit still applies.",
+          "picture": "size",
+          "link": { "label": "Open attachment settings", "href": "/desk/settings/attachments" },
+          "site": "/helpdesk/settings"
+        },
+        {
+          "for": "admins",
+          "title": "Nothing to do for this update",
+          "text": "The update needs no setup. Two libraries were also updated to close security flaws."
+        }
+      ]
+    },
+    {
+      "version": "1.26.0",
+      "date": "2026-12-12",
+      "title": "Know when an email bounces",
+      "items": [
+        {
+          "for": "agents",
+          "title": "A reply that came back says so",
+          "text": "When someone's mail server returns your reply, the ticket says it bounced, why, and for which address, with Send again beside it. You get one notice.",
+          "site": "/helpdesk/email"
+        },
+        {
+          "for": "admins",
+          "needs": "helpdesk",
+          "title": "Renew the desk's Microsoft 365 secret in one sign-in",
+          "text": "The card shows when the secret ends and warns you from 30 days before. Renew secret makes a new one for the same app, with nothing to copy.",
+          "link": { "label": "Open the desk's email settings", "href": "/desk/settings/email" },
+          "site": "/helpdesk/settings"
+        },
+        {
+          "for": "admins",
+          "title": "Outbox marks bounced email",
+          "text": "Outbox, Sent shows a Bounced chip with the reason, and you can filter by it."
+        }
+      ]
+    },
+    {
+      "version": "1.25.0",
+      "date": "2026-12-04",
+      "title": "Email you can trust, and times where you are",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Times show in your own time zone",
+          "text": "The app and the emails it sends you follow the zone your device is set to. You can choose another zone in your preferences.",
+          "link": { "label": "Open your preferences", "href": "/account/preferences" }
+        },
+        {
+          "for": "agents",
+          "title": "Every reply shows how it went",
+          "text": "Sending, sent, failed or held, on the ticket, with Send again when one didn't go out.",
+          "site": "/helpdesk/email"
+        },
+        {
+          "for": "agents",
+          "title": "Outlook replies without the old message",
+          "text": "A reply from Outlook on the web keeps only what the person typed."
+        },
+        {
+          "for": "admins",
+          "title": "One outbox for every email",
+          "text": "Find any email by recipient, subject or ticket, see how it went out, and send it again. Email sent through Microsoft 365 never switches to SMTP unless you choose that."
+        }
+      ]
+    },
+    {
+      "version": "1.24.0",
+      "date": "2026-11-29",
+      "title": "Sign in with Google, and all your connections on one page",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Your notifications in Google Chat",
+          "text": "Send your personal notifications to a Google Chat space, and try it before you save.",
+          "link": { "label": "Open your notifications", "href": "/account/notifications" }
+        },
+        {
+          "for": "admins",
+          "title": "Sign in with Google Workspace",
+          "text": "Single sign-on has a Google choice with its own checklist, and a step-by-step guide for Google's SAML app.",
+          "site": "/features/sso"
+        },
+        {
+          "for": "admins",
+          "title": "See every Microsoft and Google connection",
+          "text": "Settings, Connections lists each one with its status and when its secret runs out.",
+          "link": { "label": "Open Connections", "href": "/admin/connections" }
+        }
+      ]
+    },
+    {
+      "version": "1.23.0",
+      "date": "2026-11-28",
+      "title": "A new front door for your Help Center",
+      "items": [
+        {
+          "for": "admins",
+          "needs": "helpdesk",
+          "title": "Your Help Center gets a real home page",
+          "text": "A banner with your own picture, articles you choose under Start here, topics with icons, a status line, notices, and the ways to reach your team. A checklist walks you through it.",
+          "link": { "label": "Set up the Help Center", "href": "/desk/settings/portal" },
+          "site": "/helpdesk/get-help"
+        },
+        {
+          "for": "admins",
+          "needs": "helpdesk",
+          "title": "Answers for customers, from your public articles only",
+          "text": "Switch on AI answers and customers get a short answer that names its sources. It stays off until you turn it on, and has its own monthly limit."
+        }
+      ]
+    },
+    {
+      "version": "1.22.0",
+      "date": "2026-11-28",
+      "nothing": "Plans, usage and AI limits for CompassDocs Cloud. Self-hosted installs don't change."
+    },
+    {
+      "version": "1.21.5",
+      "date": "2026-11-27",
+      "nothing": "Email for CompassDocs Cloud. Self-hosted installs don't change."
+    },
+    {
+      "version": "1.21.4",
+      "date": "2026-11-26",
+      "nothing": "Support access for CompassDocs Cloud. Self-hosted installs don't change."
+    },
+    {
+      "version": "1.21.3",
+      "date": "2026-11-26",
+      "nothing": "Sign-in to the database without a password, for CompassDocs Cloud. Self-hosted installs don't change."
+    },
+    {
+      "version": "1.21.2",
+      "date": "2026-11-26",
+      "title": "Files in Azure Blob Storage",
+      "items": [
+        {
+          "for": "admins",
+          "title": "Keep files in Azure Blob Storage",
+          "text": "If you run CompassDocs on Azure, files can live in your own private container instead of the uploads folder. Nothing changes unless you choose it.",
+          "site": "/self-hosting"
+        }
+      ]
+    },
+    {
+      "version": "1.21.1",
+      "date": "2026-11-26",
+      "title": "Watch CompassDocs from your own monitoring",
+      "items": [
+        {
+          "for": "admins",
+          "title": "Send traces and metrics to your monitoring tool",
+          "text": "Works with Azure Application Insights and any OpenTelemetry collector. It stays off until you set it up, and never sends names, addresses or content.",
+          "site": "/self-hosting"
+        }
+      ]
+    },
+    {
+      "version": "1.21.0",
+      "date": "2026-11-26",
+      "nothing": "The first part of CompassDocs Cloud, and cleaner restarts for every install. Nothing looks different."
+    }
+  ]
+}

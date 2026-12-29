@@ -179,6 +179,7 @@ const visible = (v: string) => v.replace(/[\ufeff]/g, "").replace(/[\r\n\u2028\u
 
 type Node = { type: string; value?: string; children?: Node[] };
 let parse: (md: string) => Node;
+let parseOnly: (md: string) => Node;
 let plain: (n: Node) => string;
 const BANNED = [
   "heading",
@@ -294,7 +295,8 @@ before(async () => {
   const { remarkDocBlocks } = await import("../src/lib/doc-blocks");
   const { toString } = await import("mdast-util-to-string");
   const proc = unified().use(remarkParse).use(remarkGfm).use(remarkDirective).use(remarkDocBlocks);
-  parse = (md) => proc.runSync(proc.parse(md)) as unknown as Node;
+  parse = (md) => proc.runSync(proc.parse(md), md) as unknown as Node;
+  parseOnly = (md) => proc.parse(md) as unknown as Node;
   plain = (n) => toString(n as never);
 
   await getSetting("__schema_bootstrap__");
@@ -358,6 +360,9 @@ after(async () => {
 
 // --- mdInline itself -----------------------------------------------------------------
 
+/** Read as inline directives by the parser, and shown as the text they are since 1.28.0. */
+const TEXT_SINCE_1_28 = ["mailto", "time", "directiveText", "directiveDigit", "directiveCjk", "directiveLatin1", "directiveEmoji"];
+
 describe("mdInline: every class stays text, wherever in a line it lands", () => {
   test("a value ending in www, then the template's own '.', is no link", () => {
     const raw = "Cannot reach www";
@@ -368,6 +373,11 @@ describe("mdInline: every class stays text, wherever in a line it lands", () => 
   });
   test("the raw values are Markdown (the check has teeth, class by class)", () => {
     for (const [cls, raw] of Object.entries(CLASSES)) {
+      if (TEXT_SINCE_1_28.includes(cls)) {
+        // remarkDocBlocks puts a colon nobody meant as a block back as text, all of it (test/markdown-colons).
+        assert.ok(text(POSITIONS.middle(raw)).includes(raw), `${cls}: ${JSON.stringify(raw)} keeps its colon`);
+        continue;
+      }
       const acts = Object.entries(POSITIONS).some(([where, at]) => {
         const md = at(raw);
         return bannedIn(parse(md), where === "listItem").length > 0 || !text(md).includes(visible(raw));
@@ -379,10 +389,10 @@ describe("mdInline: every class stays text, wherever in a line it lands", () => 
       assert.ok(bannedIn(parse(POSITIONS.afterBlank(CLASSES[cls]))).length > 0, `${cls} at a line start`);
     }
     for (const cls of ["setextEquals", "rule"]) assert.ok(typesOf(parse(POSITIONS.underParagraph(CLASSES[cls]))).has("heading"), `${cls} under a paragraph`);
-    for (const cls of ["time", "directiveDigit", "directiveCjk", "directiveLatin1", "directiveEmoji"]) {
-      assert.ok(typesOf(parse(POSITIONS.middle(CLASSES[cls]))).has("textDirective"), `${cls} is a directive raw`);
+    // The parser itself still takes these for directives, so the escape keeps a colon from ever starting one.
+    for (const cls of TEXT_SINCE_1_28) {
+      assert.ok(typesOf(parseOnly(POSITIONS.middle(CLASSES[cls]))).has("textDirective"), `${cls} is a directive to the parser`);
     }
-    // ("mailto:y@…" reads as the directive ":y" first, which the loop above counts.)
     for (const cls of ["www", "wwwAfterUnderscore", "wwwLeadingUnderscore", "email", "url"]) {
       assert.ok(typesOf(parse(POSITIONS.middle(CLASSES[cls]))).has("link"), `${cls} is a link raw`);
     }

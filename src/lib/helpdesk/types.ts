@@ -274,6 +274,8 @@ export interface HdTicket extends HdTicketRow {
   sla_state: HdSlaState | null;
   /** "Reply overdue 25m", "Reply due in 1h 20m", "Resolve due tomorrow", "Paused", "Met", "" (no SLA). */
   due_label: string;
+  /** 1.28.0: the state of the clock due_label names (lib/helpdesk/sla dueState); sla_state is the whole ticket's. */
+  due_state?: HdSlaState | null;
   /** The ticket's own help address and its From name (1.20.2, lib/helpdesk/mailboxes); null when it has none of its own. */
   mailbox_address?: string | null;
   mailbox_name?: string | null;
@@ -863,6 +865,8 @@ export interface HdTicketListRow {
   in_workflow: boolean;
   sla_state: HdSlaState | null;
   due_label: string;
+  /** 1.28.0: the state of the clock due_label names (lib/helpdesk/sla dueState); sla_state is the whole ticket's. */
+  due_state?: HdSlaState | null;
   /** The due the "Due" column sorts by: first reply until met, then resolution. */
   next_due: string | null;
   created_at: string;

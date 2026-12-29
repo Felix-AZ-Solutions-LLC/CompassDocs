@@ -111,6 +111,10 @@
     -webkit-backdrop-filter: var(--desk-filter);
     backdrop-filter: var(--desk-filter);
   }
+  /* 1.28.0: the queue's cards are the panels; the list under them stays the picture's. */
+  :is(:root:not([data-theme="dark"]) .desk-art[data-art-light], :root[data-theme="dark"] .desk-art[data-art-dark]) .desk-queue-ground {
+    background-color: transparent;
+  }
   /* Floating panels (menus, pickers, the sticky Save row) stay solid: they open over text, and
      inside a frosted panel (a backdrop root) their own blur could not reach the text under them. */
   :is(:root:not([data-theme="dark"]) .desk-art[data-art-light], :root[data-theme="dark"] .desk-art[data-art-dark]) :is(.shadow-float, [role="menu"], [role="listbox"], [role="dialog"]).bg-surface {

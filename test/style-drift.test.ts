@@ -109,6 +109,9 @@ describe("style drift guard", () => {
       // h1 of AuthShell, for /login, its preview and the forced password
       // change, so none of those pages writes an <h1> of its own.
       "components/auth/AuthHeading.tsx",
+      // The page that opens once after an update (§What's new): no app shell, and
+      // the h1 is an announcement, not a navigation label.
+      "components/whats-new/WhatsNewView.tsx",
       "app/setup/page.tsx",
       "app/not-found.tsx",
       "app/(app)/not-found.tsx",

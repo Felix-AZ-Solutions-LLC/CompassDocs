@@ -100,6 +100,7 @@ const { getUserById } = require("../src/lib/db") as typeof import("../src/lib/db
 const { toSessionUser } = require("../src/lib/auth") as typeof import("../src/lib/auth");
 const lockRoute = require("../src/app/api/helpdesk/tickets/[number]/reply-lock/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/reply-lock/route");
 const locksRoute = require("../src/app/api/helpdesk/reply-locks/route") as typeof import("../src/app/api/helpdesk/reply-locks/route");
+const facesRoute = require("../src/app/api/helpdesk/agent-faces/route") as typeof import("../src/app/api/helpdesk/agent-faces/route");
 const settingsRoute = require("../src/app/api/helpdesk/admin/reply-lock/route") as typeof import("../src/app/api/helpdesk/admin/reply-lock/route");
 const presenceRoute = require("../src/app/api/helpdesk/tickets/[number]/presence/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/presence/route");
 const messagesRoute = require("../src/app/api/helpdesk/tickets/[number]/messages/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/messages/route");
@@ -544,6 +545,20 @@ describe("take over", () => {
 // --- The queue, the setting, the licence ----------------------------------------------------------------
 
 describe("queue badges", () => {
+  test("the cards' agent pictures: agents only, asked for by agents only", async () => {
+    const pic = "data:image/png;base64,iVBORw0KGgo=";
+    await pool().query("UPDATE users SET avatar = $1 WHERE id = ANY($2::int[])", [pic, [P.sam.id, P.req.id]]);
+    try {
+      const r = await call(facesRoute.GET, "ana", `/agent-faces?ids=${P.sam.id},${P.other.id},${P.req.id},0,x,99999999999`);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { faces: { [P.sam.id]: pic } }, "no picture = left out, and a requester isn't an agent");
+      assert.deepEqual((await call(facesRoute.GET, "ana", "/agent-faces")).body, { faces: {} });
+      assert.equal((await call(facesRoute.GET, "req", `/agent-faces?ids=${P.sam.id}`)).status, 403);
+    } finally {
+      await pool().query("UPDATE users SET avatar = '' WHERE id = ANY($1::int[])", [[P.sam.id, P.req.id]]);
+    }
+  });
+
   test("the queue's locks list only tickets the viewer works", async () => {
     const a = await raise("queue A");
     const b = await raise("queue B", "B");

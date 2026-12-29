@@ -10,6 +10,8 @@ it.
   the checks in the **Protect main** ruleset (`.github/rulesets/`; the
   same holds in compassdocs-ee and compassdocs-licensing).
 - `CHANGELOG.md` has an entry for the new version at the top.
+- `whats-new.json` has one too: what changed in plain words for users, agents
+  and admins, or `"nothing"` with a reason (step 1, "What's new").
 - **License-key guard** — the pinned Ed25519 public key in
   `src/lib/license.ts` must be intact and appear exactly once:
 
@@ -67,15 +69,54 @@ it.
    E2E_SHOTS_DIR=/tmp/shots npx playwright test e2e/<area>.spec.ts`; their
    files are named by page, width and theme. Attach the ones for changed
    pages to the PR, or say in it which pages you checked by hand.
-4. Open a PR from a working branch. Wait for checks to finish (~9 minutes;
+4. **What's new** (`whats-new.json`). On their first visit after the update,
+   each person sees once what changed for them, and the website's What's new
+   page shows the same entries. Add the version at the top, dated like the
+   changelog:
+
+   ```json
+   {
+     "version": "X.Y.Z",
+     "date": "2026-12-28",
+     "title": "The release in a few words",
+     "items": [
+       {
+         "for": "everyone",
+         "title": "What they can do now",
+         "text": "One to three short sentences. What it does for them, and where it is.",
+         "link": { "label": "Open your requests", "href": "/help/requests" }
+       }
+     ]
+   }
+   ```
+
+   - `for`: `everyone`, `agents` (people with the desk) or `admins`. Write
+     for that person: no code names, no internals. What only we would notice
+     stays in the changelog.
+   - `needs: "helpdesk"` hides an item where the helpdesk isn't licensed
+     (`agents` items always need it). `link` is a page of the app (left out
+     for whoever can't open it), `site` a page of the website for its own
+     version of the entry, `picture` one of the app's drawings, for the first
+     item of an audience.
+   - Nothing a person would notice? `{ "version": "X.Y.Z", "date": "…",
+     "nothing": "Why, in a sentence." }`. Nobody is sent to the page then.
+
+   ```bash
+   npm run check:whats-new
+   # must end: "What's new check passed: X.Y.Z has its entry."
+   ```
+
+   The e2e job and release.yml run it too. Links and dates are checked;
+   whether it reads well is yours to judge.
+5. Open a PR from a working branch. Wait for checks to finish (~9 minutes;
    don't merge early — the e2e suite is the slow one).
-5. **Squash-merge** with the title format the changelog automation expects:
+6. **Squash-merge** with the title format the changelog automation expects:
 
    ```
    X.Y.Z: one-line summary (#NNN)
    ```
 
-6. After merging, reset your working branch to `origin/main` before any
+7. After merging, reset your working branch to `origin/main` before any
    further work — the squash means your local branch history and main have
    diverged.
 
@@ -133,6 +174,13 @@ both image paths to the build of the commit `vX.Y.Z` points at
 `X.Y.*` release. It never touches `:latest`: docker-publish moves that to
 each new head of `main`, which for a release is the version bump's build.
 
+It also attaches `whats-new.json` to the release, with the entries up to
+`vX.Y.Z` only. The website serves that file from the latest release
+(`https://compassdocs.io/whats-new.json`, cached for a few minutes), and
+installs read it there about every 6 hours, on top of the copy built into
+them. The run's last step waits up to 10 minutes for the website to list
+`vX.Y.Z`.
+
 It reads the digest of `main-<sha>` at the org path once, requires the
 legacy path's `main-<sha>` to have the same digest, copies that exact digest
 to both paths, and finally checks each new tag has the same digest at both.
@@ -143,7 +191,9 @@ itself already exists. Fix the cause and dispatch a new run of release.yml
 notes and adds only `:X.Y.Z` (and `:X.Y` if no newer `X.Y.*` exists) to the
 same build. Release runs share the `release` concurrency group with each
 other only. The `notes only` input refreshes an existing release's notes
-without touching tags or images — use it for changelog typo fixes. Those
+without touching tags or images, and attaches `whats-new.json` again — use
+it for changelog typo fixes and to correct What's new after the release
+(merge the fix to `main` first; installs show it within about 6 hours). Those
 runs don't queue, and they fail if the release doesn't exist yet rather
 than create it.
 
@@ -330,6 +380,14 @@ often or ee's legacy job breaks on a core change.
 - **release.yml stops at "Style guide check"** — nothing was tagged.
   Fix the violation it names (file:line) in a PR, merge, and dispatch
   release.yml again.
+- **release.yml stops at "What's new check"** — nothing was tagged. Add or
+  fix the version's entry in `whats-new.json` (step 1) in a PR, merge, and
+  dispatch release.yml again.
+- **release.yml's last step says the website is behind** — the release and
+  the images are fine, and installs show the news built into them. Check that
+  the release has `whats-new.json` attached (a **notes only** run attaches it
+  again) and that the website is up, then re-check with
+  `node scripts/check-whats-new.mjs --published`, or re-run the job.
 - **docker-publish fails after merge** — fix the cause, then re-run the
   failed job (within 14 days; see [step 2](#2-community-image-automatic)).
   That's safe even after newer pushes: only **Move :latest** touches

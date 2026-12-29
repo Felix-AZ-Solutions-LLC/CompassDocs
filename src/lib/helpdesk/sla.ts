@@ -506,6 +506,21 @@ export function slaState(t: SlaFields, now = Date.now()): HdSlaState | null {
   return "ok";
 }
 
+/**
+ * The state of the clock the due label names (1.28.0): the first reply until
+ * it is met, then the resolution. slaState is the ticket's whole record, so a
+ * first reply that was late keeps it "breached" for good; the queue colored a
+ * resolution with nine days left red for that.
+ */
+export function dueState(t: SlaFields, now = Date.now()): HdSlaState | null {
+  const state = slaState(t, now);
+  if (state === null || !HD_OPEN_STATUSES.includes(t.status)) return state;
+  const paused = !!t.sla_paused_at && HD_PAUSED_STATUSES.includes(t.status);
+  if (!t.first_replied_at && t.first_reply_due) return clockState(t.first_reply_due, null, t.created_at, paused, now).state;
+  if (t.resolve_due) return clockState(t.resolve_due, null, t.created_at, paused, now).state;
+  return paused ? "paused" : "met";
+}
+
 /** "25m", "1h 20m", "2d", "3d 4h". */
 export function formatDuration(ms: number): string {
   const m = Math.max(0, Math.round(ms / MIN));
@@ -537,7 +552,7 @@ function dueIn(what: "Reply" | "Resolve", due: number, now: number, tz: string):
  * "Breached", or '' when the ticket has no SLA.
  */
 export function dueLabel(t: SlaFields, now = Date.now(), tz = "UTC"): string {
-  const state = slaState(t, now);
+  const state = dueState(t, now);
   if (state === null) return "";
   if (!HD_OPEN_STATUSES.includes(t.status)) return state === "breached" ? "Breached" : "Met";
   if (!t.first_replied_at && t.first_reply_due) {

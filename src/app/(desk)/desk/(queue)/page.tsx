@@ -4,6 +4,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getHelpdeskSettings } from "@/lib/helpdesk/settings";
+import { openWhatsNew } from "@/lib/whats-new";
 import { NoTicketPane } from "@/components/helpdesk/desk/ticket/NoTicketPane";
 import { canOpenSettings, deskAccess } from "../../desk-access";
 
@@ -17,5 +18,7 @@ export default async function DeskHome() {
     const settings = await getHelpdeskSettings().catch(() => null);
     if (settings && !settings.setup_complete) redirect("/desk/setup");
   }
+  // The first visit after an update (lib/whats-new). Only for who lands here: the layout sends everyone else on.
+  if (access.licensed && access.agent) await openWhatsNew(user, "desk");
   return <NoTicketPane />;
 }

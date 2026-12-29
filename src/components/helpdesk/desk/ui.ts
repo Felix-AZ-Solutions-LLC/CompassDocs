@@ -84,6 +84,18 @@ export function compactDue(label: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** The queue card's due, in words (1.28.0): "Overdue 25m", "Due in 9d", "Due tomorrow"; '' when a met clock leaves nothing to say. */
+export function dueWords(t: { due_label: string; status: HdStatus }): string {
+  const s = t.due_label.replace(/^Reply met · resolve in\s+/i, "due in ").replace(/^(Reply|Resolve|Resolution)\s+/i, "");
+  if (s === "Met" && t.status !== "solved" && t.status !== "closed") return "";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** A due time gets a color only when someone has to act (1.28.0). */
+export function dueInk(state: HdSlaState | null | undefined): string {
+  return state === "breached" ? "font-semibold text-red-600" : state === "warn" ? "font-semibold ink-warn" : "font-medium text-slate-500";
+}
+
 /** "38m", "4h 10m", "2d 3h" from minutes; "None yet" for null. */
 export function minutesLabel(min: number | null | undefined): string {
   if (min === null || min === undefined || !Number.isFinite(min)) return "None yet";

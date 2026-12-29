@@ -589,6 +589,8 @@ describe("the Snipe-IT client and the cache", () => {
     assert.equal((await assets.syncState(PROVIDER)).running, true);
     await setSync({ started_at: "20 minutes", heartbeat_at: "6 minutes", at: null, run_id: "other" });
     assert.equal((await sync()).ok, true, "a stale heartbeat: the run died");
+    const before = JSON.parse((await getSetting(SYNC_KEY))!);
+    assert.ok(before.at, "that run finished");
     // The run claims the record, then asks for its first page; it is held there (no sleep: the
     // take-over lands after the claim and before the first write, whatever the machine's speed).
     const gate = holdNext(fake, "/api/v1/hardware");
@@ -600,7 +602,8 @@ describe("the Snipe-IT client and the cache", () => {
     assert.equal(r.error, "Another sync took over.");
     const after = JSON.parse((await getSetting(SYNC_KEY))!);
     assert.equal(after.run_id, "thief");
-    assert.ok(!after.at || after.at < after.started_at, "it didn't write its result over the other run's record");
+    // Unchanged, not "earlier than started_at": this run can start in the millisecond the last one ended.
+    assert.equal(after.at, before.at, "it didn't write its result over the other run's record");
     await setSync({ started_at: "40 minutes", heartbeat_at: "40 minutes", at: "39 minutes" });
   });
 

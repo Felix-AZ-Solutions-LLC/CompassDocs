@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { HD_NO_OPEN_HOURS_DUE, addBusinessMinutes, businessMinutesBetween, hasOpenHours, inBusinessHours, nextOpening } from "../src/lib/helpdesk/sla";
 import {
   clockNoteWith,
+  isNightlyNote,
   explainDue,
   hoursFromCalendar,
   openStateWith,
@@ -170,6 +171,7 @@ describe("words", () => {
     const t = { status: "open" as const, first_reply_due: "2026-12-30T12:00:00Z", resolve_due: "2027-01-05T12:00:00Z", first_replied_at: null, sla_paused_at: null };
     assert.equal(clockNoteWith(t, h, at("2026-12-25T12:00:00Z")), "Paused for Christmas Day, resumes Mon 09:00");
     assert.equal(clockNoteWith(t, h, at("2026-12-29T19:00:00Z")), "Outside office hours, resumes tomorrow 09:00");
+    assert.equal(isNightlyNote(clockNoteWith(t, h, at("2026-12-29T19:00:00Z"))), true, "the queue's cards leave the nightly one out");
     assert.equal(clockNoteWith(t, h, at("2026-12-29T10:00:00Z")), null);
     // Paused by status, or a calendar-time target: no note.
     assert.equal(clockNoteWith({ ...t, status: "pending", sla_paused_at: "2026-12-24T10:00:00Z" }, h, at("2026-12-25T12:00:00Z")), null);

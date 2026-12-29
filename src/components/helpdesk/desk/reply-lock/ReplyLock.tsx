@@ -14,9 +14,9 @@
 //                     is kept as a draft." with Copy.
 //   ReplyLockMine     the holder's own line in the composer's header, with
 //                     Let go.
-//   ReplyLockBadge    the queue row's badge.
+//   ReplyLockCardBar  the foot of a queue card (1.28.0): who is replying, and for how long.
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Copy, LockKeyhole, PenLine, UserRoundCheck, X } from "lucide-react";
 import { Button, buttonClass, iconButtonClass } from "@/components/Button";
 import { Modal } from "@/components/Modal";
@@ -85,12 +85,29 @@ export function ReplyLockAvatar({
   );
 }
 
-/** The queue row's badge: the holder's small face; the row reads "Sam Lee is replying" to a screen reader. */
-export function ReplyLockBadge({ lock, className = "" }: { lock: HdReplyLockBrief; className?: string }) {
+/** "for 4 min" since `iso`, kept current; "" in the first minute. */
+function useReplyingFor(iso: string): string {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const min = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (!(min >= 1)) return "";
+  return min < 60 ? `for ${min} min` : `for ${Math.floor(min / 60)}h`;
+}
+
+/** The foot of a queue card while someone replies (1.28.0; a small face before): who, and for how long. */
+export function ReplyLockCardBar({ lock }: { lock: HdReplyLockBrief }) {
+  const since = useReplyingFor(lock.since);
   return (
-    <span className={`inline-flex items-center ${className}`} data-testid="reply-lock-badge">
-      <ReplyLockAvatar lock={lock} size="2xs" inLink />
-      <span className="sr-only">{lock.mine ? "You are replying" : lockSentence(lock.name)}, </span>
+    <span
+      className="flex items-center gap-3 rounded-b-xl border-t border-compass-100 bg-compass-50 px-3.5 py-1.5 text-xs font-semibold text-compass-700"
+      data-testid="reply-lock-badge"
+    >
+      <ReplyLockAvatar lock={lock} size="xs" inLink />
+      <span className="min-w-0 truncate">{lock.mine ? "You are replying" : lockSentence(lock.name)}</span>
+      {since && <span className="ml-auto shrink-0 font-normal text-slate-600">{since}</span>}
     </span>
   );
 }

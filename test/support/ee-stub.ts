@@ -43,7 +43,7 @@ if (!require.cache[EE_STUB]) {
   const resolveFilename = loader._resolveFilename;
   loader._resolveFilename = function (request: string, parent: { filename?: string } | null, ...rest: unknown[]) {
     if (request === "@/lib/ee") return EE_STUB;
-    if (request === "./ee" && parent?.filename && path.resolve(path.dirname(parent.filename), "ee") === EE_REAL) {
+    if ((request === "./ee" || request === "../ee") && parent?.filename && path.resolve(path.dirname(parent.filename), request) === EE_REAL) {
       return EE_STUB;
     }
     return resolveFilename.call(this, request, parent, ...rest);

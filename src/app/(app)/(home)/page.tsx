@@ -39,6 +39,7 @@ import { MyTrainingTile } from "@/components/dashboard/MyTrainingTile";
 import { TeamComplianceTile } from "@/components/dashboard/TeamComplianceTile";
 import { handbookConfirmHref } from "@/components/handbooks/ThroughHandbookTag";
 import { helpdeskAttention } from "@/lib/helpdesk/attention";
+import { openWhatsNew } from "@/lib/whats-new";
 import {
   Sparkles,
   CalendarClock,
@@ -80,6 +81,7 @@ export default async function DashboardPage({
   searchParams: Promise<{ latest?: string }>;
 }) {
   const user = await requireUser();
+  await openWhatsNew(user, "app", "navigation");
   const [{ latest: latestView }, caps, scope, appSettings, hidden, canCreateSpace, ackOn] = await Promise.all([
     searchParams,
     // Same resolution the sidebar and palette use, so the dashboard cannot

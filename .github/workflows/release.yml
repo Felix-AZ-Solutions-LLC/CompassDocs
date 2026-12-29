@@ -74,6 +74,13 @@ jobs:
         if: ${{ !inputs.notes_only }}
         run: node scripts/check-styleguide.mjs
 
+      # Release gate (RELEASING.md step 1): this version says what changed
+      # for users, agents and admins, or why there is nothing to tell. A
+      # notes-only run skips it here; the step that uploads the file checks it.
+      - name: What's new check
+        if: ${{ !inputs.notes_only }}
+        run: node scripts/check-whats-new.mjs
+
       - name: Build release notes from CHANGELOG
         env:
           VERSION: ${{ steps.v.outputs.version }}
@@ -111,6 +118,20 @@ jobs:
               --title "$TAG" \
               --notes-file notes.md
           fi
+
+      # The website serves releases/latest/download/whats-new.json, and every
+      # install reads it there, so the file must never name a version that isn't
+      # out: only the entries up to this one go in. Also on a notes-only run,
+      # which is how the wording is corrected later.
+      - name: Attach whats-new.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/whats-new"
+          node scripts/check-whats-new.mjs --out "$RUNNER_TEMP/whats-new/whats-new.json" --max "$VERSION"
+          gh release upload "$TAG" "$RUNNER_TEMP/whats-new/whats-new.json" --repo "$GITHUB_REPOSITORY" --clobber
 
       # Retag the build of the commit vX.Y.Z points at, not whatever main is
       # now, so a later dispatch can't put this version on another build.
@@ -249,3 +270,16 @@ jobs:
         run: |
           echo "::error title=Image retag failed::Couldn't add the semver tags on ghcr.io/${GITHUB_REPOSITORY,,} (see 'Add semver tags to the built image'). The release itself exists. Check that docker-publish's merge job finished for $BUILD. $RERUN"
           exit 1
+
+      # Last, once everything else is out: the website shows this release too
+      # (its worker caches the file for a few minutes). Nothing above depends
+      # on it, so a failure here never means the release is broken.
+      - name: Check the website has this release
+        if: ${{ !inputs.notes_only }}
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if ! node scripts/check-whats-new.mjs --published https://compassdocs.io/whats-new.json --minutes 10; then
+            echo "::error title=The website is behind::$TAG is out: its GitHub release and images are fine, and installs show the news built into them. Only https://compassdocs.io/whats-new.json doesn't list $TAG yet. Check that the release has whats-new.json attached and that the website's worker is up, then re-check with: node scripts/check-whats-new.mjs --published (or re-run this job; it is safe)."
+            exit 1
+          fi

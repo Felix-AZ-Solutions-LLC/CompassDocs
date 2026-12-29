@@ -178,6 +178,10 @@ export async function register() {
   after(60_000, () => runJob("hourly", tick));
   every(CHECK_INTERVAL_MS, () => runJob("hourly", tick));
 
+  // What's new (lib/whats-new): the website's copy, read once shortly after start so
+  // the first people after an update see it; the page keeps it fresh from then on.
+  after(10_000, () => runJob("whats-new", async () => (await import("./lib/whats-new/remote")).refreshWhatsNew()));
+
   // Scheduled newsletters: check every minute. The claim is a single atomic
   // UPDATE, so overlapping instances can't double-send.
   const newsletterTick = async () => {
