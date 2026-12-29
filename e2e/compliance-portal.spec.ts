@@ -1224,8 +1224,8 @@ test("the Overview's tiles carry the server's numbers, an exempt row counts in E
     const k = (await portal()).kpis;
     await expect(tile("Policies")).toHaveText(String(k.policies));
     await expect(tile("Compliance")).toHaveText(`${k.pct}%`);
-    await expect(tile("Overdue")).toContainText(String(k.overdue));
-    await expect(tile("Overdue")).toContainText(/\d+ (person|people)$/);
+    // The people behind it have a line of their own, when there are any.
+    await expect(tile("Overdue")).toHaveText(k.overdue ? [String(k.overdue), /^\d+ (person|people)$/] : ["0"]);
     await expect(tile("Due in 7 days")).toHaveText(String(k.due_7d));
     await expect(tile("Pending")).toHaveText(String(k.pending));
     await expect(tile("Exempt")).toHaveText(String(k.exempt));
