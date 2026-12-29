@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { requireUser, reachableSettingsSections, currentPagePath } from "@/lib/auth";
 import { safeReturnPath } from "@/lib/return-to";
 import { Sidebar } from "@/components/Sidebar";
+import { ScrollPane } from "@/components/ScrollPane";
 import { WidthProvider } from "@/components/PageWidth";
 import { SettingsProvider } from "@/components/SettingsProvider";
 import { DraftOwner } from "@/components/drafts/DraftOwner";
@@ -70,7 +71,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {/* tabIndex -1 so the skip link really lands here; outline-none because
           a focused scroll container would otherwise ring the whole content
           area in Safari. */}
-      <main id="main" tabIndex={-1} className="flex-1 overflow-y-auto outline-none print:overflow-visible">
+      <ScrollPane as="main" id="main" tabIndex={-1} className="flex-1 overflow-y-auto outline-none print:overflow-visible">
         <SettingsProvider value={settings}>
         {/* 1.29.0: what they write is kept in this browser until it is saved (lib/drafts). */}
         <DraftOwner owner={accountDrafts(user.id)}>
@@ -85,7 +86,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </ReachableSettingsProvider>
         </DraftOwner>
         </SettingsProvider>
-      </main>
+      </ScrollPane>
       <CommandPalette
         userId={user.id}
         caps={caps}

@@ -51,6 +51,7 @@ import { WidgetCard } from "./Widget";
 import { WidgetGallery, WidgetPanel } from "./WidgetEditor";
 import { SchedulesDialog } from "./SchedulesDialog";
 import { createDashboard, deleteDashboard, duplicateDashboard, listDashboards, saveDashboard, useReportOptions } from "./data";
+import { ScrollPane } from "@/components/ScrollPane";
 
 function DashboardSwitcher({ dashboards, current, onPick, onNew }: { dashboards: HdDashboard[]; current: HdDashboard; onPick: (d: HdDashboard) => void; onNew: () => void }) {
   const [open, setOpen] = useState(false);
@@ -397,7 +398,7 @@ export function ReportsDashboard() {
   const subtitle = current?.description || "How the desk is doing. Pick a dashboard, narrow it with the filters, or explore any measure.";
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto print:overflow-visible">
+    <ScrollPane className="min-w-0 flex-1 overflow-y-auto print:overflow-visible">
       <PageContainer>
         <PageHeader
           icon={<BarChart3 />}
@@ -580,6 +581,6 @@ export function ReportsDashboard() {
           </>
         )}
       </PageContainer>
-    </div>
+    </ScrollPane>
   );
 }

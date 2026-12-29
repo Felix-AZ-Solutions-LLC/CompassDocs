@@ -23,6 +23,7 @@
 // a reply first; the sort orders Everything else.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useScrollMemory } from "@/lib/scroll-memory";
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDownUp, ArrowUp, ChevronDown, Filter, MessageSquareText, Plus } from "lucide-react";
@@ -147,6 +148,8 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   }, [listQs, savedGone, snapshotMotion, grouped]);
   const loadRef = useRef(load);
   loadRef.current = load;
+  // 1.29.0: Back to a list (from another list, another page, or a ticket that covered it on a phone) finds its place.
+  useScrollMemory(listRef, "queue", listQs);
 
   // 1.20.36: a change of sort alone (a pick, or another window's) keeps the rows on screen until the reordered ones
   // arrive: the list never blanks, and the place, focus and bulk selection (the same tickets) stay.
