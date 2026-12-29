@@ -35,21 +35,6 @@
       "rule": "form-control-recipe",
       "file": "src/components/ShareCard.tsx",
       "text": "<input readOnly value={`${origin}${share.url}`} onFocus={(e) => e.target.select()} aria-label=\"Share link URL\" className=\"min-w-0 flex-1 rou"
-    },
-    {
-      "rule": "form-control-recipe",
-      "file": "src/components/SpaceViews.tsx",
-      "text": "<input value={tag} onChange={(e) => setTag(e.target.value)} disabled={busy} placeholder=\"tag name\" className=\"w-24 rounded-md border border-"
-    },
-    {
-      "rule": "form-control-recipe",
-      "file": "src/components/SpaceViews.tsx",
-      "text": "<select className={sel} defaultValue=\"\" disabled={busy} onChange={(e) => { if (e.target.value) onRun({ action: \"type\", type: e.target.value"
-    },
-    {
-      "rule": "form-control-recipe",
-      "file": "src/components/SpaceViews.tsx",
-      "text": "<select className={sel} value={moveTo} disabled={busy} onChange={(e) => setMoveTo(e.target.value)}>"
     }
   ]
 }

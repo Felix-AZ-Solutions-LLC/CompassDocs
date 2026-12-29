@@ -278,6 +278,8 @@ export interface Document {
   review_interval_days?: number | null;
   /** When the next review is due (null when no schedule). */
   review_due_at?: string | null;
+  /** When the reminder for that date went out (null = not yet). */
+  review_reminded_at?: string | null;
   /** Last "mark as reviewed" (null = never explicitly reviewed). */
   last_reviewed_at?: string | null;
   last_reviewed_by?: string | null;

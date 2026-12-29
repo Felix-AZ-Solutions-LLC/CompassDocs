@@ -3,7 +3,8 @@
 // The pages of one space in the sidebar, read a level at a time as levels
 // are opened (GET /api/spaces/[id]/tree, at most 100 to a level), so a space
 // with thousands of documents costs one short list. The document being read
-// is always in it: its parents open and its row is marked.
+// is always in it: its parents open, its row is marked and brought into view.
+// What else was opened is kept (lib/nav-tree) and open again after a reload.
 
 import { useEffect, useRef, useState } from "react";
 import { LoadingRow } from "@/components/Spinner";
@@ -14,9 +15,19 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import type { PageRow } from "@/lib/doc-tree";
+import type { TreeOpen } from "@/lib/nav-tree";
 import { usePagesVersion, type Place } from "./nav/nav-place";
 
+/** Which branches are open: turned by hand, being read (`here`), or kept from before. SidebarClient holds it. */
+export interface TreeTurns {
+  isOpen: (kind: keyof TreeOpen, id: number, here: boolean) => boolean;
+  turn: (kind: keyof TreeOpen, id: number, open: boolean) => void;
+}
+
 const indent = (depth: number) => ({ paddingLeft: `${depth * 0.875}rem` });
+
+/** The marked row, once, when it becomes the one: a long tree opens where you are. A row already in sight doesn't move. */
+const intoView = (row: HTMLElement | null) => row?.scrollIntoView?.({ block: "nearest" });
 
 /** The document an address is about: its page, its editor, its history. */
 const docInPath = (path: string) => Number(/^\/doc\/(\d+)(?:\/|$)/.exec(path)?.[1] ?? 0);
@@ -24,12 +35,14 @@ const docInPath = (path: string) => Number(/^\/doc\/(\d+)(?:\/|$)/.exec(path)?.[
 export function SidebarSpaceTree({
   space,
   place,
+  tree,
   parent = null,
   depth = 0,
 }: {
   space: { id: number; name: string; slug: string };
   /** Where the document being read is, when it is in this space. */
   place: Place | null;
+  tree: TreeTurns;
   parent?: number | null;
   depth?: number;
 }) {
@@ -37,7 +50,6 @@ export function SidebarSpaceTree({
   const version = usePagesVersion();
   const [level, setLevel] = useState<{ pages: PageRow[]; more: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [turned, setTurned] = useState<Record<number, boolean>>({});
 
   // The row of this level the page being read is, or is under.
   const chain = place ? [...place.trail, place.docId] : [];
@@ -87,17 +99,18 @@ export function SidebarSpaceTree({
     <ul className={depth === 0 ? "mb-1" : ""}>
       {level.pages.map((p) => {
         const active = docInPath(path) === p.id;
-        const open = p.children && (turned[p.id] ?? (place?.trail.includes(p.id) || false));
+        const open = p.children && tree.isOpen("pages", p.id, place?.trail.includes(p.id) || false);
         return (
           <li key={p.id}>
             <span
+              ref={active ? intoView : undefined}
               className={`flex items-center gap-1 rounded-md py-0.5 pr-2 ${active ? "bg-compass-50 text-compass-700" : "text-slate-600 hover:bg-slate-100"}`}
               style={indent(depth)}
             >
               {p.children ? (
                 <button
                   type="button"
-                  onClick={() => setTurned((t) => ({ ...t, [p.id]: !open }))}
+                  onClick={() => tree.turn("pages", p.id, !open)}
                   aria-expanded={open}
                   aria-label={`Pages under ${p.title}`}
                   data-tt={open ? "Hide pages" : "Show pages"}
@@ -118,7 +131,7 @@ export function SidebarSpaceTree({
               </Link>
               {p.status === "draft" && <span className={chipClass("neutral", "sm", "shrink-0")}>Draft</span>}
             </span>
-            {open && <SidebarSpaceTree space={space} place={place} parent={p.id} depth={depth + 1} />}
+            {open && <SidebarSpaceTree space={space} place={place} tree={tree} parent={p.id} depth={depth + 1} />}
           </li>
         );
       })}

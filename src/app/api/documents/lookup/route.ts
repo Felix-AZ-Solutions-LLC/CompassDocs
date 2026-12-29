@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { pool } from "@/lib/db";
-import { spaceScopeFor } from "@/lib/access";
+import { draftScopeFor, spaceScopeFor } from "@/lib/access";
 import { findScopeFor, handbookFilterSql } from "@/lib/handbook-visibility";
+import { draftCondSql } from "@/lib/space-scope";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +37,9 @@ export async function GET(req: Request) {
   }
   const hidden = handbookFilterSql("d", await findScopeFor(user), params); // Handbooks 1.18.0 (H6)
   if (hidden) where.push(hidden.replace(/^ AND /, ""));
+  // A draft's title only where they may read drafts (1.29.5: this list named them all).
+  const drafts = draftCondSql(await draftScopeFor(user));
+  if (drafts) where.push(drafts);
   let order = "LOWER(d.title)";
   const include = Number(url.searchParams.get("include") ?? NaN);
   if (q) {

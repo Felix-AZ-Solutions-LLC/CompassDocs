@@ -42,6 +42,22 @@ export interface DocBefore {
   category_id?: number | null;
   /** The editor's Unpublish clears the "unpublish automatically at" date. */
   archive_at?: string | null;
+  /** The category alone; with space_id it is the one there (1.29.5). */
+  category?: number | null;
+  /** 1.29.5: what the review schedule was, and the due date the change set, so a schedule somebody changed since stays. */
+  review?: { days: number | null; due: string | null; reminded: string | null; now: string | null };
+  /** 1.29.5: it was moved to the Trash (at `at`). */
+  trashed?: true;
+}
+
+/** Put a review schedule back; the document itself wasn't touched, so neither is its date. False when someone set another since. */
+export async function putReviewBack(id: number, was: NonNullable<DocBefore["review"]>): Promise<boolean> {
+  const res = await pool().query(
+    `UPDATE documents SET review_interval_days = $2, review_due_at = $3::timestamptz, review_reminded_at = $4::timestamptz
+      WHERE id = $1 AND deleted_at IS NULL AND date_trunc('milliseconds', review_due_at) IS NOT DISTINCT FROM date_trunc('milliseconds', $5::timestamptz)`,
+    [id, was.days, was.due, was.reminded, was.now]
+  );
+  return (res.rowCount ?? 0) > 0;
 }
 
 /** A sub-page's place before a move, which detaches the page and its sub-pages. */
@@ -88,6 +104,7 @@ export async function putDocumentBack(was: DocBefore): Promise<boolean> {
        space_id = COALESCE($6::int, space_id),
        category_id = CASE WHEN $7::boolean
          THEN (SELECT c.id FROM space_categories c WHERE c.id = $8::int AND c.space_id = $6::int)
+         WHEN $12::boolean THEN (SELECT c.id FROM space_categories c WHERE c.id = $13::int AND c.space_id = documents.space_id)
          ELSE category_id END,
        archive_at = CASE WHEN $9::boolean THEN $10::timestamptz ELSE archive_at END,
        author = $11,
@@ -105,6 +122,8 @@ export async function putDocumentBack(was: DocBefore): Promise<boolean> {
       was.archive_at !== undefined,
       was.archive_at ?? null,
       was.author,
+      was.category !== undefined,
+      was.category ?? null,
     ]
   );
   return (res.rowCount ?? 0) > 0;

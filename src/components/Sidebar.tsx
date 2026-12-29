@@ -15,6 +15,7 @@ import { spaceScopeFor } from "@/lib/access";
 import { getAppSettings } from "@/lib/settings-store";
 import { allowedNavHrefs, type NavCapabilities } from "@/lib/nav-capabilities";
 import { NAV_COOKIE, readNavPrefs } from "@/lib/nav-sections";
+import { readTreeOpen, TREE_COOKIE } from "@/lib/nav-tree";
 import type { SessionUser } from "@/lib/types";
 import { SidebarClient } from "./SidebarClient";
 import { helpBadgeCount } from "./helpdesk/help/badge";
@@ -59,6 +60,7 @@ export async function Sidebar({
       companyName={settings.company_name}
       logoUrl={settings.logo_url || undefined}
       prefs={readNavPrefs(jar.get(NAV_COOKIE)?.value)}
+      kept={readTreeOpen(jar.get(TREE_COOKIE)?.value)}
       allowed={allowedNavHrefs(caps)}
       badges={{
         "/": { count: announcements.length + freshNewsletters.length, label: "new announcements" },

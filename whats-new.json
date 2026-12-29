@@ -2,6 +2,38 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.5",
+      "date": "2026-12-29",
+      "title": "Every space has a front page",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Know where to start",
+          "text": "Each space opens with the documents to read first, what changed this month and who to ask."
+        },
+        {
+          "for": "everyone",
+          "title": "Find it in one click",
+          "text": "In a space, press Drafts, Mine, Review overdue or a type. Your choice is still there when you come back."
+        },
+        {
+          "for": "everyone",
+          "title": "New documents start where you are",
+          "text": "New document opens in the space you're in, with its template."
+        },
+        {
+          "for": "admins",
+          "title": "Put pages in order",
+          "text": "Where nested pages are switched on, drag pages where you want them in a space's Tree layout. Pin the documents people should read first from a document's More menu."
+        },
+        {
+          "for": "admins",
+          "title": "Look before you restore",
+          "text": "The Trash shows a preview and who deleted it, and handles many documents at once. Permanent deletions are in the audit log and remove the files too."
+        }
+      ]
+    },
+    {
       "version": "1.29.4",
       "date": "2026-12-29",
       "title": "Writing, calmer",

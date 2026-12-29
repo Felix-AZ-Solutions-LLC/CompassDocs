@@ -19,6 +19,7 @@ import { BookOpen, FolderKanban, Headset, Home, LifeBuoy, MoreHorizontal, PanelL
 import { buttonClass, iconButtonClass } from "@/components/Button";
 import { askLabel } from "@/lib/nav-items";
 import { navCookie, panelForSection, sectionForPath, type NavPrefs, type PanelKey } from "@/lib/nav-sections";
+import { readTreeOpen, treeCookie, turnBranch, type TreeOpen } from "@/lib/nav-tree";
 import type { SessionUser } from "@/lib/types";
 import { PaletteTrigger } from "./palette/PaletteTrigger";
 import { NotificationsBell } from "./NotificationsBell";
@@ -26,6 +27,7 @@ import { UserMenu } from "./UserMenu";
 import { BrandTile } from "./Brand";
 import { LinkPending } from "./PendingLink";
 import { useModalOverlay } from "./overlay/useModalOverlay";
+import { useNewDocumentHref } from "./nav/new-document";
 import { SidebarPanel, type NavBadges, type SpaceLite } from "./nav/SidebarPanel";
 
 /** Where the choice was kept before 1.29.2 (read once, then dropped). */
@@ -48,6 +50,7 @@ export function SidebarClient({
   companyName,
   logoUrl,
   prefs,
+  kept: keptAtFirst,
   allowed,
   badges = {},
   unreadNotifications = 0,
@@ -62,6 +65,8 @@ export function SidebarClient({
   logoUrl?: string;
   /** What this browser remembers (lib/nav-sections NAV_COOKIE); null when nothing yet. */
   prefs: NavPrefs | null;
+  /** The branches of the tree this browser keeps open (lib/nav-tree). */
+  kept?: TreeOpen;
   /** The addresses this person's sidebar has (lib/nav-capabilities). */
   allowed: string[];
   /** Work waiting, by address. */
@@ -83,7 +88,10 @@ export function SidebarClient({
   // The phone's drawer.
   const [drawer, setDrawer] = useState<PanelKey | null>(null);
   const [at, setAt] = useState(pathname);
-  const [openSpaces, setOpenSpaces] = useState<Record<number, boolean>>({});
+  const [kept, setKept] = useState<TreeOpen>(keptAtFirst ?? readTreeOpen(null));
+  // Turned by hand on this visit; what was opened is kept as well.
+  const [turned, setTurned] = useState<Record<string, boolean>>({});
+  const newDocument = useNewDocumentHref(spaces);
   // null until the browser has said how wide it is.
   const [phone, setPhone] = useState<boolean | null>(null);
   if (at !== pathname) {
@@ -111,6 +119,13 @@ export function SidebarClient({
     setOpen(next.panel);
     setManage(next.manage);
     document.cookie = navCookie(next, location.protocol === "https:");
+  }
+
+  function turnBranchOf(kind: keyof TreeOpen, id: number, on: boolean) {
+    setTurned((t) => ({ ...t, [`${kind}${id}`]: on }));
+    const next = turnBranch(kept, kind, id, on);
+    setKept(next);
+    document.cookie = treeCookie(next, location.protocol === "https:");
   }
 
   // Someone who had the sidebar folded away before 1.29.2 keeps it so.
@@ -234,7 +249,7 @@ export function SidebarClient({
           </nav>
 
           {isEditor && (
-            <Link href="/doc/new" data-tt="New document" data-tt-pos="right" aria-label="New document" className={`rounded-lg border border-white/40 p-2 ${railOnly}`}>
+            <Link href={newDocument} data-tt="New document" data-tt-pos="right" aria-label="New document" className={`rounded-lg border border-white/40 p-2 ${railOnly}`}>
               <Plus className="h-4 w-4" aria-hidden />
             </Link>
           )}
@@ -282,13 +297,12 @@ export function SidebarClient({
                 isAdmin={isAdmin}
                 manageOpen={manage}
                 onManage={(m) => remember({ panel: open, manage: m })}
-                openSpaces={openSpaces}
-                onSpace={(id, o) => setOpenSpaces((s) => ({ ...s, [id]: o }))}
+                tree={{ isOpen: (kind, id, here) => turned[`${kind}${id}`] ?? (here || kept[kind].includes(id)), turn: turnBranchOf }}
               />
             </div>
             {isEditor && (
               <div className="border-t border-slate-100 p-3">
-                <Link href="/doc/new" className={buttonClass("primary", "md", "w-full")}>
+                <Link href={newDocument} className={buttonClass("primary", "md", "w-full")}>
                   <Plus className="h-4 w-4" aria-hidden /> New document
                 </Link>
               </div>

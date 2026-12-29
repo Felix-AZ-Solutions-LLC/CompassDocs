@@ -12,7 +12,7 @@ import { chipClass } from "@/components/Chip";
 import { SectionEmpty } from "@/components/form";
 import { LinkPending } from "@/components/PendingLink";
 import { RAIL_GROUP_TEXT, railIconClass, railRowClass } from "@/components/RailLink";
-import { SidebarSpaceTree } from "@/components/SidebarSpaceTree";
+import { SidebarSpaceTree, type TreeTurns } from "@/components/SidebarSpaceTree";
 import { NAV_ITEMS } from "@/lib/nav-items";
 import { NAV_GROUPS, isActivePath, type NavGroup, type PanelKey } from "@/lib/nav-sections";
 import { useFavorites } from "./Favorites";
@@ -37,8 +37,7 @@ export function SidebarPanel({
   isAdmin,
   manageOpen,
   onManage,
-  openSpaces,
-  onSpace,
+  tree,
 }: {
   show: PanelKey;
   /** The addresses this person's sidebar has (lib/nav-capabilities). */
@@ -49,15 +48,14 @@ export function SidebarPanel({
   isAdmin: boolean;
   manageOpen: boolean;
   onManage: (open: boolean) => void;
-  /** Spaces turned open or shut by hand. */
-  openSpaces: Record<number, boolean>;
-  onSpace: (id: number, open: boolean) => void;
+  /** Which branches of the spaces' tree are open. */
+  tree: TreeTurns;
 }) {
   return (
     <>
       <FavoritesList />
       {show === "browse" && NAV_GROUPS.map((g) => <Group key={g.id} group={g} {...{ allowed, badges, manageOpen, onManage }} />)}
-      {show === "spaces" && <Spaces {...{ spaces, isAdmin, openSpaces, onSpace }} />}
+      {show === "spaces" && <Spaces {...{ spaces, isAdmin, tree }} />}
       {show === "handbooks" && <Handbooks handbooks={handbooks} />}
       {show === "help" && (
         <PanelNav label="Get help" title="Get help">
@@ -225,13 +223,11 @@ function FavoritesList() {
 function Spaces({
   spaces,
   isAdmin,
-  openSpaces,
-  onSpace,
+  tree,
 }: {
   spaces: SpaceLite[];
   isAdmin: boolean;
-  openSpaces: Record<number, boolean>;
-  onSpace: (id: number, open: boolean) => void;
+  tree: TreeTurns;
 }) {
   const pathname = usePathname();
   const place = usePlace();
@@ -253,13 +249,16 @@ function Spaces({
       <ul>
         {spaces.map((s) => {
           const active = isActivePath(pathname, `/spaces/${s.slug}`);
-          const open = openSpaces[s.id] ?? (active || inDoc?.spaceId === s.id);
+          const holds = inDoc?.spaceId === s.id;
+          const open = tree.isOpen("spaces", s.id, active || holds);
+          // Reading a document in it: its own row is lit while the pages show, the space's when they're folded away.
+          const lit = active || (holds && !open);
           return (
             <li key={s.id}>
-              <span className={`flex items-center rounded-lg ${active ? "bg-compass-50 text-compass-700" : "text-slate-600 hover:bg-slate-100"}`}>
+              <span className={`flex items-center rounded-lg ${lit ? "bg-compass-50 text-compass-700" : holds ? "text-compass-700 hover:bg-slate-100" : "text-slate-600 hover:bg-slate-100"}`}>
                 <button
                   type="button"
-                  onClick={() => onSpace(s.id, !open)}
+                  onClick={() => tree.turn("spaces", s.id, !open)}
                   aria-expanded={open}
                   aria-label={`Pages in ${s.name}`}
                   data-tt={open ? "Hide pages" : "Show pages"}
@@ -267,12 +266,12 @@ function Spaces({
                 >
                   <ChevronRight className={`transition-transform ${open ? "rotate-90" : ""}`} />
                 </button>
-                <Link href={`/spaces/${s.slug}`} aria-current={active ? "page" : undefined} className="flex min-w-0 flex-1 items-start gap-2 rounded-lg py-1.5 pr-2 text-sm font-medium">
+                <Link href={`/spaces/${s.slug}`} aria-current={active ? "page" : holds ? "true" : undefined} className="flex min-w-0 flex-1 items-start gap-2 rounded-lg py-1.5 pr-2 text-sm font-medium">
                   <span aria-hidden>{s.icon}</span>
                   <span className="min-w-0 break-words leading-snug">{s.name}</span>
                 </Link>
               </span>
-              {open && <SidebarSpaceTree space={s} place={inDoc?.spaceId === s.id ? inDoc : null} />}
+              {open && <SidebarSpaceTree space={s} place={holds ? inDoc : null} tree={tree} />}
             </li>
           );
         })}

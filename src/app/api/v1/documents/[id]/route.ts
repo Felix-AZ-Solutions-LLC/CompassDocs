@@ -270,7 +270,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   );
   if (mayDelete) return mayDelete;
 
-  await deleteDocument(doc.id);
+  await deleteDocument(doc.id, { id: user.id, name: user.name || user.username });
   await audit({
     actor: actorFrom(user),
     action: "document.trash",

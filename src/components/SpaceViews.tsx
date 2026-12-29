@@ -1,56 +1,37 @@
 "use client";
 
-// Alternate layouts for a space page: cards (the original), a sortable table,
-// a nested-pages tree, a status/type board, a freshness timeline, and a
-// by-tag grouping. A segmented switcher picks the view; the choice persists
-// per space per browser, defaulting to the admin-configured space view.
+// A space's documents (STYLEGUIDE §A space's page): the filter chips, the
+// front page, and the list in one of six layouts: cards (the original), a
+// sortable table, a nested-pages tree, a status/type board, a freshness
+// timeline, and a by-tag grouping. A segmented switcher picks the layout; the
+// choice persists per space per browser, defaulting to the admin-configured
+// space view. A filter (1.29.5) goes for every layout, and puts the front
+// page away: somebody filtering is looking for something.
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { ids, oneOf, sortBy, useListParam } from "@/lib/use-list-state";
-import { RelativeTime } from "./RelativeTime";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { ids, oneOf, useListParam } from "@/lib/use-list-state";
 import { chipClass } from "@/components/Chip";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  LayoutGrid,
-  Table2,
-  ListTree,
-  SquareKanban,
-  History,
-  Tags,
-  ChevronRight,
-  CornerDownRight,
-  AlarmClock,
-} from "lucide-react";
-import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
+import { LayoutGrid, Table2, ListTree, SquareKanban, History, Tags, CornerDownRight, AlarmClock } from "lucide-react";
 import { DocCard } from "./DocCard";
+import { SectionEmpty } from "./form";
+import { SectionHeading } from "./Heading";
 import { Segmented } from "./Segmented";
 import type { LucideIcon } from "lucide-react";
-import { TypeBadge, StatusBadge } from "./Badges";
-import { timeAgo } from "@/lib/ui";
 import type { DocumentWithSpace, SpaceView } from "@/lib/types";
-import { HandbookOnlyChip } from "./handbooks/HandbookOnlyChip";
-import { toast } from "./Toasts";
-import { toastUndo } from "./toast-undo";
-import { pagesChanged } from "./nav/nav-place";
-import { undoDocuments } from "./undo-documents";
-
-// Handbooks 1.18.0 (H6): document id → the published handbooks its readers
-// find it in, for the handbook-only documents this viewer still sees here
-// (they look after the space). Every view marks those rows.
-const HandbookOnlyContext = createContext<Record<number, string[]>>({});
+import { pageTree } from "@/lib/page-order";
+import { keeps, reviewOverdue, SHOW, TYPES } from "@/lib/space-filter";
+import type { SpaceFrontData } from "@/lib/space-front-shared";
+import { DocRowLink, HandbookOnlyContext } from "./space/doc-row";
+import { PageTree } from "./space/PageTree";
+import { frontIsEmpty, SpaceFront } from "./space/SpaceFront";
+import { SpaceFilters, TYPE_PLURAL } from "./space/SpaceFilters";
+import { SpaceTable } from "./space/SpaceTable";
 
 interface Category {
   id: number;
   name: string;
 }
-
-const TYPE_LABEL: Record<string, string> = {
-  sop: "SOPs",
-  technical: "Technical",
-  policy: "Policies",
-  knowledge: "Knowledge",
-};
 
 const VIEWS: { key: SpaceView; label: string; icon: LucideIcon }[] = [
   { key: "cards", label: "Cards", icon: LayoutGrid },
@@ -68,9 +49,12 @@ export function SpaceViews({
   defaultView,
   nestedPages,
   bulk = false,
+  canMove = false,
   canPublish = false,
   moveTargets = [],
   handbookOnly = {},
+  me = [],
+  front,
 }: {
   docs: DocumentWithSpace[];
   categories: Category[];
@@ -79,12 +63,18 @@ export function SpaceViews({
   nestedPages: boolean;
   /** Show multi-select bulk actions in the table view (user can author here). */
   bulk?: boolean;
+  /** May put pages in order in the tree (document.move here). */
+  canMove?: boolean;
   /** Whether bulk Publish/Unpublish apply (approver+, or open approval mode). */
   canPublish?: boolean;
   /** Spaces the user may move documents into. */
   moveTargets?: { id: number; name: string }[];
   /** Handbook-only documents (id → handbook titles), marked in every view. */
   handbookOnly?: Record<number, string[]>;
+  /** The names the viewer's own documents carry, for "Mine". */
+  me?: string[];
+  /** What goes above the list (lib/space-front); nothing, or an empty one, and the list is the page. */
+  front?: SpaceFrontData;
 }) {
   const storageKey = `compass_space_view_${spaceId}`;
   // 1.29.0: a layout picked on this visit is in the address, so a link shows it; a plain address shows this
@@ -115,37 +105,66 @@ export function SpaceViews({
 
   const visible = VIEWS.filter((v) => v.key !== "tree" || nestedPages);
 
+  const [show, setShow] = useListParam("show", oneOf(SHOW, ""));
+  const [type, setType] = useListParam("type", oneOf(["", ...TYPES], ""));
+  const filtered = show !== "" || type !== "";
+  const shown = useMemo(() => (filtered ? docs.filter((d) => keeps(d, show, type, me)) : docs), [docs, filtered, show, type, me]);
+  const withFront = !filtered && !!front && !frontIsEmpty(front);
+
+  // The one segmented control (STYLEGUIDE §Segmented controls), not a tab
+  // list that never behaved like one (1.9.3).
+  const layouts = (
+    <Segmented
+      label="Space layout"
+      size="sm"
+      options={visible.map((v) => ({ value: v.key, label: v.label, icon: v.icon }))}
+      value={view}
+      onChange={pick}
+      className="max-w-full flex-wrap"
+    />
+  );
+
   return (
     <HandbookOnlyContext.Provider value={handbookOnly}>
-    <div>
-      {/* The one segmented control (STYLEGUIDE §Segmented controls), not a
-          tab list that never behaved like one (1.9.3). */}
-      <div className="mb-4 flex justify-end">
-        <Segmented
-          label="Space layout"
-          size="sm"
-          options={visible.map((v) => ({ value: v.key, label: v.label, icon: v.icon }))}
-          value={view}
-          onChange={pick}
-        />
-      </div>
-
-      {view === "cards" && <CardsView docs={docs} categories={categories} nestedPages={nestedPages} />}
-      {view === "table" && (
-        <TableView
-          docs={docs}
-          categories={categories}
-          bulk={bulk}
-          canPublish={canPublish}
-          spaceId={spaceId}
-          moveTargets={moveTargets}
-        />
-      )}
-      {view === "tree" && nestedPages && <TreeView docs={docs} />}
-      {view === "board" && <BoardView docs={docs} />}
-      {view === "timeline" && <TimelineView docs={docs} />}
-      {view === "tags" && <TagsView docs={docs} />}
-    </div>
+      <SpaceFilters docs={docs} me={me} show={show} type={type} onShow={setShow} onType={setType} />
+      {withFront && <SpaceFront spaceId={spaceId} front={front} docs={docs} />}
+      <section aria-label="Documents">
+        {withFront ? (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <SectionHeading className="">All documents</SectionHeading>
+            {layouts}
+          </div>
+        ) : (
+          <div className="mb-4 flex justify-end">{layouts}</div>
+        )}
+        {shown.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-surface">
+            <SectionEmpty
+              className="px-4 py-6"
+              action={{
+                label: "Show all documents",
+                onClick: () => {
+                  setShow("");
+                  setType("");
+                },
+              }}
+            >
+              No documents match this filter.
+            </SectionEmpty>
+          </div>
+        ) : (
+          <>
+            {view === "cards" && <CardsView docs={shown} categories={categories} nestedPages={nestedPages} />}
+            {view === "table" && (
+              <SpaceTable docs={shown} categories={categories} bulk={bulk} canPublish={canPublish} spaceId={spaceId} moveTargets={moveTargets} />
+            )}
+            {view === "tree" && nestedPages && <PageTree docs={shown} canMove={canMove && !filtered} />}
+            {view === "board" && <BoardView docs={shown} />}
+            {view === "timeline" && <TimelineView docs={shown} />}
+            {view === "tags" && <TagsView docs={shown} />}
+          </>
+        )}
+      </section>
     </HandbookOnlyContext.Provider>
   );
 }
@@ -173,76 +192,6 @@ function sectionize(docs: DocumentWithSpace[], categories: Category[]) {
     sections.push({ name: sections.length > 0 ? "General" : null, docs: general });
   }
   return sections;
-}
-
-function byParent(docs: DocumentWithSpace[]) {
-  const map = new Map<number, DocumentWithSpace[]>();
-  const ids = new Set(docs.map((d) => d.id));
-  for (const d of docs) {
-    if (d.parent_id !== null && ids.has(d.parent_id)) {
-      if (!map.has(d.parent_id)) map.set(d.parent_id, []);
-      map.get(d.parent_id)!.push(d);
-    }
-  }
-  for (const kids of map.values()) {
-    kids.sort((a, b) => a.position - b.position || a.title.localeCompare(b.title));
-  }
-  return map;
-}
-
-function reviewOverdue(d: DocumentWithSpace) {
-  return Boolean(d.review_due_at && new Date(d.review_due_at).getTime() < Date.now());
-}
-
-/** One document row. `stacked` puts the title on its own line above the
- *  badges/timestamp — in a narrow board column the single-line form squeezes
- *  the title down to a few pixels, because the badges can't shrink. */
-function DocRowLink({
-  d,
-  indent = 0,
-  stacked = false,
-}: {
-  d: DocumentWithSpace;
-  indent?: number;
-  stacked?: boolean;
-}) {
-  const handbooks = useContext(HandbookOnlyContext)[d.id];
-  const meta = (
-    <>
-      {handbooks && <HandbookOnlyChip handbooks={handbooks} inLink />}
-      <TypeBadge type={d.type} />
-      {d.status === "draft" && <StatusBadge status="draft" />}
-      <RelativeTime value={d.updated_at} className="ml-auto shrink-0 text-xs text-slate-500" />
-    </>
-  );
-  return (
-    <Link
-      href={`/doc/${d.id}`}
-      className={`min-w-0 rounded-md px-2 py-1.5 hover:bg-slate-50 ${
-        stacked ? "block" : "flex items-center gap-2"
-      }`}
-      style={indent ? { paddingLeft: `${0.5 + indent * 1.25}rem` } : undefined}
-    >
-      {stacked ? (
-        <>
-          <span className="block truncate font-medium text-slate-700" title={d.title}>
-            {d.title}
-          </span>
-          <span className="mt-1 flex items-center gap-2">{meta}</span>
-        </>
-      ) : (
-        <>
-          {indent > 0 && (
-            <CornerDownRight className="h-3 w-3 shrink-0 text-slate-300" aria-hidden />
-          )}
-          <span className="min-w-0 truncate font-medium text-slate-700" title={d.title}>
-            {d.title}
-          </span>
-          {meta}
-        </>
-      )}
-    </Link>
-  );
 }
 
 // --- Cards (the original layout) ----------------------------------------------
@@ -332,7 +281,7 @@ function CardsView({
   categories: Category[];
   nestedPages: boolean;
 }) {
-  const map = useMemo(() => byParent(docs), [docs]);
+  const map = useMemo(() => pageTree(docs).kids, [docs]);
   const handbookOnly = useContext(HandbookOnlyContext);
   // With nesting on, visible children live under their parent's card instead
   // of getting their own; a child whose parent isn't visible stays top-level.
@@ -366,372 +315,6 @@ function CardsView({
   );
 }
 
-// --- Table ---------------------------------------------------------------------
-
-const SORT_KEYS = ["title", "type", "status", "author", "updated_at"] as const;
-type SortKey = (typeof SORT_KEYS)[number];
-
-function TableView({
-  docs,
-  categories,
-  bulk = false,
-  canPublish = false,
-  spaceId,
-  moveTargets = [],
-}: {
-  docs: DocumentWithSpace[];
-  categories: Category[];
-  bulk?: boolean;
-  canPublish?: boolean;
-  spaceId?: number;
-  moveTargets?: { id: number; name: string }[];
-}) {
-  const router = useRouter();
-  const handbookOnly = useContext(HandbookOnlyContext);
-  const [sort, setSort] = useListParam("sort", sortBy(SORT_KEYS, { key: "updated_at", dir: -1 }));
-
-  // Multi-select for bulk actions.
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const toggleOne = (id: number) =>
-    setSelected((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-
-  async function runBulk(payload: Record<string, unknown>) {
-    setBusy(true);
-    setNotice("");
-    try {
-      const res = await fetch("/api/documents/bulk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: [...selected], ...payload }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setNotice(data?.error || "Bulk action failed.");
-      } else {
-        const skipped: { title: string; reason: string }[] = data.skipped ?? [];
-        const text =
-          `Updated ${data.updated} document${data.updated === 1 ? "" : "s"}.` +
-          (skipped.length
-            ? ` Skipped ${skipped.length}: ${skipped
-                .slice(0, 3)
-                .map((s) => `${s.title} (${s.reason})`)
-                .join(", ")}${skipped.length > 3 ? ", …" : ""}`
-            : "");
-        // No token after a publish: its notices have gone out.
-        const token: string | undefined = data.undo;
-        if (token) toastUndo(text, () => undoDocuments(token));
-        else if (data.updated > 0) toast("ok", text);
-        else setNotice(text);
-        setSelected(new Set());
-        router.refresh();
-        pagesChanged();
-      }
-    } catch {
-      setNotice("Bulk action failed.");
-    }
-    setBusy(false);
-  }
-
-  function toggle(key: SortKey) {
-    setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === "updated_at" ? -1 : 1 }));
-  }
-
-  const catName = useMemo(() => {
-    const m = new Map<number, string>(categories.map((c) => [c.id, c.name]));
-    return (d: DocumentWithSpace) => (d.category_id !== null && m.get(d.category_id)) || "General";
-  }, [categories]);
-
-  const sorted = useMemo(() => {
-    const copy = [...docs];
-    copy.sort((a, b) => {
-      const va = sort.key === "updated_at" ? a.updated_at : String(a[sort.key] ?? "");
-      const vb = sort.key === "updated_at" ? b.updated_at : String(b[sort.key] ?? "");
-      return va < vb ? -sort.dir : va > vb ? sort.dir : 0;
-    });
-    return copy;
-  }, [docs, sort]);
-
-  // The kit's <Th sort> wants "asc" | "desc"; the component keeps its 1 | -1.
-  const thSort = (key: SortKey) => ({
-    key,
-    by: sort.key,
-    dir: sort.dir === 1 ? ("asc" as const) : ("desc" as const),
-    onSort: (k: string) => toggle(k as SortKey),
-  });
-
-  const allSelected = selected.size > 0 && selected.size === sorted.length;
-
-  return (
-    <div>
-      {bulk && selected.size > 0 && (
-        <BulkBar
-          count={selected.size}
-          busy={busy}
-          canPublish={canPublish}
-          spaceId={spaceId}
-          moveTargets={moveTargets}
-          onRun={runBulk}
-          onClear={() => setSelected(new Set())}
-        />
-      )}
-      {notice && (
-        <div
-          role="alert"
-          className="notice-error mb-2 rounded-lg border px-3 py-2 text-sm"
-        >
-          {notice}
-        </div>
-      )}
-    <div className="rounded-xl border border-slate-200 bg-surface">
-      <Table scroll minWidth="40rem">
-        <thead className={TABLE_HEAD_ROW}>
-          <tr>
-            {bulk && (
-              <Th fit>
-                <input
-                  type="checkbox"
-                  aria-label={allSelected ? "Deselect all" : "Select all"}
-                  checked={allSelected}
-                  onChange={() =>
-                    setSelected(allSelected ? new Set() : new Set(sorted.map((d) => d.id)))
-                  }
-                />
-              </Th>
-            )}
-            <Th sort={thSort("title")}>Title</Th>
-            <Th sort={thSort("type")}>Type</Th>
-            <Th sort={thSort("status")}>Status</Th>
-            <Th>Category</Th>
-            <Th fit sort={thSort("author")}>Author</Th>
-            <Th fit sort={thSort("updated_at")}>Updated</Th>
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((d) => (
-            <tr key={d.id} className={TR}>
-              {bulk && (
-                <Td fit>
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${d.title}`}
-                    checked={selected.has(d.id)}
-                    onChange={() => toggleOne(d.id)}
-                  />
-                </Td>
-              )}
-              <Td>
-                <Link href={`/doc/${d.id}`} className="font-medium text-slate-700 hover:text-compass-700">
-                  {d.title}
-                </Link>
-                {handbookOnly[d.id] && (
-                  <HandbookOnlyChip handbooks={handbookOnly[d.id]} className="ml-2 align-middle" />
-                )}
-                {reviewOverdue(d) && (
-                  <span data-tt="Review overdue" className="ml-2 inline-flex align-middle text-amber-500">
-                    <AlarmClock className="h-3.5 w-3.5" aria-label="Review overdue" />
-                  </span>
-                )}
-              </Td>
-              <Td>
-                <TypeBadge type={d.type} />
-              </Td>
-              <Td>
-                {d.status === "draft" ? <StatusBadge status="draft" /> : <span className="text-slate-500">Published</span>}
-              </Td>
-              <Td className="text-slate-500">{catName(d)}</Td>
-              <Td fit className="text-slate-500">{d.author}</Td>
-              <Td fit className="text-slate-500">
-                <RelativeTime value={d.updated_at} />
-              </Td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-    </div>
-    </div>
-  );
-}
-
-/** Action bar shown while table rows are selected: move, status, type, tags. */
-function BulkBar({
-  count,
-  busy,
-  canPublish,
-  spaceId,
-  moveTargets,
-  onRun,
-  onClear,
-}: {
-  count: number;
-  busy: boolean;
-  /** Publish/Unpublish need publish rights; hidden when the user lacks them. */
-  canPublish: boolean;
-  spaceId?: number;
-  moveTargets: { id: number; name: string }[];
-  onRun: (payload: Record<string, unknown>) => void;
-  onClear: () => void;
-}) {
-  const [moveTo, setMoveTo] = useState("");
-  const [tag, setTag] = useState("");
-  const targets = moveTargets.filter((t) => t.id !== spaceId);
-  const sel =
-    "rounded-md border border-slate-300 bg-surface px-2 py-1 text-xs text-slate-700";
-  const btn =
-    "rounded-md border border-slate-300 bg-surface px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50";
-
-  return (
-    <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-compass-200 bg-compass-50/70 px-3 py-2">
-      <span className="text-sm font-semibold text-compass-ink-strong">
-        {count} selected
-      </span>
-      <button onClick={onClear} disabled={busy} className="text-xs font-medium text-slate-500 hover:underline">
-        Clear
-      </button>
-      <span className="mx-1 h-4 w-px bg-compass-200" aria-hidden />
-      {canPublish && (
-        <>
-          <button onClick={() => onRun({ action: "status", status: "published" })} disabled={busy} className={btn}>
-            Publish
-          </button>
-          <button onClick={() => onRun({ action: "status", status: "draft" })} disabled={busy} className={btn}>
-            Unpublish
-          </button>
-        </>
-      )}
-      <label className="flex items-center gap-1 text-xs text-slate-600">
-        Type
-        <select
-          className={sel}
-          defaultValue=""
-          disabled={busy}
-          onChange={(e) => {
-            if (e.target.value) onRun({ action: "type", type: e.target.value });
-            e.target.value = "";
-          }}
-        >
-          <option value="" disabled>
-            set…
-          </option>
-          <option value="sop">SOP</option>
-          <option value="technical">Technical</option>
-          <option value="policy">Policy</option>
-          <option value="knowledge">Knowledge</option>
-        </select>
-      </label>
-      {targets.length > 0 && (
-        <label className="flex items-center gap-1 text-xs text-slate-600">
-          Move to
-          <select className={sel} value={moveTo} disabled={busy} onChange={(e) => setMoveTo(e.target.value)}>
-            <option value="">space…</option>
-            {targets.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-          <button
-            onClick={() => moveTo && onRun({ action: "move", space_id: Number(moveTo) })}
-            disabled={busy || !moveTo}
-            className={btn}
-          >
-            Move
-          </button>
-        </label>
-      )}
-      <label className="flex items-center gap-1 text-xs text-slate-600">
-        Tag
-        <input
-          value={tag}
-          onChange={(e) => setTag(e.target.value)}
-          disabled={busy}
-          placeholder="tag name"
-          className="w-24 rounded-md border border-slate-300 px-2 py-1 text-xs"
-        />
-        <button onClick={() => tag.trim() && onRun({ action: "add_tag", tag: tag.trim() })} disabled={busy || !tag.trim()} className={btn}>
-          Add
-        </button>
-        <button onClick={() => tag.trim() && onRun({ action: "remove_tag", tag: tag.trim() })} disabled={busy || !tag.trim()} className={btn}>
-          Remove
-        </button>
-      </label>
-      {busy && <span className="text-xs text-slate-500">Working…</span>}
-    </div>
-  );
-}
-
-// --- Tree ----------------------------------------------------------------------
-
-function TreeNode({
-  d,
-  map,
-  depth,
-  open,
-  onToggle,
-}: {
-  d: DocumentWithSpace;
-  map: Map<number, DocumentWithSpace[]>;
-  depth: number;
-  open: Set<number>;
-  onToggle: (id: number) => void;
-}) {
-  const kids = map.get(d.id) ?? [];
-  const expanded = open.has(d.id);
-  return (
-    <div>
-      <div className="flex items-center" style={{ paddingLeft: `${depth * 1.25}rem` }}>
-        {kids.length > 0 ? (
-          <button
-            onClick={() => onToggle(d.id)}
-            data-tt={expanded ? "Collapse" : "Expand"}
-            aria-label={`${expanded ? "Collapse" : "Expand"} ${d.title}`}
-            className="rounded-sm p-0.5 text-slate-400 hover:text-slate-600"
-          >
-            <ChevronRight className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-90" : ""}`} />
-          </button>
-        ) : (
-          <span className="w-4.5" />
-        )}
-        <div className="min-w-0 flex-1">
-          <DocRowLink d={d} />
-        </div>
-      </div>
-      {expanded &&
-        kids.map((k) => (
-          <TreeNode key={k.id} d={k} map={map} depth={depth + 1} open={open} onToggle={onToggle} />
-        ))}
-    </div>
-  );
-}
-
-function TreeView({ docs }: { docs: DocumentWithSpace[] }) {
-  const map = useMemo(() => byParent(docs), [docs]);
-  const here = useMemo(() => new Set(docs.map((d) => d.id)), [docs]);
-  const roots = useMemo(
-    () =>
-      docs
-        .filter((d) => d.parent_id === null || !here.has(d.parent_id))
-        .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title)),
-    [docs, here]
-  );
-  const [folded, setFolded] = useListParam("folded", ids());
-  const open = useMemo(() => new Set(docs.map((d) => d.id).filter((id) => !folded.includes(id))), [docs, folded]);
-  const onToggle = (id: number) => setFolded((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
-  return (
-    <div className="rounded-xl border border-slate-200 bg-surface p-3">
-      {roots.map((d) => (
-        <TreeNode key={d.id} d={d} map={map} depth={0} open={open} onToggle={onToggle} />
-      ))}
-    </div>
-  );
-}
-
 // --- Board ---------------------------------------------------------------------
 
 function BoardView({ docs }: { docs: DocumentWithSpace[] }) {
@@ -750,7 +333,7 @@ function BoardView({ docs }: { docs: DocumentWithSpace[] }) {
     }
     return (["sop", "technical", "policy", "knowledge"] as const).map((t) => ({
       key: t,
-      label: TYPE_LABEL[t],
+      label: TYPE_PLURAL[t],
       docs: docs.filter((d) => d.type === t),
     }));
   }, [docs, groupBy]);
@@ -815,7 +398,7 @@ function TimelineView({ docs }: { docs: DocumentWithSpace[] }) {
     return out.filter((b) => b.docs.length);
   }, [docs]);
 
-  const overdue = docs.filter(reviewOverdue);
+  const overdue = docs.filter((d) => reviewOverdue(d));
 
   return (
     <div className="space-y-6">

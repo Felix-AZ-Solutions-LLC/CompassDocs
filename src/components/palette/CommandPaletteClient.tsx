@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chipClass } from "@/components/Chip";
+import { useNewDocumentHref } from "@/components/nav/new-document";
 import { useRouter } from "next/navigation";
 import { Search, CornerDownLeft, ArrowUp, ArrowDown, Link2, Printer, Sparkles, type LucideIcon } from "lucide-react";
 import type { SearchHit } from "@/lib/types";
@@ -116,6 +117,7 @@ export function CommandPaletteClient({
 }) {
   const { list: favorites } = useFavorites();
   const router = useRouter();
+  const newDocument = useNewDocumentHref(spaces);
   // Bare-key shortcuts on/off (Account → Preferences). The account value
   // seeds it; localStorage and the event keep every tab in step.
   const [singleKey, setSingleKey] = useState(singleKeyPref);
@@ -303,18 +305,19 @@ export function CommandPaletteClient({
       if (item.kind !== "page" && item.kind !== "fallback") recordPick(userId, item.id);
       // Close first so any toast the action raises isn't hidden behind us.
       close();
-      if (item.href) {
+      const href = item.id === "command:doc.new" ? newDocument : item.href;
+      if (href) {
         // A Links shortcut leaves the app: a new tab, as on the Links page.
-        if (newTab || item.external) window.open(item.href, "_blank", "noopener,noreferrer");
+        if (newTab || item.external) window.open(href, "_blank", "noopener,noreferrer");
         else {
-          router.push(item.href);
-          if (item.kind === "setting") announceSettingsJump(item.href);
+          router.push(href);
+          if (item.kind === "setting") announceSettingsJump(href);
         }
         return;
       }
       void item.run?.();
     },
-    [close, router, userId]
+    [close, newDocument, router, userId]
   );
 
   const runCommandById = useCallback(
@@ -395,7 +398,7 @@ export function CommandPaletteClient({
         case "c":
           if (caps.canAuthor) {
             e.preventDefault();
-            router.push("/doc/new");
+            router.push(newDocument);
           }
           return;
         default: {
@@ -410,7 +413,7 @@ export function CommandPaletteClient({
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, allowedNav, router, caps.canAuthor, singleKey]);
+  }, [open, allowedNav, router, caps.canAuthor, newDocument, singleKey]);
 
   useEffect(
     () =>

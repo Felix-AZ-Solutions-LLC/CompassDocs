@@ -5,8 +5,9 @@
 // someone the server said may do it, and the server asks again.
 
 import { useRouter } from "next/navigation";
-import { FilePlus2, FolderInput, History, Pencil, Star } from "lucide-react";
+import { FilePlus2, FolderInput, History, Pencil, Pin, PinOff, Star } from "lucide-react";
 import { useMoveDocument } from "@/components/doc/use-move-document";
+import { useSpaceFront } from "@/components/space/use-space-front";
 import { toast } from "@/components/Toasts";
 import { usePageCommands, type PageCommand } from "@/components/palette/palette-store";
 import type { FavoriteKind } from "@/lib/favorites-shared";
@@ -29,28 +30,40 @@ function useFavoriteCommand(kind: FavoriteKind, id: number): PageCommand {
 
 export function DocPageCommands({
   id,
+  title,
   spaceId,
   canEdit,
   canFavorite,
   moveTargets,
+  pinned,
 }: {
   id: number;
+  title: string;
   spaceId: number;
   canEdit: boolean;
   /** Not a draft branch: that is a working copy. */
   canFavorite: boolean;
   /** Spaces they may move it to; none hides the action. */
   moveTargets: { id: number; name: string }[];
+  /** Is it on its space's front page? null for someone who doesn't look after that. */
+  pinned: boolean | null;
 }): null {
   const router = useRouter();
   const favorite = useFavoriteCommand("doc", id);
 
   const move = useMoveDocument(id, moveTargets);
+  const front = useSpaceFront(spaceId);
 
   const commands: PageCommand[] = [];
   if (canEdit) commands.push({ id: "edit", label: "Edit this document", icon: Pencil, keywords: "change write update", hotkey: "e", run: () => router.push(`/doc/${id}/edit`) });
   if (canFavorite) commands.push(favorite);
   if (moveTargets.length > 0) commands.push({ id: "move", label: "Move to another space…", icon: FolderInput, keywords: "relocate transfer", run: move });
+  if (pinned !== null)
+    commands.push(
+      pinned
+        ? { id: "pin", label: "Unpin from the space's page", icon: PinOff, keywords: "start here front page", run: () => void front.unpin(id, title) }
+        : { id: "pin", label: "Pin to the space's page", icon: Pin, keywords: "start here front page", run: () => void front.pin(id, title) }
+    );
   commands.push({ id: "history", label: "Version history", icon: History, keywords: "versions changes earlier restore compare", run: () => router.push(`/doc/${id}/history`) });
   usePageCommands(`doc:${id}:${spaceId}`, commands);
   return null;

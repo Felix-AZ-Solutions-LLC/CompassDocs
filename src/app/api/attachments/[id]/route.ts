@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { getCurrentUser } from "@/lib/auth";
 import { canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
-import { getAttachment, getDocument, deleteAttachmentRow } from "@/lib/db";
+import { getAttachment, getDocument, getTrashedDocument, deleteAttachmentRow } from "@/lib/db";
+import { mayPreview } from "@/lib/trash";
 import { recordDownload } from "@/lib/analytics";
 import { getPublicSiteConfig } from "@/lib/public-site";
 import { documentReadVia } from "@/lib/handbooks";
@@ -29,7 +30,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!att) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   const doc = await getDocument(att.document_id); // undefined if trashed
-  if (!doc) return NextResponse.json({ error: "Not found." }, { status: 404 });
+  if (!doc) {
+    // The preview in the Trash shows the pictures of what it previews (1.29.5), to whoever may see that preview.
+    const trashed = user && (await getTrashedDocument(att.document_id));
+    const shown = trashed && (await mayPreview(user, trashed.space_id)) ? serveFile(req, att) : null;
+    return shown?.res ?? NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
 
   if (user) {
     if (!(await documentReadVia(user, doc))) {

@@ -6,6 +6,9 @@
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
 import { pool, listTrashedDocuments } from "../src/lib/db";
+import { EVERY_SPACE_UNFILTERED } from "../src/lib/space-scope";
+
+const all = { scope: EVERY_SPACE_UNFILTERED, drafts: true };
 
 const STAMP = `trash-paging-${Date.now()}`;
 let spaceId = 0;
@@ -34,20 +37,20 @@ describe("trash paging", () => {
   });
 
   test("limit and offset page through the matches and total counts them all", async () => {
-    const first = await listTrashedDocuments({ q: STAMP, limit: 3, offset: 0 });
+    const first = await listTrashedDocuments({ ...all, q: STAMP, limit: 3, offset: 0 });
     assert.equal(first.total, 7);
     assert.equal(first.rows.length, 3);
     assert.equal(first.rows[0].title, `${STAMP} doc 0`, "newest deletion first");
-    const last = await listTrashedDocuments({ q: STAMP, limit: 3, offset: 6 });
+    const last = await listTrashedDocuments({ ...all, q: STAMP, limit: 3, offset: 6 });
     assert.equal(last.rows.length, 1);
     assert.equal(last.rows[0].title, `${STAMP} doc 6`);
   });
 
   test("the filter matches the space name too, and rows carry no body", async () => {
-    const bySpace = await listTrashedDocuments({ q: `Trash Paging ${STAMP}`, limit: 50 });
+    const bySpace = await listTrashedDocuments({ ...all, q: `Trash Paging ${STAMP}`, limit: 50 });
     assert.equal(bySpace.total, 7);
     assert.ok(!("content" in bySpace.rows[0]), "no document body is loaded for the list");
-    const none = await listTrashedDocuments({ q: `${STAMP}-nothing`, limit: 50 });
+    const none = await listTrashedDocuments({ ...all, q: `${STAMP}-nothing`, limit: 50 });
     assert.equal(none.total, 0);
     assert.equal(none.rows.length, 0);
   });

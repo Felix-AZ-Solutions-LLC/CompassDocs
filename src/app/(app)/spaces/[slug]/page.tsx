@@ -17,7 +17,9 @@ import { SpaceViews } from "@/components/SpaceViews";
 import { EmptyState } from "@/components/form";
 import { PageContainer } from "@/components/PageWidth";
 import { getCurrentUser, requireUser } from "@/lib/auth";
-import { canPublishDirectly, canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
+import { spaceFront } from "@/lib/space-front";
+import { SpaceFrontMenu } from "@/components/space/SpaceFrontMenu";
+import { canPublishDirectly, canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace, userHolds } from "@/lib/access";
 import { getAppSettings } from "@/lib/settings-store";
 import { getApprovalMode } from "@/lib/db";
 import { findScopeFor, findScopeAllows, handbookOnlyMarks } from "@/lib/handbook-visibility";
@@ -78,6 +80,8 @@ export default async function SpacePage({ params }: { params: Promise<{ slug: st
   // Ship the metadata each view needs, but never the full markdown bodies —
   // they'd bloat the page payload for no reason.
   const lite = docs.map(({ content, ...rest }) => rest) as DocumentWithSpace[];
+  // 1.29.5: where to start, what changed, who to ask; made from the same list.
+  const front = await spaceFront(user, space.id, docs);
 
   return (
     <PageContainer>
@@ -111,6 +115,14 @@ export default async function SpacePage({ params }: { params: Promise<{ slug: st
             >
               <Plus className="h-4 w-4" aria-hidden /> New in {space.name}
             </Link>
+          )}
+          {front.canManage && (
+            <SpaceFrontMenu
+              spaceId={space.id}
+              name={space.name}
+              front={front}
+              docs={docs.map((d) => ({ id: d.id, title: d.title, type: d.type, status: d.status }))}
+            />
           )}
         </div>
       </div>
@@ -148,9 +160,12 @@ export default async function SpacePage({ params }: { params: Promise<{ slug: st
             defaultView={space.default_view ?? "cards"}
             nestedPages={nestedOn}
             bulk={isEditor && canAuthor}
+            canMove={nestedOn && isEditor && canAuthor && (await userHolds(user, "document.move", { spaceId: space.id, legacyMin: "editor" }))}
             canPublish={await canPublishDirectly(user, space.id)}
             moveTargets={moveTargets}
             handbookOnly={handbookOnly}
+            me={[user.name, user.username].filter(Boolean)}
+            front={front}
           />
         )}
       </SpaceSearch>

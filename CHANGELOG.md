@@ -4,6 +4,41 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.5] - 2026-12-29
+
+Spaces and Trash: a space opens with where to start, pages go in the order
+you want, and the Trash shows what it holds before you restore or delete.
+
+### Added
+- **A front page for every space**: the documents to start with, what changed
+  this month and who to ask. It fills itself from what people read; pin up to
+  eight documents, or choose the people, to make it yours.
+- **One-click filters** in a space: Drafts, Mine, Review overdue and each type,
+  with counts, in every layout. They stay when you come back.
+- **Put pages in order** in the Tree layout, where nested pages are switched
+  on: drag them, or press the handle for Move up, Move down, Move under and
+  Move to the top level. With Undo.
+- **Several documents at once**: move to the Trash, set a category or a review
+  schedule, with Undo.
+- **Trash**: preview a document, see who deleted it and when, select all, and
+  restore or permanently delete many at once.
+
+### Changed
+- **New document** starts in the space you're in, with that space's template.
+- The sidebar remembers which branches you opened.
+- "Delete forever" is now called "Delete permanently".
+
+### Fixed
+- Deleting a document permanently also deletes its files, and is in the audit
+  log. Before, the files stayed in storage for good.
+- The Trash showed editors the titles of documents in private spaces they
+  can't open, and the document picker the titles of drafts they may not read.
+
+### Upgrade notes
+- Nothing to configure. Three small tables and three columns are added by
+  themselves at start.
+- Files of documents deleted permanently before this version aren't cleaned up.
+
 ## [1.29.4] - 2026-12-29
 
 Writing a document: one calm row of tools, saving that keeps you on the

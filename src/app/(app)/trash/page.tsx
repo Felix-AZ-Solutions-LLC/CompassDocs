@@ -8,6 +8,7 @@ import { PageContainer } from "@/components/PageWidth";
 import { PageHeader } from "@/components/PageHeader";
 import type { DocStatus, DocType } from "@/lib/types";
 import { one, text, whole } from "@/lib/list-params";
+import { mayPreview, mayPurge, mayRestore, trashSeenBy } from "@/lib/trash";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Trash" };
@@ -19,8 +20,8 @@ export default async function TrashPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  // Editors and up can see the Trash; permanent deletion is gated to admins
-  // inside the client and the API.
+  // Editors and up can see the Trash of the spaces they can see; permanent
+  // deletion has a right of its own (lib/trash).
   const user = await requirePermission("editor", "document.restore");
   const settings = await getAppSettings();
   const params = await searchParams;
@@ -30,9 +31,12 @@ export default async function TrashPage({
   // Enforce the retention window whenever the Trash is opened.
   await purgeExpiredTrash(settings.trash_retention_days);
 
-  let { rows, total } = await listTrashedDocuments({ q, limit: PAGE_SIZE, offset: page * PAGE_SIZE });
+  const seen = await trashSeenBy(user);
+  let { rows, total } = await listTrashedDocuments({ ...seen, q, limit: PAGE_SIZE, offset: page * PAGE_SIZE });
   // An old address, or the last rows of the last page just restored: back to the start.
-  if (rows.length === 0 && page > 0) ({ rows, total } = await listTrashedDocuments({ q, limit: PAGE_SIZE, offset: (page = 0) }));
+  if (rows.length === 0 && page > 0) ({ rows, total } = await listTrashedDocuments({ ...seen, q, limit: PAGE_SIZE, offset: (page = 0) }));
+  const can = new Map<number, { can_preview: boolean; can_restore: boolean }>();
+  for (const id of new Set(rows.map((d) => d.space_id))) can.set(id, { can_preview: await mayPreview(user, id), can_restore: await mayRestore(user, id) });
   const retention = settings.trash_retention_days;
 
   return (
@@ -62,6 +66,8 @@ export default async function TrashPage({
           space_name: d.space_name,
           space_icon: d.space_icon,
           deleted_at: d.deleted_at ?? null,
+          deleted_by: d.deleted_by,
+          ...can.get(d.space_id)!,
           // Confirmations on record keep a row out of the retention sweep
           // (G3, 1.12.0): the row says so with a chip.
           ack_count: d.ack_count,
@@ -71,7 +77,7 @@ export default async function TrashPage({
         page={page}
         pageSize={PAGE_SIZE}
         query={q}
-        isAdmin={user.role === "admin"}
+        canPurge={await mayPurge(user)}
         settings={settingsForUser(settings, user)}
         retentionDays={retention}
       />
