@@ -71,7 +71,7 @@ none of those pages writes an `<h1>` of its own.
   takes arbitrary children; on the document page they are the
   read-confirmation control (`AckStickyControl`, rendered **before the
   title** so it survives truncation), the `StatusBadge`, the truncated title
-  and a copy of `DocActions` without the `ack` prop (the shield toggle
+  and a copy of `DocActions` without the `ack` prop (the Read confirmation item
   keeps its state locally, so two copies would disagree after a click; A5
   moves it into a popover). Under `sm` the bar shows the **control and the
   title only**, plus, from 1.13.0, the `sm` `error` chip **Overdue** from
@@ -79,7 +79,7 @@ none of those pages writes an `<h1>` of its own.
   sm:contents`): the `DocActions` wrapper is `hidden sm:flex`, the control
   collapses to its icon plus "Pending" / "Confirmed" (`text-2xs`), and the
   bar itself never scrolls sideways (`e2e/acknowledgements.spec.ts` asserts
-  it at 375px). Nine 36px icon buttons do not fit beside a title on a phone,
+  it at 375px). Its buttons do not fit beside a title on a phone,
   and the bar is exactly where a reader halfway down a policy looks.
 - The document editor follows the same rule (1.9.1): at Wide and Full its
   properties sit in a sticky 18rem column beside the editor card, placed by a
@@ -1994,6 +1994,15 @@ what belongs to the section you're in (1.29.2, `components/SidebarClient`,
   `<NavPlace>`, which opens its parents and marks its row; call
   `pagesChanged()` after moving, trashing or reordering pages.
 
+**An attachment** (1.29.3) keeps its address for good. Its row has Copy link
+and a menu: Replace the file…, Rename…, Delete…. Replace swaps the file
+behind the link, says so with Undo ("Its link stays."), and puts a line in
+the version history, where a comparison names the file and opens both.
+Where it isn't allowed (the page is confirmed, or edits go to review) the
+item stays and says why. Rename keeps the ending. Anything that shows an
+attachment's picture on a page where it can be replaced adds `?v=` from
+`replaced`, so the page never shows the old one again.
+
 ### Favorites
 
 A person's starred spaces and documents (1.29.2, `components/nav/Favorites`,
@@ -2901,6 +2910,18 @@ on a private copy.
 - **What stays out of the menu**: a state the row shows and toggles in
   place (a link's Dashboard and Sign-in page chips), and halves of one job
   (a backup's Download and Attachments: a copy is both files).
+- **A document's header** (1.29.3, `DocActions`) has two buttons with their
+  words, **Edit** (primary, for people who may) and **Copy link**, then the
+  menu with its word: `<MoreMenu labeled>` shows "More" and `ChevronDown`
+  instead of ⋯, for a header whose other buttons are labeled too. Then the
+  star. Everything else is an item: Print or save as PDF, Version history,
+  Download as Markdown; Duplicate, Move to…, New draft branch, Save as
+  template…; Share link…, Review schedule…, Read confirmation settings…;
+  Move to Trash, last. The sticky bar has the same row, `compact`, without
+  the panels. A new document action is a new item, never a new icon.
+- **An item that opens a panel** (Share link…) opens it where the menu was:
+  a `Popover role="dialog"` beside the menu in one `relative` box, with the
+  menu's `triggerRef`. Opening the menu again (`onOpen`) closes it.
 - **Lists come first.** A settings list never opens with its create form:
   the form is behind the page's one primary button, top right ("New
   announcement", "Add a webhook", "Add a person"), opens above the list
@@ -2999,7 +3020,7 @@ on a private copy.
   asks "Remind 88 people?" with **Send reminders**; switching a
   requirement on asks through the shared `requireAckDialog`
   (`components/RequireAckDialog`), a `confirmDialog` with a `secondary`
-  "Require quietly" button, so the document shield and the portal cannot
+  "Require quietly" button, so the document's menu and the portal cannot
   drift. **Stop requiring** is reversible, so it tells and offers Undo.
 - A toast constant written "Sentence · Undo" (`SET_DEACTIVATED_TOAST`,
   1.14.0) is rendered as the sentence and the Undo action, never as one
@@ -3289,7 +3310,7 @@ per-route variants:
   waits does it ask every 15 seconds. A new thing that needs a person's
   attention uses the bell, not this.
 - **A popover holds a handful of controls, never a settings page**
-  (1.10.0). The Read confirmation popover on the document shield
+  (1.10.0). The Read confirmation popover in the document's More menu
   (`AckSettings`, A5) holds **four controls** under its heading — the
   "Require readers to confirm" Toggle, the status line with its "View
   record" link, the "When the text changes" Select, and the "Ask everyone
@@ -3432,6 +3453,32 @@ the same document as on its own page. Anything that reads a body's
 headings (a contents rail) queries h1-h6 and takes the shallowest levels
 present, never a fixed `h1, h2, h3`. The document page itself passes
 nothing: its title is the page's h1.
+
+**Checklists** (1.29.3, `components/Checklist`). A `- [ ]` is a box the
+reader ticks. A tick belongs to the step's words (`lib/checklist-steps`), is
+kept in the browser and never in the document. Above the first list one
+quiet line says "3 of 8 done, kept on this device" (`ListChecks`, at two
+steps or more) with **Start over** (ghost, small, `toastUndo`) once
+something is ticked. A host that shows a text in pieces or on a slide (a
+comparison, a training deck, a printed handbook) passes
+`checklistProgress={false}`. A host outside the app's shell mounts
+`<ToastHost />` for the Undo.
+
+**What changed since the last visit** (1.29.3, `ChangedSinceRead`). One
+quiet line above the text, `GitCompare` and a link, no box and no color of
+its own: "2 versions since you last read it. See what changed". Only when
+somebody else changed the page, and never beside a card that already offers
+the comparison (Re-confirm).
+
+**Tags** on a document are links to the search for that tag
+(`<Tag href={tagSearchHref(tag)}>`). Where the reader has no search (the
+public pages, a share link), or the row is itself a link, a tag is plain.
+
+**Comments** (1.29.3). One box writes and edits (`DocComments` CommentBox).
+A person's own comment has a pencil; it opens the box in the comment's
+place, Escape closes it while nothing was changed, and focus returns to the
+pencil. An edited one says "edited 2 hours ago" beside its date. Admins can
+remove another person's comment, never rewrite it.
 
 **Model output** (1.26.0). Text a model wrote (the Ask answer, Claude's
 text and Claude's draft in the desk) passes `modelOutput` to

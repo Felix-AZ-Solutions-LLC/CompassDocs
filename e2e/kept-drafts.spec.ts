@@ -133,7 +133,7 @@ test("attachments: several at once, one refused, the rest go in; dropped files t
     await page.goto(`/doc/${id}`);
     const panel = page.getByRole("region", { name: "Attachments" });
     await see(panel).toBeVisible();
-    await panel.locator('input[type="file"]').setInputFiles([
+    await panel.locator('input[type="file"][multiple]').setInputFiles([
       { name: "one.txt", mimeType: "text/plain", buffer: Buffer.from("1") },
       { name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) },
       { name: "two.txt", mimeType: "text/plain", buffer: Buffer.from("2") },

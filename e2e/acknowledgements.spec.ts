@@ -303,7 +303,7 @@ for (const width of [375, 390]) {
       await expect(control).toBeVisible();
       await expect(control).toHaveAttribute("href", "#confirm-reading");
       await expect(bar.getByText(title)).toBeVisible();
-      await expect(bar.getByRole("button", { name: "Edit document" })).toBeHidden();
+      await expect(bar.getByRole("link", { name: "Edit", exact: true })).toBeHidden();
       await expect(bar.getByText("Published", { exact: true })).toBeHidden();
       // The bar never scrolls sideways. (This belongs on #main too, but at
       // 375px the masthead's DocActions row and the Attachments header
@@ -728,7 +728,7 @@ test("bulk publish skips a drifted draft that requires confirmation, and publish
 
 // ── The shield popover (A5, 1.10.1) ─────────────────────────────────────────
 //
-// The shield in the document's action row opens the Read confirmation
+// "Read confirmation settings…" in the document's More menu opens the
 // popover: the "Require readers to confirm" switch, the status line with
 // "View record", the "When the text changes" select and the re-ask button.
 // Switching on asks first (the shared question) and Cancel leaves the switch
@@ -766,15 +766,15 @@ test("the shield popover: switching on asks first and Cancel leaves it off; Requ
     await page.goto(`/doc/${docId}`);
     await expect(page.locator("h1")).toContainText(title);
 
-    // The shield is a popup trigger with the house tooltip and name; the
-    // panel holds the four controls under its heading.
-    const shield = page.getByRole("button", { name: SHIELD }).first();
-    await expect(shield).toHaveAttribute("aria-haspopup", "dialog");
-    await expect(shield).toHaveAttribute("aria-expanded", "false");
-    await shield.click();
+    // The item is in the page's More menu; the panel opens in the menu's
+    // place and holds the four controls under its heading.
+    const more = page.getByRole("button", { name: `More actions for ${title}` }).first();
+    await expect(more).toHaveAttribute("aria-haspopup", "menu");
+    await more.click();
+    await page.getByRole("menuitem", { name: SHIELD }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
     const panel = page.getByRole("dialog", { name: "Read confirmation" });
     await expect(panel).toBeVisible();
-    await expect(shield).toHaveAttribute("aria-expanded", "true");
     await expect(panel.getByRole("heading", { name: "Read confirmation" })).toBeVisible();
     const toggle = panel.getByRole("switch", { name: SWITCH });
     await expect(toggle).toBeVisible();
@@ -865,14 +865,15 @@ test("the shield popover: switching on asks first and Cancel leaves it off; Requ
     expect(undone[0].details?.notify, "and it sent nothing").toBe(false);
     expect((await api(page, `/api/documents/${docId}/ack`)).body?.edit_default, "the document's own choice survives the toggle").toBe("reset");
 
-    // Escape closes the popover and hands focus back to the shield.
+    // Escape closes the popover and hands focus back to the menu's button.
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
-    await expect(shield).toHaveAttribute("aria-expanded", "false");
+    await expect(more).toBeFocused();
 
     // Reopened, the server's sentence takes over, and because nobody has
     // been told it says so instead of naming a day on which nobody was asked.
-    await shield.click();
+    await more.click();
+    await page.getByRole("menuitem", { name: SHIELD }).click();
     await expect(panel).toBeVisible();
     await expect(panel.getByText(/^0 of \d+ confirmed · (v\d+|current version) · no notice sent yet/)).toBeVisible();
     await page.keyboard.press("Escape");
