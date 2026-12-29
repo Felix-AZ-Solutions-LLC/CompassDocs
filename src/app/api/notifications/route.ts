@@ -6,25 +6,30 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
 } from "@/lib/db";
+import { waitingFilesFor } from "@/lib/file-requests";
 
 export const dynamic = "force-dynamic";
 
 /** The signed-in user's notification inbox: recent items + unread count.
  *  Paging is opt-in: ?before=<id> returns rows older than that id and
  *  ?limit= (1–100, default 30) sizes the page; `more` says whether another
- *  page exists. The default call keeps its shape for the bell. */
+ *  page exists. The default call keeps its shape for the bell.
+ *  1.29.1: `file_requests`, the files the Claude connector is waiting for from
+ *  this person (lib/file-requests), so the tray needs no poll of its own. */
 export async function GET(req: Request) {
   const gate = await apiGuard();
   if (gate instanceof NextResponse) return gate;
   const url = new URL(req.url);
   const before = Number(url.searchParams.get("before"));
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 30));
-  const [items, unread] = await Promise.all([
+  const [items, unread, fileRequests] = await Promise.all([
     listNotificationsFor(gate.id, limit + 1, Number.isInteger(before) && before > 0 ? before : undefined),
     unreadNotificationCount(gate.id),
+    // Never the bell's problem: without the list the tray still asks when the tab comes back into view.
+    waitingFilesFor(gate.id).catch(() => []),
   ]);
   const more = items.length > limit;
-  return NextResponse.json({ items: more ? items.slice(0, limit) : items, unread, more });
+  return NextResponse.json({ items: more ? items.slice(0, limit) : items, unread, more, file_requests: fileRequests });
 }
 
 /** Mark one ({action:"read", id}) or all ({action:"read_all"}) as read. */

@@ -1,8 +1,10 @@
 import "server-only";
 
-// Placing an image in a document's text, for the two doors that cannot ask
-// anyone: the connector's add_image (insert: "append" | "top") and a drop
-// link (lib/image-intake's upload ticket).
+// Placing an image in a document's text, for the doors that cannot ask
+// anyone: the connector's add_image (insert: "append" | "top"), a drop link
+// (lib/image-intake's upload ticket) and, since 1.29.1, every file add_file
+// puts in a page's text: a picture, a link to the file or a code block
+// (lib/file-intake).
 //
 // Tokens review F2: both wrote the image line straight into the document,
 // published or not. A person whose edits to a published document go to
@@ -12,7 +14,9 @@ import "server-only";
 // the rule every other write follows: on a published document such a
 // person's placement is queued as a change request (the image is attached
 // either way, as an attachment uploaded in the app is), and the live text
-// changes when an approver says so.
+// changes when an approver says so. A draft with a publish date counts as
+// published, as it does in update_doc and the app (1.29.0): its text goes
+// live by itself.
 
 import { canPublishDirectly } from "./access";
 import { audit, auditAckDecision } from "./audit";
@@ -29,6 +33,11 @@ export interface PlacedImage {
   changeRequestId: number | null;
 }
 
+/** Does this person's change to the document's text wait for an approver? Asked in the space the document is in. */
+export async function textNeedsReview(actor: { id: number; role: Role }, doc: { status: string; publish_at?: string | null; space_id: number }): Promise<boolean> {
+  return (doc.status === "published" || doc.publish_at != null) && !(await canPublishDirectly(actor, doc.space_id));
+}
+
 export async function placeImage(opts: {
   documentId: number;
   /** Whose edit it is: the connector's user, or the person who minted the drop link. */
@@ -36,7 +45,7 @@ export async function placeImage(opts: {
   markdown: string;
   insert: Exclude<InsertMode, "none">;
   /** The confirmation ledger's source and the version note. */
-  source: "image" | "ticket";
+  source: "image" | "ticket" | "mcp";
   note: string;
   via: "mcp" | "upload-link";
   origin: string;
@@ -46,7 +55,7 @@ export async function placeImage(opts: {
   if (!fresh) return { placed: false, changeRequestId: null };
   const content = withImagePlaced(fresh.content, opts.markdown, opts.insert);
 
-  if (fresh.status === "published" && !(await canPublishDirectly(opts.actor, fresh.space_id))) {
+  if (await textNeedsReview(opts.actor, fresh)) {
     const crId = await createChangeRequest({
       document_id: fresh.id,
       kind: "edit",
@@ -55,7 +64,7 @@ export async function placeImage(opts: {
       summary: fresh.summary,
       tags: fresh.tags,
       type: fresh.type,
-      target_status: "published",
+      target_status: fresh.status,
       note: opts.note,
       created_by: opts.actor.id,
     });

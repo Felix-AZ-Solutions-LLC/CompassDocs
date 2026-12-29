@@ -65,6 +65,7 @@ DO $$ BEGIN
 END $$;
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS added_via text NOT NULL DEFAULT '';
 ALTER TABLE attachments ADD COLUMN IF NOT EXISTS placed_markdown text NOT NULL DEFAULT '';
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS placed_request_id integer;
 ALTER TABLE hd_attachments ADD COLUMN IF NOT EXISTS draft_id integer REFERENCES hd_reply_drafts(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_hd_attachments_draft ON hd_attachments(draft_id) WHERE draft_id IS NOT NULL;
 `;

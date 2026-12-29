@@ -1155,7 +1155,7 @@ async function readTicket(user: User, a: Args, ctx: Ctx) {
     // 1.19.3: linked assets from Snipe-IT (agents only; lib/helpdesk/assets).
     assets: await (await import("../helpdesk/assets")).assetsForMcp(t.id),
     conversation: d.messages.map((m) => messageOut(m, true)),
-    pending_drafts: drafts.map((x) => ({ id: x.id, asked_by: x.created_by_name, at: x.created_at, body: x.body })),
+    pending_drafts: drafts.map((x) => ({ id: x.id, asked_by: x.created_by_name, at: x.created_at, body: x.body, ...(x.files.length ? { files: x.files.map((f) => f.name) } : {}) })),
     assignable_agents: agents.map((g) => ({ id: g.user_id, name: g.name })),
     url: `${ctx.origin}/desk/tickets/${t.number}`,
   });

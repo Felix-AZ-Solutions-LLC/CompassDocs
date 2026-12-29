@@ -26,6 +26,7 @@ import { createAttachment, getAttachment } from "./db";
 import { getAppSettings } from "./settings-store";
 import { saveUpload, sniffImage, uploadReadStream } from "./uploads";
 import { readResponseCapped, safeFetch } from "./safe-fetch";
+import type { FileRequest } from "./file-requests";
 
 /** How long fetching a file by its address may take, start to finish (also lib/file-intake). */
 export const INTAKE_FETCH_MS = 20_000;
@@ -262,4 +263,18 @@ export async function createUploadTicket(opts: {
     alt: opts.alt,
   });
   return { id: request.id, token: token!, document_id: opts.documentId, expires_at: request.expires_at };
+}
+
+/** The file request behind a drop link (/upload/<token>), without spending it. */
+export async function getUploadTicket(token: string): Promise<FileRequest | undefined> {
+  return (await import("./file-requests")).requestByToken("link", String(token ?? ""));
+}
+
+export type TicketState = "ok" | "unknown" | "expired" | "used";
+
+/** What a drop link's page and its route say about it: lib/file-requests' states in the link's own four words. */
+export function ticketState(t: FileRequest | undefined): TicketState {
+  if (!t) return "unknown";
+  if (t.used_at || t.closed_at || t.result) return "used";
+  return new Date(t.expires_at).getTime() <= Date.now() ? "expired" : "ok";
 }

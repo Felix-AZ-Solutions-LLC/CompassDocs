@@ -55,6 +55,8 @@ import { placeImage, type PlacedImage } from "@/lib/image-place";
 import { notifySpaceSubscribers } from "@/lib/subscriptions";
 import { audit, auditAckDecision, actorFrom, ipFrom } from "@/lib/audit";
 import { callHelpdeskTool, helpdeskToolsFor, isHelpdeskTool } from "@/lib/mcp/helpdesk-tools";
+import { callFileTool, FILE_TOOL_DEFS, isFileTool } from "@/lib/mcp/file-tools";
+import { notePlacedMarkdown } from "@/lib/file-intake";
 import {
   intakeFromBase64,
   intakeFromUrl,
@@ -62,7 +64,6 @@ import {
   storeImage,
   isInsertMode,
   imageAltText,
-  createUploadTicket,
   type InsertMode,
 } from "@/lib/image-intake";
 import {
@@ -169,8 +170,20 @@ To reference an image already uploaded to this workspace, use its
 /api/attachments/… URL from the existing document markdown. To add a NEW image
 (a screenshot, a diagram export), call add_image — prefer source_url so the
 server fetches it, and set insert to place it in the body in the same call.
-If the picture only exists as something you can see in the conversation, call
-request_upload and give the person the drop link; base64 cannot carry it.
+If the picture only exists as something you can see in the conversation, base64
+cannot carry it: call add_file with how: "ask_person" and in_text: "show", and
+the person drops it into their open CompassDocs tab.
+
+## Files and code
+To attach a script, a config, a CSV, a PDF or any other file, call add_file;
+never tell the person to upload it. Text you can write goes in content (no
+base64); a public address goes in source_url; where you can run commands,
+how: "command" gives you a one-time curl upload to run yourself. A link to an
+attached file is [backup.sh](/api/attachments/N), which add_file writes for
+you with in_text: "show". Put a short script the reader should see in the body
+as a fenced code block with its language (add_file: in_text "code" does both,
+"code_only" just the block); attach long ones. request_upload, a link for the
+person to open, is the last resort.
 
 ## Training decks
 A published document can be assigned as a training deck (Training tab).
@@ -335,7 +348,7 @@ const TOOLS = [
   {
     name: "add_image",
     description:
-      "Put an image (screenshot, diagram export, photo) into a document (requires authoring access). Give the image ONE of three ways: source_url — the server fetches it, which is the best option whenever the image has a public address, because the bytes never pass through this conversation and size stops being a problem; from_attachment_id — reuse an image already attached somewhere in this workspace; data — the raw bytes base64-encoded, which only works for small images because base64 inflates by a third and tool arguments are capped. If the picture exists only as something you can SEE (a screenshot pasted into this conversation), you cannot produce its bytes at any size — call request_upload instead and hand the person the link. PNG, JPEG, GIF, and WebP are accepted; the type is read from the bytes, not the filename. Set insert to place it in the body in the same call — with insert:\"none\" (the default) you get the markdown snippet back and must place it yourself.",
+      "Put an image (screenshot, diagram export, photo) into a document (requires authoring access). Give the image ONE of three ways: source_url — the server fetches it, which is the best option whenever the image has a public address, because the bytes never pass through this conversation and size stops being a problem; from_attachment_id — reuse an image already attached somewhere in this workspace; data — the raw bytes base64-encoded, which only works for small images because base64 inflates by a third and tool arguments are capped. If the picture exists only as something you can SEE (a screenshot pasted into this conversation), you cannot produce its bytes at any size — call add_file with how:\"ask_person\" and in_text:\"show\", so the person drops it into their open CompassDocs tab (request_upload gives a link when they have none). If you can run commands where the picture is, add_file with how:\"command\" uploads it yourself. For any other kind of file, use add_file. PNG, JPEG, GIF, and WebP are accepted; the type is read from the bytes, not the filename. Set insert to place it in the body in the same call — with insert:\"none\" (the default) you get the markdown snippet back and must place it yourself.",
     inputSchema: {
       type: "object",
       properties: {
@@ -353,7 +366,7 @@ const TOOLS = [
         data: {
           type: "string",
           description:
-            "The image bytes, base64-encoded (a data: URI is also accepted). Small images only — larger ones overrun the client's tool-argument cap. Use source_url or request_upload instead.",
+            "The image bytes, base64-encoded (a data: URI is also accepted). Small images only — larger ones overrun the client's tool-argument cap. Use source_url, or add_file, instead.",
         },
         insert: {
           type: "string",
@@ -368,25 +381,8 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
-  {
-    name: "request_upload",
-    description:
-      "Get a single-use link the person can drop an image file into, which attaches it to a document and places it in the body automatically. Use this when the image cannot be sent as bytes or fetched from a URL — above all when it is a screenshot pasted into this conversation, which reaches you as a picture and has no byte form you can re-emit. Show the returned link and ask them to open it. The link works once, for this one document, and expires in an hour; nothing further is needed from you after they drop the file.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        doc_id: { type: "number", description: "Document the image should be added to." },
-        insert: {
-          type: "string",
-          enum: ["none", "append", "top"],
-          description: "Where to place the dropped image in the body. Default \"append\".",
-        },
-        alt: { type: "string", description: "Alt text for the image. Optional." },
-      },
-      required: ["doc_id"],
-      additionalProperties: false,
-    },
-  },
+  // add_file, file_status and request_upload (1.29.1, lib/mcp/file-tools).
+  ...FILE_TOOL_DEFS,
   {
     name: "create_training_deck",
     description:
@@ -573,6 +569,8 @@ const TOOLS = [
 async function callTool(user: User, name: string, args: any, origin: string, ip: string | null) {
   // Helpdesk tools (1.19.1): lib/mcp/helpdesk-tools decides and audits them.
   if (isHelpdeskTool(name)) return callHelpdeskTool(user, name, args, { origin, ip });
+  // Files (1.29.1): lib/mcp/file-tools and lib/file-intake decide and audit them.
+  if (isFileTool(name)) return callFileTool(user, name, args, { origin, ip });
   // Drafts across spaces: only from the spaces where the person holds
   // document.read_draft (input F6). Per-document and per-space reads below
   // ask for the space in hand; the writes re-check with canEditSpace either way.
@@ -1098,8 +1096,8 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         return toolText(
           "Give the image one of three ways: `source_url` (we fetch it — best for anything with an address), " +
             "`from_attachment_id` (reuse an image already in this workspace), or `data` (base64, small images only). " +
-            "If the picture only exists in this conversation, you cannot send its bytes — call `request_upload` " +
-            "to get a link the person can drop the file into.",
+            "If the picture only exists in this conversation, you cannot send its bytes — call `add_file` with " +
+            "how:\"ask_person\" so their open CompassDocs tab asks for it, or `request_upload` for a link when they have none.",
           true
         );
       }
@@ -1138,6 +1136,8 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
               ip,
             });
       const placed = placing.placed;
+      // So Undo in the Attachments panel takes exactly this line out again, now or once a review put it in (1.29.1).
+      if (placed || placing.changeRequestId) await notePlacedMarkdown(att.id, markdown, placing.changeRequestId);
 
       await audit({
         actor: actorFrom(user),
@@ -1166,45 +1166,8 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         note: placed
           ? "The image is attached AND placed in the document body — nothing further to do."
           : placing.changeRequestId
-            ? "The image is attached. This document is published and your role requires approval, so placing it in the body was queued for an approver to review — the live document is unchanged until then. Nothing further to do."
+            ? "The image is attached. This document is published (or set to publish) and your role requires approval, so placing it in the body was queued for an approver to review — the live document is unchanged until then. Nothing further to do."
             : "Attached but NOT displayed yet. Either re-run with insert:\"append\", or put the markdown snippet in the body via update_doc.",
-      });
-    }
-
-    case "request_upload": {
-      // The handoff. When the picture exists only as something the person can
-      // see — a screenshot in this conversation, a file on their desktop —
-      // no tool argument can carry it. Hand them a link instead.
-      if (!(await userHolds(user, "document.update"))) {
-        return toolText("You don't have permission to add images — ask an admin for authoring access.", true);
-      }
-      const doc = await getDocument(Number(args?.doc_id));
-      if (!doc || !scopeAllows(scope, doc.space_id)) {
-        return toolText(`No document with id ${args?.doc_id}.`, true);
-      }
-      if (!(await canEditSpace(user, doc.space_id))) {
-        return toolText("You don't have edit access to this document's space.", true);
-      }
-      const ticket = await createUploadTicket({
-        documentId: doc.id,
-        userId: user.id,
-        insert: isInsertMode(args?.insert) ? args.insert : "append",
-        alt: String(args?.alt ?? ""),
-      });
-      const link = `${origin}/upload/${ticket.token}`;
-      return toolJson({
-        ok: true,
-        upload_url: link,
-        expires_at: ticket.expires_at,
-        document: doc.title,
-        note:
-          `Show this link to the person and ask them to open it and drop the image in: ${link} ` +
-          "It works once, for this document, and expires in an hour. " +
-          // The drop follows the approval rule the person's own edits follow (lib/image-place).
-          (doc.status === "published" && !(await canPublishDirectly(user, doc.space_id))
-            ? "The image is attached when they drop it; this document is published and their role requires approval, so placing it in the body is queued for an approver to review. "
-            : "The image is attached and placed automatically when they drop it. ") +
-          "You do not need to call anything else afterwards.",
       });
     }
 
@@ -1908,7 +1871,7 @@ async function handleRpc(user: User, msg: any, origin: string, ip: string | null
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "CompassDocs", version: currentVersion() },
         instructions:
-          "CompassDocs is this team's knowledge base. Use search_docs/read_doc to look things up, create_doc to save a drafted article as markdown, and update_doc to revise, retitle, retag, move, or publish an existing one. Call list_spaces first when creating, to pick the right space. When drafting a document of a standard kind (runbook, SOP, policy, postmortem, meeting notes, decision record), call list_templates and follow the matching template's structure, passing template to create_doc. To put an image into a document, call add_image with insert:\"append\" — pass source_url if the image has a public address, or from_attachment_id to reuse one already in the workspace; base64 data works only for small files. For a screenshot that exists only as a picture in the conversation there are no bytes you can send, so call request_upload and give the person the link it returns. Policy handbooks: list_handbooks and read_handbook to read them, handbook_status for where the person stands, create_handbook (always a draft, published by a person in the app) and update_handbook_contents (live at once on a published handbook) to build them; no tool confirms a handbook or a policy, so send the person to the confirm link instead. Helpdesk (when licensed, hd_* tools, within the person's desk role): hd_suggest_articles before hd_create_request; agents read with hd_queue / hd_read_ticket / hd_ticket_summary. Replies are drafts only: hd_draft_reply saves a draft an agent sends from the desk, and no tool sends a reply to a requester, approves or declines (hd_my_approvals gives approve_url), or publishes a workflow, request type, macro, checklist, category change, automation or recurring ticket (the hd_draft_* tools save drafts: a drafted automation is saved off and a drafted schedule paused, and only a person switches them on). Agents tick checklist items with hd_update_checklist, only when the person says the step is done. Agents apply macros with hd_list_macros and hd_apply_macro, after the person confirms: a macro's reply is saved as a draft, never sent, and its status change is not made (the agent sets it after sending the reply). hd_draft_reply takes canned_id to start from a canned response. IMPORTANT: before writing or restructuring a document, call writing_guide — CompassDocs documents support rich interactive blocks well beyond plain markdown (callouts, tabs, accordions, checklists, Mermaid/PlantUML diagrams, decision trees, video/website embeds, auto-filterable tables), and good documents use them.",
+          "CompassDocs is this team's knowledge base. Use search_docs/read_doc to look things up, create_doc to save a drafted article as markdown, and update_doc to revise, retitle, retag, move, or publish an existing one. Call list_spaces first when creating, to pick the right space. When drafting a document of a standard kind (runbook, SOP, policy, postmortem, meeting notes, decision record), call list_templates and follow the matching template's structure, passing template to create_doc. To put an image into a document, call add_image with insert:\"append\" — pass source_url if the image has a public address, or from_attachment_id to reuse one already in the workspace; base64 data works only for small files. To attach any other file, or put code on a page, call add_file and send it yourself, without an upload link: content for text and code (plain text, no base64), source_url for a file with a public address, or how:\"command\" for a one-time curl upload you run yourself when you can run commands where the file is. For a file or screenshot that exists only in the conversation there are no bytes you can send, so call add_file with how:\"ask_person\": the person's open CompassDocs tab asks for it, and file_status says when it arrived. Give an upload link (request_upload) only when they have no CompassDocs tab and can't open one. add_file works on helpdesk tickets too, as an internal note or with a reply draft, never sent. Policy handbooks: list_handbooks and read_handbook to read them, handbook_status for where the person stands, create_handbook (always a draft, published by a person in the app) and update_handbook_contents (live at once on a published handbook) to build them; no tool confirms a handbook or a policy, so send the person to the confirm link instead. Helpdesk (when licensed, hd_* tools, within the person's desk role): hd_suggest_articles before hd_create_request; agents read with hd_queue / hd_read_ticket / hd_ticket_summary. Replies are drafts only: hd_draft_reply saves a draft an agent sends from the desk, and no tool sends a reply to a requester, approves or declines (hd_my_approvals gives approve_url), or publishes a workflow, request type, macro, checklist, category change, automation or recurring ticket (the hd_draft_* tools save drafts: a drafted automation is saved off and a drafted schedule paused, and only a person switches them on). Agents tick checklist items with hd_update_checklist, only when the person says the step is done. Agents apply macros with hd_list_macros and hd_apply_macro, after the person confirms: a macro's reply is saved as a draft, never sent, and its status change is not made (the agent sets it after sending the reply). hd_draft_reply takes canned_id to start from a canned response. IMPORTANT: before writing or restructuring a document, call writing_guide — CompassDocs documents support rich interactive blocks well beyond plain markdown (callouts, tabs, accordions, checklists, Mermaid/PlantUML diagrams, decision trees, video/website embeds, auto-filterable tables), and good documents use them.",
       });
     }
     case "ping":

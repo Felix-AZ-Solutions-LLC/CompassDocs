@@ -27,11 +27,12 @@ import "server-only";
 
 import { audit, auditAckDecision, actorFrom } from "./audit";
 import { canEditSpace, canPublishDirectly, scopeAllows, spaceScopeFor, userHolds } from "./access";
-import { createAttachment, createChangeRequest, getAttachment, deleteAttachmentRow, getDocument, pool, updateDocument } from "./db";
+import { createAttachment, getAttachment, deleteAttachmentRow, getChangeRequest, getDocument, pool, rejectChangeRequest, updateDocument } from "./db";
 import { asText, codeLanguage, extOf, fenced, isPictureName, isVideoName, recordedType } from "./file-kinds";
 import { CLAUDE_UNDO_HOURS } from "./file-requests-shared";
 import type { BodyMode, BodyPosition, TicketAs } from "./file-requests";
-import { imageAltText, INTAKE_FETCH_MS, withImagePlaced } from "./image-intake";
+import { imageAltText, INTAKE_FETCH_MS } from "./image-intake";
+import { placeImage, textNeedsReview } from "./image-place";
 import { readResponseCapped, safeFetch } from "./safe-fetch";
 import { getAppSettings } from "./settings-store";
 import { deleteUpload, safeExt, saveUpload, sniffImage } from "./uploads";
@@ -74,12 +75,12 @@ const sizeOf = (n: number) => (n < 1024 ? `${n} bytes` : n < MB ? `${Math.round(
 
 /** The document, when this person may attach files to it in the app; the same refusals as add_image. */
 export async function documentTarget(user: Placer, id: unknown): Promise<FileTarget> {
-  if (!(await userHolds(user, "attachment.upload"))) {
-    throw new FileRefused("You don't have permission to upload files. Ask an admin for authoring access.", 403);
-  }
   const n = Number(id);
   const doc = Number.isInteger(n) && n > 0 ? await getDocument(n) : undefined;
   if (!doc || !scopeAllows(await spaceScopeFor(user), doc.space_id)) throw new FileRefused(`No document with id ${String(id)}.`, 404);
+  if (!(await userHolds(user, "attachment.upload", { spaceId: doc.space_id }))) {
+    throw new FileRefused("You don't have permission to upload files to this document. Ask an admin for authoring access.", 403);
+  }
   if (!(await canEditSpace(user, doc.space_id))) throw new FileRefused("You don't have edit access to this document's space.", 403);
   return { kind: "document", doc };
 }
@@ -345,7 +346,8 @@ async function placeOnDocument(user: Placer, doc: Doc, file: { buf: Buffer; file
   let inText: BodyResult = { placed: false };
   if (body !== "none") {
     inText = await addToText(user, doc.id, markdown, opts, picture ? "Added image" : `Added ${filename}`, !!picture);
-    if (inText.placed && att) await notePlacedMarkdown(att.id, markdown);
+    // Also while it waits for an approver: once approved it is this file's text, and Undo has to find it.
+    if ((inText.placed || inText.review) && att) await notePlacedMarkdown(att.id, markdown, inText.review);
   }
 
   await audit({
@@ -371,7 +373,7 @@ async function placeOnDocument(user: Placer, doc: Doc, file: { buf: Buffer; file
       ? ` The ${what} is in the page's text too.`
       : ""
     : inText.review
-      ? ` This page is published and edits by this person go to review, so the ${what} waits in the review queue.`
+      ? ` This page is published (or set to publish) and edits by this person go to review, so the ${what} waits in the review queue.`
       : inText.refused
         ? ` The ${what} wasn't added to the text: ${inText.refused}`
         : body === "none" && !why
@@ -386,7 +388,7 @@ async function placeOnDocument(user: Placer, doc: Doc, file: { buf: Buffer; file
     ...(att ? { attachment_id: att.id, url } : {}),
     ...(att && !inText.placed ? { markdown } : {}),
     in_text: inText.placed,
-    ...(inText.review ? { change_request_id: inText.review } : {}),
+    ...(inText.review ? { pending_review: true, change_request_id: inText.review } : {}),
     page_url: `${opts.origin}/doc/${doc.id}`,
     message: `${saved}${where}${why}`,
   };
@@ -401,66 +403,31 @@ interface BodyResult {
 
 /** Add to a page's text under the app's own rules for an edit: who may edit, and which edits wait for review. */
 async function addToText(user: Placer, docId: number, markdown: string, opts: PlaceOptions, what: string, picture: boolean): Promise<BodyResult> {
-  if (!(await userHolds(user, "document.update"))) return { placed: false, refused: "this person can't edit pages." };
   const fresh = await getDocument(docId);
   if (!fresh) return { placed: false, refused: "the page no longer exists." };
-  const content = withImagePlaced(fresh.content, markdown, opts.position);
-  const note = (opts.note.trim() || what).slice(0, 500);
-  if (fresh.status === "published" && !(await canPublishDirectly(user, fresh.space_id))) {
-    const id = await createChangeRequest({
-      document_id: fresh.id,
-      kind: "edit",
-      title: fresh.title,
-      content,
-      summary: fresh.summary,
-      tags: fresh.tags,
-      type: fresh.type,
-      target_status: "published",
-      note,
-      created_by: user.id,
-    });
-    await audit({
-      actor: actorFrom(user),
-      action: "change_request.submit",
-      targetType: "document",
-      targetId: fresh.id,
-      targetLabel: fresh.title,
-      details: { kind: "edit", via: "mcp" },
-      ip: opts.ip,
-    });
-    const who = user.name || user.username;
-    void (await import("./notifications")).notifyCrSubmitted({ spaceId: fresh.space_id, title: fresh.title, actorId: user.id, actorName: who, origin: opts.origin });
-    void (await import("./webhooks")).notifyWebhooks("change_request.submitted", {
-      title: fresh.title,
-      kind: "edit",
-      actor: who,
-      url: `${opts.origin}/review`,
-      spaceId: fresh.space_id,
-      spaceName: fresh.space_name,
-    });
-    return { placed: false, review: id };
-  }
-  const saved = await updateDocument(docId, {
-    content,
-    author: user.name || user.username,
-    versionNote: note,
-    // One picture or one link, which nobody can be asked about here: the
-    // confirmations people gave stay (G2, 1.11.0), on the record as 'kept'.
-    // A code block never gets this far on a confirmed page (placeOnDocument).
-    ackPolicy: "keep",
-    ackReason: what.slice(0, 500),
-    ackKeepReasonRequired: false,
-    ackSource: opts.source === "link" ? "ticket" : picture ? "image" : "mcp",
-    ackActor: { id: user.id, name: user.name || user.username },
-    ackOrigin: opts.origin,
+  if (!(await userHolds(user, "document.update", { spaceId: fresh.space_id }))) return { placed: false, refused: "this person can't edit pages here." };
+  // The one rule for text nobody can be asked about (lib/image-place): on a published page a person who may not
+  // publish in that page's space gets the change queued for an approver, and the live text stays as it is.
+  const placing = await placeImage({
+    documentId: fresh.id,
+    actor: { id: user.id, name: user.name || user.username, role: user.role },
+    markdown,
+    insert: opts.position,
+    source: opts.source === "link" ? "ticket" : picture ? "image" : "mcp",
+    note: (opts.note.trim() || what).slice(0, 500),
+    via: opts.source === "link" ? "upload-link" : "mcp",
+    origin: opts.origin,
+    ip: opts.ip,
   });
-  await auditAckDecision(fresh, saved, { actor: actorFrom(user), ip: opts.ip });
-  return { placed: true };
+  return placing.changeRequestId ? { placed: false, review: placing.changeRequestId } : placing.placed ? { placed: true } : { placed: false, refused: "the page no longer exists." };
 }
 
-/** Remember what a file put in the page's text, so Undo can take exactly that out. */
-export async function notePlacedMarkdown(attachmentId: number, markdown: string): Promise<void> {
-  await pool().query("UPDATE attachments SET placed_markdown = $2 WHERE id = $1", [attachmentId, markdown]);
+/**
+ * Remember what a file put in the page's text, so Undo can take exactly that
+ * out, and the change request it waits in when an approver decides first.
+ */
+export async function notePlacedMarkdown(attachmentId: number, markdown: string, changeRequestId: number | null = null): Promise<void> {
+  await pool().query("UPDATE attachments SET placed_markdown = $2, placed_request_id = $3 WHERE id = $1", [attachmentId, markdown, changeRequestId]);
 }
 
 async function placeOnTicket(user: Placer, t: HdTicket, as: TicketAs, file: { buf: Buffer; filename: string }, opts: PlaceOptions): Promise<Placed> {
@@ -603,21 +570,40 @@ export async function claudeAddedOn(documentId: number): Promise<Record<number, 
 
 /**
  * Take back a file the connector added: the file goes, and so does exactly
- * the text it put in the page, if it still stands there unchanged. The
- * caller's right to delete attachments is the route's to check.
+ * the text it put in the page, if it still stands there unchanged.
+ *
+ * Why not lib/undo-token, as every notice's Undo uses: that token lives in
+ * the browser that made the change, for 15 minutes. This change was made by
+ * the connector, with no browser there to hand one to, and the person may see
+ * the page hours later. So the record is the attachment's own row (added_via,
+ * placed_markdown, placed_request_id, created_at), written by the server when
+ * the file came, and offered for a day. A client names only the file: what is
+ * put back is never the client's to say, which is what the token is for too.
+ *
+ * The approval rule holds here as it does on the way in, in the document's
+ * own space: someone whose edits go to review can't take text out of a live
+ * page this way. A placement still waiting for an approver is withdrawn, so
+ * nobody approves a link to a file that is gone.
  */
 export async function undoClaudeFile(user: Placer, attachmentId: number, ctx: { origin: string; ip: string | null }): Promise<{ filename: string; text_removed: boolean }> {
   const att = await getAttachment(attachmentId);
   const doc = att ? await getDocument(att.document_id) : undefined;
   if (!att || !doc || !scopeAllows(await spaceScopeFor(user), doc.space_id)) throw new FileRefused("Not found.", 404);
-  if (!(await canEditSpace(user, doc.space_id))) throw new FileRefused("You don't have edit access to this space.", 403);
+  if (!(await userHolds(user, "attachment.delete", { spaceId: doc.space_id })) || !(await canEditSpace(user, doc.space_id))) {
+    throw new FileRefused("You don't have edit access to this space.", 403);
+  }
   if (att.added_via !== "claude") throw new FileRefused("Claude didn't add that file. Delete it instead.", 409);
   if (Date.now() - new Date(att.created_at).getTime() > CLAUDE_UNDO_HOURS * 3_600_000) throw new FileRefused("That was more than a day ago. Delete the file instead.", 409);
 
   const placed = att.placed_markdown ?? "";
   const next = placed ? withoutBlock(doc.content, placed) : null;
+  const waiting = att.placed_request_id ? await getChangeRequest(att.placed_request_id) : undefined;
+  const withdraw = waiting?.status === "pending" ? waiting : null;
+  if (withdraw && withdraw.created_by !== user.id && !(await canPublishDirectly(user, doc.space_id))) {
+    throw new FileRefused("This file waits for review with someone else's change. An approver decides about it.", 409);
+  }
   if (next !== null) {
-    if (!(await userHolds(user, "document.update")) || (doc.status === "published" && !(await canPublishDirectly(user, doc.space_id)))) {
+    if (!(await userHolds(user, "document.update", { spaceId: doc.space_id })) || (await textNeedsReview(user, doc))) {
       throw new FileRefused("The page's text shows this file, and your edits to a published page go to review. Take it out of the text first, then delete the file.", 409);
     }
     const saved = await updateDocument(doc.id, {
@@ -632,6 +618,17 @@ export async function undoClaudeFile(user: Placer, attachmentId: number, ctx: { 
       ackOrigin: ctx.origin,
     });
     await auditAckDecision(doc, saved, { actor: actorFrom(user), ip: ctx.ip });
+  }
+  if (withdraw && (await rejectChangeRequest(withdraw.id, user.id, `${att.filename} was taken back.`))) {
+    await audit({
+      actor: actorFrom(user),
+      action: "change_request.reject",
+      targetType: "document",
+      targetId: doc.id,
+      targetLabel: doc.title,
+      details: { change_request_id: withdraw.id, withdrawn: true, filename: att.filename },
+      ip: ctx.ip,
+    });
   }
   const row = await deleteAttachmentRow(att.id);
   if (!row) throw new FileRefused("Not found.", 404);
