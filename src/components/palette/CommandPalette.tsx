@@ -16,11 +16,19 @@ export function CommandPalette({
   userId,
   caps,
   spaces,
+  handbooks,
+  reachable,
+  companyName,
   singleKey = true,
 }: {
   userId: number;
   caps: NavCapabilities;
   spaces: SpaceLite[];
+  /** The handbooks they may read, by title. */
+  handbooks: { id: number; title: string; draft: boolean }[];
+  /** The settings pages they may open. */
+  reachable: string[];
+  companyName: string;
   /** The account's single-key shortcuts preference. */
   singleKey?: boolean;
 }) {
@@ -30,6 +38,9 @@ export function CommandPalette({
       caps={caps as unknown as Record<string, boolean>}
       commandIds={allowedCommandIds(caps)}
       spaces={spaces}
+      handbooks={handbooks}
+      reachable={reachable}
+      companyName={companyName}
       singleKey={singleKey}
     />
   );

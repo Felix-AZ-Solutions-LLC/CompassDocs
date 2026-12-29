@@ -19,7 +19,9 @@ import {
   ShieldCheck,
   Sparkles,
   SquareArrowOutUpRight,
+  CalendarClock,
   ClipboardList,
+  FilePen,
   Trash2,
 } from "lucide-react";
 
@@ -64,6 +66,8 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/desk", label: "Desk", icon: Headset, keywords: "helpdesk agent tickets queue support workspace", cap: "showDesk", external: true },
   { href: "/training", label: "Training", icon: GraduationCap, keywords: "courses decks compliance learning", cap: "showTraining", chord: "t" },
   { href: "/review", label: "Review queue", icon: ClipboardList, keywords: "approve suggestions change requests pending", cap: "isApprover", chord: "r" },
+  { href: "/my-drafts", label: "My drafts", icon: FilePen, keywords: "unfinished writing documents mine continue", cap: "isEditor" },
+  { href: "/due-for-review", label: "Due for review", icon: CalendarClock, keywords: "overdue outdated check again schedule documents", cap: "isEditor" },
   { href: "/announcements", label: "Announcements", icon: Megaphone, keywords: "news posts broadcast", cap: "showAnnouncements", chord: "n" },
   { href: "/compliance", label: "Compliance", icon: ShieldCheck, keywords: "my policies policy read confirmation confirm acknowledgments acknowledgements", cap: "showCompliance", chord: "c" },
   { href: "/newsletter", label: "Newsletter", icon: Mail, keywords: "email campaign digest issue", cap: "showNewsletter" },

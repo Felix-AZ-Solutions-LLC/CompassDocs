@@ -9,6 +9,23 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { buttonClass, type ButtonSize, type ButtonVariant } from "./Button";
 
+/** Put it on the clipboard; the selection fallback is for older browsers and insecure addresses. */
+export async function copyText(value: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = value;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+}
+
 export function CopyButton({
   text,
   label = "Copy",
@@ -35,21 +52,7 @@ export function CopyButton({
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   async function copy() {
-    const value = typeof text === "function" ? text() : text;
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      // Older browsers / insecure contexts: a selection fallback.
-      const ta = document.createElement("textarea");
-      ta.value = value;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-    }
+    await copyText(typeof text === "function" ? text() : text);
     setCopied(true);
     onCopied?.();
     if (timer.current) clearTimeout(timer.current);

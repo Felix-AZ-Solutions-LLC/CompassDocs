@@ -15,6 +15,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { PrintButton } from "./PrintButton";
+import { FavoriteButton } from "./nav/Favorites";
+import { pagesChanged } from "./nav/nav-place";
 import { Popover } from "./Popover";
 import { toast } from "./Toasts";
 import { toastUndo } from "./toast-undo";
@@ -131,12 +133,16 @@ export function DocActions({
       const { restorable } = await res.json().catch(() => ({}));
       router.push(`/spaces/${spaceSlug}`);
       router.refresh();
+      pagesChanged();
       // Undo only for a person who may also restore it.
       if (restorable) {
         toastUndo("Moved to the Trash.", () => fetch(`/api/trash/${id}`, { method: "POST" }), {
           done: "Restored.",
           fallback: "Couldn't restore the document. Look in Settings → Trash.",
-          after: (ok) => (ok ? router.push(`/doc/${id}`) : undefined),
+          after: (ok) => {
+            pagesChanged();
+            if (ok) router.push(`/doc/${id}`);
+          },
         });
       } else {
         toast("ok", "Moved to the Trash.");
@@ -269,6 +275,7 @@ export function DocActions({
           </Popover>
         </>
       )}
+      {!isBranch && <FavoriteButton kind="doc" id={id} className={iconBtn} />}
       <PrintButton iconOnly />
       <Link
         href={`/doc/${id}/history`}

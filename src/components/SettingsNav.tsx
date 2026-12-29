@@ -17,10 +17,9 @@ import {
   SETTINGS_GROUPS,
   SETTINGS_INDEX,
   SETTINGS_SECTIONS,
-  canOpenPage,
+  canOpenEntry,
   canOpenSection,
   sectionLanding,
-  type SettingsIndexEntry,
 } from "@/lib/settings-sections";
 import { rankSettings } from "@/lib/settings-search";
 import { RailLink } from "./RailLink";
@@ -50,16 +49,8 @@ export function SettingsNav({ reachable }: { reachable: string[] }) {
       .filter((s) => canOpenSection(allowed, s))
       .map((s) => ({ href: sectionLanding(allowed, s), icon: s.icon, label: s.label, active: path === s.href })),
   })).filter((g) => g.entries.length > 0);
-  const reachableEntry = (e: SettingsIndexEntry) => {
-    if (e.kind === "section") return canOpenSection(allowed, e.section);
-    if (e.kind === "page") {
-      const page = e.section.pages?.find((p) => p.href === e.href);
-      return page ? canOpenPage(allowed, e.section, page) : allowed.has(e.section.href);
-    }
-    return allowed.has(e.section.href);
-  };
   const search = (q: string): SettingsRailHit[] =>
-    rankSettings(SETTINGS_INDEX.filter(reachableEntry), q, (e) => e.label, (e) => e.haystack)
+    rankSettings(SETTINGS_INDEX.filter((e) => canOpenEntry(allowed, e)), q, (e) => e.label, (e) => e.haystack)
       .slice(0, MAX_RESULTS)
       .map((e) =>
         e.kind === "section"

@@ -16,7 +16,7 @@ import { LoadingRow } from "./Spinner";
 import { announceWaitingFiles } from "@/lib/file-requests-shared";
 import { NotificationRow, type NotificationItem } from "./NotificationRow";
 
-export function NotificationsBell({ initialUnread }: { initialUnread: number }) {
+export function NotificationsBell({ initialUnread, tip = "bottom" }: { initialUnread: number; /** Where its tooltip goes: "right" in the sidebar's rail. */ tip?: "bottom" | "right" }) {
   const [unread, setUnread] = useState(initialUnread);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[] | null>(null);
@@ -97,7 +97,7 @@ export function NotificationsBell({ initialUnread }: { initialUnread: number }) 
         ref={btnRef}
         onClick={() => setOpen((v) => !v)}
         data-tt="Notifications"
-        data-tt-pos="bottom"
+        data-tt-pos={tip}
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
         aria-expanded={open}
         aria-haspopup="dialog"

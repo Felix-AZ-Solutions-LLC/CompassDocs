@@ -1,7 +1,20 @@
 // Shared shapes for the command palette. Isomorphic: no server-only imports,
 // no React — safe from both server components and client bundles.
 
-export type PaletteKind = "doc" | "person" | "space" | "nav" | "command" | "recent" | "link";
+export type PaletteKind =
+  | "page"
+  | "favorite"
+  | "doc"
+  | "handbook"
+  | "person"
+  | "space"
+  | "nav"
+  | "command"
+  | "recent"
+  | "link"
+  | "setting"
+  /** Search everything and Ask: what is offered whatever was typed, always last. */
+  | "fallback";
 
 /** Which slice of the world the palette is searching right now. */
 export type PaletteMode = "all" | "commands" | "people" | "spaces" | "help";
@@ -34,29 +47,39 @@ export interface PaletteItem {
 }
 
 export const GROUP_ORDER: PaletteKind[] = [
+  "page",
+  "favorite",
   "recent",
   "command",
   "nav",
   "doc",
+  "handbook",
   "person",
   "space",
   "link",
+  "setting",
+  "fallback",
 ];
 
 export const GROUP_LABEL: Record<PaletteKind, string> = {
+  page: "On this page",
+  favorite: "Favorites",
   recent: "Recent",
   command: "Actions",
   nav: "Go to",
   doc: "Documents",
+  handbook: "Handbooks",
   person: "People",
   space: "Spaces",
   link: "Links",
+  setting: "Settings",
+  fallback: "Keep looking",
 };
 
 /** Which modes show which groups. "all" shows everything. */
 export const MODE_GROUPS: Record<PaletteMode, PaletteKind[] | null> = {
   all: null,
-  commands: ["command"],
+  commands: ["page", "command"],
   people: ["person"],
   spaces: ["space"],
   help: [],

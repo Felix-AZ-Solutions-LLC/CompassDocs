@@ -219,3 +219,27 @@ export async function pagesUnder(
   if (more && opts.also && !pages.some((p) => p.id === opts.also)) pages.push(...(await level(opts.also)));
   return { pages, more };
 }
+
+/**
+ * The pages a document is under in the sidebar's tree, outermost first: its
+ * ancestors up to the first one this viewer can't see, where the tree puts
+ * it at the top (pagesUnder).
+ */
+export async function trailOf(docId: number, spaceId: number, opts: { includeDrafts: boolean; find?: FindScope }): Promise<number[]> {
+  const up = (await ancestorsOf(docId)).filter((a) => a.space_id === spaceId).map((a) => a.id);
+  if (up.length === 0) return [];
+  const params: unknown[] = [up];
+  const hidden = handbookFilterSql("d", opts.find, params);
+  const seen = new Set(
+    (
+      await q<{ id: number }>(
+        `SELECT d.id FROM documents d WHERE d.id = ANY($1::int[]) AND d.deleted_at IS NULL AND d.branch_of IS NULL${
+          opts.includeDrafts ? "" : " AND d.status = 'published'"
+        }${hidden}`,
+        params
+      )
+    ).map((r) => r.id)
+  );
+  const cut = up.findIndex((id) => !seen.has(id));
+  return (cut === -1 ? up : up.slice(0, cut)).reverse();
+}

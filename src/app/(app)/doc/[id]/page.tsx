@@ -9,13 +9,14 @@ import {
   listPendingForDocument,
   listAttachments,
   listDmsLinks,
+  listSpaces,
   getApprovalMode,
   isTrainingDeckDoc,
 } from "@/lib/db";
 import { BranchBanner } from "@/components/BranchBanner";
 import { ViewTracker } from "@/components/ViewTracker";
 import { getCurrentUser, requireUser } from "@/lib/auth";
-import { userHolds, canPublishDirectly, canSeeDrafts, draftScopeFor, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
+import { userHolds, canPublishDirectly, canSeeDrafts, draftScopeFor, spaceScopeFor, scopeAllows, canEditSpace, editableScopeFor } from "@/lib/access";
 import { resolveAuthorPerson } from "@/lib/directory";
 import { findScopeFor } from "@/lib/handbook-visibility";
 import { featureEnabled } from "@/lib/ee";
@@ -48,6 +49,8 @@ import { DocToc } from "@/components/DocToc";
 import { DocLayout } from "@/components/DocLayout";
 import { TypeBadge, StatusBadge, Tag } from "@/components/Badges";
 import { DocActions } from "@/components/DocActions";
+import { DocPageCommands } from "@/components/nav/DocPageCommands";
+import { NavPlace } from "@/components/nav/NavPlace";
 import { SuggestBox } from "@/components/SuggestBox";
 import { DocComments } from "@/components/DocComments";
 import { DocFeedback } from "@/components/DocFeedback";
@@ -411,9 +414,22 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   const ackSignature = showAckCard && doc.ack_signature === 1;
   const ackLocalAccount = ackSignature ? Boolean((await getUserByUsername(user.username))?.password_hash) : false;
 
+  // Ctrl K's "Move to another space…": where they may edit, when a move of this document takes effect at once
+  // (the rule of the bulk move it runs: live content needs publish rights).
+  const movable = canEdit && doc.branch_of === null && ((doc.status !== "published" && !doc.publish_at) || (await canPublishDirectly(user, doc.space_id)));
+  const moveTargets = movable ? (await listSpaces(await editableScopeFor(user))).filter((s) => s.id !== doc.space_id) : [];
+
   return (
     <PageWidth>
       <ViewTracker docId={doc.id} />
+      <NavPlace user={user} doc={doc} />
+      <DocPageCommands
+        id={doc.id}
+        spaceId={doc.space_id}
+        canEdit={canEdit}
+        canFavorite={doc.branch_of === null}
+        moveTargets={moveTargets.map((s) => ({ id: s.id, name: s.name }))}
+      />
       <Breadcrumbs
         items={[
           { href: "/", label: "Home" },

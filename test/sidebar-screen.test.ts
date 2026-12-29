@@ -1,0 +1,279 @@
+// The sidebar in the browser (1.29.2, components/SidebarClient): the first
+// paint is what the server drew, the rail's names, which panel each section
+// has, what is remembered and what isn't, the phone's drawer, the space's
+// pages, and favorites with Undo.
+//
+// Run: npx tsx --tsconfig ./tsconfig.test.json --test test/sidebar-screen.test.ts
+
+import { dom } from "./support/dom";
+import { Address, visit } from "./support/next-address";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import React, { act } from "react";
+import { hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { SidebarClient } from "../src/components/SidebarClient";
+import { FavoritesProvider } from "../src/components/nav/Favorites";
+import { PlaceSetter } from "../src/components/nav/nav-place";
+import { readNavPrefs } from "../src/lib/nav-sections";
+import type { Favorite } from "../src/lib/favorites-shared";
+
+const g = globalThis as unknown as Record<string, unknown>;
+g.IS_REACT_ACT_ENVIRONMENT = true;
+g.self = globalThis;
+for (const k of ["localStorage", "sessionStorage"]) Object.defineProperty(globalThis, k, { value: (dom.window as never)[k], configurable: true });
+Object.defineProperty(globalThis, "location", { value: dom.window.location, configurable: true });
+
+let phone = false;
+const match = (q: string) => ({ matches: q.includes("767") ? phone : false, media: q, addEventListener() {}, removeEventListener() {} });
+g.matchMedia = match;
+(dom.window as unknown as Record<string, unknown>).matchMedia = match;
+
+type Call = { method: string; url: string; body: unknown };
+let calls: Call[] = [];
+let answers: Record<string, unknown> = {};
+g.fetch = async (url: string, init?: RequestInit) => {
+  const method = init?.method ?? "GET";
+  calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+  const hit = Object.entries(answers).find(([k]) => `${method} ${url}`.startsWith(k));
+  return new Response(JSON.stringify(hit ? hit[1] : {}), { status: hit ? 200 : 404 });
+};
+
+const router = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}, forward() {} };
+const USER = { id: 1, username: "sam", name: "Sam", role: "admin", avatar: "", theme: "system" };
+const SPACES = [
+  { id: 1, slug: "ops", name: "Operations", icon: "📦" },
+  { id: 2, slug: "hr", name: "People", icon: "🧑" },
+];
+const ALL = ["/", "/search", "/directory", "/links", "/status", "/handbooks", "/help", "/desk", "/training", "/compliance", "/my-drafts", "/due-for-review", "/review", "/announcements", "/newsletter", "/analytics", "/trash", "/admin"];
+const FAV = (id: number, label: string): Favorite => ({ kind: "doc", id, label, icon: "📘", sub: "Operations", href: `/doc/${id}`, position: id });
+
+let root: Root | null = null;
+const box = () => document.body.firstElementChild as HTMLElement;
+const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
+
+async function arrive(url: string, opts: { cookie?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode } = {}) {
+  leave();
+  act(() => visit(url));
+  const sidebar = React.createElement(SidebarClient, {
+    user: USER as never,
+    spaces: SPACES,
+    handbooks: [{ id: 5, title: "Employee Handbook", draft: false }],
+    companyName: "CompassDocs of the Northern Territories",
+    prefs: readNavPrefs(opts.cookie),
+    allowed: opts.allowed ?? ALL,
+    badges: { "/compliance": { count: 2, label: "policies to confirm" }, "/help": { count: 1, label: "waiting on you" } },
+    isEditor: true,
+    isAdmin: true,
+  });
+  const page = React.createElement(
+    AppRouterContext.Provider,
+    { value: router as never },
+    React.createElement(Address, null, React.createElement(FavoritesProvider, { initial: opts.favorites ?? [] } as never, sidebar, opts.extra))
+  );
+  document.body.innerHTML = `<div>${renderToString(page)}</div>`;
+  const mismatches: unknown[] = [];
+  act(() => void (root = hydrateRoot(box(), page, { onRecoverableError: (e) => mismatches.push(e) })));
+  await settle();
+  assert.deepEqual(mismatches, [], "hydrates as the server drew it");
+}
+function leave() {
+  act(() => root?.unmount());
+  root = null;
+  document.body.replaceChildren();
+}
+/** What a control is called: its label, else its words. */
+const nameOf = (el: Element) => (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
+const all = (sel: string, name: string | RegExp) => [...box().querySelectorAll<HTMLElement>(sel)].filter((e) => (typeof name === "string" ? nameOf(e) === name : name.test(nameOf(e))));
+const one = (sel: string, name: string | RegExp) => {
+  const got = all(sel, name)[0];
+  assert.ok(got, `no ${sel} "${name}"`);
+  return got;
+};
+const click = async (el: HTMLElement) => {
+  await act(async () => el.click());
+  await settle();
+};
+const panel = () => box().querySelector<HTMLElement>("#nav-panel");
+const landmarks = () => [...(panel()?.querySelectorAll("nav") ?? [])].map((n) => n.getAttribute("aria-label"));
+
+beforeEach(() => {
+  phone = false;
+  calls = [];
+  answers = { "GET /api/spaces/1/tree": { pages: [{ id: 11, title: "Runbooks", status: "published", children: true }, { id: 12, title: "Notes", status: "draft", children: false }], more: true } };
+  document.cookie = "compass-nav=; Max-Age=0; Path=/";
+  localStorage.clear();
+});
+afterEach(leave);
+
+describe("the rail", () => {
+  test("every section keeps its name, and each icon has its label", async () => {
+    await arrive("/");
+    const main = box().querySelector('nav[aria-label="Main"]')!;
+    const names = [...main.querySelectorAll("a, button")].map(nameOf);
+    assert.deepEqual(names, [
+      "Dashboard",
+      "Ask CompassDocs of the Northern Territories",
+      "Spaces",
+      "Handbooks",
+      "Get help1 waiting on you",
+      "Desk (opens in a new tab)",
+      "More2 waiting for you",
+      "Settings",
+    ]);
+    assert.ok([...main.querySelectorAll("a, button")].every((e) => e.querySelector("svg") && e.textContent), "a picture and a word");
+    assert.equal(one('nav[aria-label="Main"] a', "Dashboard").getAttribute("aria-current"), "page");
+    assert.equal(main.querySelectorAll("[aria-current]").length, 1);
+  });
+
+  test("only what the person may open", async () => {
+    await arrive("/", { allowed: ["/", "/search", "/directory", "/links", "/status"] });
+    assert.deepEqual(all('nav[aria-label="Main"] a', /Handbooks|Get help|Desk/), []);
+    assert.deepEqual(landmarks(), ["Favorites", "Everyday"], "an empty group isn't drawn");
+  });
+
+  test("the company name is whole in the panel", async () => {
+    await arrive("/");
+    assert.match(panel()!.textContent!, /^CompassDocs of the Northern Territories/);
+  });
+});
+
+describe("the panel", () => {
+  test("shows what belongs to the section, favorites first", async () => {
+    for (const [url, names] of [
+      ["/", ["Favorites", "Everyday", "Your work", "Manage"]],
+      ["/directory", ["Favorites", "Everyday", "Your work", "Manage"]],
+      ["/spaces/ops", ["Favorites", "Spaces"]],
+      ["/handbooks", ["Favorites", "Handbooks"]],
+      ["/help", ["Favorites", "Get help"]],
+    ] as const) {
+      await arrive(url);
+      assert.deepEqual(landmarks(), names, url);
+    }
+    await arrive("/admin/users");
+    assert.equal(panel(), null, "Settings has a list of its own");
+  });
+
+  test("closing it is remembered, for the server's next first paint; a section button isn't", async () => {
+    await arrive("/");
+    await click(one("#nav-panel button", "Collapse sidebar"));
+    assert.equal(panel(), null);
+    assert.match(document.cookie, /compass-nav=p0m0/);
+    assert.equal(document.activeElement, one("button", "Expand sidebar"), "the focus moves to the button that brings it back");
+
+    await arrive("/", { cookie: "p0m0" });
+    assert.equal(panel(), null, "drawn closed from the start");
+    await click(one("button", "Spaces"));
+    assert.deepEqual(landmarks(), ["Favorites", "Spaces"]);
+    assert.match(document.cookie, /compass-nav=p0m0/, "only opened for now");
+    await act(async () => visit("/links"));
+    assert.equal(panel(), null, "and gone on the next page");
+
+    await click(one("button", "Expand sidebar"));
+    assert.match(document.cookie, /compass-nav=p1m0/);
+    assert.deepEqual(landmarks()[0], "Favorites");
+  });
+
+  test("a sidebar folded away before this version stays folded", async () => {
+    localStorage.setItem("compass_sidebar_collapsed", "1");
+    await arrive("/");
+    assert.equal(panel(), null);
+    assert.match(document.cookie, /compass-nav=p0m0/);
+    assert.equal(localStorage.getItem("compass_sidebar_collapsed"), null);
+  });
+
+  test("Manage is folded, remembered when opened, and never hides the page you're on", async () => {
+    await arrive("/");
+    assert.deepEqual(all("#nav-panel a", "Trash"), []);
+    const fold = one("#nav-panel button", "Manage");
+    assert.equal(fold.getAttribute("aria-expanded"), "false");
+    await click(fold);
+    assert.ok(one("#nav-panel a", "Trash"));
+    assert.match(document.cookie, /compass-nav=p1m1/);
+    await arrive("/trash", { cookie: "p1m0" });
+    assert.equal(one("#nav-panel a", "Trash").getAttribute("aria-current"), "page");
+  });
+});
+
+describe("a space's pages", () => {
+  test("nothing is read until a space is open; then one level", async () => {
+    await arrive("/spaces/hr", { cookie: "p1m0" });
+    assert.deepEqual(calls.filter((c) => c.url.includes("/tree")).map((c) => c.url), ["/api/spaces/2/tree?"], "the space being read opens by itself");
+    calls = [];
+    await click(one("#nav-panel button", "Pages in Operations"));
+    assert.deepEqual(calls.map((c) => c.url), ["/api/spaces/1/tree?"]);
+    assert.ok(one("#nav-panel a", "Runbooks"));
+    assert.ok(one("#nav-panel a", "See all in Operations"), "the rest is one click away");
+  });
+
+  test("a document opens its space, its parents and its own row", async () => {
+    answers["GET /api/spaces/1/tree?parent=11"] = { pages: [{ id: 21, title: "Restore a backup", status: "published", children: false }], more: false };
+    // The more particular address first: the stub answers with the first that fits.
+    answers = Object.fromEntries(Object.entries(answers).reverse());
+    await arrive("/doc/21", { extra: React.createElement(PlaceSetter, { spaceId: 1, docId: 21, title: "Restore a backup", status: "published", trail: [11] }) });
+    const row = one("#nav-panel a", "Restore a backup");
+    assert.equal(row.getAttribute("aria-current"), "page");
+    assert.equal(one("#nav-panel button", "Pages under Runbooks").getAttribute("aria-expanded"), "true");
+    assert.ok(calls.some((c) => c.url === "/api/spaces/1/tree?also=11"), "the top level is asked for its parent");
+    const reads = calls.filter((c) => c.url.includes("/tree")).length;
+    await settle();
+    assert.equal(calls.filter((c) => c.url.includes("/tree")).length, reads, "and it doesn't keep asking");
+  });
+
+  test("a page this person can't come across is asked for once, not for ever", async () => {
+    await arrive("/doc/99", { extra: React.createElement(PlaceSetter, { spaceId: 1, docId: 99, title: "Handbook only", status: "published", trail: [] }) });
+    await settle();
+    await settle();
+    assert.ok(calls.filter((c) => c.url.includes("/tree")).length <= 2);
+  });
+});
+
+describe("on a phone", () => {
+  test("the rail stays; the panel is a drawer that Escape or a link closes", async () => {
+    phone = true;
+    await arrive("/");
+    const aside = box().querySelector("aside")!;
+    assert.match(panel()!.className, /\bhidden md:flex\b/, "drawn, but only for wider screens");
+    assert.equal(aside.getAttribute("role"), null);
+    await click(one("button", "Expand sidebar"));
+    assert.equal(aside.getAttribute("role"), "dialog");
+    assert.equal(aside.getAttribute("aria-label"), "Main navigation");
+    assert.match(panel()!.className, /\babsolute\b/);
+    assert.equal(document.cookie.includes("compass-nav"), false, "a drawer isn't a choice to remember");
+    await act(async () => void document.dispatchEvent(new (dom.window as any).KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await settle();
+    assert.equal(aside.getAttribute("role"), null);
+    await click(one("button", "Spaces"));
+    assert.deepEqual(landmarks(), ["Favorites", "Spaces"]);
+    await act(async () => visit("/spaces/ops"));
+    assert.equal(aside.getAttribute("role"), null, "arriving somewhere closes it");
+  });
+
+  test("Sign out and the theme are in one place at a time", async () => {
+    phone = true;
+    await arrive("/");
+    assert.equal(all("button", "Sign out").length, 1);
+    await click(one("button", "Expand sidebar"));
+    assert.equal(all("button", "Sign out").length, 1);
+    phone = false;
+    await arrive("/");
+    assert.equal(all("button", "Sign out").length, 1);
+  });
+});
+
+describe("favorites in the panel", () => {
+  test("with none, how to get one", async () => {
+    await arrive("/");
+    assert.match(panel()!.textContent!, /Star a page or a space to keep it here/);
+  });
+
+  test("removing one keeps the keyboard in the list and sends the right call", async () => {
+    answers["DELETE /api/favorites"] = { position: 2 };
+    await arrive("/", { favorites: [FAV(1, "One"), FAV(2, "Two"), FAV(3, "Three")] });
+    await click(one("#nav-panel button", "Remove Two from favorites"));
+    assert.deepEqual(calls.filter((c) => c.method === "DELETE").map((c) => c.url), ["/api/favorites?kind=doc&id=2"]);
+    assert.deepEqual(all('nav[aria-label="Favorites"] a', /One|Two|Three/).map((a) => a.getAttribute("href")), ["/doc/1", "/doc/3"]);
+    assert.equal((document.activeElement as HTMLAnchorElement).getAttribute("href"), "/doc/3");
+  });
+});

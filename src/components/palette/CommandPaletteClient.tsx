@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chipClass } from "@/components/Chip";
 import { useRouter } from "next/navigation";
-import { Search, CornerDownLeft, ArrowUp, ArrowDown } from "lucide-react";
+import { Search, CornerDownLeft, ArrowUp, ArrowDown, Link2, Printer, Sparkles, type LucideIcon } from "lucide-react";
 import type { SearchHit } from "@/lib/types";
 import {
   GROUP_LABEL,
@@ -22,6 +22,7 @@ import {
   MODE_LABEL,
   MODE_PLACEHOLDER,
   type PaletteItem,
+  type PaletteKind,
   type PaletteMode,
 } from "@/lib/palette-types";
 import { blockBareKey, blockModKey, CHORD_TIMEOUT_MS } from "@/lib/hotkeys";
@@ -30,6 +31,11 @@ import { useModalOverlay } from "@/components/overlay/useModalOverlay";
 import { navChords, type CapKey } from "@/lib/nav-items";
 import { frecencyScores, recordPick } from "@/lib/palette-recents";
 import { applyThemePref, storeThemePref } from "@/components/ThemeToggle";
+import { useFavorites } from "@/components/nav/Favorites";
+import { announceSettingsJump } from "@/components/SettingsJumpHighlight";
+import { copyText } from "@/components/CopyButton";
+import { SectionEmpty } from "@/components/form";
+import { toast } from "@/components/Toasts";
 import { PaletteRow } from "./PaletteRow";
 import { ShortcutSheet } from "./ShortcutSheet";
 import { SINGLE_KEY_EVENT, readSingleKey } from "./single-key";
@@ -37,10 +43,15 @@ import { Kbd } from "./Kbd";
 import {
   commandItems,
   docItems,
+  fallbackItems,
+  favoriteItems,
+  handbookItems,
   linkItems,
   navItems,
+  pageItems,
   personItems,
   recentItems,
+  settingItems,
   spaceItems,
   type LinkLite,
   type PersonHit,
@@ -60,19 +71,49 @@ const DEBOUNCE_MS = 120;
 const MIN_REMOTE_CHARS = 2;
 const MODE_CYCLE: PaletteMode[] = ["all", "commands", "people", "spaces", "help"];
 
+/** What a screen reader hears: the matches, without the two rows that are always there. */
+function found(groups: { kind: PaletteKind; items: PaletteItem[] }[]): string {
+  const n = groups.reduce((sum, g) => sum + (g.kind === "fallback" ? 0 : g.items.length), 0);
+  return n === 0 ? "No matches. You can search everything or ask." : `${n} result${n === 1 ? "" : "s"}`;
+}
+
+/** What any page can do, after the page's own (usePageCommands). */
+const ANY_PAGE: PageCommand[] = [
+  {
+    id: "copy-link",
+    label: "Copy link to this page",
+    icon: Link2,
+    keywords: "url address share",
+    run: async () => {
+      await copyText(window.location.href);
+      toast("ok", "Link copied.");
+    },
+  },
+  // Once the palette is off the page, or it would be what is printed.
+  { id: "print", label: "Print or save as PDF", icon: Printer, keywords: "pdf paper", run: () => void setTimeout(() => window.print(), 50) },
+];
+const pageCommandsNow = (): PageCommand[] => [...currentPageCommands(), ...ANY_PAGE];
+
 export function CommandPaletteClient({
   userId,
   caps,
   commandIds,
   spaces,
+  handbooks = [],
+  reachable = [],
+  companyName = "",
   singleKey: singleKeyPref = true,
 }: {
   userId: number;
   caps: Record<string, boolean>;
   commandIds: string[];
   spaces: SpaceLite[];
+  handbooks?: { id: number; title: string; draft: boolean }[];
+  reachable?: string[];
+  companyName?: string;
   singleKey?: boolean;
 }) {
+  const { list: favorites } = useFavorites();
   const router = useRouter();
   // Bare-key shortcuts on/off (Account → Preferences). The account value
   // seeds it; localStorage and the event keep every tab in step.
@@ -109,6 +150,7 @@ export function CommandPaletteClient({
   // for a newer query — or move the user's selection out from under them.
   const seqRef = useRef(0);
 
+  const reachableSet = useMemo(() => new Set(reachable), [reachable]);
   const commandIdSet = useMemo(() => new Set(commandIds), [commandIds]);
   const allowedNav = useCallback(
     (cap: CapKey | null) => (cap === null ? true : !!caps[cap]),
@@ -146,8 +188,8 @@ export function CommandPaletteClient({
   useEffect(() => {
     if (!open) return;
     void loadBootstrap();
-    setPageCmds(currentPageCommands());
-    return onPageCommandsChange(() => setPageCmds(currentPageCommands()));
+    setPageCmds(pageCommandsNow());
+    return onPageCommandsChange(() => setPageCmds(pageCommandsNow()));
   }, [open, loadBootstrap]);
 
   // Remote sources: debounced, abortable, and ignored if superseded.
@@ -208,9 +250,18 @@ export function CommandPaletteClient({
       recents,
       links,
       pageCommands: pageCmds,
+      favorites,
+      handbooks,
+      reachable: reachableSet,
+      companyName,
       frecency: (id) => frecency.get(id) ?? 0,
     };
-    const all: Record<string, PaletteItem[]> = {
+    const all: Record<PaletteKind, PaletteItem[]> = {
+      page: pageItems(ctx),
+      favorite: favoriteItems(ctx),
+      handbook: handbookItems(ctx),
+      setting: settingItems(ctx),
+      fallback: [],
       recent: recentItems(ctx),
       command: commandItems(ctx),
       nav: navItems(ctx),
@@ -220,10 +271,18 @@ export function CommandPaletteClient({
       link: linkItems(ctx),
     };
     const allowedKinds = MODE_GROUPS[mode];
-    return GROUP_ORDER.filter((k) => !allowedKinds || allowedKinds.includes(k))
-      .map((kind) => ({ kind, items: all[kind] ?? [] }))
+    const found = GROUP_ORDER.filter((k) => !allowedKinds || allowedKinds.includes(k))
+      .map((kind) => ({ kind, items: all[kind] }))
       .filter((g) => g.items.length > 0);
-  }, [query, allowedNav, commandIdSet, spaces, recents, links, pageCmds, docs, people, mode, userId]);
+    // Never a dead end: in "All" the way on is always the last thing offered; a mode offers it when it found nothing.
+    const onward = mode === "all" || (mode !== "help" && found.length === 0) ? fallbackItems(ctx) : [];
+    return onward.length ? [...found, { kind: "fallback" as const, items: onward }] : found;
+  }, [query, allowedNav, commandIdSet, spaces, recents, links, pageCmds, favorites, handbooks, reachableSet, companyName, docs, people, mode, userId]);
+  const nothing = !loading && !!query.trim() && groups.every((g) => g.kind === "fallback");
+
+  /** A page action brings its own icon; Ask has the sidebar's. */
+  const iconOf = (item: PaletteItem): LucideIcon | undefined =>
+    item.kind === "page" ? pageCmds.find((c) => `page:${c.id}` === item.id)?.icon : item.id === "fallback:ask" ? Sparkles : undefined;
 
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
@@ -236,13 +295,17 @@ export function CommandPaletteClient({
   const activate = useCallback(
     (item: PaletteItem | undefined, newTab = false) => {
       if (!item) return;
-      recordPick(userId, item.id);
+      // Not the page's own actions or the way on: neither is a place to come back to.
+      if (item.kind !== "page" && item.kind !== "fallback") recordPick(userId, item.id);
       // Close first so any toast the action raises isn't hidden behind us.
       close();
       if (item.href) {
         // A Links shortcut leaves the app: a new tab, as on the Links page.
         if (newTab || item.external) window.open(item.href, "_blank", "noopener,noreferrer");
-        else router.push(item.href);
+        else {
+          router.push(item.href);
+          if (item.kind === "setting") announceSettingsJump(item.href);
+        }
         return;
       }
       void item.run?.();
@@ -521,7 +584,7 @@ export function CommandPaletteClient({
               : loading
                 ? "Searching…"
                 : query.trim()
-                  ? `${flat.length} result${flat.length === 1 ? "" : "s"}`
+                  ? found(groups)
                   : ""}
           </span>
         </div>
@@ -537,11 +600,11 @@ export function CommandPaletteClient({
           {mode === "help" ? (
             <ShortcutSheet caps={caps} commandIds={commandIds} query={query} singleKey={singleKey} />
           ) : flat.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-slate-500">
-              {query.trim() ? "No matches." : "Start typing to search."}
-            </p>
+            <p className="px-4 py-8 text-center text-sm text-slate-500">Start typing to search.</p>
           ) : (
-            groups.map((g) => (
+            <>
+            {nothing && <SectionEmpty className="px-4 pb-1 pt-4 text-center">No matches.</SectionEmpty>}
+            {groups.map((g) => (
               // A valid listbox: options grouped under labelled groups.
               <div key={g.kind} role="group" aria-labelledby={`cmd-group-${g.kind}`}>
                 <p
@@ -556,6 +619,7 @@ export function CommandPaletteClient({
                     <PaletteRow
                       key={item.id}
                       item={item}
+                      icon={iconOf(item)}
                       index={index}
                       selected={index === cursor}
                       onHover={() => setCursor(index)}
@@ -574,7 +638,8 @@ export function CommandPaletteClient({
                   );
                 })}
               </div>
-            ))
+            ))}
+            </>
           )}
         </div>
 

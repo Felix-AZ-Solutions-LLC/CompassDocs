@@ -7,9 +7,12 @@
 // palette component.
 
 import type { SearchHit } from "@/lib/types";
+import type { Favorite } from "@/lib/favorites-shared";
+import { rankSettings } from "@/lib/settings-search";
+import { SETTINGS_INDEX, canOpenEntry, sectionLanding } from "@/lib/settings-sections";
 import type { PaletteItem } from "@/lib/palette-types";
-import { bestScore, SCORE_FLOOR } from "@/lib/palette-score";
-import { NAV_ITEMS, type CapKey } from "@/lib/nav-items";
+import { bestScore, fuzzy, SCORE_FLOOR } from "@/lib/palette-score";
+import { askLabel, NAV_ITEMS, type CapKey } from "@/lib/nav-items";
 import { PALETTE_COMMANDS } from "@/lib/palette-commands";
 import type { PageCommand } from "./palette-store";
 
@@ -53,6 +56,11 @@ export interface SourceContext {
   recents: RecentDoc[];
   links: LinkLite[];
   pageCommands: PageCommand[];
+  favorites: Favorite[];
+  handbooks: { id: number; title: string; draft: boolean }[];
+  /** The settings pages this person may open (lib/auth reachableSettingsSections). */
+  reachable: Set<string>;
+  companyName: string;
   /** Ids most recently activated, best first — used to break score ties. */
   frecency: (id: string) => number;
 }
@@ -65,7 +73,23 @@ function take(items: PaletteItem[]): PaletteItem[] {
     .slice(0, LIMIT_PER_GROUP);
 }
 
-/** Actions: static commands the user is allowed, plus this page's own. */
+/** A match on whole letters in a row, not on letters scattered through it: what fuzzy scores 500 and up. */
+const SOLID = 500;
+
+/** What this page can do (usePageCommands), then what any page can. In the page's own order. */
+export function pageItems(ctx: SourceContext): PaletteItem[] {
+  const out: PaletteItem[] = [];
+  for (const p of ctx.pageCommands) {
+    const label = fuzzy(ctx.query, p.label);
+    // They sit above everything, so only a query that really means them brings them up.
+    const named = !ctx.query || (label?.score ?? 0) >= SOLID || (p.keywords ?? "").split(" ").some((w) => w.startsWith(ctx.query.toLowerCase()));
+    if (!named) continue;
+    out.push({ id: `page:${p.id}`, kind: "page", label: p.label, run: p.run, ranges: (label?.score ?? 0) >= SOLID ? label!.ranges : [], hint: p.hotkey });
+  }
+  return out;
+}
+
+/** Actions: the commands the user is allowed, wherever they are. */
 export function commandItems(ctx: SourceContext): PaletteItem[] {
   const out: PaletteItem[] = [];
   for (const c of PALETTE_COMMANDS) {
@@ -85,23 +109,6 @@ export function commandItems(ctx: SourceContext): PaletteItem[] {
       ranges: m.ranges,
       hint: c.keyHint,
       score: m.score + ctx.frecency(`command:${c.id}`),
-    });
-  }
-  for (const p of ctx.pageCommands) {
-    const m = bestScore(ctx.query, [
-      { text: p.label, weight: 1, primary: true },
-      { text: p.keywords ?? "", weight: 0.55 },
-    ]);
-    if (!m || m.score < SCORE_FLOOR) continue;
-    out.push({
-      id: `page:${p.id}`,
-      kind: "command",
-      label: p.label,
-      run: p.run,
-      ranges: m.ranges,
-      hint: p.hotkey,
-      // This page's own actions are the most contextual thing on offer.
-      score: m.score + 60,
     });
   }
   return take(out);
@@ -154,10 +161,70 @@ export function spaceItems(ctx: SourceContext): PaletteItem[] {
   return take(out);
 }
 
+/** The person's favorites, in their order until something is typed. */
+export function favoriteItems(ctx: SourceContext): PaletteItem[] {
+  const out: PaletteItem[] = [];
+  ctx.favorites.forEach((f, i) => {
+    const m = fuzzy(ctx.query, f.label);
+    if (!m || m.score < SCORE_FLOOR) return;
+    out.push({
+      id: `favorite:${f.kind}${f.id}`,
+      kind: "favorite",
+      label: f.label,
+      sub: f.kind === "space" ? "Space" : f.sub,
+      href: f.href,
+      emoji: f.icon,
+      ranges: m.ranges,
+      score: m.score - (ctx.query ? 0 : i),
+    });
+  });
+  return take(out);
+}
+
+export function handbookItems(ctx: SourceContext): PaletteItem[] {
+  if (!ctx.query) return [];
+  const out: PaletteItem[] = [];
+  for (const h of ctx.handbooks) {
+    const m = fuzzy(ctx.query, h.title);
+    if (!m || m.score < SCORE_FLOOR) continue;
+    out.push({ id: `handbook:${h.id}`, kind: "handbook", label: h.title, sub: h.draft ? "Draft" : undefined, href: `/handbooks/${h.id}`, ranges: m.ranges, score: m.score + ctx.frecency(`handbook:${h.id}`) });
+  }
+  return take(out);
+}
+
+/** Settings: the same index and ranking as the settings rail's own search, and only what this person may open. */
+export function settingItems(ctx: SourceContext): PaletteItem[] {
+  if (ctx.query.length < 2 || ctx.reachable.size === 0) return [];
+  return rankSettings(
+    SETTINGS_INDEX.filter((e) => canOpenEntry(ctx.reachable, e)),
+    ctx.query,
+    (e) => e.label,
+    (e) => e.haystack
+  )
+    .slice(0, LIMIT_PER_GROUP)
+    .map((e) => ({
+      id: `setting:${e.kind}:${e.href}`,
+      kind: "setting" as const,
+      label: e.label,
+      sub: e.kind === "section" ? undefined : e.section.label,
+      href: e.kind === "section" ? sectionLanding(ctx.reachable, e.section) : e.href,
+    }));
+}
+
+/** Whatever was typed can still be searched for and asked: the palette never ends in nothing. */
+export function fallbackItems(ctx: SourceContext): PaletteItem[] {
+  if (!ctx.query) return [];
+  const q = encodeURIComponent(ctx.query);
+  return [
+    { id: "fallback:search", kind: "fallback", label: `Search everything for “${ctx.query}”`, href: `/search?q=${q}&only=search` },
+    { id: "fallback:ask", kind: "fallback", label: `${askLabel(ctx.companyName)}: “${ctx.query}”`, href: `/search?q=${q}` },
+  ];
+}
+
 /** Recently viewed documents — the empty-query default. */
 export function recentItems(ctx: SourceContext): PaletteItem[] {
   if (ctx.query) return [];
-  return ctx.recents.slice(0, LIMIT_PER_GROUP).map((r) => ({
+  return ctx.recents.filter((r) => !ctx.favorites.some((f) => f.kind === "doc" && f.id === r.id)).slice(0, LIMIT_PER_GROUP).map((r) => ({
     id: `recent:${r.id}`,
     kind: "recent" as const,
     label: r.title,

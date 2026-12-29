@@ -15,6 +15,7 @@ import { DocEditor } from "@/components/DocEditor";
 
 import type { Metadata } from "next";
 import { cachedDocument } from "@/lib/page-data";
+import { NavPlace } from "@/components/nav/NavPlace";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -48,6 +49,8 @@ export default async function EditDocPage({ params }: { params: Promise<{ id: st
   const ack = ackActive ? await ackSummary(doc.id, {}) : null;
 
   return (
+    <>
+    <NavPlace user={user} doc={doc} />
     <DocEditor
       mode="edit"
       canPublish={canPublish}
@@ -94,5 +97,6 @@ export default async function EditDocPage({ params }: { params: Promise<{ id: st
           : undefined,
       }}
     />
+    </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { text, useListParam } from "@/lib/use-list-state";
+import { oneOf, text, useListParam } from "@/lib/use-list-state";
 import { Spinner } from "./Spinner";
 import { chipClass } from "@/components/Chip";
 import { Button, buttonClass } from "@/components/Button";
@@ -112,6 +112,8 @@ export function SearchClient({
 }) {
   // What was asked is in the address (?q=), so Back from a result, a reload and a link all ask it again.
   const [submitted, setSubmitted] = useListParam("q", QUESTION);
+  // "Search everything" in Ctrl K (?only=search): the matches, without a question put to the AI.
+  const [only, setOnly] = useListParam("only", oneOf(["", "search"], ""));
   const [query, setQuery] = useState(submitted);
   const inputRef = useRef<HTMLInputElement>(null);
   // This browser's own recent questions (never sent anywhere).
@@ -142,12 +144,16 @@ export function SearchClient({
     setQuery(q);
     remember(q);
     shown.current = q;
+    asked.current = q;
     setSubmitted(q);
+    setOnly("");
     runSearch(q);
     runAsk(q);
   }
   /** The question whose results are on screen. */
   const shown = useRef<string | null>(null);
+  /** The question last put to the AI. */
+  const asked = useRef<string | null>(null);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [answer, setAnswer] = useState<AiAnswer | null>(null);
@@ -206,12 +212,20 @@ export function SearchClient({
 
   // The address's question: on arriving, and when a link or Back brings another while the page is open.
   useEffect(() => {
-    if (shown.current === submitted) return;
+    const already = shown.current === submitted;
+    // The same words, first searched for and now asked (Ctrl K's two rows).
+    if (already && !(asked.current !== submitted && only === "")) return;
     shown.current = submitted;
     setQuery(submitted);
-    runSearch(submitted);
-    runAsk(submitted);
-  }, [submitted, runSearch, runAsk]);
+    if (!already) runSearch(submitted);
+    if (only === "") {
+      asked.current = submitted;
+      runAsk(submitted);
+    } else {
+      setAnswer(null);
+      setAskFailure(null);
+    }
+  }, [submitted, only, runSearch, runAsk]);
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -353,6 +367,7 @@ export function SearchClient({
             .trim();
           setQuery(next);
           shown.current = next;
+          asked.current = next;
           setSubmitted(next);
           runSearch(next);
         };
@@ -372,6 +387,15 @@ export function SearchClient({
           </div>
         );
       })()}
+
+      {/* Only searched so far: asking is one click. */}
+      {only === "search" && submitted && !asking && !answer && !askFailure && (
+        <div className="mb-6">
+          <Button variant="secondary" icon={<Sparkles />} onClick={() => ask(submitted)}>
+            {askLabel(companyName)} too
+          </Button>
+        </div>
+      )}
 
       {/* AI answer */}
       {(asking || answer || askFailure) && (

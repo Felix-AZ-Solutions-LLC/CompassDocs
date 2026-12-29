@@ -9,7 +9,7 @@ import { DraftOwner } from "@/components/drafts/DraftOwner";
 import { accountDrafts } from "@/lib/drafts";
 import { getAppSettings } from "@/lib/settings-store";
 import { settingsForUser } from "@/lib/format";
-import { countOpenSuggestions, countPendingChangeRequests, countTrashed } from "@/lib/db";
+import { countOpenSuggestions, countPendingChangeRequests } from "@/lib/db";
 import { ToastHost } from "@/components/Toasts";
 import { DialogHost } from "@/components/Dialog";
 import { ReachableSettingsProvider } from "@/components/SettingsLink";
@@ -23,6 +23,9 @@ import { spaceScopeFor } from "@/lib/access";
 import { listSpaces } from "@/lib/db";
 import { WaitingFileTray } from "@/components/WaitingFileTray";
 import { waitingFilesFor } from "@/lib/file-requests";
+import { listFavorites } from "@/lib/favorites";
+import { readableHandbookTitles } from "@/lib/handbooks";
+import { FavoritesProvider } from "@/components/nav/Favorites";
 import { SupportBanner } from "@/components/support/SupportBanner";
 import { AiPlanProvider } from "@/components/plan/AiPlan";
 import { PLAN_SECTION } from "@/lib/cloud";
@@ -41,17 +44,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // than race them: no point counting a review queue the user cannot open.
   const caps = await navCapabilities(user);
   const reachable = await reachableSettingsSections(user);
-  const [reviewCount, trashCount, paletteSpaces, workspaceSettings, waitingFiles] = await Promise.all([
+  const [reviewCount, paletteSpaces, workspaceSettings, waitingFiles, favorites, handbooks] = await Promise.all([
     caps.isApprover
       ? Promise.all([countOpenSuggestions(), countPendingChangeRequests()]).then(
           ([a, b]) => a + b
         )
       : Promise.resolve(0),
-    caps.isEditor ? countTrashed() : Promise.resolve(0),
     spaceScopeFor(user).then((scope) => listSpaces(scope)),
     getAppSettings(),
     // 1.29.1: files Claude is waiting for (none, in one indexed read, for almost everyone).
     user.support ? [] : waitingFilesFor(user.id).catch(() => []),
+    listFavorites(user),
+    caps.showHandbooks ? readableHandbookTitles(user) : Promise.resolve([]),
   ]);
   // Workspace defaults with this user's own time zone (their choice, else
   // their browser's: lib/zone) and date format on top.
@@ -71,7 +75,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <UiScaleSync accountPref={user.ui_scale} />
       <BrowserZoneSync known={user.browser_timezone ?? ""} rendered={settings.timezone} />
       <DarkStyleSync style={resolveDarkStyle(user.dark_style, workspaceSettings.dark_style)} pref={user.dark_style ?? "workspace"} />
-      <Sidebar user={user} caps={caps} reviewCount={reviewCount} trashCount={trashCount} />
+      <FavoritesProvider initial={favorites}>
+      <Sidebar user={user} caps={caps} reviewCount={reviewCount} handbooks={handbooks} />
       {/* tabIndex -1 so the skip link really lands here; outline-none because
           a focused scroll container would otherwise ring the whole content
           area in Safari. */}
@@ -103,7 +108,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           icon: s.icon,
           category: s.description || null,
         }))}
+        handbooks={handbooks}
+        reachable={reachable}
+        companyName={workspaceSettings.company_name}
       />
+      </FavoritesProvider>
     </div>
   );
 }

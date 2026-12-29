@@ -22,6 +22,7 @@ import type { CapKey } from "@/lib/nav-items";
 import { NAV_ITEMS } from "@/lib/nav-items";
 import { PALETTE_COMMANDS } from "@/lib/palette-commands";
 import { Kbd, MOD_KEY } from "./Kbd";
+import { currentPageCommands } from "./palette-store";
 
 /**
  * The capability bag, redeclared here because lib/nav-capabilities is
@@ -134,6 +135,11 @@ export function ShortcutSheet({
       },
       ...(bare
         ? [
+            {
+              title: "On this page",
+              // What the page on screen registered (usePageCommands); no keys, no group.
+              rows: currentPageCommands().flatMap((c) => (c.hotkey ? [{ keys: [c.hotkey], label: c.label, terms: c.keywords }] : [])),
+            },
             {
               title: "Navigate",
               note: "Press G, then the second key. Either case works.",

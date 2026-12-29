@@ -124,9 +124,3 @@ export async function removeFavorite(userId: number, kind: FavoriteKind, id: num
   );
   return r.rows[0]?.position ?? null;
 }
-
-/** Is it starred by this person (the star on a space's or a document's own page, which has already let them in)? */
-export async function isFavorite(userId: number, kind: FavoriteKind, id: number): Promise<boolean> {
-  const r = await pool().query(`SELECT 1 FROM user_favorites WHERE user_id = $1 AND ${kind === "space" ? "space_id" : "document_id"} = $2`, [userId, id]);
-  return (r.rowCount ?? 0) > 0;
-}

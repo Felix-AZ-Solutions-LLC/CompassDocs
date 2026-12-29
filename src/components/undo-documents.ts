@@ -4,6 +4,8 @@
 // server signed what each one was (lib/undo-token) and puts exactly that
 // back, without a new notice to anyone.
 
+import { pagesChanged } from "./nav/nav-place";
+
 /** Send the token back, and say how many documents returned. */
 export async function undoDocuments(token: string): Promise<{ ok: boolean; text?: string }> {
   const res = await fetch("/api/documents/bulk", {
@@ -18,6 +20,7 @@ export async function undoDocuments(token: string): Promise<{ ok: boolean; text?
     at_top?: number;
   };
   if (!res.ok) return { ok: false, text: data.error };
+  pagesChanged();
   return undoneText(data.restored ?? 0, data.skipped ?? [], data.at_top ?? 0);
 }
 

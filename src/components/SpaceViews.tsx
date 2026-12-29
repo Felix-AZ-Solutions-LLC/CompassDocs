@@ -32,6 +32,7 @@ import type { DocumentWithSpace, SpaceView } from "@/lib/types";
 import { HandbookOnlyChip } from "./handbooks/HandbookOnlyChip";
 import { toast } from "./Toasts";
 import { toastUndo } from "./toast-undo";
+import { pagesChanged } from "./nav/nav-place";
 import { undoDocuments } from "./undo-documents";
 
 // Handbooks 1.18.0 (H6): document id → the published handbooks its readers
@@ -430,6 +431,7 @@ function TableView({
         else setNotice(text);
         setSelected(new Set());
         router.refresh();
+        pagesChanged();
       }
     } catch {
       setNotice("Bulk action failed.");
