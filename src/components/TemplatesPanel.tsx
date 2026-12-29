@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Spinner } from "@/components/Spinner";
 import { SettingsLink } from "@/components/SettingsLink";
 import { chipClass } from "@/components/Chip";
@@ -18,6 +18,12 @@ import {
 } from "lucide-react";
 import { Field, SectionEmpty, Select, TextInput, Toggle } from "@/components/form";
 import { RichTextEditor } from "@/components/RichTextEditor";
+import { TagInput } from "@/components/TagInput";
+import { UnsavedHint, useSaveShortcut } from "@/components/SaveRow";
+import { DraftKept, DraftNotice, keptLeavePrompt } from "@/components/drafts/DraftNotice";
+import { useDraft } from "@/components/drafts/use-draft";
+import { versionMark } from "@/lib/drafts";
+import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { toast } from "@/components/Toasts";
 import { DOC_TYPES, DOC_TYPE_LABEL } from "@/lib/types";
 import type { DocType } from "@/lib/types";
@@ -174,6 +180,24 @@ export function TemplatesPanel({ initial }: { initial: TemplateRow[] }) {
   );
 }
 
+/** What the draft keeper keeps of the form (1.29.4). */
+interface TemplateDraft {
+  name: string;
+  description: string;
+  doc_type: DocType;
+  title_pattern: string;
+  summary: string;
+  tags: string;
+  body: string;
+  hidden: boolean;
+}
+
+function parseTemplateDraft(raw: unknown): TemplateDraft | null {
+  const d = raw as TemplateDraft | null;
+  const texts = d && typeof d === "object" ? [d.name, d.description, d.title_pattern, d.summary, d.tags, d.body] : [null];
+  return texts.every((t) => typeof t === "string") ? d : null;
+}
+
 function TemplateForm({
   template,
   onCancel,
@@ -192,6 +216,42 @@ function TemplateForm({
   const [body, setBody] = useState(template?.body ?? "");
   const [hidden, setHidden] = useState(template?.hidden === 1);
   const [busy, setBusy] = useState(false);
+
+  // 1.29.4: a template is a document's worth of writing, so it is kept like one.
+  const fields: TemplateDraft = { name, description, doc_type: docType, title_pattern: titlePattern, summary, tags, body, hidden };
+  const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(fields));
+  const nameRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const [mark] = useState(() => (template ? versionMark(fields) : null));
+  const draft = useDraft<TemplateDraft>({
+    thing: template ? `template:${template.id}` : "template:new",
+    value: fields,
+    dirty,
+    base: mark,
+    parse: parseTemplateDraft,
+    onRestore: (d) => {
+      markDirty();
+      setName(d.name);
+      setDescription(d.description);
+      if (DOC_TYPES.some((t) => t.value === d.doc_type)) setDocType(d.doc_type);
+      setTitlePattern(d.title_pattern);
+      setSummary(d.summary);
+      setTags(d.tags);
+      setBody(d.body);
+      setHidden(d.hidden === true);
+    },
+  });
+  useLeaveGuard(dirty, hasUnsavedChanges, { message: keptLeavePrompt(draft), ignoreWithin: formRef });
+  useSaveShortcut(!busy, () => {
+    if (dirty) void save();
+  });
+  /** A field someone typed in. */
+  const typed =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      markDirty();
+      set(v);
+    };
 
   async function save() {
     if (!name.trim()) {
@@ -222,6 +282,8 @@ function TemplateForm({
       toast("error", (await res.json().catch(() => ({}))).error || "Could not save the template.");
       return;
     }
+    markClean();
+    draft.clear();
     toast("ok", template ? "Template saved." : "Template created.");
     onSaved();
   }
@@ -240,6 +302,8 @@ function TemplateForm({
       toast("error", (await res.json().catch(() => ({}))).error || "Reset failed.");
       return;
     }
+    markClean();
+    draft.clear();
     toast("ok", "Template restored to shipped content.");
     onSaved();
   }
@@ -262,17 +326,21 @@ function TemplateForm({
       toast("error", (await res.json().catch(() => ({}))).error || "Delete failed.");
       return;
     }
+    markClean();
+    draft.clear();
     toast("ok", "Template deleted.");
     onSaved();
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={formRef} className="space-y-4">
+      <DraftNotice draft={draft} focusRef={nameRef} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Name">
           <TextInput
+            ref={nameRef}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => typed(setName)(e.target.value)}
             placeholder="Runbook"
             maxLength={80}
           />
@@ -286,7 +354,7 @@ function TemplateForm({
         >
           <TextInput
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => typed(setDescription)(e.target.value)}
             placeholder="Operational response guide with triage flow and escalation."
             maxLength={200}
           />
@@ -295,7 +363,7 @@ function TemplateForm({
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Document type">
-          <Select value={docType} onChange={(e) => setDocType(e.target.value as DocType)}>
+          <Select value={docType} onChange={(e) => typed(setDocType)(e.target.value as DocType)}>
             {DOC_TYPES.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
@@ -312,7 +380,7 @@ function TemplateForm({
         >
           <TextInput
             value={titlePattern}
-            onChange={(e) => setTitlePattern(e.target.value)}
+            onChange={(e) => typed(setTitlePattern)(e.target.value)}
             placeholder="{{title}}"
             maxLength={120}
           />
@@ -324,12 +392,7 @@ function TemplateForm({
             </>
           }
         >
-          <TextInput
-            value={tags}
-            onChange={(e) => setTags(e.target.value)}
-            placeholder="runbook, on-call"
-            maxLength={200}
-          />
+          <TagInput value={tags} onChange={typed(setTags)} placeholder="runbook, on-call" maxLength={200} />
         </Field>
       </div>
 
@@ -342,7 +405,7 @@ function TemplateForm({
       >
         <TextInput
           value={summary}
-          onChange={(e) => setSummary(e.target.value)}
+          onChange={(e) => typed(setSummary)(e.target.value)}
           placeholder="How to respond when {{title}} misbehaves."
           maxLength={300}
         />
@@ -351,7 +414,7 @@ function TemplateForm({
       <div>
         <span className="mb-1 block text-xs font-medium text-slate-500">Body</span>
         <div className="rounded-xl border border-slate-200">
-          <RichTextEditor value={body} onChange={setBody} tagMenu={PLACEHOLDERS} />
+          <RichTextEditor value={body} onChange={typed(setBody)} tagMenu={PLACEHOLDERS} />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <Braces className="h-3.5 w-3.5" />
@@ -377,7 +440,7 @@ function TemplateForm({
             </>
           }
           checked={hidden}
-          onChange={setHidden}
+          onChange={typed(setHidden)}
         />
       )}
 
@@ -421,6 +484,10 @@ function TemplateForm({
             <Trash2 className="h-4 w-4" /> Delete
           </button>
         )}
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          <DraftKept draft={draft} />
+          <UnsavedHint dirty={dirty} />
+        </span>
       </div>
     </div>
   );
