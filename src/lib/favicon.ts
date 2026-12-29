@@ -1,4 +1,4 @@
-import { saveUpload } from "./uploads";
+import { saveUpload, sniffImage } from "./uploads";
 
 // Best-effort favicon fetcher for Quick links. Runs server-side when an admin
 // saves a link with the "site icon" option: we pull the page, look for its
@@ -17,6 +17,9 @@ const ICON_MIME: Record<string, string> = {
 };
 
 const MAX_HTML_BYTES = 256 * 1024;
+/** How many <link> tags of a page are read, and how long one may be. */
+const MAX_LINK_TAGS = 200;
+const MAX_LINK_TAG_CHARS = 4096;
 const MAX_ICON_BYTES = 512 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 
@@ -29,6 +32,23 @@ function extToMime(url: string): string | null {
   if (path.endsWith(".ico")) return "image/x-icon";
   return null;
 }
+
+/**
+ * What an icon's bytes are: one of the inline image types (lib/uploads
+ * sniffImage) or a Windows icon (reserved 0, type 1, at least one image).
+ * Null for anything else: what a site calls an icon is stored only when
+ * its bytes say so, whatever the Content-Type or the file name claim.
+ */
+export function sniffIcon(buf: Buffer): { mime: string; ext: string } | null {
+  const img = sniffImage(buf);
+  if (img) return img;
+  if (buf.length >= 22 && buf[0] === 0 && buf[1] === 0 && buf[2] === 1 && buf[3] === 0 && buf.readUInt16LE(4) >= 1) {
+    return { mime: "image/x-icon", ext: ".ico" };
+  }
+  return null;
+}
+
+type IconFetcher = (url: string, maxBytes: number) => Promise<{ buf: Buffer; contentType: string } | null>;
 
 async function fetchBytes(
   url: string,
@@ -68,7 +88,18 @@ async function fetchBytes(
 /** Pull icon hrefs out of a page's <link rel="…icon…"> tags, best first. */
 export function iconHrefsFromHtml(html: string, baseUrl: string): string[] {
   const out: { href: string; score: number }[] = [];
-  const linkTags = html.match(/<link\b[^>]*>/gi) || [];
+  // One pass: each "<link" is read up to the next ">", and the search goes
+  // on after it. (The pattern /<link\b[^>]*>/g re-read the rest of the page
+  // for every "<link" that never closes: 256 KB of them took minutes.)
+  const linkTags: string[] = [];
+  const open = /<link\b/gi;
+  while (linkTags.length < MAX_LINK_TAGS && open.exec(html)) {
+    const start = open.lastIndex - 5;
+    const end = html.indexOf(">", open.lastIndex);
+    if (end === -1) break; // nothing after this closes either
+    if (end - start < MAX_LINK_TAG_CHARS) linkTags.push(html.slice(start, end + 1));
+    open.lastIndex = end + 1;
+  }
   for (const tag of linkTags) {
     const rel = /rel\s*=\s*["']?([^"'>]+)/i.exec(tag)?.[1]?.toLowerCase() || "";
     if (!/\bicon\b|apple-touch-icon/.test(rel)) continue;
@@ -96,7 +127,9 @@ export function iconHrefsFromHtml(html: string, baseUrl: string): string[] {
  * and mime, or null when nothing usable could be retrieved.
  */
 export async function fetchFavicon(
-  siteUrl: string
+  siteUrl: string,
+  /** Tests: the fetch of one URL (the guarded fetchBytes otherwise). */
+  fetcher: IconFetcher = fetchBytes
 ): Promise<{ stored: string; mime: string } | null> {
   let origin: string;
   try {
@@ -108,21 +141,26 @@ export async function fetchFavicon(
   }
 
   const candidates: string[] = [];
-  const page = await fetchBytes(siteUrl, MAX_HTML_BYTES);
+  const page = await fetcher(siteUrl, MAX_HTML_BYTES);
   if (page && page.contentType.includes("html")) {
     candidates.push(...iconHrefsFromHtml(page.buf.toString("utf8"), siteUrl));
   }
   candidates.push(`${origin}/favicon.ico`);
 
   for (const url of candidates.slice(0, 5)) {
-    const icon = await fetchBytes(url, MAX_ICON_BYTES);
+    const icon = await fetcher(url, MAX_ICON_BYTES);
     if (!icon || icon.buf.length === 0) continue;
     // Some servers send icons as text/plain or octet-stream — fall back to the
     // URL's extension before giving up on the candidate.
     const mime = ICON_MIME[icon.contentType] ? icon.contentType : extToMime(url);
     if (!mime || !ICON_MIME[mime]) continue;
-    const stored = await saveUpload(icon.buf, ICON_MIME[mime]);
-    return { stored, mime };
+    // The bytes decide what is stored and under which type: a page, a script
+    // or an SVG served as "image/png" is not kept, and a PNG served as
+    // favicon.ico is stored as the PNG it is.
+    const kind = sniffIcon(icon.buf);
+    if (!kind) continue;
+    const stored = await saveUpload(icon.buf, kind.ext);
+    return { stored, mime: kind.mime };
   }
   return null;
 }

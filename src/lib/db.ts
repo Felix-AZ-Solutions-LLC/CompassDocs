@@ -57,8 +57,8 @@ import { hashPassword } from "./password";
 import { sealSecret, openSecret, isSealed, getMasterKey, MasterKeyError, noteSealedData } from "./secretbox";
 import { separateDatabasePassword, withDatabasePassword } from "./db-url";
 import { databaseAuth, entraClientConfig } from "./db-auth";
-import { asScope } from "./space-scope";
-import type { SpaceScope } from "./space-scope";
+import { asScope, draftCondSql, draftFilterSql, seesDrafts } from "./space-scope";
+import type { DraftScope, SpaceScope } from "./space-scope";
 // Handbooks 1.18.0 (H6): the listing filter for handbook-only documents.
 import { FIND_ANONYMOUS, handbookFilterSql } from "./handbook-visibility";
 import type { FindScope } from "./handbook-visibility";
@@ -343,6 +343,7 @@ async function initialize(): Promise<void> {
     await migratePolicyAssignments(client);
     await migrateMailRoutes(client);
     await recordRunningVersion(client);
+    await migrateNewsletterAssets(client);
     await seedIfEmpty(client);
     await migrateBreakGlassSeed(client);
     await migrateTempPasswordExpiry(client);
@@ -664,6 +665,18 @@ const SCHEMA_SQL = `
   ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_recovery jsonb NOT NULL DEFAULT '[]'::jsonb;
   -- Highest accepted TOTP time-step, to reject replay of a code within its window.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step bigint NOT NULL DEFAULT 0;
+  -- Wrong two-step codes since the last right one (sign-in review F3): at
+  -- TOTP_WRONG_CODE_LIMIT the account's authenticator codes are refused until
+  -- a recovery code is used or an administrator resets two-step sign-in.
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_failed_codes integer NOT NULL DEFAULT 0;
+  -- Wrong tries at the checks a signed-in session can make of its own
+  -- account (the current password of a password change, the typed
+  -- signature, the code that turns two-step off), whatever the address
+  -- (sign-in review F1): the tries in the current window, when it began,
+  -- and until when the checks are refused.
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS reauth_failed integer NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS reauth_window_at timestamptz;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS reauth_locked_until timestamptz;
   -- Personal incoming-webhook URL (Slack/Teams); notifications POST there too.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_webhook_url text NOT NULL DEFAULT '';
 
@@ -1809,6 +1822,18 @@ const SCHEMA_SQL = `
     stored_name text NOT NULL DEFAULT '',
     mime text NOT NULL DEFAULT '',
     fetched_at timestamptz NOT NULL DEFAULT now()
+  );
+
+  -- Images uploaded for a newsletter (tokens review F5): the only names
+  -- /api/newsletter/assets/[name] serves, which it does without a sign-in
+  -- (a recipient's mail client fetches them). Before, that route served any
+  -- image in the upload store to whoever knew its name. Images that were in
+  -- use before this table existed are recorded once by
+  -- migrateNewsletterAssets.
+  CREATE TABLE IF NOT EXISTS newsletter_assets (
+    stored_name text PRIMARY KEY,
+    created_by integer REFERENCES users(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
   );
 
   -- Files attached to a newsletter and sent WITH the email (real MIME
@@ -3242,6 +3267,43 @@ export async function migrateMailRoutes(client: import("pg").PoolClient) {
   await client.query("INSERT INTO settings (key, value) VALUES ('migrated_mail_routes','1') ON CONFLICT (key) DO NOTHING");
 }
 
+/**
+ * Record the newsletter images that were in use before newsletter_assets
+ * existed: every stored image name that a newsletter, a setting (the
+ * newsletter's header image), an announcement or a document refers to by its
+ * /api/newsletter/assets/ address, unless the name is a document
+ * attachment's. Exported for its test; the boot runs it once
+ * (migrateNewsletterAssets).
+ */
+export async function backfillNewsletterAssets(client: import("pg").PoolClient | import("pg").Pool): Promise<number> {
+  const ref = "/api/newsletter/assets/([a-f0-9]{32}\\.(?:png|jpg|gif|webp))";
+  let added = 0;
+  for (const [table, column] of [
+    ["newsletters", "body"],
+    ["settings", "value"],
+    ["announcements", "body"],
+    ["documents", "content"],
+  ]) {
+    const r = await client.query(
+      `INSERT INTO newsletter_assets (stored_name)
+       SELECT DISTINCT m[1] FROM ${table} t, regexp_matches(t.${column}, $1, 'g') AS m
+        WHERE t.${column} LIKE '%/api/newsletter/assets/%'
+          AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.stored_name = m[1])
+       ON CONFLICT (stored_name) DO NOTHING`,
+      [ref]
+    );
+    added += r.rowCount ?? 0;
+  }
+  return added;
+}
+
+async function migrateNewsletterAssets(client: import("pg").PoolClient) {
+  const done = await client.query("SELECT 1 FROM settings WHERE key = 'migrated_newsletter_assets'");
+  if (done.rowCount) return;
+  await backfillNewsletterAssets(client);
+  await client.query("INSERT INTO settings (key, value) VALUES ('migrated_newsletter_assets','1') ON CONFLICT (key) DO NOTHING");
+}
+
 async function migrateVisibilityTiers(client: import("pg").PoolClient) {
   const done = await client.query("SELECT 1 FROM settings WHERE key = 'migrated_visibility_tiers'");
   if (done.rowCount) return;
@@ -3602,7 +3664,10 @@ async function bootstrapAuth(client: import("pg").PoolClient) {
     "INSERT INTO settings (key, value) VALUES ('approval_mode', 'strict') ON CONFLICT (key) DO NOTHING"
   );
   const { rows } = await client.query("SELECT COUNT(*)::int AS n FROM users");
-  if (rows[0].n > 0) return;
+  if (rows[0].n > 0) {
+    await renewExpiredFirstAdmin(client);
+    return;
+  }
 
   // Auto-create the admin only when credentials are provided via the
   // environment (headless / automated provisioning). Otherwise leave the
@@ -3620,13 +3685,72 @@ async function bootstrapAuth(client: import("pg").PoolClient) {
   // sign-in, and the log says why.
   const { passwordProblem } = await import("./password-policy");
   const problem = passwordProblem(password);
+  //
+  // Sign-in review F6: such a password is a temporary one like any other,
+  // so it stops working after 72 hours (TEMP_PASSWORD_HOURS) instead of
+  // staying valid until someone happens to sign in. The way back is
+  // renewExpiredFirstAdmin below.
   if (problem) {
-    console.warn(`[setup] COMPASSDOCS_ADMIN_PASSWORD: ${problem} The admin account "${username}" was created and must set a new password at first sign-in.`);
+    console.warn(
+      `[setup] COMPASSDOCS_ADMIN_PASSWORD: ${problem} The admin account "${username}" was created and must set a new password at first sign-in, within ${TEMP_PASSWORD_HOURS} hours.`
+    );
   }
   await client.query(
-    `INSERT INTO users (username, email, name, password_hash, password_salt, role, must_change_password)
-     VALUES ($1,$2,$3,$4,$5,'admin',$6)`,
+    `INSERT INTO users (username, email, name, password_hash, password_salt, role, must_change_password, temp_password_expires_at)
+     VALUES ($1,$2,$3,$4,$5,'admin',$6, CASE WHEN $6::int = 1 THEN now() + make_interval(hours => ${TEMP_PASSWORD_HOURS}) END)`,
     [username, `${username}@compassdocs.local`, "Administrator", hash, salt, problem ? 1 : 0]
+  );
+}
+
+/**
+ * The way back for a first administrator whose temporary password ran out
+ * before it was changed (sign-in review F6): nobody else can reset it on an
+ * install that has no other account yet. Whoever runs the server sets a
+ * different COMPASSDOCS_ADMIN_PASSWORD and restarts: the account named by
+ * COMPASSDOCS_ADMIN_USER takes it, under the same rule as at creation (a
+ * password the policy refuses is temporary again). Only while that account
+ * is the install's only one, still owes its password change and its
+ * temporary password has expired (so nothing has been done on the install
+ * yet), and only for a password other than the expired one, so a restart
+ * alone never brings an expired password back. Otherwise the log says what
+ * to do, at every start.
+ */
+async function renewExpiredFirstAdmin(client: import("pg").PoolClient) {
+  const password = process.env.COMPASSDOCS_ADMIN_PASSWORD;
+  if (!password) return;
+  const username = process.env.COMPASSDOCS_ADMIN_USER || "admin";
+  const { rows } = await client.query<{ id: number; password_hash: string | null; password_salt: string | null }>(
+    `SELECT id, password_hash, password_salt FROM users
+      WHERE lower(username) = lower($1) AND role = 'admin' AND status = 'active' AND must_change_password = 1
+        AND temp_password_expires_at IS NOT NULL AND temp_password_expires_at < now()
+        AND (SELECT count(*) FROM users WHERE status <> 'service') = 1`,
+    [username]
+  );
+  const row = rows[0];
+  if (!row?.password_hash || !row.password_salt) return;
+  const { verifyPassword } = await import("./password");
+  if (await verifyPassword(password, row.password_hash, row.password_salt)) {
+    console.warn(
+      `[setup] The temporary password of the admin account "${username}" expired before it was changed. Set a different COMPASSDOCS_ADMIN_PASSWORD and restart to sign in.`
+    );
+    return;
+  }
+  const { passwordProblem } = await import("./password-policy");
+  const problem = passwordProblem(password);
+  const { hash, salt } = await hashPassword(password);
+  await client.query(
+    `UPDATE users SET password_hash = $1, password_salt = $2, must_change_password = $3,
+            temp_password_expires_at = CASE WHEN $3::int = 1 THEN now() + make_interval(hours => ${TEMP_PASSWORD_HOURS}) END
+      WHERE id = $4`,
+    [hash, salt, problem ? 1 : 0, row.id]
+  );
+  await client.query(
+    `INSERT INTO audit_log (actor_name, action, target_type, target_id, target_label, details)
+     VALUES ('system', 'user.first_admin_password_renewed', 'user', $1, $2, $3)`,
+    [row.id, username, JSON.stringify({ temporary: Boolean(problem) })]
+  );
+  console.warn(
+    `[setup] The temporary password of the admin account "${username}" had expired before it was changed: the account now has the new COMPASSDOCS_ADMIN_PASSWORD${problem ? `, to be changed at first sign-in within ${TEMP_PASSWORD_HOURS} hours (${problem})` : ""}.`
   );
 }
 
@@ -4240,7 +4364,7 @@ export async function listLinkedUserNames(personId: number): Promise<string[]> {
 
 export async function listDocumentsByAuthor(
   author: string | string[],
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
@@ -4248,7 +4372,8 @@ export async function listDocumentsByAuthor(
   const names = (Array.isArray(author) ? author : [author]).map((n) => n.toLowerCase());
   const conds = ["lower(d.author) = ANY($1)", "d.deleted_at IS NULL", "d.branch_of IS NULL"];
   const params: any[] = [names];
-  if (!includeDrafts) conds.push("d.status = 'published'");
+  const draftCond = draftCondSql(includeDrafts);
+  if (draftCond) conds.push(draftCond);
   if (Array.isArray(scope)) {
     params.push(scope);
     conds.push(`d.space_id = ANY($${params.length})`);
@@ -4290,7 +4415,7 @@ export async function listDocumentsV1(opts: {
   scope: SpaceScope;
   spaceId?: number;
   status?: "published" | "draft";
-  includeDrafts: boolean;
+  includeDrafts: DraftScope;
   limit: number;
   offset: number;
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
@@ -4298,8 +4423,9 @@ export async function listDocumentsV1(opts: {
 }): Promise<{ items: DocumentWithSpace[]; total: number }> {
   const conds = ["d.deleted_at IS NULL", "d.branch_of IS NULL"];
   const params: unknown[] = [];
-  if (!opts.includeDrafts) conds.push("d.status = 'published'");
-  else if (opts.status) {
+  const draftCond = draftCondSql(opts.includeDrafts);
+  if (draftCond) conds.push(draftCond);
+  if (seesDrafts(opts.includeDrafts) && opts.status) {
     params.push(opts.status);
     conds.push(`d.status = $${params.length}`);
   }
@@ -4327,12 +4453,12 @@ export async function listDocumentsV1(opts: {
 
 export async function listRecentDocuments(
   limit = 8,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
 ): Promise<DocumentWithSpace[]> {
-  const filter = includeDrafts ? "" : " AND d.status = 'published'";
+  const filter = draftFilterSql(includeDrafts);
   const scoped = Array.isArray(scope) ? " AND d.space_id = ANY($2)" : "";
   const params: unknown[] = Array.isArray(scope) ? [limit, scope] : [limit];
   const hidden = handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
@@ -4350,12 +4476,12 @@ export async function listRecentDocuments(
  */
 export async function listPopularDocuments(
   scope: SpaceScope,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   limit = 6,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
 ): Promise<DocumentWithSpace[]> {
-  const filter = includeDrafts ? "" : " AND d.status = 'published'";
+  const filter = draftFilterSql(includeDrafts);
   const scoped = Array.isArray(scope) ? " AND d.space_id = ANY($2)" : "";
   const params: unknown[] = Array.isArray(scope) ? [limit, scope] : [limit];
   const hidden = handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
@@ -4380,12 +4506,12 @@ export async function listPopularDocuments(
 export async function listRecentlyViewedBy(
   userId: number,
   scope: SpaceScope,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   limit = 6,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
 ): Promise<DocumentWithSpace[]> {
-  const filter = includeDrafts ? "" : " AND d.status = 'published'";
+  const filter = draftFilterSql(includeDrafts);
   const scoped = Array.isArray(scope) ? " AND d.space_id = ANY($3)" : "";
   const params: unknown[] = Array.isArray(scope) ? [userId, limit, scope] : [userId, limit];
   const hidden = handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
@@ -4424,11 +4550,11 @@ export async function listDraftsByAuthor(
 }
 
 export async function countDocuments(
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope
 ): Promise<number> {
   const filter =
-    (includeDrafts ? "" : " AND status = 'published'") +
+    draftFilterSql(includeDrafts, "") +
     (Array.isArray(scope) ? " AND space_id = ANY($1)" : "");
   return (
     await q<{ n: number }>(
@@ -5332,7 +5458,7 @@ export interface SearchSqlFilters {
 /** Operator-only search (no words): newest matching docs, summary as snippet. */
 async function browseDocuments(
   limit: number,
-  includeDrafts: boolean,
+  includeDrafts: DraftScope,
   scope: number[] | "all" | undefined,
   spaceId: number | undefined,
   f: SearchSqlFilters,
@@ -5344,14 +5470,14 @@ async function browseDocuments(
     return `$${params.length}`;
   };
   let filter =
-    (includeDrafts ? "" : " AND d.status = 'published'") +
+    draftFilterSql(includeDrafts) +
     (Array.isArray(scope) ? ` AND d.space_id = ANY(${p(scope)})` : "") +
     (spaceId ? ` AND d.space_id = ${Number(spaceId)}` : "");
   if (f.space) filter += ` AND (s.slug = lower(${p(f.space)}) OR lower(s.name) = lower(${p(f.space)}))`;
   if (f.type) filter += ` AND d.type = ${p(f.type)}`;
   if (f.tag) filter += ` AND (',' || lower(d.tags) || ',') LIKE ${p(`%,${f.tag.toLowerCase()},%`)}`;
   if (f.author) filter += ` AND d.author ILIKE ${p(`%${f.author}%`)}`;
-  if (f.status && includeDrafts) filter += ` AND d.status = ${p(f.status)}`;
+  if (f.status && seesDrafts(includeDrafts)) filter += ` AND d.status = ${p(f.status)}`;
   filter += handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
   const rows = await q(
     `SELECT d.id, d.title, d.slug, d.type, d.status, d.tags, d.updated_at,
@@ -5383,7 +5509,7 @@ async function browseDocuments(
 export async function searchDocuments(
   raw: string,
   limit = 25,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Restrict hits to one space (the in-space search box). */
   spaceId?: number,
@@ -5403,14 +5529,14 @@ export async function searchDocuments(
     return `$${params.length}`;
   };
   let filter =
-    (includeDrafts ? "" : " AND d.status = 'published'") +
+    draftFilterSql(includeDrafts) +
     (Array.isArray(scope) ? ` AND d.space_id = ANY(${p(scope)})` : "") +
     (spaceId ? ` AND d.space_id = ${Number(spaceId)}` : "");
   if (f?.space) filter += ` AND (s.slug = lower(${p(f.space)}) OR lower(s.name) = lower(${p(f.space)}))`;
   if (f?.type) filter += ` AND d.type = ${p(f.type)}`;
   if (f?.tag) filter += ` AND (',' || lower(d.tags) || ',') LIKE ${p(`%,${f.tag.toLowerCase()},%`)}`;
   if (f?.author) filter += ` AND d.author ILIKE ${p(`%${f.author}%`)}`;
-  if (f?.status && includeDrafts) filter += ` AND d.status = ${p(f.status)}`;
+  if (f?.status && seesDrafts(includeDrafts)) filter += ` AND d.status = ${p(f.status)}`;
   filter += handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
   // Rank = weighted full-text score (normalized to 0..1 with flag 32) plus a
   // bonus when the query appears verbatim in the title, scaled by a gentle
@@ -5483,7 +5609,7 @@ export async function getDocumentsByIds(ids: number[]): Promise<Document[]> {
 export async function retrieveForAnswer(
   raw: string,
   limit = 6,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
@@ -5491,7 +5617,7 @@ export async function retrieveForAnswer(
   if (!raw.trim()) return [];
   const params: unknown[] = Array.isArray(scope) ? [raw, limit, scope] : [raw, limit];
   const filter =
-    (includeDrafts ? "" : " AND d.status = 'published'") +
+    draftFilterSql(includeDrafts) +
     (Array.isArray(scope) ? " AND d.space_id = ANY($3)" : "") +
     handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
   const rows = await q(
@@ -5728,6 +5854,46 @@ export async function linkSsoIdentity(
 }
 
 /**
+ * Take an account's single sign-on identity off it: it is a local account
+ * until the next single sign-on with its email links it again (the overlay
+ * refuses to move an account from one identity to another by itself). Its
+ * sessions end with the link. False when it had none.
+ */
+export async function unlinkSsoIdentity(userId: number): Promise<boolean> {
+  const rows = await q(
+    `UPDATE users SET auth_provider = 'local', external_id = NULL
+      WHERE id = $1 AND status <> 'service' AND auth_provider IN ('oidc', 'saml')
+      RETURNING id`,
+    [userId]
+  );
+  if (rows.length === 0) return false;
+  await deleteUserSessions(userId);
+  return true;
+}
+
+/**
+ * The accounts "Let everyone link again" unlinks after a move to another
+ * identity provider: every single sign-on account but the administrators
+ * (by role, or by one of `adminKeys` through a role held for the whole
+ * workspace), which single sign-on never links again by email.
+ */
+export async function ssoLinkedAccounts(adminKeys: readonly string[]): Promise<number[]> {
+  const rows = await q<{ id: number }>(
+    `SELECT u.id FROM users u
+      WHERE u.auth_provider IN ('oidc', 'saml') AND u.status <> 'service' AND u.role <> 'admin'
+        AND NOT EXISTS (
+          SELECT 1 FROM role_assignments ra
+            JOIN role_permissions rp ON rp.role_id = ra.role_id
+           WHERE ra.scope_type = 'global' AND rp.permission = ANY($1)
+             AND (ra.user_id = u.id
+                  OR ra.group_id IN (SELECT group_id FROM group_members WHERE user_id = u.id)))
+      ORDER BY u.id`,
+    [adminKeys]
+  );
+  return rows.map((r) => r.id);
+}
+
+/**
  * An SSO sign-in to an account already linked to that identity, whose
  * provider asserts the account's own email in any case (1.16.0): the
  * provider vouches for it, so it is no longer self-set. True when the mark
@@ -5831,7 +5997,35 @@ export async function scimCreateUser(input: {
   return (await getUserById(r[0].id))!;
 }
 
-/** Partial profile update from a SCIM push; only provided fields change. */
+/**
+ * Thrown by scimUpdateUser, before anything is written (SSO review F1): the
+ * account is one provisioning never changes whoever asks (an administrator
+ * by role, a local account, a service account), or the externalId is
+ * another account's under the same provider. The route answers 403 or 409.
+ */
+export class ScimUpdateRefused extends Error {
+  constructor(
+    public readonly reason: "protected_account" | "external_id_in_use",
+    message: string
+  ) {
+    super(message);
+    this.name = "ScimUpdateRefused";
+  }
+}
+
+/**
+ * Partial profile update from a SCIM push; only provided fields change.
+ *
+ * SSO review F1: this is the last line behind the route's own checks
+ * (lib/scim scimTargetRefusal, which also knows custom roles and the
+ * break-glass list). It never writes to an administrator, a local account
+ * or a service account, and never gives an account an externalId that
+ * another account of the same provider holds: (provider, external_id) is
+ * what single sign-on signs in by, so a second holder would sign in as the
+ * first. The check and the write run under one advisory lock per
+ * (provider, externalId), so two pushes at once cannot both take the same
+ * id.
+ */
 export async function scimUpdateUser(
   id: number,
   fields: {
@@ -5844,21 +6038,49 @@ export async function scimUpdateUser(
 ): Promise<User | undefined> {
   const existing = await getUserById(id);
   if (!existing) return undefined;
-  // An email the directory sends is the directory's, not the owner's (1.16.0).
-  await q(
-    `UPDATE users SET username = $1, name = $2, email = $3, status = $4, external_id = $5,
-            email_self_set = CASE WHEN $7 THEN 0 ELSE email_self_set END
-      WHERE id = $6`,
-    [
-      fields.username ?? existing.username,
-      fields.name ?? existing.name,
-      fields.email ?? existing.email,
-      fields.status ?? existing.status,
-      fields.externalId ?? existing.external_id,
-      id,
-      fields.email !== undefined,
-    ]
-  );
+  if (existing.role === "admin" || (existing.status as string) === "service" || !existing.auth_provider || existing.auth_provider === "local") {
+    throw new ScimUpdateRefused("protected_account", "SCIM provisioning does not change this account.");
+  }
+  const externalId = fields.externalId ?? existing.external_id;
+  const client = await pool().connect();
+  let changed = 0;
+  try {
+    await client.query("BEGIN");
+    // One writer at a time per (provider, externalId): the check below and the write are then one step.
+    if (externalId) {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`scim-external-id:${existing.auth_provider}:${externalId.toLowerCase()}`]);
+    }
+    // An email the directory sends is the directory's, not the owner's (1.16.0).
+    const res = await client.query(
+      `UPDATE users SET username = $1, name = $2, email = $3, status = $4, external_id = $5,
+              email_self_set = CASE WHEN $7 THEN 0 ELSE email_self_set END
+        WHERE id = $6
+          AND ($5::text IS NULL OR $5 = '' OR NOT EXISTS (
+                SELECT 1 FROM users o
+                 WHERE o.id <> $6 AND o.auth_provider = users.auth_provider AND lower(o.external_id) = lower($5)))`,
+      [
+        fields.username ?? existing.username,
+        fields.name ?? existing.name,
+        fields.email ?? existing.email,
+        fields.status ?? existing.status,
+        externalId,
+        id,
+        fields.email !== undefined,
+      ]
+    );
+    changed = res.rowCount ?? 0;
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+  if (!changed) {
+    // The row is there (read above), so the externalId is another account's.
+    if (await getUserById(id)) throw new ScimUpdateRefused("external_id_in_use", "That externalId belongs to another account.");
+    return undefined;
+  }
   // A status flip closes or re-opens the person's policy rows (D1).
   if (fields.status !== undefined && fields.status !== existing.status) {
     await reconcilePoliciesForUser(id).catch((e) => console.error("[ack] could not reconcile the account's policies:", e));
@@ -5918,15 +6140,41 @@ export async function createUser(input: {
 
 export async function updateUser(
   id: number,
-  fields: { role?: Role; status?: "active" | "disabled" }
+  fields: { role?: Role; status?: "active" | "disabled" },
+  /**
+   * `guardLastAdmin`: the change takes an administrator's rights away (a
+   * demotion, or disabling the account). The check that someone else can
+   * still administer users then runs in the same transaction as the change,
+   * under lockRecoveryHolders, and throws LastAdminError (nothing changed)
+   * when nobody would be left: two concurrent demotions cannot both pass
+   * (tokens review F8).
+   */
+  opts: { guardLastAdmin?: boolean } = {}
 ): Promise<User | undefined> {
   const existing = await getUserById(id);
   if (!existing) return undefined;
-  await q("UPDATE users SET role = $1, status = $2 WHERE id = $3", [
-    fields.role ?? existing.role,
-    fields.status ?? existing.status,
-    id,
-  ]);
+  if (opts.guardLastAdmin) {
+    const { countGlobalUserAdmins, lockRecoveryHolders, LastAdminError } = await import("./authz");
+    const client = await pool().connect();
+    try {
+      await client.query("BEGIN");
+      await lockRecoveryHolders(client);
+      if ((await countGlobalUserAdmins(client, id)) === 0) throw new LastAdminError();
+      await client.query("UPDATE users SET role = $1, status = $2 WHERE id = $3", [fields.role ?? existing.role, fields.status ?? existing.status, id]);
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+  } else {
+    await q("UPDATE users SET role = $1, status = $2 WHERE id = $3", [
+      fields.role ?? existing.role,
+      fields.status ?? existing.status,
+      id,
+    ]);
+  }
   // A status flip closes or re-opens the person's policy rows (D1); a role
   // change waits for the hourly sweep, as every role writer does.
   if (fields.status !== undefined && fields.status !== existing.status) {
@@ -6037,6 +6285,31 @@ export async function removeLocalPasswords(keep: number[], exceptToken = ""): Pr
   return rows;
 }
 
+/**
+ * "SSO only" came into effect (sign-in review F7): every session that was
+ * not opened by single sign-on ends, except the break-glass accounts'
+ * (`keep`: they are the ones a password still signs in) and `exceptToken`'s,
+ * the administrator who made the change (as "Remove local passwords" does,
+ * so they can see single sign-on work and turn the rule off again if it
+ * does not). Sessions from before 1.20.27 have no method recorded and go
+ * too; a CompassDocs support session is not the workspace's to end here.
+ * A password session could otherwise stay signed in for up to the session
+ * lifetime (30 days by default). Answers how many ended.
+ */
+export async function endPasswordSessions(keep: number[], exceptToken = ""): Promise<number> {
+  const rows = await q<{ user_id: number; sid: string }>(
+    `DELETE FROM sessions
+      WHERE auth_method IS DISTINCT FROM 'sso' AND auth_method IS DISTINCT FROM 'support'
+        AND NOT (user_id = ANY($1::int[])) AND token <> $2
+      RETURNING user_id, md5(token) AS sid`,
+    [keep, exceptToken ? sessionKey(exceptToken) : ""]
+  );
+  const byUser = new Map<number, string[]>();
+  for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r.sid]);
+  for (const [userId, sids] of byUser) await forgetPushDevices(userId, { sids });
+  return rows.length;
+}
+
 /** The accounts "Remove local passwords" clears ($1: the break-glass ids): not a service account, an administrator or break-glass. */
 const LOCAL_PASSWORD_CLEARABLE =
   "password_hash IS NOT NULL AND status <> 'service' AND role <> 'admin' AND NOT (id = ANY($1::int[]))";
@@ -6084,7 +6357,20 @@ export async function markLogin(id: number): Promise<void> {
   await q("UPDATE users SET last_login_at = now() WHERE id = $1", [id]);
 }
 
-export async function deleteUser(id: number): Promise<boolean> {
+export async function deleteUser(
+  id: number,
+  /**
+   * `guardLastAdmin`: the last-administrator check runs in the deleting
+   * transaction, under lockRecoveryHolders, and throws LastAdminError
+   * (nothing deleted) when nobody else could administer users: two
+   * concurrent removals cannot both pass (tokens review F8). It is checked
+   * here, before the training archive below, so a refused removal leaves no
+   * archived copy behind; the same check runs again inside the transaction.
+   */
+  opts: { guardLastAdmin?: boolean } = {}
+): Promise<boolean> {
+  const recovery = opts.guardLastAdmin ? await import("./authz") : null;
+  if (recovery && (await recovery.countGlobalUserAdmins(pool(), id)) === 0) throw new recovery.LastAdminError();
   // Completed training is compliance evidence — archive it (with snapshots)
   // before the user row and its assignments cascade away.
   await q(
@@ -6115,6 +6401,10 @@ export async function deleteUser(id: number): Promise<boolean> {
   let removal: Awaited<ReturnType<typeof retention.anonymiseRemovedAccountTx>> | null = null;
   try {
     await client.query("BEGIN");
+    if (recovery) {
+      await recovery.lockRecoveryHolders(client);
+      if ((await recovery.countGlobalUserAdmins(client, id)) === 0) throw new recovery.LastAdminError();
+    }
     removal = await retention.anonymiseRemovedAccountTx(client, id);
     await retention.keepHeldCcRowsTx(client, id);
     await client.query(
@@ -14101,15 +14391,17 @@ export async function getTrainingDeck(id: number): Promise<TrainingDeck | undefi
 }
 
 /** Published docs eligible to become decks (not already one). */
-export async function trainingCandidateDocs(): Promise<
-  { id: number; title: string; space_name: string }[]
-> {
+export async function trainingCandidateDocs(
+  /** The spaces the manager can read: a deck is made only from a document they can see (tokens review F1). */
+  scope: SpaceScope
+): Promise<{ id: number; title: string; space_name: string }[]> {
   return q(
     `SELECT d.id, d.title, s.name AS space_name
      FROM documents d JOIN spaces s ON s.id = d.space_id
      WHERE d.status = 'published' AND d.deleted_at IS NULL AND d.branch_of IS NULL
-       AND NOT EXISTS (SELECT 1 FROM training_decks t WHERE t.document_id = d.id)
-     ORDER BY d.updated_at DESC`
+       AND NOT EXISTS (SELECT 1 FROM training_decks t WHERE t.document_id = d.id)${Array.isArray(scope) ? " AND d.space_id = ANY($1)" : ""}
+     ORDER BY d.updated_at DESC`,
+    Array.isArray(scope) ? [scope] : []
   );
 }
 
@@ -16767,6 +17059,16 @@ export interface SiteIcon {
   fetched_at: string;
 }
 
+/** Record an image uploaded for a newsletter (the names /api/newsletter/assets/[name] serves). */
+export async function recordNewsletterAsset(storedName: string, userId: number | null): Promise<void> {
+  await q("INSERT INTO newsletter_assets (stored_name, created_by) VALUES ($1, $2) ON CONFLICT (stored_name) DO NOTHING", [storedName, userId]);
+}
+
+/** Whether the stored name was uploaded as a newsletter image. */
+export async function isNewsletterAsset(storedName: string): Promise<boolean> {
+  return (await q("SELECT 1 FROM newsletter_assets WHERE stored_name = $1", [storedName])).length > 0;
+}
+
 export async function getSiteIcon(host: string): Promise<SiteIcon | undefined> {
   return (await q<SiteIcon>("SELECT * FROM site_icons WHERE host = $1", [host]))[0];
 }
@@ -16787,13 +17089,28 @@ export async function saveSiteIcon(host: string, stored: string, mime: string): 
  * (SSO linking is stricter: any second account with the email refuses.)
  */
 export async function matchUsersByIdentity(
-  members: { externalId?: string | null; email?: string | null }[]
+  members: { externalId?: string | null; email?: string | null }[],
+  /**
+   * The provider the directory's ids belong to (SSO review F9): "oidc" for
+   * Microsoft Entra and Google, the two directories that sync groups. The
+   * id match used to ignore the provider, so an account of another
+   * provider whose external id happened to be (or was made to be) the same
+   * text, a SAML NameID say, was taken for the directory's member and
+   * given its groups. An account of another provider is still matched by
+   * its email, under the rule below.
+   */
+  provider = "oidc"
 ): Promise<number[]> {
   const ids = new Set<number>();
   for (const m of members) {
     let hit: { id: number } | undefined;
     if (m.externalId) {
-      hit = (await q<{ id: number }>("SELECT id FROM users WHERE external_id = $1", [m.externalId]))[0];
+      const byId = await q<{ id: number }>(
+        "SELECT id FROM users WHERE auth_provider = $2 AND external_id = $1 ORDER BY id LIMIT 2",
+        [m.externalId, provider]
+      );
+      // Two accounts with one id under one provider cannot both be the member: neither is taken.
+      if (byId.length === 1) hit = byId[0];
     }
     if (!hit && m.email) {
       const byEmail = await q<{ id: number }>(
@@ -17009,15 +17326,21 @@ export async function deleteOtherSessions(userId: number, currentToken: string):
 export async function setPendingTotpSecret(userId: number, secret: string): Promise<void> {
   // Seal the shared secret at rest (like every other credential); reset the
   // replay counter for the fresh enrollment.
-  await q("UPDATE users SET totp_secret = $1, totp_enabled = 0, totp_last_step = 0 WHERE id = $2", [
+  await q("UPDATE users SET totp_secret = $1, totp_enabled = 0, totp_last_step = 0, totp_failed_codes = 0 WHERE id = $2", [
     sealSecret(secret),
     userId,
   ]);
 }
 
-/** Record the highest accepted TOTP step for a user (replay guard). */
-export async function recordTotpStep(userId: number, step: number): Promise<void> {
-  await q("UPDATE users SET totp_last_step = $1 WHERE id = $2", [step, userId]);
+/**
+ * Record the highest accepted TOTP step for a user (replay guard). True
+ * when this call consumed the step. The write is conditional (sign-in
+ * review F4): of two requests carrying the same code at once, one row
+ * update wins and the other gets false, so one code opens one session.
+ */
+export async function recordTotpStep(userId: number, step: number): Promise<boolean> {
+  const rows = await q("UPDATE users SET totp_last_step = $1 WHERE id = $2 AND totp_last_step < $1 RETURNING id", [step, userId]);
+  return rows.length > 0;
 }
 
 /**
@@ -17063,9 +17386,109 @@ export async function enableTotp(userId: number, recoveryHashes: string[]): Prom
 
 export async function disableTotp(userId: number): Promise<void> {
   await q(
-    "UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_recovery = '[]'::jsonb WHERE id = $1",
+    "UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_recovery = '[]'::jsonb, totp_failed_codes = 0 WHERE id = $1",
     [userId]
   );
+}
+
+// --- The account's own re-checks (sign-in review F1) ----------------------------
+//
+// Three checks let a signed-in session test a secret of its own account:
+// the current password of a password change, the password of a typed
+// signature, and the code that turns two-step sign-in off. They were
+// throttled per username AND address only (lib/login-guard's pair), and
+// the address comes from a header a client can set when port 3000 is
+// reachable without a proxy: a stolen session could then guess without
+// limit. These counters are the account's, whatever the address, and live
+// in the database, so they hold across restarts and replicas.
+//
+// REAUTH_LIMIT wrong tries within REAUTH_MINUTES refuse all three checks
+// for REAUTH_MINUTES. Nothing else is touched: the account's sessions stay
+// signed in and sign-in itself never reads this. The way back: it ends by
+// itself, a right answer before the limit clears the count, and an
+// administrator's password reset or two-step reset clears it at once.
+
+export const REAUTH_LIMIT = 5;
+export const REAUTH_MINUTES = 15;
+
+/**
+ * Count a try before it is checked, in one conditional write (a burst sent
+ * at once cannot all pass). `wait` > 0: refused, for that many seconds, and
+ * not counted. `lockEngaged`: this try was the last one allowed; the caller
+ * audits that once if the try fails. A try that passes goes to
+ * clearAccountChecks.
+ */
+export async function beginAccountCheck(userId: number): Promise<{ wait: number; lockEngaged: boolean }> {
+  const fresh = `(reauth_window_at IS NULL OR reauth_window_at < now() - make_interval(mins => ${REAUTH_MINUTES}))`;
+  const next = `(CASE WHEN ${fresh} THEN 1 ELSE reauth_failed + 1 END)`;
+  const rows = await q<{ n: number }>(
+    `UPDATE users SET
+            reauth_failed = ${next},
+            reauth_window_at = CASE WHEN ${fresh} THEN now() ELSE reauth_window_at END,
+            reauth_locked_until = CASE WHEN ${next} >= ${REAUTH_LIMIT} THEN now() + make_interval(mins => ${REAUTH_MINUTES}) ELSE NULL END
+      WHERE id = $1 AND (reauth_locked_until IS NULL OR reauth_locked_until <= now())
+      RETURNING reauth_failed AS n`,
+    [userId]
+  );
+  if (rows[0]) return { wait: 0, lockEngaged: rows[0].n >= REAUTH_LIMIT };
+  const left = await q<{ s: number | null }>(
+    "SELECT ceil(extract(epoch FROM reauth_locked_until - now()))::int AS s FROM users WHERE id = $1",
+    [userId]
+  );
+  // No such account: nothing to check either, so nothing is refused here.
+  if (!left[0]) return { wait: 0, lockEngaged: false };
+  return { wait: Math.max(1, left[0].s ?? 1), lockEngaged: false };
+}
+
+/**
+ * Are the account's re-checks refused right now? The callers also count the
+ * username and address pair (lib/login-guard), whose lock can engage on the
+ * same wrong tries: in a burst sent at once, one request may be the pair's
+ * fifth and another the account's fifth. The pair's request asks this after
+ * its check, and leaves the one auth.lockout entry to the account's.
+ */
+export async function accountChecksLocked(userId: number): Promise<boolean> {
+  const r = await q<{ locked: boolean }>("SELECT coalesce(reauth_locked_until > now(), false) AS locked FROM users WHERE id = $1", [userId]);
+  return r[0]?.locked === true;
+}
+
+/** The check passed, or an administrator reset the account's password or two-step sign-in: the count starts again. */
+export async function clearAccountChecks(userId: number): Promise<void> {
+  await q(
+    "UPDATE users SET reauth_failed = 0, reauth_window_at = NULL, reauth_locked_until = NULL WHERE id = $1 AND (reauth_failed > 0 OR reauth_locked_until IS NOT NULL)",
+    [userId]
+  );
+}
+
+/**
+ * How many wrong two-step codes in a row lock an account's authenticator
+ * codes (sign-in review F3). A code is one of a million and three are valid
+ * at any moment, so ten tries find one about once in 33,000 times.
+ */
+export const TOTP_WRONG_CODE_LIMIT = 10;
+
+/**
+ * Count one two-step code for the account before it is checked, in the
+ * database, so the count holds across restarts, replicas and addresses (a
+ * right code clears it again: clearWrongTotpCodes). Answers the count
+ * after it; exactly one caller ever gets TOTP_WRONG_CODE_LIMIT (the last
+ * try), and once the limit is reached nothing more is counted and every
+ * caller gets a number above it.
+ */
+export async function countWrongTotpCode(userId: number): Promise<number> {
+  const rows = await q<{ n: number }>(
+    `UPDATE users SET totp_failed_codes = totp_failed_codes + 1
+      WHERE id = $1 AND totp_failed_codes < ${TOTP_WRONG_CODE_LIMIT}
+      RETURNING totp_failed_codes AS n`,
+    [userId]
+  );
+  return rows[0]?.n ?? TOTP_WRONG_CODE_LIMIT + 1;
+}
+
+
+/** A right code or a recovery code: the count starts again, and a lock is lifted. */
+export async function clearWrongTotpCodes(userId: number): Promise<void> {
+  await q("UPDATE users SET totp_failed_codes = 0 WHERE id = $1 AND totp_failed_codes > 0", [userId]);
 }
 
 /** Burn a recovery code (by hash). True if it existed and was removed. */
@@ -17274,6 +17697,16 @@ export async function resolveSuggestion(
     params
   );
   return res.length > 0;
+}
+
+/** The space of the document a suggestion is about; null for one without a document (or that is not there). */
+export async function suggestionSpaceId(id: number): Promise<number | null> {
+  if (!Number.isInteger(id)) return null;
+  const rows = await q<{ space_id: number | null }>(
+    `SELECT d.space_id FROM suggestions sg LEFT JOIN documents d ON d.id = sg.document_id WHERE sg.id = $1`,
+    [id]
+  );
+  return rows[0]?.space_id ?? null;
 }
 
 export async function countOpenSuggestions(): Promise<number> {
@@ -17899,10 +18332,12 @@ export async function updateRole(
     if (!perms) return { error: "invalid_permission" };
   }
 
-  const { countGlobalUserAdmins } = await import("./authz");
+  const { countGlobalUserAdmins, lockRecoveryHolders } = await import("./authz");
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
+    // Serialised with every other change to who can administer users (tokens review F8).
+    await lockRecoveryHolders(client);
     if (patch.name !== undefined || patch.description !== undefined) {
       await client.query(
         "UPDATE roles SET name = coalesce($2, name), description = coalesce($3, description) WHERE id = $1",
@@ -17941,10 +18376,12 @@ export async function deleteRole(id: number): Promise<{ ok: true } | { error: Ro
   if (!role) return { error: "not_found" };
   if (role.is_builtin) return { error: "builtin" };
 
-  const { countGlobalUserAdmins } = await import("./authz");
+  const { countGlobalUserAdmins, lockRecoveryHolders } = await import("./authz");
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
+    // Serialised with every other change to who can administer users (tokens review F8).
+    await lockRecoveryHolders(client);
     // Assignments cascade, which is the point: deleting a role is how you
     // revoke it from everyone at once. The invariant check below is what stops
     // that from being how you lock everyone out at once.
@@ -18025,10 +18462,12 @@ export async function unassignRole(id: number): Promise<{ ok: true } | { error: 
     return { error: "in_use" };
   }
 
-  const { countGlobalUserAdmins } = await import("./authz");
+  const { countGlobalUserAdmins, lockRecoveryHolders } = await import("./authz");
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
+    // Serialised with every other change to who can administer users (tokens review F8).
+    await lockRecoveryHolders(client);
     await client.query("DELETE FROM role_assignments WHERE id = $1", [id]);
     if ((await countGlobalUserAdmins(client)) === 0) {
       await client.query("ROLLBACK");

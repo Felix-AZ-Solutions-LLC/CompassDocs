@@ -440,7 +440,6 @@ export function SsoSettings({ initial, users = [], viewerId }: { initial: SsoSta
               <option value="viewer">viewer</option>
               <option value="editor">editor</option>
               <option value="approver">approver</option>
-              <option value="admin">admin</option>
             </select>
           </label>
         </div>

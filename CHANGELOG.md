@@ -4,6 +4,100 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.28.1] - 2026-12-29
+
+A security release, from a full review of CompassDocs with sign-in first.
+We found all of this ourselves. Please update soon, and read the upgrade
+notes if you use SAML, a private identity provider, or
+publish CompassDocs without a proxy in front of it.
+
+### Added
+- **Unlink from single sign-on**, in Settings → Users under ⋯, for someone
+  whose account at your identity provider was replaced: they're signed out,
+  and their next sign-in links the account again by email. After a move to
+  another provider or tenant, Settings → Single sign-on offers **Let
+  everyone link again**, which does the same for every account but the
+  administrators'.
+
+### Changed
+- **Ten wrong two-step codes in a row lock the account's authenticator
+  codes.** A recovery code still works, and an administrator can use Reset
+  2FA.
+- **Setting up two-step sign-in asks for your password first.** Turning it on
+  or off signs your other devices out, and so does an administrator's reset.
+  Saving "SSO only" ends the password sessions already open, except the
+  break-glass accounts' and your own.
+- **Drafts show only in the spaces where you may read drafts**, in search,
+  Ask, Claude's connector, the command palette, the dashboard, related
+  documents and the API. The right in one space used to show the drafts of
+  every space you could read.
+- **The one-click Microsoft setup limits sign-in to your own email domains**
+  when none are set, so guests of your tenant don't get accounts. Add their
+  domain to let them in. A second run in another tenant is refused.
+- **Single sign-on never moves an account to a different identity by
+  itself.** Someone whose email matches an account that is linked to another
+  identity is turned away with the reason. With Google and allowed domains
+  set, a personal Google account made on a work address is refused too.
+- **SCIM provisioning no longer changes** administrators, break-glass
+  accounts, local accounts or service accounts, and making its token needs
+  its own permission. New accounts from single sign-on are never created as
+  administrators.
+- **An image placed in a published document by Claude or an upload link**
+  goes to review when the person's own edits would.
+- **Text written by AI loads nothing from other sites**: no outside pictures,
+  videos or embeds, and diagrams show as code. Links still work.
+- PlantUML diagrams no longer `!include` files or addresses; the built-in
+  library (`!include <C4/C4_Container>`) still works.
+- Training decks and templates can be made only from documents their maker
+  can read. Ask hides the directory columns that are set to admins only.
+
+### Security
+- Imported and exported Markdown is read with YAML front matter only; a file
+  that names another language is skipped. Import archives are limited to
+  20,000 files, 512 MB unpacked and 32 MB a file (Notion and Confluence
+  exports: 50,000 files, 1 GB, 256 MB a file).
+- Requests CompassDocs makes to other servers refuse more reserved and cloud
+  metadata addresses, follow the proxy settings exactly, and never pass a
+  body or credentials on to another site through a redirect.
+- Custom OpenID Connect authorities are https only, fetched without following
+  redirects, and must name themselves as the issuer. SAML's entity ID and
+  ACS URL are built from the configured address only.
+- Password, two-step and signature checks made inside a session are counted
+  on the account itself: five wrong tries stop them for 15 minutes. Addresses
+  an account often signs in from have a limit too, and a refusal no longer
+  tells whether an email and a username belong together.
+- A suggestion, a share link and document analytics ask for the permission in
+  the document's own space. The newsletter's public image address serves only
+  newsletter images. Site icons are checked, limited and stored as what they
+  are.
+- Titles, names and comments in notification emails are shown as typed, never
+  as links or pictures.
+- Two administrators removed at the same moment can no longer leave a
+  workspace with none.
+
+### Fixed
+- A reply that has a delivery report attached ("this is what came back")
+  reaches its ticket instead of being taken for a bounce.
+- A document that opens with a line of dashes keeps its first lines when it
+  is exported.
+
+### Upgrade notes
+- **SAML on your own server** needs the workspace's address: a custom domain
+  (Settings → Domain & HTTPS) or `COMPASSDOCS_BASE_URL`. Without one, SAML
+  sign-in is refused until you set it. If your identity provider has another
+  address registered than the one you set, update it there.
+- **An identity provider on a private network address** needs
+  `COMPASSDOCS_FETCH_ALLOW_PRIVATE=1`.
+- **No proxy in front of CompassDocs** (port 3000 published directly): set
+  `COMPASSDOCS_TRUSTED_PROXY_HOPS=0`, so addresses sent by visitors are never
+  believed.
+- Webhooks and AI endpoints that answer a POST with a redirect to another
+  host no longer get it: enter the final address.
+- A temporary first-administrator password that is shorter than today's rule
+  works for 72 hours after the first start.
+- A few columns on `users` and one table, `newsletter_assets`, are added on
+  start.
+
 ## [1.28.0] - 2026-12-29
 
 A queue you can read at a glance, and a page that says what changed for you

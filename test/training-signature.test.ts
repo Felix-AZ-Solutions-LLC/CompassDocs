@@ -248,7 +248,18 @@ describe("POST /api/training/assignments/[id] { action: 'confirm' } on a deck th
     assert.equal((await completion()).completed_at, null, "the right password under the lock completes nothing");
     assert.equal((await auditRows()).length, 6, "and is not a miss");
 
-    // The right pair from another address (a different pair): completed,
+    // Another address is a different pair, but since the sign-in review of
+    // December 2026 (F1) the five misses were counted on the account too, in
+    // the database (lib/db beginAccountCheck): it is refused as well, and
+    // not counted as a miss. It was let through before.
+    const elsewhere = await confirm("Deck Trainee", PASSWORD, OTHER_IP);
+    assert.equal(elsewhere.status, 429);
+    assert.equal((await completion()).completed_at, null);
+    assert.equal((await auditRows()).length, 6);
+    // The 15 minutes pass (here: put in the past).
+    await pool().query("UPDATE users SET reauth_locked_until = now() - interval '1 second', reauth_window_at = now() - interval '16 minutes' WHERE id = $1", [traineeId]);
+
+    // The right pair from the other address (a different pair): completed,
     // the name as typed and trimmed, the completion audited with it.
     const signed = await confirm("  Deck Trainee ", PASSWORD, OTHER_IP);
     assert.deepEqual(signed, { status: 200, body: { ok: true } });

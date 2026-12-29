@@ -1,5 +1,6 @@
 import { hybridRetrieveForAnswer } from "./embeddings";
-import { searchPeopleForAnswer } from "./directory";
+import { listFields, searchPeopleForAnswer } from "./directory";
+import { peopleForViewer, viewerScope } from "./directory-viewer";
 import type { DirectoryPerson } from "./directory";
 import { AiRefusalError, aiAvailable, chatComplete } from "./ai-config";
 import type { AiFeature } from "./plan-shared";
@@ -8,8 +9,8 @@ import type { AiFeature } from "./plan-shared";
 function pausedMessage(err: unknown): string | null {
   return err instanceof Error && err.name === "AiPausedError" ? err.message : null;
 }
-import { DOC_TYPE_LABEL, type DocType, type Document } from "./types";
-import type { SpaceScope } from "./space-scope";
+import { DOC_TYPE_LABEL, type DocType, type Document, type Role } from "./types";
+import type { DraftScope, SpaceScope } from "./space-scope";
 import type { FindScope } from "./handbook-visibility";
 
 export interface AiSource {
@@ -363,19 +364,27 @@ export async function writeAssist(input: {
 
 export async function answerQuestion(
   question: string,
-  includeDrafts = false,
+  includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): answer from handbook-only documents only where the asker still sees them. */
   find?: FindScope,
-  /** 1.22.0: who asked and through what (a cloud workspace's AI ledger: "ask" here, "mcp" from a tool). */
-  who: { userId?: number | null; feature?: AiFeature } = {}
+  /**
+   * 1.22.0: who asked and through what (a cloud workspace's AI ledger: "ask" here, "mcp" from a tool).
+   * `role` is the asker's, for the directory's field visibility; absent (a
+   * Slack or Teams asker, whom nobody signed in) reads as a non-admin.
+   */
+  who: { userId?: number | null; feature?: AiFeature; role?: Role } = {}
 ): Promise<AiAnswer> {
   const docs = await hybridRetrieveForAnswer(question, 6, includeDrafts, scope, find);
   // The people directory is workspace-wide for signed-in users, so "who"
   // questions can be answered even when no document matches.
   let people: AiPerson[] = [];
   try {
-    people = toPeople(await searchPeopleForAnswer(question, 4));
+    // Redacted the way the directory page redacts for this viewer (security
+    // review, input F5): an email, phone or mobile column set to admins only
+    // reaches neither the model nor the answer's people cards for anyone else.
+    const viewer = await viewerScope({ role: who.role ?? "viewer" }, await listFields());
+    people = toPeople(peopleForViewer(viewer, await searchPeopleForAnswer(question, 4)));
   } catch {
     /* directory unavailable — answer from docs alone */
   }

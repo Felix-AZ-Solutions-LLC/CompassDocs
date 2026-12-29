@@ -47,9 +47,8 @@ export async function POST(req: Request) {
   const record = await resolveSignInAccount(username);
   const known = record ? await knownSignInAddress(record.id, ip) : false;
   const attempt = beginLoginAttempt(username, ip, { account: record?.id ?? null, known });
-  if (attempt.wait > 0) {
-    const wait = attempt.wait;
-    return NextResponse.json(
+  const tooMany = (wait: number) =>
+    NextResponse.json(
       {
         error:
           wait < 60
@@ -58,13 +57,17 @@ export async function POST(req: Request) {
       },
       { status: 429, headers: { "Retry-After": String(wait) } }
     );
-  }
-  // An address this account signs in from is never refused by the locks, only slowed (M1).
+  if (attempt.wait > 0) return tooMany(attempt.wait);
+  // An address this account signs in from is not refused by the pair, address or budget locks, only
+  // slowed (M1), up to its own hourly cap (sign-in review F2).
   if (attempt.slowMs) await new Promise((r) => setTimeout(r, attempt.slowMs));
 
   let result: Awaited<ReturnType<typeof login>>;
   try {
-    result = await login(username, password, totpCode, { ip, userAgent: req.headers.get("user-agent") }, { record });
+    // Sign-in review F8: a decoy attempt (lib/login-guard) is checked against no account at all: the
+    // same hash and the same answer as for a name nobody has, so it cannot tell that the name belongs
+    // to an account whose budget is delaying through its other name.
+    result = await login(username, password, totpCode, { ip, userAgent: req.headers.get("user-agent") }, { record: attempt.decoy ? undefined : record });
   } catch (err) {
     // A database error, or too many password checks at once (lib/password, second review M2), is not a wrong password.
     refundLoginAttempt(attempt, false);
@@ -81,7 +84,8 @@ export async function POST(req: Request) {
       action: "auth.login_failed",
       targetType: "user",
       targetLabel: username,
-      ...(refused ? { details: { reason: refused } } : {}),
+      // "account_delayed": not checked against the account (F8), so a right password failed here too.
+      ...(refused || attempt.decoy ? { details: { ...(refused ? { reason: refused } : {}), ...(attempt.decoy ? { not_checked: "account_delayed" } : {}) } } : {}),
       ip,
     });
     if (attempt.lockEngaged) {
@@ -91,10 +95,15 @@ export async function POST(req: Request) {
         targetType: "user",
         targetLabel: username,
         // 1.20.27: "account" when the identifier's own budget (whatever the address) began its delays.
-        details: attempt.identLockEngaged ? { scope: "account" } : { minutes: 15 },
+        // Sign-in review F2: and when an address the account signs in from began its delays or reached its hourly cap.
+        details: attempt.laneLockEngaged ? { scope: "account", address: "known" } : attempt.identLockEngaged ? { scope: "account" } : { minutes: 15 },
         ip,
       });
     }
+    // Sign-in review F2: while the locks or the account's budget are refusing other addresses, a known
+    // address that fails answers what they are told, so the answer does not say the address is known.
+    // (An expired temporary password is only ever named to someone who typed it correctly.)
+    if (attempt.cover && refused !== "temp_expired") return tooMany(attempt.cover);
     // 1.20.27 (security review H1, M2): "SSO only" refuses every password
     // but a break-glass account's with one answer, whatever was typed; an
     // expired temporary password is named only to someone who typed it.
@@ -140,6 +149,12 @@ export async function POST(req: Request) {
       }
     } else {
       refundLoginAttempt(attempt, false);
+    }
+    // Sign-in review F3: after ten wrong codes the account's authenticator
+    // codes are refused until a recovery code or an administrator's reset.
+    if (result.locked) {
+      const { TWO_STEP_LOCKED_ERROR } = await import("@/lib/two-step-lock");
+      return NextResponse.json({ totp_required: true, error: TWO_STEP_LOCKED_ERROR, code: "two_step_locked" }, { status: 401 });
     }
     return NextResponse.json(
       { totp_required: true, error: totpCode ? "That code didn't work — try again." : undefined },

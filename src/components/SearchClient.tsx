@@ -353,11 +353,11 @@ export function SearchClient({
                   <>
                     <AiPlanLine pausedUntil={answer.pausedUntil} className="mb-3" />
                     <p className="mb-2 text-xs text-slate-500">Here are the keyword matches instead, which don't use AI.</p>
-                    <MarkdownView content={answer.answer} />
+                    <MarkdownView content={answer.answer} modelOutput />
                   </>
                 ) : (
                   <>
-                    <MarkdownView content={answer.answer} />
+                    <MarkdownView content={answer.answer} modelOutput />
                     <AiPlanLine className="mt-3" />
                   </>
                 )}

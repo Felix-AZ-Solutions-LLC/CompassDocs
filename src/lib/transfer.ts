@@ -13,17 +13,78 @@ import {
 import type { DocType, DocStatus } from "./types";
 import { EVERY_SPACE_UNFILTERED } from "./space-scope";
 import { auditAckDecision, type AuditActor } from "./audit";
+import { CONTENT_ZIP_LIMITS, loadZipCapped } from "./zip-limits";
 
 // Content-level import/export: the knowledge base as a zip of Markdown files
 // with YAML front-matter, plus a manifest.json describing the spaces. This is a
 // portable, human-readable backup of document *content* (not a full DB dump —
 // that's a separate feature).
 
+/** A front-matter language that is not YAML: never parsed, whatever the engine. */
+function refuseEngine(): never {
+  throw new Error("front matter must be YAML");
+}
+
+// gray-matter picks the parser from the word after the opening `---`, and
+// its default `javascript` engine (aliases `js`, and `coffee`/`cson` where
+// registered) passes the block to eval(). Front matter here is YAML and
+// nothing else: every other engine name is replaced by one that throws, and
+// the YAML engine stays the library's default, js-yaml's safeLoad (the safe
+// schema: no tags that construct functions or regular expressions). Passing
+// options also keeps the text out of gray-matter's module-level cache.
+const FRONT_MATTER_OPTIONS = {
+  language: "yaml",
+  engines: {
+    json: refuseEngine,
+    javascript: refuseEngine,
+    js: refuseEngine,
+    coffee: refuseEngine,
+    coffeescript: refuseEngine,
+    cson: refuseEngine,
+    toml: refuseEngine,
+  },
+};
+
+/**
+ * Parse a Markdown file's front matter as YAML only. A file whose opening
+ * line names any other language (`---js`, `---javascript`, `---coffee`,
+ * `---json`, ...) throws before a parser sees it: nothing in the block is
+ * evaluated, and the importer lists the file as skipped with this message.
+ */
+export function parseFrontMatter(text: string): { data: Record<string, unknown>; content: string } {
+  const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  if (src.startsWith("---") && src[3] !== "-") {
+    const nl = src.indexOf("\n");
+    const language = src.slice(3, nl === -1 ? src.length : nl).trim();
+    if (language && !/^ya?ml$/i.test(language)) {
+      throw new Error(`front matter must be YAML ("---${language.slice(0, 20)}" is not imported)`);
+    }
+  }
+  const parsed = matter(src, FRONT_MATTER_OPTIONS);
+  const data = parsed.data;
+  return {
+    data: data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {},
+    content: parsed.content ?? "",
+  };
+}
+
 const TYPES: DocType[] = ["sop", "technical", "policy", "knowledge"];
 const STATUSES: DocStatus[] = ["draft", "published"];
 
+/**
+ * A front-matter value as the text it is: a scalar, or nothing. A list or a
+ * map is no title or name, and flattening one that YAML aliases built
+ * (`a1: &a1 [*a0, *a0]`, thirty times over) would make a string of
+ * gigabytes out of a few lines.
+ */
+function scalarText(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean" || typeof v === "bigint" || v instanceof Date) return String(v);
+  return "";
+}
+
 function normalizeTags(input: unknown): string[] {
-  if (Array.isArray(input)) return input.map((t) => String(t).trim()).filter(Boolean);
+  if (Array.isArray(input)) return input.slice(0, 200).map((t) => scalarText(t).trim()).filter(Boolean);
   if (typeof input === "string")
     return input
       .split(",")
@@ -44,7 +105,11 @@ export async function buildExportZip(): Promise<Buffer> {
     if (usedPaths.has(path)) path = `documents/${d.space_slug}/${d.slug || "untitled"}-${d.id}.md`;
     usedPaths.add(path);
 
-    const body = matter.stringify(d.content || "", {
+    // The body goes in as an object: given a string, gray-matter would parse
+    // the document's own text for front matter first (a document that opens
+    // with `---js` would be evaluated, and one that opens with a rule would
+    // lose its first lines into the metadata).
+    const body = matter.stringify({ content: d.content || "" }, {
       title: d.title,
       type: d.type,
       status: d.status,
@@ -140,7 +205,8 @@ export async function importFromZip(
   importer: Importer,
   opts: ImportOptions = {}
 ): Promise<ImportResult> {
-  const zip = await JSZip.loadAsync(buffer);
+  // Too many entries, or more inflated bytes than an import reads, is refused here (lib/zip-limits).
+  const zip = await loadZipCapped(buffer, CONTENT_ZIP_LIMITS);
   const res: ImportResult = {
     created: 0,
     updated: 0,
@@ -190,9 +256,9 @@ export async function importFromZip(
 
   for (const f of mdFiles) {
     try {
-      const parsed = matter(await f.async("string"));
-      const data: any = parsed.data || {};
-      const title = String(data.title || "").trim();
+      const parsed = parseFrontMatter(await f.async("string"));
+      const data: any = parsed.data;
+      const title = scalarText(data.title).trim();
       if (!title) {
         res.skipped++;
         res.errors.push(`${f.name}: missing title`);
@@ -200,19 +266,19 @@ export async function importFromZip(
       }
 
       // Space: front-matter `space`, else the folder under documents/.
-      let spaceSlug = String(data.space || "").trim();
+      let spaceSlug = scalarText(data.space).trim();
       if (!spaceSlug) {
         const m = f.name.match(/documents\/([^/]+)\//);
         spaceSlug = m ? m[1] : "imported";
       }
-      const spaceId = await resolveSpace(spaceSlug, data.space_name);
+      const spaceId = await resolveSpace(spaceSlug, scalarText(data.space_name) || undefined);
 
       const type: DocType = TYPES.includes(data.type) ? data.type : "knowledge";
       const status: DocStatus = STATUSES.includes(data.status) ? data.status : "draft";
       const tags = normalizeTags(data.tags);
       const content = parsed.content ?? "";
-      const summary = String(data.summary || "").trim();
-      const author = String(data.author || "").trim() || importer.name;
+      const summary = scalarText(data.summary).trim();
+      const author = scalarText(data.author).trim() || importer.name;
 
       // Match how createDocument slugs, so re-importing updates in place.
       const docSlug = slugify(title) || "untitled";

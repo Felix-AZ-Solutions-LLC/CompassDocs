@@ -1471,6 +1471,16 @@ is a `Segmented` (1.9.3) — a radiogroup, so specs find it with
   The rail's last row, **What's new**, is not a section: it opens
   `/whats-new`, which comes back here.
   Changing a password from Account → Security is unchanged.
+- **A change to how the account signs in asks for the current password
+  first, in the card itself** (after 1.26.0: setting up two-factor auth on
+  Account → Security). The card's button opens a one-field form in its
+  place: `<Field label="Current password" size="md">` with a help line
+  saying why, a `TextInput type="password" autoComplete="current-password"`,
+  then **Continue** (`primary`) and **Cancel** (`secondary`) in a row.
+  Never a dialog, and the password is cleared from state as soon as the
+  request answers. An account with no password (single sign-on) is not
+  asked, and neither is the forced set-up after sign-in
+  (`/account/two-step`): its password was typed moments ago.
 
 ## Sign-in surfaces
 
@@ -2103,6 +2113,10 @@ like this, and nothing else in the app invents its own way:
   `COMPASSDOCS_BASE_URL` and links **Settings → Domain & HTTPS** only for
   someone who can open it; anyone else reads "A CompassDocs administrator
   sets it…".
+- **SAML without an address** (1.28.1, Settings → Single sign-on): the same
+  rule on the SAML card. A `notice-warn` note stands where the entity ID
+  and ACS URL would be (and the Google steps, which copy them, are left
+  out): never made-up URLs to paste into an identity provider.
 - **A change that waits for a check** (1.20.29, Settings → Domain &
   HTTPS: a custom domain whose DNS doesn't reach the server yet). The save
   succeeds but nothing switches, so the field keeps what the admin typed
@@ -2616,6 +2630,7 @@ text-slate-500` before them ("Notary · Phoenix").
   word as §Tooltips asks of a control at a card's right edge) opening a `Popover role="menu"` of `MenuItem`s, each with its
   `data-tt` where it needs explaining, Delete… last after a separator
   (Users, 1.19.1: Email…, Reset password and Disable inline; Reset 2FA,
+  Unlink from single sign-on (only on an account that is linked),
   Compliance record, Anonymize, Download personal data and Delete… in the
   menu).
 - **A measurement in a cell is ink, never a chip** (1.11.0, the Record
@@ -3099,6 +3114,17 @@ the same document as on its own page. Anything that reads a body's
 headings (a contents rail) queries h1-h6 and takes the shallowest levels
 present, never a fixed `h1, h2, h3`. The document page itself passes
 nothing: its title is the page's h1.
+
+**Model output** (1.26.0). Text a model wrote (the Ask answer, Claude's
+text and Claude's draft in the desk) passes `modelOutput` to
+`MarkdownView`, and every new surface that renders a model's words does
+too. Nothing in such a body loads from another site by itself: an image,
+video or embed is kept only when its address stays on the workspace's own
+origin (`lib/md-url-rewrite` `modelOutputUrl`), an outside link is a plain
+link with no site-icon chip (the chip would have the server fetch that
+site), and ```` ```mermaid ```` / ```` ```plantuml ```` fences show as
+code. Links stay links. A document or anything else a person wrote never
+passes it.
 
 Surfaces with no `data-page-width` ancestor — the share page, the public
 document page — fall back to `60ch` / ~78 characters. They have no preference

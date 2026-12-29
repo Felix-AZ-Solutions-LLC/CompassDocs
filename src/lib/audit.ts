@@ -65,19 +65,52 @@ export function actorFrom(user: Pick<SessionUser, "id" | "name" | "username" | "
  * the socket only when it is missing), so an install that publishes port
  * 3000 directly AND sits behind a proxy must keep 3000 off the network:
  * deploy/docker-compose.yml binds it to COMPASSDOCS_BIND for that.
+ *
+ * Sign-in review F1 (after 1.26.0): COMPASSDOCS_TRUSTED_PROXY_HOPS=0 says
+ * there is no proxy in front at all (port 3000 is what people reach). With
+ * no proxy, X-Forwarded-For and X-Real-IP can only have come from the
+ * client, so neither is believed, ever. The one honest address is then the
+ * connection's own, which only the HTTP server sees: the server entry
+ * (scripts/start.cjs, the image's command) removes both headers from every
+ * request in this mode and writes the socket's peer address into
+ * PEER_HEADER, and says so in globalThis.__compassPeerStamp. Where that
+ * entry is not what started the server (next dev, a platform's own
+ * launcher), no address can be believed and this returns null: callers
+ * that key a limit on the address then fall back to their per-account
+ * limits (lib/login-guard NO_ADDRESS) instead of treating everyone as one
+ * address. The default stays 1, so an install behind the bundled proxy
+ * does not change; an unset or empty value is the default, not 0.
  */
 export function ipFrom(req: Request): string | null {
+  const hops = trustedProxyHops();
+  if (hops === 0) {
+    const stamped = (globalThis as { __compassPeerStamp?: boolean }).__compassPeerStamp === true;
+    return stamped ? cleanIp(req.headers.get(PEER_HEADER)) : null;
+  }
   const xff = req.headers.get("x-forwarded-for");
   if (xff) {
     const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
     if (parts.length) {
-      const hops = Math.max(1, Math.floor(Number(process.env.COMPASSDOCS_TRUSTED_PROXY_HOPS)) || 1);
       // Rightmost is the proxy's own peer; step left by (hops-1) trusted hops.
       const idx = Math.max(0, parts.length - hops);
       return cleanIp(parts[idx]);
     }
   }
   return cleanIp(req.headers.get("x-real-ip"));
+}
+
+/** The header scripts/start.cjs writes the connection's peer address into when there is no proxy (F1). */
+export const PEER_HEADER = "x-compassdocs-peer";
+
+/**
+ * COMPASSDOCS_TRUSTED_PROXY_HOPS: how many proxies in front of the app are
+ * ours to believe. 1 by default (unset, empty or not a number); 0 only when
+ * it says exactly 0: no proxy, no forwarded address is believed.
+ */
+export function trustedProxyHops(env: Record<string, string | undefined> = process.env): number {
+  const raw = (env.COMPASSDOCS_TRUSTED_PROXY_HOPS ?? "").trim();
+  if (/^0+$/.test(raw)) return 0;
+  return Math.max(1, Math.floor(Number(raw)) || 1);
 }
 
 /** A literal IP address, normalised; null for anything else (1.20.27). */

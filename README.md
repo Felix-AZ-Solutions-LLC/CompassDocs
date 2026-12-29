@@ -235,6 +235,19 @@ access nothing breaks: the built-in text is shown.
 | --- | --- |
 | `COMPASSDOCS_WHATS_NEW_URL` | Another address for that file (your own mirror). `off`, or set but empty: never ask, show the built-in text only. An address on a private network also needs `COMPASSDOCS_FETCH_ALLOW_PRIVATE=1`. Goes through `HTTPS_PROXY` when one is set. |
 
+**No reverse proxy in front?** If people reach CompassDocs on port 3000
+directly (this compose file on its own, with no Caddy, nginx or load balancer
+in front of it), set `COMPASSDOCS_TRUSTED_PROXY_HOPS=0` in `.env` and run
+`docker compose up -d` again. CompassDocs then ignores the `X-Forwarded-For`
+and `X-Real-IP` headers, which without a proxy only the client itself can
+have written, and uses the connection's own address for the sign-in throttle
+and the audit log. Left at its default of `1` on such an install, anyone can
+choose the address CompassDocs sees by sending that header. Behind a proxy
+(the HTTPS stack below, or your own), leave it unset: `1` is one proxy, `2`
+when another one (Cloudflare, a load balancer) sits in front of that. If your
+own proxy runs on the same host, also set `COMPASSDOCS_BIND=127.0.0.1` so
+port 3000 can't be reached around it.
+
 **Build from source instead of pulling an image** — for local development or a
 private fork, [`docker-compose.local.yml`](./docker-compose.local.yml) builds the
 app from this repo and runs it with Postgres, so no registry or auth is needed:

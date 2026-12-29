@@ -22,10 +22,8 @@ const KEYS = {
   vendor: "sso_vendor",
 } as const;
 
-const ROLES: Role[] = ["viewer", "editor", "approver", "admin"];
-
 // The vendor type, its parser and Google's issuer live in ./sso-vendor (client-safe, 1.24.0).
-import { asSsoVendor, GOOGLE_OIDC_AUTHORITY, type SsoVendor } from "./sso-vendor";
+import { asSsoVendor, GOOGLE_OIDC_AUTHORITY, isProvisionRole, provisionRole, type SsoVendor } from "./sso-vendor";
 export { asSsoVendor, GOOGLE_OIDC_AUTHORITY, type SsoVendor };
 
 export interface SsoConfig {
@@ -42,7 +40,7 @@ export interface SsoConfig {
   authority: string;
   /** Create a CompassDocs account on first SSO sign-in (default on). */
   autoProvision: boolean;
-  /** Role given to auto-provisioned accounts (default viewer). */
+  /** Role given to auto-provisioned accounts (default viewer). Never admin (SSO review F8, lib/sso-vendor provisionRole). */
   defaultRole: Role;
   /** Optional comma-separated email-domain allowlist (empty = any). */
   allowedDomains: string[];
@@ -100,7 +98,7 @@ export async function getSsoConfig(): Promise<SsoConfig> {
     clientSecret: clientSecret || "",
     authority: authority?.trim() || "",
     autoProvision: autoProv !== "0",
-    defaultRole: ROLES.includes(role as Role) ? (role as Role) : "viewer",
+    defaultRole: provisionRole(role),
     allowedDomains: (domains || "")
       .split(",")
       .map((d) => d.trim().toLowerCase().replace(/^@/, ""))
@@ -130,7 +128,8 @@ export async function updateSsoConfig(patch: {
   if (patch.authority !== undefined) jobs.push(setSetting(KEYS.authority, patch.authority.trim()));
   if (patch.autoProvision !== undefined)
     jobs.push(setSetting(KEYS.autoProvision, patch.autoProvision ? "1" : "0"));
-  if (patch.defaultRole !== undefined && ROLES.includes(patch.defaultRole))
+  // Never "admin" (SSO review F8): the route refuses it; here it is simply not written.
+  if (patch.defaultRole !== undefined && isProvisionRole(patch.defaultRole))
     jobs.push(setSetting(KEYS.defaultRole, patch.defaultRole));
   if (patch.allowedDomains !== undefined)
     jobs.push(setSetting(KEYS.allowedDomains, patch.allowedDomains));

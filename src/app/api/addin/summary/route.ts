@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { listRecentDocuments } from "@/lib/db";
-import { canSeeDrafts, spaceScopeFor } from "@/lib/access";
+import { draftScopeFor, spaceScopeFor } from "@/lib/access";
 import { getAppSettings } from "@/lib/settings-store";
 import { findScopeFor } from "@/lib/handbook-visibility";
 
@@ -19,7 +19,7 @@ export async function GET() {
   // Handbooks 1.18.0 (H6): handbook-only documents stay out of a reader's recents.
   const recent = await listRecentDocuments(
     6,
-    await canSeeDrafts(user),
+    await draftScopeFor(user),
     await spaceScopeFor(user),
     await findScopeFor(user)
   );

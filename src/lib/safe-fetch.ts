@@ -22,35 +22,67 @@ const MAX_REDIRECTS = 4;
 
 // --- Outbound proxy (HTTPS_PROXY / HTTP_PROXY / NO_PROXY) ------------------------
 
-function proxyEnv(): string {
-  return (
-    process.env.HTTPS_PROXY ||
-    process.env.https_proxy ||
-    process.env.HTTP_PROXY ||
-    process.env.http_proxy ||
-    ""
-  ).trim();
-}
-
+// The proxies as undici's EnvHttpProxyAgent reads them when it is made (the
+// lower-case name first, and an empty one counts as set): which proxy, if
+// any, each scheme goes through. An https request falls back to the http
+// proxy; an http request never uses the https one.
 let envAgent: EnvHttpProxyAgent | null | undefined;
+let envProxies = { http: "", https: "" };
 function proxyAgent(): EnvHttpProxyAgent | null {
   if (envAgent === undefined) {
-    envAgent = proxyEnv() ? new EnvHttpProxyAgent() : null;
+    const http = process.env.http_proxy ?? process.env.HTTP_PROXY ?? "";
+    const https = (process.env.https_proxy ?? process.env.HTTPS_PROXY ?? "") || http;
+    envProxies = { http, https };
+    envAgent = http || https ? new EnvHttpProxyAgent() : null;
   }
   return envAgent;
 }
 
-/** True when this host's request will be routed through the configured proxy
- * (mirrors EnvHttpProxyAgent's NO_PROXY semantics for the SSRF-check skip). */
-function willProxy(host: string): boolean {
-  if (!proxyEnv()) return false;
-  const noProxy = (process.env.NO_PROXY || process.env.no_proxy || "").trim();
-  if (noProxy === "*") return false;
-  const h = host.toLowerCase();
-  for (const raw of noProxy.split(",")) {
-    const entry = raw.trim().toLowerCase().replace(/^\./, "").replace(/:\d+$/, "");
+/** Tests: forget the proxy agent, so the next request reads the proxy variables again. */
+export function resetSafeFetchProxyForTests(): void {
+  envAgent = undefined;
+  envProxies = { http: "", https: "" };
+}
+
+/**
+ * True only when this request will really leave through the configured
+ * proxy, decided exactly as EnvHttpProxyAgent decides it (security review,
+ * input F9). The SSRF check of the resolved address is skipped for a proxied
+ * request, so every difference from undici's own rule used to be a request
+ * that went out directly and unchecked: a NO_PROXY entry written
+ * `*.corp.example` (read here as a host named "*.corp.example", so its
+ * subdomains counted as proxied), an entry with a port, entries separated by
+ * spaces, a `*` among other entries, and an http URL when only HTTPS_PROXY
+ * is set. When in doubt the answer is false: the checks run.
+ */
+export function willProxy(url: URL): boolean {
+  if (!proxyAgent()) return false;
+  const https = url.protocol === "https:";
+  if (!(https ? envProxies.https : envProxies.http)) return false;
+  let hostname = url.host.replace(/:\d*$/, "").replace(/^\[(.+)\]$/, "$1").toLowerCase();
+  if (hostname.length > 1 && hostname.endsWith(".")) hostname = hostname.slice(0, -1);
+  const port = Number.parseInt(url.port, 10) || (https ? 443 : 80);
+  const noProxy = process.env.no_proxy ?? process.env.NO_PROXY ?? "";
+  for (const entry of noProxy.split(/[,\s]/)) {
     if (!entry) continue;
-    if (h === entry || h.endsWith(`.${entry}`)) return false;
+    let host: string;
+    let entryPort = 0;
+    const v6 = /^\[(.+)\]:(\d+)$/.exec(entry);
+    if (v6) {
+      host = v6[1];
+      entryPort = Number.parseInt(v6[2], 10);
+    } else {
+      const bare = entry.replace(/^\[(.+)\]$/, "$1");
+      const parsed = (bare.match(/:/g) || []).length === 1 ? /^(.+):(\d+)$/.exec(bare) : null;
+      host = parsed ? parsed[1] : bare;
+      entryPort = parsed ? Number.parseInt(parsed[2], 10) : 0;
+    }
+    const wildcard = entry.startsWith("*");
+    host = host.replace(/^\*?\./, "").replace(/^(.+)\.$/, "$1").toLowerCase();
+    if (entryPort && entryPort !== port) continue;
+    if (host === "*") return false; // a bare wildcard: nothing is proxied
+    if (!wildcard && hostname === host) return false;
+    if (hostname.endsWith(`.${host}`)) return false;
   }
   return true;
 }
@@ -61,18 +93,34 @@ const BLOCKED_HOSTNAMES = new Set([
   "instance-data", // legacy AWS alias
 ]);
 
+// Cloud metadata and platform endpoints that sit outside link-local: refused
+// whatever COMPASSDOCS_FETCH_ALLOW_PRIVATE says (the opt-in is for a
+// workspace's own internal tools, never for the host's credentials).
+// 169.254.169.254 and 169.254.170.2 are link-local, refused below.
+const METADATA_V4 = new Set([
+  "100.100.100.200", // Alibaba Cloud
+  "168.63.129.16", // Azure's platform endpoint (wire server)
+  "192.0.0.192", // Oracle Cloud
+]);
+/** fd00:ec2::254, the AWS metadata service over IPv6. */
+const isMetadataV6 = (w: number[]) => w[0] === 0xfd00 && w[1] === 0x0ec2 && w.slice(2, 7).every((x) => x === 0) && w[7] === 0x254;
+
 function ipBlocked(ip: string, blockPrivate: boolean): boolean {
   const v = isIP(ip);
   if (v === 4) {
-    const [a, b] = ip.split(".").map(Number);
+    const [a, b, c] = ip.split(".").map(Number);
     if (a === 127) return true; // loopback
     if (a === 169 && b === 254) return true; // link-local incl. cloud metadata
     if (a === 0) return true;
+    if (METADATA_V4.has(ip)) return true;
+    if (a >= 224) return true; // multicast 224/4, reserved 240/4, broadcast: never a server
     if (blockPrivate) {
       if (a === 10) return true;
       if (a === 172 && b >= 16 && b <= 31) return true;
       if (a === 192 && b === 168) return true;
       if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+      if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24, IETF protocol assignments
+      if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15, benchmarking
     }
     return false;
   }
@@ -84,8 +132,12 @@ function ipBlocked(ip: string, blockPrivate: boolean): boolean {
     if (!words) return true; // unparseable: refuse
     const zero = (from: number, to: number) => words.slice(from, to).every((w) => w === 0);
     const v4 = () => v4FromWords(words[6], words[7]);
+    if (isMetadataV6(words)) return true; // before the opt-in can allow the ULA range it sits in
+    if ((words[0] & 0xff00) === 0xff00) return true; // multicast ff00::/8: never a server
     // ::ffff:0:0/96, IPv4-mapped: the IPv4 address it carries.
     if (zero(0, 5) && words[5] === 0xffff) return ipBlocked(v4(), blockPrivate);
+    // ::ffff:0:0:0/96, IPv4-translated (SIIT): likewise.
+    if (zero(0, 4) && words[4] === 0xffff && words[5] === 0) return ipBlocked(v4(), blockPrivate);
     if (zero(0, 6)) {
       if (words[6] === 0 && words[7] <= 1) return true; // :: unspecified, ::1 loopback
       // ::/96, the deprecated IPv4-compatible form: never a public route,
@@ -99,7 +151,12 @@ function ipBlocked(ip: string, blockPrivate: boolean): boolean {
     // the last 32 bits) and 6to4 (2002::/16, the IPv4 in bits 16-47) reach
     // the IPv4 address they carry, so they are judged as that address.
     if (words[0] === 0x64 && words[1] === 0xff9b && zero(2, 6)) return ipBlocked(v4(), blockPrivate);
+    // 64:ff9b:1::/48, the local-use NAT64 prefix (RFC 8215): a translator
+    // inside this network, so private, and never to an address refused as IPv4.
+    if (words[0] === 0x64 && words[1] === 0xff9b && words[2] === 1) return blockPrivate || ipBlocked(v4(), blockPrivate);
     if (words[0] === 0x2002) return ipBlocked(v4FromWords(words[1], words[2]), blockPrivate);
+    // Teredo (2001::/32) tunnels to an IPv4 host hidden in the address: refused.
+    if (words[0] === 0x2001 && words[1] === 0) return true;
     return false;
   }
   return true; // not an IP at all — refuse
@@ -184,7 +241,7 @@ async function checkTarget(rawUrl: string): Promise<{ url: URL; resolved: { addr
   // A proxied request never touches an address this server resolves — the
   // proxy resolves and connects. Skip local resolution (which may not even
   // work on egress-locked networks); the hostname checks above still apply.
-  if (willProxy(host)) return { url, resolved: null };
+  if (willProxy(url)) return { url, resolved: null };
   let addrs;
   try {
     addrs = resolverForTests ? await resolverForTests(host) : await lookup(host, { all: true, verbatim: true });
@@ -253,19 +310,54 @@ export async function safeFetch(rawUrl: string, init: RequestInit = {}): Promise
   // fetch() resolved the name a second time, so a name that answered with a
   // public address for the check and a private one a moment later (DNS
   // rebinding) reached the private one.
+  //
+  // Security review (input F9): a redirect to another origin gets neither
+  // the body nor the caller's headers (an API key, a bearer token, a signed
+  // payload). A request that carries a body is not followed there at all:
+  // the 3xx comes back for the caller to report. One without a body is
+  // followed with the few headers that say nothing about the caller.
   let url = rawUrl;
+  let hopInit = init;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const res = await safeFetchOnce(url, init);
+    const res = await safeFetchOnce(url, hopInit);
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
       if (!loc) return res;
       if (hop === MAX_REDIRECTS) throw new Error("Too many redirects");
-      url = new URL(loc, url).toString();
+      const next = new URL(loc, url);
+      if (!sameDestination(new URL(url), next)) {
+        if (hopInit.body !== undefined && hopInit.body !== null) return res;
+        hopInit = { ...hopInit, headers: neutralHeaders(hopInit.headers) };
+      }
+      await res.body?.cancel().catch(() => {});
+      url = next.toString();
       continue;
     }
     return res;
   }
   throw new Error("Too many redirects");
+}
+
+/**
+ * Whether a redirect stays with the server the request was meant for: the
+ * same origin, or the same host's move from http to https on the default
+ * ports (the one redirect a webhook address typed without the "s" makes).
+ */
+function sameDestination(from: URL, to: URL): boolean {
+  if (from.origin === to.origin) return true;
+  return from.protocol === "http:" && to.protocol === "https:" && from.hostname === to.hostname && from.port === "" && to.port === "";
+}
+
+/** The request headers that may follow a redirect to another origin: none that name or authenticate the caller. */
+const NEUTRAL_HEADERS = new Set(["accept", "accept-language", "user-agent"]);
+
+function neutralHeaders(headers: RequestInit["headers"]): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!headers) return out;
+  new Headers(headers as HeadersInit).forEach((value, name) => {
+    if (NEUTRAL_HEADERS.has(name.toLowerCase())) out[name] = value;
+  });
+  return out;
 }
 
 /**

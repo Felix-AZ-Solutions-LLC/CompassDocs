@@ -789,7 +789,7 @@ function AssistantTurn({ t, onDecide, filled, busy }: { t: LiveTurn; onDecide: (
       )}
       {t.text && (
         <div className="leading-relaxed [&_.prose]:text-sm">
-          <MarkdownView content={t.text} headingOffset={2} />
+          <MarkdownView content={t.text} headingOffset={2} modelOutput />
         </div>
       )}
       {t.sources.length > 0 && (

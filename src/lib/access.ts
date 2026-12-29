@@ -19,7 +19,7 @@ import type { Role } from "./types";
 // can require one without importing the policy layer. Re-exported here because
 // this module is where callers already look for it.
 import { asScope as scope, EVERY_SPACE_UNFILTERED, scopeAllows, scopeIsEmpty } from "./space-scope";
-import type { SpaceScope } from "./space-scope";
+import type { DraftScope, SpaceScope } from "./space-scope";
 
 export type { SpaceScope };
 export { EVERY_SPACE_UNFILTERED, scopeAllows, scopeIsEmpty };
@@ -167,12 +167,11 @@ const approvalMode = cache(getApprovalMode);
  * May this user see drafts and branch working copies?
  *
  * Pass `spaceId` wherever the caller knows it — a grant scoped to one space
- * should not reveal drafts in another. Callers that genuinely ask across
- * spaces (search, the palette's recents) omit it and get "anywhere", which is
- * what `admits` does for an unscoped space-scoped question. That is no wider
- * than the ladder it replaces: those queries are bounded by the user's
- * SpaceScope either way, and previously *any* editor saw every draft in every
- * space they could see.
+ * does not reveal drafts in another. Without a space the answer is "in some
+ * space", which is right for a capability flag (show the Drafts row, the
+ * trash) and wrong for a query: a listing, a search or an answer that
+ * crosses spaces takes draftScopeFor() below instead, so a draft shows only
+ * in the spaces where the right is held (security review, input F6).
  */
 export async function canSeeDrafts(
   user: { id: number; role: Role },
@@ -181,6 +180,26 @@ export async function canSeeDrafts(
   const { grantsFor, admits, legacyAuthzEnforcement } = await import("./authz");
   if (legacyAuthzEnforcement()) return roleAtLeast(user.role, "editor");
   return admits(await grantsFor(user.id), "document.read_draft", spaceId);
+}
+
+/**
+ * Where this user may read drafts, for a query that crosses spaces (search,
+ * Ask, the connector's search and listings, the palette's recents, related
+ * documents, the home tiles): `true` when document.read_draft is held
+ * globally, the ids of the spaces it is held in otherwise, `false` for
+ * none. The query layer writes it into its draft filter (lib/space-scope
+ * draftFilterSql), next to the SpaceScope that bounds which spaces are read
+ * at all.
+ *
+ * The unscoped canSeeDrafts(user) these callers used meant "in some space",
+ * so a draft right in one space showed the drafts of every readable space.
+ */
+export async function draftScopeFor(user: { id: number; role: Role }): Promise<DraftScope> {
+  const { grantsFor, spacesWith, legacyAuthzEnforcement } = await import("./authz");
+  if (legacyAuthzEnforcement()) return roleAtLeast(user.role, "editor");
+  const spaces = spacesWith(await grantsFor(user.id), "document.read_draft");
+  if (spaces === "all") return true;
+  return spaces.length > 0 ? spaces : false;
 }
 
 /**

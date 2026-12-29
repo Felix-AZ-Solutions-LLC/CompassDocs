@@ -1,6 +1,7 @@
 import "server-only";
 import { pool } from "./db";
-import type { SpaceScope } from "./space-scope";
+import { draftCondSql } from "./space-scope";
+import type { DraftScope, SpaceScope } from "./space-scope";
 import { handbookFilterSql, type FindScope } from "./handbook-visibility";
 import type { DocStatus, DocType } from "./types";
 
@@ -68,7 +69,7 @@ export async function listFollowedSpaceIds(userId: number, scope: SpaceScope): P
  */
 export async function listLatestDocuments(opts: {
   scope: SpaceScope;
-  includeDrafts: boolean;
+  includeDrafts: DraftScope;
   spaceIds?: number[];
   excludeIds?: number[];
   limit?: number;
@@ -77,7 +78,8 @@ export async function listLatestDocuments(opts: {
 }): Promise<DashboardDoc[]> {
   const conds = ["d.deleted_at IS NULL", "d.branch_of IS NULL"];
   const params: unknown[] = [];
-  if (!opts.includeDrafts) conds.push("d.status = 'published'");
+  const draftCond = draftCondSql(opts.includeDrafts);
+  if (draftCond) conds.push(draftCond);
   if (Array.isArray(opts.scope)) {
     params.push(opts.scope);
     conds.push(`d.space_id = ANY($${params.length})`);
@@ -135,7 +137,7 @@ function weeklyViewCounts(): Promise<{ document_id: number; views: number }[]> {
  */
 export async function listPopularThisWeek(
   scope: SpaceScope,
-  includeDrafts: boolean,
+  includeDrafts: DraftScope,
   limit = 5,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope
@@ -144,7 +146,8 @@ export async function listPopularThisWeek(
   if (counts.length === 0) return [];
   const conds = ["d.deleted_at IS NULL", "d.branch_of IS NULL"];
   const params: unknown[] = [limit, counts.map((c) => c.document_id), counts.map((c) => c.views)];
-  if (!includeDrafts) conds.push("d.status = 'published'");
+  const draftCond = draftCondSql(includeDrafts);
+  if (draftCond) conds.push(draftCond);
   if (Array.isArray(scope)) {
     params.push(scope);
     conds.push(`d.space_id = ANY($${params.length})`);

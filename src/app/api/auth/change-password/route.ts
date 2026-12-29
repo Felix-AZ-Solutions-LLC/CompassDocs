@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { passwordProblem } from "@/lib/password-policy";
 import { currentSession } from "@/lib/auth";
 import { crossOriginRejection } from "@/lib/api-auth";
-import { deleteOtherSessions, getUserByUsername, revokeUserBearerCredentials, setUserPassword } from "@/lib/db";
+import { accountChecksLocked, beginAccountCheck, clearAccountChecks, deleteOtherSessions, getUserByUsername, revokeUserBearerCredentials, setUserPassword } from "@/lib/db";
 import { hashPassword, verifyPassword, PasswordBusyError } from "@/lib/password";
 import { actorFrom, audit, ipFrom } from "@/lib/audit";
 import { pairRetryAfter, recordLoginSuccess, recordPairFailure } from "@/lib/login-guard";
@@ -50,7 +50,18 @@ export async function POST(req: Request) {
     );
   }
   // Counted before the (asynchronous) check, given back when it passes.
-  const lockEngaged = recordPairFailure(sessionUser.username, ip);
+  const pairLockEngaged = recordPairFailure(sessionUser.username, ip);
+  // Sign-in review F1: and counted on the account itself, in the database, whatever the address
+  // (the address is the client's to choose when port 3000 is reached without a proxy). Five wrong
+  // tries refuse the check for 15 minutes; the account's sessions are not touched.
+  const check = await beginAccountCheck(record.id);
+  if (check.wait > 0) {
+    const minutes = Math.ceil(check.wait / 60);
+    return NextResponse.json(
+      { error: `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.` },
+      { status: 429, headers: { "Retry-After": String(check.wait) } }
+    );
+  }
   let matches: boolean;
   try {
     matches = await verifyPassword(currentPassword, record.password_hash, record.password_salt);
@@ -72,20 +83,23 @@ export async function POST(req: Request) {
       details: { via: "change_password" },
       ip,
     });
-    if (lockEngaged) {
+    // One entry when a lock engaged: the account's own, or the pair's alone (a burst can make one
+    // request the pair's fifth and another the account's).
+    if (check.lockEngaged || (pairLockEngaged && !(await accountChecksLocked(record.id)))) {
       await audit({
         actor: actorFrom(sessionUser),
         action: "auth.lockout",
         targetType: "user",
         targetId: record.id,
         targetLabel: record.username,
-        details: { minutes: 15, via: "change_password" },
+        details: { minutes: 15, via: "change_password", ...(check.lockEngaged ? { scope: "account" } : {}) },
         ip,
       });
     }
     return NextResponse.json({ error: "Current password is incorrect." }, { status: 400 });
   }
   recordLoginSuccess(sessionUser.username, ip);
+  await clearAccountChecks(record.id);
 
   const { hash, salt } = await hashPassword(newPassword);
   await setUserPassword(record.id, hash, salt, false);

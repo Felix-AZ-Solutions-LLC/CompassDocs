@@ -12,7 +12,7 @@ import Link from "next/link";
 import { DashboardTile } from "./DashboardTile";
 import { LatestViewSwitch, type LatestView } from "./LatestViewSwitch";
 import { listFollowedSpaceIds, listLatestDocuments } from "@/lib/dashboard-data";
-import type { SpaceScope } from "@/lib/space-scope";
+import type { DraftScope, SpaceScope } from "@/lib/space-scope";
 import type { FindScope } from "@/lib/handbook-visibility";
 import type { SessionUser } from "@/lib/types";
 import { TypeBadge } from "@/components/Badges";
@@ -34,7 +34,7 @@ export async function LatestTile({
 }: {
   user: SessionUser;
   scope: SpaceScope;
-  includeDrafts: boolean;
+  includeDrafts: DraftScope;
   /** Handbooks 1.18.0 (H6): the viewer's FindScope (findScopeFor). */
   find: FindScope | Promise<FindScope>;
   /** From ?latest=; anything else falls back to the default. */

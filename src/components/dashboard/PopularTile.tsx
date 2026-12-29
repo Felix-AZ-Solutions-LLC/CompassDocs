@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { DashboardTile } from "./DashboardTile";
 import { listPopularThisWeek } from "@/lib/dashboard-data";
-import type { SpaceScope } from "@/lib/space-scope";
+import type { DraftScope, SpaceScope } from "@/lib/space-scope";
 import type { FindScope } from "@/lib/handbook-visibility";
 
 export async function PopularTile({
@@ -16,7 +16,7 @@ export async function PopularTile({
   find,
 }: {
   scope: SpaceScope;
-  includeDrafts: boolean;
+  includeDrafts: DraftScope;
   /** Handbooks 1.18.0 (H6): the viewer's FindScope (findScopeFor). */
   find: FindScope | Promise<FindScope>;
 }) {

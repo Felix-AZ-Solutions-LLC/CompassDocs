@@ -589,7 +589,7 @@ export async function login(
   device?: { ip?: string | null; userAgent?: string | null },
   /** The account the sign-in route already resolved the identifier to (1.20.27: its throttle is the account's). */
   resolved?: { record: SignInRecord | undefined }
-): Promise<{ token: string; user: User; breakGlass?: boolean } | { totp_required: true } | { refused: LoginRefusal } | null> {
+): Promise<{ token: string; user: User; breakGlass?: boolean } | { totp_required: true; locked?: true } | { refused: LoginRefusal } | null> {
   const record = resolved ? resolved.record : await resolveSignInAccount(username);
   // 1.20.27 (security review H1): "SSO only" is enforced here, not only by
   // hiding the form. With it on, a password signs in only an account on the
@@ -633,14 +633,27 @@ export async function login(
   }
 
   if (record.totp_enabled === 1 && record.totp_secret) {
+    // Sign-in review F3: wrong codes are counted on the account, and after
+    // ten in a row its authenticator codes are refused (not even checked)
+    // until a recovery code is used or an administrator resets two-step
+    // sign-in (lib/two-step-lock). `locked` tells the person so; only
+    // someone who typed the right password ever sees it.
+    const { twoStepCodesLocked, beginTwoStepCode, twoStepCodeWrong, twoStepCodeRight } = await import("./two-step-lock");
     const code = (totpCode || "").trim();
-    if (!code) return { totp_required: true };
+    if (!code) {
+      const lockedAlready = twoStepCodesLocked((record as { totp_failed_codes?: number }).totp_failed_codes);
+      return { totp_required: true, ...(lockedAlready ? { locked: true as const } : {}) };
+    }
+    // Counted before it is checked, so a burst cannot outrun the count.
+    const attempt = await beginTwoStepCode(record.id);
     const secret = openSecret(record.totp_secret);
-    const step = verifyTotpStep(secret, code);
+    const step = attempt.locked ? null : verifyTotpStep(secret, code);
     const lastStep = Number((record as { totp_last_step?: number }).totp_last_step) || 0;
-    if (step !== null && step > lastStep) {
-      // Valid, not-yet-used code — record its step so it can't be replayed.
-      await recordTotpStep(record.id, step);
+    // Valid, not-yet-used code: its step is consumed by a conditional write,
+    // so it can't be replayed, and a second request that carries the same
+    // code at the same moment loses (sign-in review F4).
+    if (step !== null && step > lastStep && (await recordTotpStep(record.id, step))) {
+      // Signed in with this code.
     } else {
       // Wrong code, or a replay of a code already consumed this window — fall
       // back to one-time recovery codes (xxxx-xxxx, consumed on use).
@@ -648,9 +661,11 @@ export async function login(
       const pretty = `${normalized.slice(0, 4)}-${normalized.slice(4, 8)}`;
       const hash = createHash("sha256").update(pretty).digest("hex");
       if (normalized.length !== 8 || !(await consumeRecoveryCode(record.id, hash))) {
-        return { totp_required: true };
+        const lockedNow = await twoStepCodeWrong(record, attempt, { ip: device?.ip, via: "sign_in" });
+        return { totp_required: true, ...(lockedNow ? { locked: true as const } : {}) };
       }
     }
+    await twoStepCodeRight(record.id);
   }
 
   const token = newToken();

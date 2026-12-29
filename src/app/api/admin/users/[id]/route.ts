@@ -11,9 +11,15 @@ import {
   countUserAttestations,
   setUserEmailByAdmin,
   revokeUserBearerCredentials,
+  clearAccountChecks,
+  deleteOtherSessions,
+  getUserByUsername,
+  unlinkSsoIdentity,
 } from "@/lib/db";
+import { isSecurityAdmin } from "@/lib/sign-in-security";
+import { currentSession } from "@/lib/auth";
 import { clearIdentifierThrottle } from "@/lib/login-guard";
-import { countGlobalUserAdmins } from "@/lib/authz";
+import { countGlobalUserAdmins, LastAdminError } from "@/lib/authz";
 import { hashPassword } from "@/lib/password";
 import { apiGuard } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
@@ -53,9 +59,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // password could have minted. The new password is temporary: it must be
     // changed at first sign-in, within 72 hours (db TEMP_PASSWORD_HOURS).
     const revoked = await revokeUserBearerCredentials(target.id);
-    // The owner can sign in at once, whatever an attacker did to the name's sign-in budget (lib/login-guard).
+    // The owner can sign in at once, whatever an attacker did to the account's sign-in budget
+    // (lib/login-guard). The budget's key has been the account's id since 1.20.27, so it is
+    // cleared by id, and with it the budgets of the names it was typed under; the two names
+    // are cleared as well, for what was counted under them alone.
+    clearIdentifierThrottle(target.id);
     clearIdentifierThrottle(target.username);
     if (target.email) clearIdentifierThrottle(target.email);
+    // And the account's own count of wrong re-checks (sign-in review F1, lib/db beginAccountCheck).
+    await clearAccountChecks(target.id);
     await audit({
       actor: actorFrom(admin),
       action: "user.reset_password",
@@ -72,12 +84,49 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // AND recovery codes. Clears the secret so they can sign in and re-enroll.
   if (body?.reset2fa === true) {
     await disableTotp(target.id);
+    await clearAccountChecks(target.id);
+    // Sign-in review F7: the account's sessions end with its second factor, so a session someone
+    // else holds does not outlive the reset. An administrator resetting their own keeps this session.
+    let signedOut: number | "all" = "all";
+    if (target.id === admin.id) {
+      const own = await currentSession();
+      signedOut = own ? await deleteOtherSessions(admin.id, own.token) : 0;
+    } else await deleteUserSessions(target.id);
     await audit({
       actor: actorFrom(admin),
       action: "user.reset_2fa",
       targetType: "user",
       targetId: target.id,
       targetLabel: target.username,
+      details: { sessions_ended: signedOut },
+      ip: ipFrom(req),
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  // Unlink from single sign-on (after 1.28.0): single sign-on refuses to move
+  // an account from the identity it is linked to to another one, so when that
+  // identity is gone (a new directory account, a new name ID) an administrator
+  // lets go of the old one here, and the next sign-in with the email links again.
+  if (body?.unlinkSso === true) {
+    if (target.auth_provider !== "oidc" && target.auth_provider !== "saml") {
+      return NextResponse.json({ error: "This account isn't linked to single sign-on." }, { status: 409 });
+    }
+    // Single sign-on never links an administrator by email: without a password there would be no way back in.
+    if ((await isSecurityAdmin(target)) && !(await getUserByUsername(target.username))?.password_hash) {
+      return NextResponse.json(
+        { error: "This administrator has no password, and single sign-on never links administrators by email. Use Reset password first, then unlink." },
+        { status: 409 }
+      );
+    }
+    await unlinkSsoIdentity(target.id);
+    await audit({
+      actor: actorFrom(admin),
+      action: "user.unlink_sso",
+      targetType: "user",
+      targetId: target.id,
+      targetLabel: target.username,
+      details: { provider: target.auth_provider },
       ip: ipFrom(req),
     });
     return NextResponse.json({ ok: true });
@@ -132,7 +181,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     );
   }
 
-  const updated = await updateUser(target.id, { role, status });
+  // The check above is the quick answer. The one that counts runs again
+  // inside the transaction that makes the change, with the administrators'
+  // rows locked, so two demotions at the same moment cannot both pass and
+  // leave nobody (tokens review F8).
+  let updated;
+  try {
+    updated = await updateUser(target.id, { role, status }, { guardLastAdmin: demoting || disabling });
+  } catch (e) {
+    if (e instanceof LastAdminError) return NextResponse.json({ error: e.message }, { status: 400 });
+    throw e;
+  }
   if (status === "disabled") await deleteUserSessions(target.id);
   if (role !== undefined && role !== target.role) {
     await audit({
@@ -179,7 +238,13 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   // Attestation records outlive the account (C5): count them before the row
   // goes so the audit entry says what was kept.
   const attestationsRetained = await countUserAttestations(target.id);
-  await deleteUser(target.id);
+  // As for a demotion: the check runs again in the deleting transaction, under the lock (tokens review F8).
+  try {
+    await deleteUser(target.id, { guardLastAdmin: true });
+  } catch (e) {
+    if (e instanceof LastAdminError) return NextResponse.json({ error: e.message }, { status: 400 });
+    throw e;
+  }
   await audit({
     actor: actorFrom(admin),
     action: "user.delete",

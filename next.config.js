@@ -156,6 +156,17 @@ const nextConfig = {
         source: "/desk/:path*",
         headers: [{ key: "Cross-Origin-Opener-Policy", value: "same-origin" }],
       },
+      // Security review (input F7): the PlantUML proxy answers with an SVG from another server. Opened as a
+      // document on this origin it must be able to do nothing: no script, no loads, sandboxed. The app shows
+      // it through an <img> of a blob, which this does not touch. After the general rule, so it wins; the
+      // route sets the same policy (src/app/api/plantuml/route.ts PLANTUML_SVG_CSP, checked by its test).
+      {
+        source: "/api/plantuml",
+        headers: [
+          { key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
       // Last so its Content-Security-Policy overrides the general rule above.
       {
         source: "/oauth/authorize",

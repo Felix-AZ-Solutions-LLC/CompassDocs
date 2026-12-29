@@ -7,7 +7,7 @@ import type { Components } from "react-markdown";
 import { MD_SANITIZE_SCHEMA, rehypeFilterStyles } from "@/lib/md-html";
 import { remarkDocBlocks } from "@/lib/doc-blocks";
 import { remarkDropTitle } from "@/lib/drop-title";
-import { rehypeRewriteUrls, type UrlRewrite } from "@/lib/md-url-rewrite";
+import { modelOutputUrl, rehypeRewriteUrls, type UrlRewrite } from "@/lib/md-url-rewrite";
 import { CodeBlock } from "./CodeBlock";
 import { EmailTemplate } from "./EmailTemplate";
 import { DocImage } from "./DocImage";
@@ -111,6 +111,7 @@ export function MarkdownView({
   inline,
   headingOffset = 0,
   rewriteUrl,
+  modelOutput,
 }: {
   content: string;
   docKey?: string;
@@ -148,6 +149,22 @@ export function MarkdownView({
    * help centre (1.19.4) uses it so no link or file points into the app.
    */
   rewriteUrl?: UrlRewrite;
+  /**
+   * The body was written by a model (an Ask answer, Claude in the desk),
+   * so nothing in it may load from another site by itself (security review,
+   * input F4; a prompt-injected answer could send what the model read out
+   * in an address):
+   *   - images, videos and embeds are kept only from this workspace's own
+   *     origin (lib/md-url-rewrite modelOutputUrl, unless `rewriteUrl` is
+   *     given);
+   *   - a link to another site is a plain link, without the site-icon chip
+   *     (the chip asks /api/favicon to fetch that site on first sight);
+   *   - ```mermaid and ```plantuml fences show as code: Mermaid loads an
+   *     image shape's address in the browser, and PlantUML text is sent to
+   *     the diagram server.
+   * Links stay links: a person decides to follow them.
+   */
+  modelOutput?: boolean;
 }) {
   // External links become favicon chips; internal links stay plain. Email
   // CTA buttons keep their own styling. The one component inline mode maps.
@@ -162,8 +179,16 @@ export function MarkdownView({
         </a>
       );
     }
+    if (modelOutput && externalHost(href)) {
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer">
+          {children}
+        </a>
+      );
+    }
     return <DocLink href={href}>{children}</DocLink>;
   };
+  const urlRule = rewriteUrl ?? (modelOutput ? modelOutputUrl : undefined);
 
   if (inline) {
     // The same parse (so a directive is recognised and then dropped, not
@@ -197,7 +222,7 @@ export function MarkdownView({
           rehypeRaw,
           [rehypeSanitize, MD_SANITIZE_SCHEMA],
           rehypeFilterStyles,
-          ...(rewriteUrl ? [[rehypeRewriteUrls, rewriteUrl] as [typeof rehypeRewriteUrls, UrlRewrite]] : []),
+          ...(urlRule ? [[rehypeRewriteUrls, urlRule] as [typeof rehypeRewriteUrls, UrlRewrite]] : []),
           ...(headingOffset > 0 ? [[rehypeHeadingOffset, headingOffset] as [typeof rehypeHeadingOffset, number]] : []),
         ]}
         components={{
@@ -310,8 +335,8 @@ export function MarkdownView({
               const code = String(child.props?.children ?? "");
               // ```email blocks get the letter-style template card instead.
               if (lang === "email") return <EmailTemplate raw={code} />;
-              if (lang === "mermaid") return <MermaidBlock code={code} />;
-              if (lang === "plantuml" || lang === "puml") return <PlantUmlBlock code={code} />;
+              if (lang === "mermaid" && !modelOutput) return <MermaidBlock code={code} />;
+              if ((lang === "plantuml" || lang === "puml") && !modelOutput) return <PlantUmlBlock code={code} />;
               if (lang === "decision") return <DecisionTreeBlock code={code} />;
               return <CodeBlock language={lang} code={code} />;
             }

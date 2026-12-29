@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { hybridSearchDocuments } from "@/lib/embeddings";
 import { recordSearch } from "@/lib/analytics";
 import { getCurrentUser } from "@/lib/auth";
-import { canSeeDrafts, spaceScopeFor, scopeAllows } from "@/lib/access";
+import { draftScopeFor, spaceScopeFor, scopeAllows } from "@/lib/access";
 import { searchRateLimited } from "@/lib/rate-limit";
 import { metric } from "@/lib/metrics";
 import { findScopeFor } from "@/lib/handbook-visibility";
@@ -24,7 +24,8 @@ export async function GET(req: Request) {
   if (!q) return NextResponse.json({ hits: [] });
   metric("search_requests");
 
-  const includeDrafts = await canSeeDrafts(user);
+  // Drafts only from the spaces where the searcher holds document.read_draft (input F6).
+  const includeDrafts = await draftScopeFor(user);
   const scope = await spaceScopeFor(user);
 
   // Optional in-space search: the space must be within the user's scope.

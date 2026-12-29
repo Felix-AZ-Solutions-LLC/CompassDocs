@@ -9,6 +9,8 @@
 // ConnectButton checklist, each ticked from the fields.
 
 import { useState } from "react";
+import Link from "next/link";
+import { TriangleAlert } from "lucide-react";
 import { SaveRow } from "@/components/SaveRow";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { EnterpriseBadge } from "@/components/Chip";
@@ -36,6 +38,8 @@ export interface SamlState {
   allowed_domains: string;
   button_label: string;
   configured: boolean;
+  /** The workspace has an address of its own; SAML is refused without one. */
+  has_address: boolean;
   sp_entity_id: string;
   sp_acs_url: string;
   sp_metadata_url: string;
@@ -104,18 +108,32 @@ export function SamlPanel({ initial }: { initial: SamlState }) {
       </p>
 
       {/* SP values the IdP admin needs */}
-      <div className="mb-4 grid gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 sm:grid-cols-2">
-        <div>
-          <span className="mb-1 block font-medium text-slate-500">Entity ID / metadata URL</span>
-          <span className={urlCls}>{s.sp_metadata_url}</span>
+      {!s.has_address ? (
+        <div className="notice-warn mb-4 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm" role="note" data-testid="saml-no-address">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <p>
+            SAML sign-in stays off until your workspace has an address: its entity ID and ACS URL are built from it. Set it
+            under{" "}
+            <Link href="/admin/domain" className="link font-medium">
+              Settings → Domain &amp; HTTPS
+            </Link>
+            , or with <code className="font-mono text-xs">COMPASSDOCS_BASE_URL</code> on the server.
+          </p>
         </div>
-        <div>
-          <span className="mb-1 block font-medium text-slate-500">ACS URL (POST)</span>
-          <span className={urlCls}>{s.sp_acs_url}</span>
+      ) : (
+        <div className="mb-4 grid gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 sm:grid-cols-2">
+          <div>
+            <span className="mb-1 block font-medium text-slate-500">Entity ID / metadata URL</span>
+            <span className={urlCls}>{s.sp_metadata_url}</span>
+          </div>
+          <div>
+            <span className="mb-1 block font-medium text-slate-500">ACS URL (POST)</span>
+            <span className={urlCls}>{s.sp_acs_url}</span>
+          </div>
         </div>
-      </div>
+      )}
 
-      <GoogleSamlSteps s={s} onLabel={() => { setS({ ...s, button_label: "Sign in with Google" }); setShowAdvanced(true); }} />
+      {s.has_address && <GoogleSamlSteps s={s} onLabel={() => { setS({ ...s, button_label: "Sign in with Google" }); setShowAdvanced(true); }} />}
 
       {/* Quick fill from IdP metadata */}
       <div className="mb-4">
@@ -196,7 +214,6 @@ export function SamlPanel({ initial }: { initial: SamlState }) {
                   <option value="viewer">Viewer</option>
                   <option value="editor">Editor</option>
                   <option value="approver">Approver</option>
-                  <option value="admin">Admin</option>
                 </Select>
               </Field>
               <div className="sm:col-span-2">

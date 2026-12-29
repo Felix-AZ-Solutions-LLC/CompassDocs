@@ -42,3 +42,38 @@ export function scopeAllows(s: SpaceScope, spaceId: number): boolean {
 export function scopeIsEmpty(s: SpaceScope): boolean {
   return s !== "all" && s.length === 0;
 }
+
+/**
+ * Where a caller may read drafts, for a query that crosses spaces: `true`
+ * (every space of the query), `false` (nowhere) or the ids of the spaces
+ * where they hold document.read_draft. Minted by lib/access draftScopeFor.
+ * (Security review, input F6: these queries took a boolean that meant
+ * "holds it in some space", so a draft right in one space showed the drafts
+ * of every space the person could read.)
+ */
+export type DraftScope = boolean | readonly number[];
+
+/** Whether the scope admits a draft anywhere at all. */
+export function seesDrafts(drafts: DraftScope): boolean {
+  return drafts === true || (Array.isArray(drafts) && drafts.length > 0);
+}
+
+/**
+ * The WHERE condition that keeps drafts out of the spaces the caller may not
+ * read them in, on the documents table aliased `alias` ("" for none); ""
+ * when drafts are readable everywhere. The ids are written into the SQL as
+ * integers (they come from the caller's grants, and anything that is not a
+ * positive integer is dropped), so no query's parameter numbering changes.
+ */
+export function draftCondSql(drafts: DraftScope, alias = "d"): string {
+  if (drafts === true) return "";
+  const col = alias ? `${alias}.` : "";
+  const ids = Array.isArray(drafts) ? [...new Set(drafts as number[])].filter((n) => Number.isInteger(n) && n > 0) : [];
+  return ids.length ? `(${col}status = 'published' OR ${col}space_id IN (${ids.join(",")}))` : `${col}status = 'published'`;
+}
+
+/** draftCondSql as " AND …" to append to a filter ("" when there is nothing to add). */
+export function draftFilterSql(drafts: DraftScope, alias = "d"): string {
+  const cond = draftCondSql(drafts, alias);
+  return cond ? ` AND ${cond}` : "";
+}

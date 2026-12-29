@@ -2,15 +2,15 @@ import { NextResponse } from "next/server";
 import { apiGuard, credentialSaveError } from "@/lib/api-auth";
 import { getSsoConfig, updateSsoConfig, ssoAuthority, asSsoVendor } from "@/lib/sso-config";
 import { adminsOutsideBreakGlass, countLocalPasswords, getSetting, setSetting } from "@/lib/db";
-import { breakGlassIds, usableBreakGlass } from "@/lib/sign-in-security";
+import { signInSetup } from "@/lib/sign-in-routing";
+import { breakGlassIds, endPasswordSessionsIfSsoOnlyBegan, usableBreakGlass } from "@/lib/sign-in-security";
 import { BREAK_GLASS_MAX, SIGN_IN_SECURITY_KEYS } from "@/lib/sign-in-security-shared";
 import { featureEnabled, featureEnforced, eePresent } from "@/lib/ee";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
+import { authorityProblem, isProvisionRole, PROVISION_ROLE_ERROR } from "@/lib/sso-vendor";
 import type { Role } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
-const ROLES: Role[] = ["viewer", "editor", "approver", "admin"];
 
 // The client secret is write-only: GET only reports whether one is stored.
 async function view() {
@@ -107,6 +107,18 @@ export async function PATCH(req: Request) {
     );
   }
 
+  // SSO review F8: the role new accounts get at their first sign-in is never admin.
+  if (body?.default_role === "admin") {
+    return NextResponse.json({ error: PROVISION_ROLE_ERROR, code: "default_role_admin" }, { status: 400 });
+  }
+  // SSO review F5: a custom authority is where the client secret and every sign-in go. A new or
+  // changed one must be a well-formed https URL with no credentials; one saved earlier is not
+  // re-judged, so every other change (turning SSO only off above all) still saves.
+  if (body?.authority !== undefined && String(body.authority).trim() !== (await getSsoConfig()).authority) {
+    const problem = authorityProblem(String(body.authority));
+    if (problem) return NextResponse.json({ error: problem, code: "authority_invalid" }, { status: 400 });
+  }
+
   let breakGlass: { from: number[]; to: number[] } | null = null;
   if (body?.break_glass_user_ids !== undefined) {
     if (!Array.isArray(body.break_glass_user_ids) || body.break_glass_user_ids.length > BREAK_GLASS_MAX) {
@@ -123,6 +135,8 @@ export async function PATCH(req: Request) {
   // to single sign-on, so without one nobody could mend a broken identity
   // provider. Turning SSO only off is always allowed.
   const before = await getSsoConfig();
+  // Whether SSO only is in effect now (saved on, a provider usable, not switched off by the environment).
+  const wasSsoOnly = (await signInSetup()).ssoOnly;
   const ssoOnlyAfter = body?.sso_only !== undefined ? Boolean(body.sso_only) : before.ssoOnly;
   const touchesRule = (body?.sso_only === true && !before.ssoOnly) || breakGlass !== null;
   if (ssoOnlyAfter && touchesRule && (await usableBreakGlass(breakGlass ? breakGlass.to : await breakGlassIds())).length === 0) {
@@ -149,7 +163,7 @@ export async function PATCH(req: Request) {
     ...(body?.auto_provision !== undefined
       ? { autoProvision: Boolean(body.auto_provision) }
       : {}),
-    ...(ROLES.includes(body?.default_role) ? { defaultRole: body.default_role as Role } : {}),
+    ...(isProvisionRole(body?.default_role) ? { defaultRole: body.default_role as Role } : {}),
     ...(body?.allowed_domains !== undefined
       ? { allowedDomains: String(body.allowed_domains) }
       : {}),
@@ -159,6 +173,13 @@ export async function PATCH(req: Request) {
   if (keyErr) return keyErr;
   if (breakGlass) await setSetting(SIGN_IN_SECURITY_KEYS.breakGlass, JSON.stringify(breakGlass.to));
 
+  // Sign-in review F7: when this save brings SSO only into effect, the
+  // password sessions that are already open end with it (they stayed signed
+  // in for up to the session lifetime, 30 days by default): every session
+  // not opened by single sign-on, except the break-glass accounts' and this
+  // administrator's own.
+  const passwordSessionsEnded = await endPasswordSessionsIfSsoOnlyBegan(wasSsoOnly);
+
   await audit({
     actor: actorFrom(gate),
     action: "settings.sso",
@@ -166,6 +187,7 @@ export async function PATCH(req: Request) {
       secret_changed: Boolean(body?.client_secret) || body?.clear_secret === true,
       ...(body?.sso_only !== undefined ? { sso_only: Boolean(body.sso_only) } : {}),
       ...(breakGlass ? { break_glass_user_ids: breakGlass } : {}),
+      ...(passwordSessionsEnded !== undefined ? { password_sessions_ended: passwordSessionsEnded } : {}),
     },
     ip: ipFrom(req),
   });

@@ -265,6 +265,44 @@ export async function countGlobalUserAdmins(
 }
 
 /**
+ * Take the row locks that make the lockout guard hold under concurrency: the
+ * user rows of everyone who can administer users now, in id order, FOR
+ * UPDATE. Call it first in the transaction that demotes, disables or
+ * removes one of them, then count (countGlobalUserAdmins on the same
+ * client), then make the change.
+ *
+ * Counting inside the transaction is not enough by itself (tokens review
+ * F8). Under READ COMMITTED two transactions that each demote a different
+ * one of the last two administrators both count the other as still there,
+ * and both commit: nobody is left. With the locks the second waits for the
+ * first to finish, and its count (a new statement, so a new snapshot) sees
+ * what the first did.
+ */
+export async function lockRecoveryHolders(client: { query: (sql: string, params?: unknown[]) => Promise<unknown> }): Promise<void> {
+  await client.query(
+    `SELECT id FROM users
+      WHERE id IN (
+        SELECT u.id
+          FROM users u
+          JOIN role_assignments ra
+            ON ra.user_id = u.id
+            OR ra.group_id IN (SELECT group_id FROM group_members WHERE user_id = u.id)
+          JOIN role_permissions rp ON rp.role_id = ra.role_id
+         WHERE ra.scope_type = 'global' AND rp.permission = $1)
+      ORDER BY id
+        FOR UPDATE`,
+    [RECOVERY_PERMISSION]
+  );
+}
+
+/** The change would leave nobody able to administer users; nothing was changed. */
+export class LastAdminError extends Error {
+  constructor() {
+    super("That would leave nobody able to administer users.");
+  }
+}
+
+/**
  * Who, specifically, can still administer users? The console needs this to
  * answer "if I demote this person, is anyone left?" before the admin clicks,
  * rather than only refusing afterwards.

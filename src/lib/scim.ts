@@ -176,6 +176,57 @@ export async function scimLapsed(): Promise<boolean> {
   return !(await featureEnabled("scim"));
 }
 
+// --- What the token may touch (SSO review F1, after 1.26.0) ----------------------
+//
+// The provisioning token could change or deactivate ANY account by its
+// numeric id: point an administrator's externalId at an identity the
+// attacker controls and sign in as them through the identity provider,
+// deactivate or rename the break-glass administrators, and so on. A
+// provisioning client has no business with the accounts that run the
+// workspace or that it never provisioned, so PUT, PATCH and DELETE refuse:
+//
+// - a service account (an API token's own account);
+// - a local account: provisioning creates accounts under SCIM_PROVIDER with
+//   no password, so a local one was made by a person (the first
+//   administrator, Settings, Users) and is managed there. Once its owner
+//   signs in through single sign-on it is linked and provisioning takes it;
+// - an administrator: the admin role, or admin-grade permissions held
+//   through a custom role (lib/sign-in-security isSecurityAdmin);
+// - a break-glass account (Settings, Single sign-on).
+//
+// Each refusal is a SCIM 403 that says why and is audited (scim.refused).
+// An administrator who leaves is deactivated, or first given an ordinary
+// role, by another administrator under Settings, Users; a provisioned
+// ordinary user is updated and deactivated exactly as before.
+
+/** users.auth_provider of the accounts provisioning creates, and the provider its externalId lookups are scoped to. */
+export const SCIM_PROVIDER = "oidc";
+
+/** Why provisioning may not change this account, or null when it may. */
+export async function scimTargetRefusal(user: User): Promise<{ code: string; detail: string } | null> {
+  if ((user.status as string) === "service") {
+    return { code: "service_account", detail: "This is a service account. SCIM provisioning does not manage it." };
+  }
+  if (!user.auth_provider || user.auth_provider === "local") {
+    return {
+      code: "local_account",
+      detail:
+        "This is a local account that SCIM provisioning did not create. It is managed in CompassDocs (Settings, Users) until its owner signs in with single sign-on.",
+    };
+  }
+  const { isSecurityAdmin, breakGlassIds } = await import("./sign-in-security");
+  if (user.role === "admin" || (await isSecurityAdmin(user))) {
+    return {
+      code: "administrator",
+      detail: "This account is an administrator. SCIM provisioning does not change or deactivate administrators; do that in CompassDocs (Settings, Users).",
+    };
+  }
+  if ((await breakGlassIds()).includes(user.id)) {
+    return { code: "break_glass", detail: "This is a break-glass account. SCIM provisioning does not change or deactivate it." };
+  }
+  return null;
+}
+
 export const SCIM_LAPSED_DETAIL =
   "This workspace's license has lapsed: SCIM can still deactivate accounts, but cannot create, change or re-activate them until it is renewed.";
 

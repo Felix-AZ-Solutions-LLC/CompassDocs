@@ -1,11 +1,14 @@
 // Changing your own password (POST /api/auth/change-password, the forced
 // change and Account → Security) re-checks the current password, an oracle
 // like the sign-in form's. Since 1.16.0 it is throttled as the typed
-// signature is (lib/login-guard): per username and address only, checked and
+// signature is (lib/login-guard): per username and address, checked and
 // counted with no await between, five misses lock the pair for 15 minutes
 // (429 with Retry-After), each miss is audited as auth.login_failed
 // { via: "change_password" } and the lock it engages as auth.lockout, and a
-// right password clears the pair.
+// right password clears the pair. Since the sign-in review of December 2026
+// (F1) the misses are also counted on the account itself, in the database
+// (lib/db beginAccountCheck), so the five tries are the account's whatever
+// address a request names.
 //
 // The route is called directly: next/headers resolves to a stub that serves
 // the request under test, with its session cookie (as in
@@ -142,7 +145,8 @@ test("five wrong current passwords lock the pair: the sixth, right or not, waits
   const failed = await audited("auth.login_failed", me.id);
   assert.deepEqual(failed.map((r) => r.details), Array(5).fill({ via: "change_password" }));
   assert.ok(failed.every((r) => r.actor_id === me.id), "the session's user is the actor");
-  assert.deepEqual((await audited("auth.lockout", me.id)).map((r) => r.details), [{ minutes: 15, via: "change_password" }]);
+  // The fifth miss engaged the account's own counter too (sign-in review F1), so the row says "account".
+  assert.deepEqual((await audited("auth.lockout", me.id)).map((r) => r.details), [{ minutes: 15, via: "change_password", scope: "account" }]);
 
   const row = await db.getUserByUsername(me.username);
   assert.ok(await verifyPassword(PASSWORD, row!.password_hash!, row!.password_salt!), "the password is unchanged");
@@ -158,7 +162,7 @@ test("a burst sent at once gets five checks, not one each", async () => {
   assert.equal((await audited("auth.lockout", me.id)).length, 1);
 });
 
-test("the lock is the pair's: the sign-in form honours it, and the address's spray counter is untouched", async () => {
+test("the sign-in form honours the pair's lock, the address's spray counter is untouched, and another address is refused too (the account's own counter)", async () => {
   const me = await account("pair");
   const ip = "203.0.113.72";
   for (let i = 0; i < 5; i++) await one(me.session, wrong, ip);
@@ -167,7 +171,15 @@ test("the lock is the pair's: the sign-in form honours it, and the address's spr
   // had any of the five misses counted against the address, it is locked.
   for (let i = 0; i < 29; i++) recordLoginFailure(`${STAMP}-spray-${i}`, ip);
   assert.equal(loginRetryAfter(`${STAMP}-someone-else`, ip), 0, "the address's spray counter never saw the misses");
-  assert.equal((await one(me.session, right, "203.0.113.73")).status, 200, "another address is its own pair");
+  // Sign-in review F1: the five misses are counted on the account as well, in the database, so a
+  // request that names another address (X-Forwarded-For is the client's to set when port 3000 is
+  // reached without a proxy) is refused for the same 15 minutes. It was let through before.
+  const elsewhere = await one(me.session, right, "203.0.113.73");
+  assert.equal(elsewhere.status, 429, "another address does not get five tries of its own");
+  assert.ok(Number(elsewhere.retryAfter) > 800, `Retry-After ${elsewhere.retryAfter}`);
+  // The way back: the 15 minutes pass (here: put in the past), and the right password works again.
+  await db.pool().query("UPDATE users SET reauth_locked_until = now() - interval '1 second', reauth_window_at = now() - interval '16 minutes' WHERE id = $1", [me.id]);
+  assert.equal((await one(me.session, right, "203.0.113.73")).status, 200);
 });
 
 test("the right current password changes it and clears the pair's misses", async () => {

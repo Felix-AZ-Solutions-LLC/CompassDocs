@@ -102,14 +102,25 @@ function isOriginalPart(f: InboundFile): boolean {
  * What marks the message as a bounce, as a short name, or null. Read from
  * the headers, the sender and the subject (and the files, when there are
  * any), so it works on a message read without its body.
+ *
+ * The message ITSELF has to be the report (security review, input F10): its
+ * own Content-Type is multipart/report, it carries a header only a mail
+ * system writes (X-Failed-Recipients, Exchange's Is-Ndr), or a mail system
+ * sent it (mailer-daemon, postmaster) with a bounce's subject or a
+ * delivery-status part. A delivery-status part alone says nothing about the
+ * message that carries it: a person who replies "this is what I got back,
+ * see attached" forwards one, and their reply is a reply. Read as a bounce
+ * it would have been recorded against the email the attachment names and
+ * dropped, never reaching the ticket.
  */
 export function bounceSignal(email: Pick<InboundEmail, "headers" | "from" | "subject" | "files" | "reportParts">): string | null {
   const type = (email.headers?.["content-type"] ?? "").toLowerCase();
   if (type.includes("multipart/report") && /report-type\s*=\s*"?delivery-status/.test(type)) return "multipart/report";
-  if (partsOf(email).some(isStatusPart)) return "message/delivery-status";
+  const daemon = DAEMON_SENDER.test(email.from?.email ?? "");
+  if (daemon && partsOf(email).some(isStatusPart)) return "message/delivery-status";
   if (hasHeader(email, "x-failed-recipients")) return "X-Failed-Recipients";
   if (hasHeader(email, "x-ms-exchange-message-is-ndr")) return "X-MS-Exchange-Message-Is-Ndr";
-  if (DAEMON_SENDER.test(email.from?.email ?? "") && BOUNCE_SUBJECT.test(email.subject ?? "")) return "a mail system's sender address";
+  if (daemon && BOUNCE_SUBJECT.test(email.subject ?? "")) return "a mail system's sender address";
   return null;
 }
 

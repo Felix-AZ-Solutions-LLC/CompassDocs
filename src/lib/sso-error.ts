@@ -12,6 +12,9 @@ const SSO_ERRORS: Record<string, string> = {
   token: "Your identity provider returned an invalid token.",
   no_email: "Your identity provider didn't share an email address.",
   domain: "Your email domain isn't allowed to sign in here.",
+  tenant: "Your account belongs to an organization that isn't allowed to sign in here. Use your work account, or ask your administrator.",
+  // SAML's entity ID and ACS URL come from the configured address only.
+  no_address: "Single sign-on needs this workspace's address to be set first. Ask your administrator.",
   no_account: "No account exists for you, and automatic account creation is off.",
   // Why an existing account with the email was not linked, one code per cause
   // (overlay ee/sso-shared); link_denied is the generic one older overlays send.
@@ -23,6 +26,9 @@ const SSO_ERRORS: Record<string, string> = {
     "Your email address belongs to an administrator account, and single sign-on never links administrator accounts. Sign in with your username and password instead (at /login?local=1 when single sign-on is required).",
   link_other_provider:
     "Your email address belongs to an account that signs in with a different identity provider. Ask your administrator.",
+  // After 1.28.0: the account is bound to another identity of the same provider (Users → Unlink from single sign-on mends it).
+  link_other_identity:
+    "The account with your email address is linked to a different sign-in at your identity provider. Ask your administrator to unlink it from single sign-on, then sign in again.",
   link_denied:
     "An account with your email already exists and can't be linked to single sign-on automatically. Ask your administrator.",
   disabled: "Your account is disabled. Ask your administrator.",

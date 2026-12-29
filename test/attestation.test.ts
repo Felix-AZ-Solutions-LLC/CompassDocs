@@ -159,9 +159,12 @@ describe("local and SSO accounts", () => {
     }
     // The sign-in form reads the same pair: the lock holds there too.
     assert.ok(loginRetryAfter(user.username, ip.ip) > 0, "the sign-in form is locked for the same pair");
-    // Another address for the same account is a different pair: not locked.
+    // Another address for the same account is a different pair, but the five
+    // misses were counted on the account too (sign-in review F1, lib/db
+    // beginAccountCheck): it is refused as well. It was let through before.
     const elsewhere = await verifyAttestation(user, { signed_name: "Lock Smith", password: PASSWORD }, { ip: "203.0.113.15" });
-    assert.equal(elsewhere.ok, true);
+    assert.equal(elsewhere.ok, false);
+    if (!elsewhere.ok) assert.deepEqual([elsewhere.status, elsewhere.code], [429, "locked"]);
     // A wrong name is not a password guess: it never counts and never engages anything.
     const wrongName = await verifyAttestation(user, { signed_name: "Someone Else", password: PASSWORD }, { ip: "203.0.113.16" });
     assert.equal(wrongName.ok, false);

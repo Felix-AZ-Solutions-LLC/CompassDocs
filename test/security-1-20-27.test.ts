@@ -465,6 +465,260 @@ describe("safeFetch pins the address it checked (security review app L1)", () =>
   });
 });
 
+describe("safeFetch: more addresses refused, metadata whatever the opt-in (1.26.0 review, input F9)", () => {
+  const blocked = safeFetchMod.addressBlocked;
+
+  test("cloud metadata and platform endpoints are refused even with private ranges allowed", async () => {
+    for (const ip of [
+      "169.254.169.254",
+      "169.254.170.2",
+      "100.100.100.200", // Alibaba Cloud
+      "168.63.129.16", // Azure
+      "192.0.0.192", // Oracle Cloud
+      "fd00:ec2::254", // AWS over IPv6
+      "fd00:0ec2:0:0:0:0:0:254",
+      "::ffff:168.63.129.16", // the same endpoints carried inside IPv6
+      "::ffff:0:169.254.169.254",
+      "64:ff9b::a83f:8110",
+      "64:ff9b:1::6464:64c8",
+      "2002:a83f:8110::1",
+    ]) {
+      assert.equal(blocked(ip, true), true, `${ip} by default`);
+      assert.equal(blocked(ip, false), true, `${ip} with private ranges allowed`);
+    }
+    const saved = process.env.COMPASSDOCS_FETCH_ALLOW_PRIVATE;
+    process.env.COMPASSDOCS_FETCH_ALLOW_PRIVATE = "1";
+    try {
+      for (const u of ["http://169.254.169.254/latest/meta-data/", "http://100.100.100.200/latest/meta-data/", "http://168.63.129.16/machine", "http://[fd00:ec2::254]/latest/"]) {
+        await assert.rejects(safeFetchMod.assertPublicTarget(u), /Blocked/, u);
+      }
+      // A name that resolves to one is refused the same way; a private address is what the opt-in allows.
+      safeFetchMod.setSafeFetchResolverForTests(async () => [{ address: "100.100.100.200", family: 4 }]);
+      await assert.rejects(safeFetchMod.assertPublicTarget("http://metadata.example.test/"), /Blocked/);
+      safeFetchMod.setSafeFetchResolverForTests(async () => [{ address: "fd00:ec2::254", family: 6 }]);
+      await assert.rejects(safeFetchMod.assertPublicTarget("http://metadata6.example.test/"), /Blocked/);
+      safeFetchMod.setSafeFetchResolverForTests(async () => [{ address: "10.1.2.3", family: 4 }]);
+      assert.ok(await safeFetchMod.assertPublicTarget("http://intranet.example.test/"));
+      assert.equal(blocked("fd00:ec2::255", false), false, "the rest of the ULA range is what the opt-in is for");
+      assert.equal(blocked("100.100.100.201", false), false);
+    } finally {
+      safeFetchMod.setSafeFetchResolverForTests(null);
+      if (saved === undefined) delete process.env.COMPASSDOCS_FETCH_ALLOW_PRIVATE;
+      else process.env.COMPASSDOCS_FETCH_ALLOW_PRIVATE = saved;
+    }
+  });
+
+  test("multicast, reserved and Teredo addresses are never a server", () => {
+    for (const ip of ["224.0.0.1", "239.255.255.250", "240.0.0.1", "255.255.255.255", "ff00::", "ff02::1", "ff0e::1234", "2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "::ffff:224.0.0.1"]) {
+      assert.equal(blocked(ip, true), true, ip);
+      assert.equal(blocked(ip, false), true, `${ip} with private ranges allowed`);
+    }
+  });
+
+  test("special-purpose ranges count as private: refused by default, allowed by the opt-in", () => {
+    for (const ip of ["192.0.0.1", "192.0.0.255", "198.18.0.1", "198.19.255.255", "64:ff9b:1::808:808", "64:ff9b:1:abcd::808:808", "::ffff:0:10.0.0.1", "::ffff:0:198.18.0.1"]) {
+      assert.equal(blocked(ip, true), true, `${ip} by default`);
+      assert.equal(blocked(ip, false), false, `${ip} with private ranges allowed`);
+    }
+  });
+
+  test("their public neighbours are still reachable", () => {
+    for (const ip of ["8.8.8.8", "192.0.1.1", "192.0.2.2", "198.17.255.255", "198.20.0.1", "223.255.255.255", "168.63.129.15", "168.63.129.17", "100.63.255.255", "2606:4700::1111", "2001:1::1", "2001:db8::1", "64:ff9b::808:808", "::ffff:0:8.8.8.8", "fe00::1"]) {
+      assert.equal(blocked(ip, true), false, ip);
+    }
+  });
+});
+
+describe("safeFetch: a NO_PROXY wildcard never skips the checks (1.26.0 review, input F9)", () => {
+  const KEYS = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"];
+  const saved: Record<string, string | undefined> = {};
+  before(() => {
+    for (const k of KEYS) saved[k] = process.env[k];
+  });
+  after(() => {
+    for (const k of KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    safeFetchMod.resetSafeFetchProxyForTests();
+    safeFetchMod.setSafeFetchResolverForTests(null);
+  });
+  /** The proxy variables as given (nothing else set), read afresh. */
+  const env = (vars: Record<string, string>) => {
+    for (const k of KEYS) delete process.env[k];
+    Object.assign(process.env, vars);
+    safeFetchMod.resetSafeFetchProxyForTests();
+  };
+  const proxied = (u: string) => safeFetchMod.willProxy(new URL(u));
+  const PROXY = "http://proxy.invalid:3128";
+
+  test("the decision is undici's: wildcards, ports, separators and schemes", () => {
+    env({ HTTPS_PROXY: PROXY, NO_PROXY: "*.corp.example" });
+    assert.equal(proxied("https://app.corp.example/"), false, "a subdomain of a *.wildcard goes direct, so it is checked");
+    assert.equal(proxied("https://deep.app.corp.example/"), false);
+    assert.equal(proxied("https://corp.example/"), true, "the apex is not covered by *.corp.example");
+    assert.equal(proxied("https://notcorp.example/"), true);
+
+    env({ HTTPS_PROXY: PROXY, NO_PROXY: ".corp.example, plain.example" });
+    assert.equal(proxied("https://corp.example/"), false);
+    assert.equal(proxied("https://app.corp.example/"), false);
+    assert.equal(proxied("https://plain.example/"), false);
+    assert.equal(proxied("https://sub.plain.example/"), false);
+    assert.equal(proxied("https://other.example/"), true);
+
+    env({ HTTPS_PROXY: PROXY, NO_PROXY: "one.example two.example\tthree.example" });
+    for (const h of ["one", "two", "three"]) assert.equal(proxied(`https://${h}.example/`), false, `${h}: entries separated by white space`);
+
+    env({ HTTPS_PROXY: PROXY, NO_PROXY: "internal.example:8443" });
+    assert.equal(proxied("https://internal.example:8443/"), false);
+    assert.equal(proxied("https://internal.example/"), true, "another port is proxied, as undici does it");
+
+    for (const all of ["*", " * ", "none.invalid,*", "none.invalid, *"]) {
+      env({ HTTPS_PROXY: PROXY, NO_PROXY: all });
+      assert.equal(proxied("https://anything.example/"), false, `NO_PROXY=${JSON.stringify(all)}`);
+    }
+    env({ HTTPS_PROXY: PROXY, NO_PROXY: "*:8443" });
+    assert.equal(proxied("https://anything.example:8443/"), false);
+    assert.equal(proxied("https://anything.example/"), true);
+
+    env({ HTTPS_PROXY: PROXY, NO_PROXY: "[::1], [2001:db8::5]:8080" });
+    assert.equal(proxied("https://[2001:db8::5]:8080/"), false);
+    assert.equal(proxied("https://[2001:db8::5]/"), true);
+
+    // Only an https proxy: an http URL is not proxied at all (undici sends it directly).
+    env({ HTTPS_PROXY: PROXY });
+    assert.equal(proxied("https://a.example/"), true);
+    assert.equal(proxied("http://a.example/"), false);
+    // Only an http proxy: both schemes use it.
+    env({ HTTP_PROXY: PROXY });
+    assert.equal(proxied("https://a.example/"), true);
+    assert.equal(proxied("http://a.example/"), true);
+    // The lower-case name wins, even empty.
+    env({ HTTPS_PROXY: PROXY, https_proxy: "" });
+    assert.equal(proxied("https://a.example/"), false);
+    env({});
+    assert.equal(proxied("https://a.example/"), false, "no proxy configured");
+  });
+
+  test("a host the proxy is bypassed for is resolved and checked like any direct request", async () => {
+    safeFetchMod.setSafeFetchResolverForTests(async () => [{ address: "10.1.2.3", family: 4 }]);
+    for (const noProxy of ["*.corp.example", "app.corp.example:443", "none.invalid *", "other.example\tapp.corp.example"]) {
+      env({ HTTPS_PROXY: PROXY, NO_PROXY: noProxy });
+      await assert.rejects(safeFetchMod.assertPublicTarget("https://app.corp.example/hook"), /Blocked address for app\.corp\.example/, `NO_PROXY=${JSON.stringify(noProxy)}`);
+    }
+    env({ HTTPS_PROXY: PROXY });
+    await assert.rejects(safeFetchMod.assertPublicTarget("http://app.corp.example/hook"), /Blocked address/, "http with only an https proxy");
+    // A request that does go through the proxy is still not resolved here.
+    env({ HTTPS_PROXY: PROXY, NO_PROXY: "*.corp.example" });
+    assert.ok(await safeFetchMod.assertPublicTarget("https://vendor.example/hook"));
+  });
+});
+
+describe("safeFetch: a redirect to another origin gets neither the body nor the caller's headers (1.26.0 review, input F9)", () => {
+  // Two "origins" on this machine: one address, two ports, two names the resolver stub answers.
+  const local = Object.values(networkInterfaces())
+    .flat()
+    .find((a) => a && a.family === "IPv4" && !a.internal && !/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.)/.test(a.address))?.address;
+  interface Seen {
+    at: "a" | "b";
+    method: string;
+    path: string;
+    headers: Record<string, string | string[] | undefined>;
+    body: string;
+  }
+  const seen: Seen[] = [];
+  let a: Server;
+  let b: Server;
+  let A = "";
+  let B = "";
+  const listen = (at: "a" | "b", other: () => string) =>
+    new Promise<Server>((resolve) => {
+      const s = createServer((rq, rs) => {
+        const chunks: Buffer[] = [];
+        rq.on("data", (c) => chunks.push(c));
+        rq.on("end", () => {
+          const path = rq.url || "/";
+          seen.push({ at, method: rq.method || "", path, headers: rq.headers, body: Buffer.concat(chunks).toString("utf8") });
+          const m = /^\/go\/(\d{3})\/(same|other)$/.exec(path);
+          if (m) {
+            rs.writeHead(Number(m[1]), { location: m[2] === "same" ? "/landing" : `${other()}/landing` });
+            rs.end();
+          } else if (path === "/back") {
+            rs.writeHead(302, { location: `${other()}/landing` });
+            rs.end();
+          } else {
+            rs.writeHead(200, { "content-type": "text/plain" });
+            rs.end(`landed on ${at}`);
+          }
+        });
+      });
+      s.listen(0, "0.0.0.0", () => resolve(s));
+    });
+  before(async () => {
+    for (const k of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"]) delete process.env[k];
+    safeFetchMod.resetSafeFetchProxyForTests();
+    a = await listen("a", () => B);
+    b = await listen("b", () => A);
+    A = `http://a.compassdocs-test.invalid:${(a.address() as { port: number }).port}`;
+    B = `http://b.compassdocs-test.invalid:${(b.address() as { port: number }).port}`;
+    if (local) safeFetchMod.setSafeFetchResolverForTests(async () => [{ address: local, family: 4 }]);
+  });
+  after(async () => {
+    safeFetchMod.setSafeFetchResolverForTests(null);
+    await new Promise<void>((r) => a.close(() => r()));
+    await new Promise<void>((r) => b.close(() => r()));
+  });
+  const SECRETS = { authorization: "Bearer sk-secret", "x-api-key": "key-secret", cookie: "session=secret", "x-compassdocs-signature": "sha256=secret" };
+  const at = (where: "a" | "b") => seen.filter((s) => s.at === where);
+
+  test("a GET that is redirected to another origin arrives there without credentials", { skip: !local }, async () => {
+    seen.length = 0;
+    const res = await safeFetchMod.safeFetch(`${A}/go/302/other`, { headers: { ...SECRETS, accept: "application/json", "user-agent": "CompassDocs test" } });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), "landed on b");
+    assert.equal(at("a")[0].headers.authorization, "Bearer sk-secret", "the first origin got what the caller sent");
+    const landed = at("b")[0];
+    assert.equal(landed.method, "GET");
+    for (const name of Object.keys(SECRETS)) assert.equal(landed.headers[name], undefined, `${name} did not cross`);
+    assert.equal(landed.headers.accept, "application/json");
+    assert.equal(landed.headers["user-agent"], "CompassDocs test");
+  });
+
+  test("once stripped, the headers stay off, also on the way back to the first origin", { skip: !local }, async () => {
+    seen.length = 0;
+    // b (/back) → a (/landing): the caller meant b, so a gets nothing of the caller's.
+    const hop = await safeFetchMod.safeFetch(`${B}/back`, { headers: SECRETS });
+    assert.equal(await hop.text(), "landed on a");
+    assert.equal(at("b")[0].headers.authorization, "Bearer sk-secret");
+    assert.equal(at("a")[0].headers.authorization, undefined);
+    assert.equal(at("a")[0].headers.cookie, undefined);
+  });
+
+  test("a request with a body is not followed to another origin: the redirect comes back", { skip: !local }, async () => {
+    for (const status of [301, 302, 303, 307, 308]) {
+      seen.length = 0;
+      const res = await safeFetchMod.safeFetch(`${A}/go/${status}/other`, { method: "POST", headers: { ...SECRETS, "content-type": "application/json" }, body: JSON.stringify({ secret: "payload" }) });
+      assert.equal(res.status, status, `${status}: the 3xx is the answer`);
+      assert.equal(res.ok, false);
+      assert.equal(at("b").length, 0, `${status}: nothing reached the other origin`);
+      assert.equal(at("a")[0].body, '{"secret":"payload"}');
+    }
+  });
+
+  test("a redirect on the same origin is followed as before, body and headers included", { skip: !local }, async () => {
+    seen.length = 0;
+    const res = await safeFetchMod.safeFetch(`${A}/go/307/same`, { method: "POST", headers: { ...SECRETS, "content-type": "application/json" }, body: JSON.stringify({ secret: "payload" }) });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), "landed on a");
+    const landed = at("a")[1];
+    assert.equal(landed.path, "/landing");
+    assert.equal(landed.method, "POST");
+    assert.equal(landed.body, '{"secret":"payload"}');
+    assert.equal(landed.headers.authorization, "Bearer sk-secret");
+    assert.equal(at("b").length, 0);
+  });
+});
+
 describe("HSTS (security review, Low)", () => {
   test("at least 182 days, and no includeSubDomains", async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports

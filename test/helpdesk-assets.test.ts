@@ -475,6 +475,7 @@ describe("the HTTP layer", () => {
     const envKeys = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"];
     const savedEnv = envKeys.map((k) => process.env[k]);
     for (const k of envKeys) delete process.env[k];
+    safe.resetSafeFetchProxyForTests(); // an agent made before this test, on a machine with a proxy
     const origConnect = tls.connect;
     let resolutions = 0;
     const connects: { host: string; servername: string; lookup: unknown }[] = [];

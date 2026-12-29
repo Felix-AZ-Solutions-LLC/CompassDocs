@@ -45,6 +45,13 @@ describe("ssoErrorMessage", () => {
     }
   });
 
+  test("the overlay's refusals of 1.28.1 have words of their own", () => {
+    // ee/sso-shared ssoErrorCode sends these only when they are not the internal sentence.
+    for (const code of ["link_other_identity", "tenant", "no_address"]) {
+      assert.notEqual(ssoErrorMessage(code), INTERNAL, code);
+    }
+  });
+
   test("an unknown code is the internal sentence", () => {
     for (const code of ["bogus", "DOMAIN", " domain", "domain "]) {
       assert.equal(ssoErrorMessage(code), INTERNAL, code);

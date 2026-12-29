@@ -25,9 +25,17 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const gate = await apiGuard("admin", "identity.scim_manage");
+  // SSO review F1: making the token is its own permission ("Mint SCIM token"). It was checked
+  // against "Manage SCIM" alone, so a role given only that could issue the credential that
+  // changes accounts. A new token also replaces the old one and switches provisioning on, so
+  // "Manage SCIM" is still needed as well. The Administrator role holds both.
+  const gate = await apiGuard("admin", "identity.scim_token_mint");
   if (gate instanceof NextResponse) return gate;
   const user = gate as SessionUser;
+  const { legacyAuthzEnforcement, grantsFor, admits } = await import("@/lib/authz");
+  if (!legacyAuthzEnforcement() && !admits(await grantsFor(user.id), "identity.scim_manage")) {
+    return NextResponse.json({ error: "You don't have permission for that." }, { status: 403 });
+  }
   if (!(await featureEnabled("scim"))) {
     return NextResponse.json(
       { error: "SCIM provisioning is not included in your license." },

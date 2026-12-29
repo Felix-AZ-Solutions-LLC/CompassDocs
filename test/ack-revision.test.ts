@@ -86,6 +86,8 @@ let readerId = 0;
 let otherId = 0;
 let approverId = 0;
 const docIds: number[] = [];
+/** Roles a test made (removed with the fixtures). */
+const extraRoleIds: number[] = [];
 
 async function newPolicy(title: string, content = "Policy body"): Promise<number> {
   const doc = await createDocument({
@@ -162,6 +164,10 @@ before(async () => {
 
 after(async () => {
   const userIds = [readerId, otherId, approverId];
+  for (const roleId of extraRoleIds) {
+    await pool().query("DELETE FROM role_assignments WHERE role_id = $1", [roleId]);
+    await (await import("../src/lib/db")).deleteRole(roleId);
+  }
   await fixtureQuery("DELETE FROM acknowledgements WHERE document_id = ANY($1) OR user_id = ANY($2)", [
     docIds,
     userIds,
@@ -1403,7 +1409,15 @@ describe("lifecycle guards (G2, 1.11.0): metadata paths, pauses, branches, side 
     assert.equal(image.ack_outcome!.source, "image");
 
     // The drop link, through the real route: the ticket is the authority,
-    // the person who minted it is the actor.
+    // the person who minted it is the actor. 1.26.0: the link reaches what
+    // its maker can reach when it is used (authoring in the space, and
+    // publishing directly, or the placement goes to review), so the maker
+    // holds both here, as someone who mints one through the connector does.
+    const { createRole, assignRole } = await import("../src/lib/db");
+    const role = await createRole({ name: `${STAMP} drop link author`, permissions: ["space.author", "document.update", "document.publish"] });
+    assert.ok("id" in role);
+    await assignRole({ roleId: role.id, userId: otherId, spaceId });
+    extraRoleIds.push(role.id);
     const ticket = await createUploadTicket({ documentId: id, userId: otherId, insert: "append", alt: "Screenshot" });
     const form = new FormData();
     form.append("file", new File([PNG], "shot.png", { type: "image/png" }));

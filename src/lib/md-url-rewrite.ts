@@ -65,3 +65,43 @@ export function rehypeRewriteUrls(rewrite: UrlRewrite) {
     walk(tree);
   };
 }
+
+/** A stand-in base for judging a relative address (never fetched). */
+const SAME_ORIGIN_BASE = "http://same-origin.invalid/a/";
+
+/**
+ * Whether an address stays on this workspace's own origin wherever the page
+ * is served: a relative address that the URL parser (the browser's own
+ * rules: backslashes, "//host", control characters) resolves without
+ * leaving the base. An absolute address, whatever its host, is not.
+ */
+export function isSameOriginAddress(raw: string): boolean {
+  const url = String(raw ?? "").trim();
+  if (!url) return false;
+  try {
+    new URL(url);
+    return false; // has its own scheme: http:, data:, blob:, …
+  } catch {
+    /* relative: judged below */
+  }
+  try {
+    return new URL(url, SAME_ORIGIN_BASE).origin === new URL(SAME_ORIGIN_BASE).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The address rule for text a model wrote (an Ask answer, Claude in the
+ * desk; security review, input F4). What a model writes can be steered by
+ * the documents and tickets it read, and an image, video or embed loads the
+ * moment the answer renders: its address could carry what the model was
+ * shown to a server of the attacker's choosing. So everything that loads by
+ * itself (src, poster, the ::video and ::embed sources) is kept only when
+ * it stays on this workspace's origin, and dropped with its element
+ * otherwise. A link loads nothing until a person follows it: it stays.
+ */
+export const modelOutputUrl: UrlRewrite = (url, at) => {
+  if (at.attribute === "href" || at.attribute === "cite") return url;
+  return isSameOriginAddress(url) ? url : null;
+};

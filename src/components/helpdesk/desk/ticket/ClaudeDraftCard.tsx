@@ -82,7 +82,7 @@ export function ClaudeDraftCard({ number, onUse }: { number: number; onUse: (bod
         </span>
       </div>
       <div className="mt-1.5 min-w-0 pl-9 [&_.doc-prose]:text-sm! [&_.doc-prose]:leading-relaxed! [&_.doc-prose_p]:my-1.5">
-        <MarkdownView content={d.body} headingOffset={2} />
+        <MarkdownView content={d.body} headingOffset={2} modelOutput />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 pl-9">
         <Button icon={<Pencil />} busy={busy === d.id} onClick={() => close("used")}>
