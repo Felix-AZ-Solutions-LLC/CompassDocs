@@ -640,28 +640,32 @@ export interface PortalRequestRow {
   updated_at: string;
   /** The request was joined with (merged into) this one; null when not. */
   joined_into: number | null;
+  /** 1.29.7: the team waits for this contact's answer (their own request, not one theirs was joined with). */
+  waiting?: boolean;
   /** 1.20.34 (lib/helpdesk/desk-calendar-park): parked until its event: shown as "Scheduled · Sun 15 Mar, 10:00 · Room 4" instead of the status. */
   scheduled?: import("./types").HdScheduled | null;
 }
 
 function portalStatus(status: HdStatus, inWorkflow: boolean, joinedInto: number | null = null): { label: string; tone: PortalRequestRow["tone"] } {
   if (joinedInto) return { label: `Joined with #${joinedInto}`, tone: "neutral" };
-  if (inWorkflow && status !== "solved" && status !== "closed") return { label: "In progress", tone: "accent" };
+  // 1.29.7: a question to them says so, whatever step is running.
+  if (inWorkflow && status !== "pending" && status !== "solved" && status !== "closed") return { label: "In progress", tone: "accent" };
   const label = HD_STATUS_LABEL_REQUESTER[status] ?? status;
   const tone = status === "pending" ? "warn" : status === "solved" || status === "closed" ? "ok" : status === "on_hold" ? "neutral" : "accent";
   return { label, tone };
 }
 
-/** A contact's own requests (and those theirs were joined with), newest activity first. */
+/** A contact's own requests (and those theirs were joined with): the ones waiting for their answer (1.29.7), then newest activity first. */
 export async function listContactRequests(contactId: number): Promise<PortalRequestRow[]> {
-  const rows = await hq<{ id: number; number: number; subject: string; status: HdStatus; request_type_title: string | null; created_at: string; updated_at: string; run_state: string | null; joined_into: number | null }>(
+  const rows = await hq<{ id: number; number: number; subject: string; status: HdStatus; request_type_title: string | null; created_at: string; updated_at: string; run_state: string | null; joined_into: number | null; waiting: boolean }>(
     `SELECT t.id, t.number, t.subject, t.status, rt.title AS request_type_title, t.created_at, t.updated_at, r.state AS run_state,
+            (t.status = 'pending' AND t.portal_contact_id IS NOT DISTINCT FROM $1::int) AS waiting,
             (SELECT p.number FROM hd_tickets p WHERE p.id = t.merged_into AND p.deleted_at IS NULL) AS joined_into
        FROM hd_tickets t
        LEFT JOIN hd_request_types rt ON rt.id = t.request_type_id
        LEFT JOIN hd_workflow_runs r ON r.id = t.workflow_run_id
       WHERE t.id IN ${contactReachSql("$1::int")} AND t.parent_ticket_id IS NULL
-      ORDER BY t.updated_at DESC, t.id DESC LIMIT 200`,
+      ORDER BY waiting DESC, t.updated_at DESC, t.id DESC LIMIT 200`,
     [contactId]
   );
   const scheduled = await (await import("./desk-calendar-park")).scheduledFor(rows.filter((r) => r.status === "on_hold").map((r) => r.id));
@@ -678,6 +682,7 @@ export async function listContactRequests(contactId: number): Promise<PortalRequ
       created_at: r.created_at,
       updated_at: r.updated_at,
       joined_into: r.joined_into,
+      waiting: r.waiting,
     };
   });
 }
@@ -703,6 +708,9 @@ export interface PortalRequestDetail extends PortalRequestRow {
   messages: PortalMessage[];
   /** A closed request takes no reply. */
   can_reply: boolean;
+  /** 1.29.7 (lib/helpdesk/sorted): may the contact say "This is sorted", and may they still take it back. */
+  can_sort: boolean;
+  sorted_undo: boolean;
 }
 
 interface PortalTicketRow {
@@ -783,6 +791,8 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
   const mineEmail = contact.email.toLowerCase();
   const st = portalStatus(t.status, !!t.run_state && (HD_ACTIVE_RUN_STATES as readonly string[]).includes(t.run_state), t.joined_into);
   const form = Array.isArray(t.form) ? t.form : [];
+  const sorted = await import("./sorted");
+  const own = await sorted.contactsOwn(contact.id, t.id);
   return {
     number: t.number,
     subject: t.subject,
@@ -795,6 +805,8 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
     joined_into: t.joined_into,
     scheduled: t.status === "on_hold" ? (await (await import("./desk-calendar-park")).scheduledFor([t.id])).get(t.id) ?? null : null,
     can_reply: t.status !== "closed" && !t.joined_into,
+    can_sort: !!own && (await sorted.canBeSorted(own)),
+    sorted_undo: !!own && t.status === "solved" && (await sorted.sortedByMe(t.id, { userId: null, contactId: contact.id })),
     answers: form
       .map((f) => ({ label: f.label, value: answerLine(f, (t.form_answers ?? {})[f.key]) }))
       .filter((a) => a.value !== ""),

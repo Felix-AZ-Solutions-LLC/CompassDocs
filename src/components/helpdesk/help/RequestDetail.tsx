@@ -247,6 +247,11 @@ function ReplyBox({ number, solved, onSent }: { number: number; solved: boolean;
     onRestore: (d) => setBody(d.body),
   });
 
+  // From "Answer" on Get help: straight into the box.
+  useEffect(() => {
+    if (window.location.hash === "#reply") box.current?.focus();
+  }, []);
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setError("");

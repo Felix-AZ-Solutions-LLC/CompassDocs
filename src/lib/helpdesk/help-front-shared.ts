@@ -701,14 +701,14 @@ export function requestOpen(r: { status: string; joined_into?: number | null }):
   return !r.joined_into && r.status !== "solved" && r.status !== "closed";
 }
 
-/** The Your requests filter and search, on rows the page already holds; a joined request shows under All only. Pure. */
-export function filterRequests<T extends { number: number; subject: string; status: string; joined_into?: number | null }>(rows: readonly T[], filter: RequestFilter, q: string): T[] {
+/** The filter and search of Your requests and (1.29.7) My requests: the subject, the kind of request or #number, on rows the page already holds; a joined request shows under All only. Pure. */
+export function filterRequests<T extends { number: number; subject: string; status: string; joined_into?: number | null; request_type_title?: string | null }>(rows: readonly T[], filter: RequestFilter, q: string): T[] {
   const needle = q.trim().toLowerCase().replace(/^#/, "");
   return rows.filter((r) => {
     if (filter === "open" && !requestOpen(r)) return false;
     if (filter === "solved" && !requestSolved(r)) return false;
     if (!needle) return true;
-    return String(r.number).startsWith(needle) || r.subject.toLowerCase().includes(needle);
+    return String(r.number).startsWith(needle) || `${r.subject} ${r.request_type_title ?? ""}`.toLowerCase().includes(needle);
   });
 }
 

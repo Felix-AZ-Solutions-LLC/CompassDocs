@@ -943,6 +943,15 @@ export interface HdRequesterCard {
   card?: import("./contact-cards-shared").HdContactCard;
 }
 
+/** 1.29.7: a request form Get help's search found: only what its row shows. */
+export interface HdFoundForm {
+  id: number;
+  slug: string;
+  title: string;
+  icon: string;
+  eta_label: string;
+}
+
 export interface HdSuggestedArticle {
   doc_id: number;
   title: string;
@@ -1017,6 +1026,8 @@ export interface HdRequestSummary {
   source: HdSource;
   created_at: string;
   updated_at: string;
+  /** 1.29.7: the team asked this person something and waits for the answer (never someone only copied on it). */
+  waiting_on_me?: boolean;
   solved_at: string | null;
   csat_score: number | null;
   /** "Matthew replied 2m ago" style hint data: who wrote the latest public message. */
@@ -1055,6 +1066,10 @@ export interface HdRequestDetail extends HdRequestSummary {
   can_reply: boolean;
   /** May the caller rate it (requester, solved, CSAT on, not rated). */
   can_rate: boolean;
+  /** 1.29.7: may the caller say "This is sorted" (the requester of an open request; lib/helpdesk/sorted). */
+  can_sort?: boolean;
+  /** 1.29.7: the caller just said so and may still take it back. */
+  sorted_undo?: boolean;
   /** The caller's own pending approval on this request, if any. */
   my_approval: { id: number; title: string } | null;
   /** 1.20.6 (lib/helpdesk/custom-fields): the Public custom fields that have a value, read-only; absent when there are none. Never an agent-only field. */

@@ -1,5 +1,5 @@
 // /support/requests: Your requests (Helpdesk 1.19.1, mock #13). The
-// signed-in contact's own requests, newest activity first, each a link with
+// signed-in contact's own requests, the ones waiting for an answer first, each a link with
 // its status chip. Not signed in: the sign-in page, coming back here.
 //
 // 1.23.0 (the front door): cards with a short timeline, a filter (Open,
@@ -59,6 +59,7 @@ export default async function PortalRequests() {
             scheduled: r.scheduled ?? null,
             stage: requestStage(r.status, r.status_label === "In progress", r.joined_into),
             joined_into: r.joined_into,
+            waiting: r.waiting === true,
             notice: notices.get(r.number) ?? null,
           }))}
         />

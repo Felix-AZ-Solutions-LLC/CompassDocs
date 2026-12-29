@@ -21,6 +21,7 @@ import { HD_RECURRING_SCHEMA } from "./helpdesk/recurring-schema";
 import { HD_TIME_SCHEMA } from "./helpdesk/time-schema";
 import { HD_IMPORT_SCHEMA } from "./helpdesk/import-schema";
 import { HD_PORTAL_SCHEMA } from "./helpdesk/portal-schema";
+import { HD_ASKING_SCHEMA } from "./helpdesk/asking-schema";
 import { HD_SLA_PAUSE_SCHEMA } from "./helpdesk/sla-pause-schema";
 import { HD_RETENTION_SCHEMA } from "./helpdesk/retention-schema";
 import { HD_SKILLS_SCHEMA } from "./helpdesk/skills-schema";
@@ -2768,6 +2769,8 @@ const SCHEMA_SQL = `
   ${HD_DESK_DEPARTMENTS_SCHEMA}
   -- Automations that read the body and change the requester: the sender check, the manual-change lock, the held acknowledgement (1.20.33, lib/helpdesk/automation-body-schema; after hd_messages, hd_tickets).
   ${HD_AUTOMATION_BODY_SCHEMA}
+  -- Asking for help: a request marked as sorted by its requester, the portal's sign-in code, a customer's file on its way (1.29.7, lib/helpdesk/asking-schema; after hd_tickets, hd_portal_links, hd_attachments).
+  ${HD_ASKING_SCHEMA}
   --- end Helpdesk 1.19.0 ---------------------------------------------------
   ${EMAIL_PARTS_SCHEMA}
   ${NOTIFY_POLICY_SCHEMA}

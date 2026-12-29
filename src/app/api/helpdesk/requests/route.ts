@@ -29,7 +29,7 @@ export async function GET(req: Request) {
   const s = new URL(req.url).searchParams.get("status");
   const status = s === "open" || s === "solved" ? s : undefined;
   const [requests, counts] = await Promise.all([
-    listMyRequests(gate.id, { status, limit: 100, includeCopied: true }),
+    listMyRequests(gate.id, { status, limit: 200, includeCopied: true }),
     hq<{ open: number; solved: number }>(
       `SELECT count(*) FILTER (WHERE status IN ('new', 'open', 'pending', 'on_hold'))::int AS open,
               count(*) FILTER (WHERE status IN ('solved', 'closed'))::int AS solved

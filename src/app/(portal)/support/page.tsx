@@ -27,7 +27,7 @@
 
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { cleanNextPath, currentPortalContact, getPortalSettings, offeredTypes, portalBrand, portalOpen } from "@/lib/helpdesk/portal";
+import { cleanNextPath, currentPortalContact, getPortalSettings, listContactRequests, offeredTypes, portalBrand, portalOpen } from "@/lib/helpdesk/portal";
 import { HC_LIMITS, getHelpCentreSettings, helpCentreOpen, helpGreeting, requestTypesVisible } from "@/lib/helpdesk/help-centre";
 import { contactCard, frontDoorHome, getFrontDoor, getPortalAi, liveNotices, portalAiState, statusLine } from "@/lib/helpdesk/help-front";
 import { heroImageUrl } from "@/lib/helpdesk/help-front-shared";
@@ -74,6 +74,8 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
     ]);
     const [status, talk, aiState] = await Promise.all([statusLine(front), contactCard(front), portalAiState({ ...ctx, ai })]);
     const canRaise = types.length > 0;
+    // 1.29.7: a signed-in customer's own requests waiting for their answer, above everything.
+    const waiting = contact ? (await listContactRequests(contact.id)).filter((r) => r.waiting) : [];
     const tiles = hc.show_tiles && requestTypesVisible(settings, contact) ? types : [];
     return (
       <HelpCentreHome
@@ -87,6 +89,7 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
         categories={home.categories}
         total={home.total}
         canRaise={canRaise}
+        waiting={waiting.map((r) => ({ number: r.number, subject: r.subject, who: "We" }))}
         eyebrow={hc.eyebrow}
         heroImage={heroImageUrl(hc.hero_image)}
         // No public article: nothing to answer from, so neither Ask nor its card.

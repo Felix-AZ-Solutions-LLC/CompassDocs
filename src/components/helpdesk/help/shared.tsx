@@ -13,9 +13,9 @@ import { ScheduledChip } from "./ScheduledChip";
 // customer portal's request tiles render it on the server).
 export { requestTypeIcon } from "./request-type-icon";
 
-/** What the requester reads: a running workflow is "In progress" (the approved preview), else the requester labels. */
+/** What the requester reads: a question to them first (1.29.7), a running workflow is "In progress" (the approved preview), else the requester labels. */
 export function requesterStatus(status: HdStatus, inWorkflow: boolean): { label: string; tone: ChipTone } {
-  if (inWorkflow && status !== "solved" && status !== "closed") return { label: "In progress", tone: "accent" };
+  if (inWorkflow && status !== "pending" && status !== "solved" && status !== "closed") return { label: "In progress", tone: "accent" };
   const label = HD_STATUS_LABEL_REQUESTER[status] ?? status;
   const tone: ChipTone =
     status === "pending" ? "warn" : status === "solved" || status === "closed" ? "ok" : status === "on_hold" ? "neutral" : "accent";

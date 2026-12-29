@@ -29,6 +29,7 @@ import { Send } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Field, FormError, Select, TextInput, Textarea } from "@/components/form";
 import type { HdFormField } from "@/lib/helpdesk/types";
+import { useDraftOwner } from "@/components/drafts/DraftOwner";
 import { useDraft } from "@/components/drafts/use-draft";
 import { DraftNotice } from "@/components/drafts/DraftNotice";
 import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
@@ -106,6 +107,7 @@ export function PortalNewRequest({
   /** 1.29.0: a kept draft restored on "Tell us what's going on". */
   initialDraft?: PortalRequestDraft | null;
 }) {
+  const { owner } = useDraftOwner();
   const startType = initialDraft?.type_id ?? initialType;
   const [typeId, setTypeId] = useState<number | null>(startType && types.some((t) => t.id === startType) ? startType : types.length === 1 ? types[0].id : null);
   const type = useMemo(() => types.find((t) => t.id === typeId) ?? null, [types, typeId]);
@@ -129,13 +131,13 @@ export function PortalNewRequest({
   const handedOver = useRef(false);
   useEffect(() => {
     if (!fromAnswer) return;
-    const d = takeRequestDraft();
+    const d = takeRequestDraft({ owner: owner ?? undefined });
     if (!d) return;
     handedOver.current = true;
     if (d.subject) setSubject((cur) => cur || d.subject);
     if (d.body) setBody((cur) => cur || d.body);
     setDrafted(!!(d.subject || d.body));
-  }, [fromAnswer]);
+  }, [fromAnswer, owner]);
   const [name, setName] = useState(initialDraft?.name ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
@@ -235,7 +237,7 @@ export function PortalNewRequest({
     setBusy(false);
     if (r.status === 401) {
       // Signed out meanwhile: what was written, the answers too, waits for the form after signing in again.
-      if (!draft.flush()) saveRequestDraft({ subject, body });
+      if (!draft.flush()) saveRequestDraft({ subject, body }, { owner: owner ?? undefined });
       window.location.assign(signInAgainHref());
       return;
     }

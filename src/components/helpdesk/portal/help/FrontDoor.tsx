@@ -115,6 +115,7 @@ export function Hero({
   heading,
   imageUrl,
   ask,
+  canRaise = false,
   status,
 }: {
   eyebrow: string;
@@ -123,6 +124,8 @@ export function Hero({
   imageUrl: string | null;
   /** The assistant answers: the search carries an Ask button. */
   ask: boolean;
+  /** 1.29.7: something can be raised: the suggestions end with "Send a request about …". */
+  canRaise?: boolean;
   status: StatusLine | null;
 }) {
   return (
@@ -142,7 +145,7 @@ export function Hero({
         <h1 id="hc-greeting" className={`break-words text-2xl font-bold text-white sm:text-[2rem] sm:leading-tight print:text-slate-900 ${eyebrow ? "mt-1.5" : ""}`}>
           {heading}
         </h1>
-        <HelpSearch className="mt-5 print:hidden" hero ask={ask} />
+        <HelpSearch className="mt-5 print:hidden" hero ask={ask} canRaise={canRaise} />
         {status && <StatusPill status={status} />}
       </div>
     </section>

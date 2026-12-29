@@ -1,7 +1,8 @@
 "use client";
 
-// Get help (/help, 1.19.0, the approved "catalog" preview): the guide
-// search, the request types as cards ("Popular requests"), and two cards
+// Get help (/help, 1.19.0, the approved "catalog" preview; 1.29.7 "Search
+// finds everything"): what needs an answer from this person, one search for
+// forms and guides, the request types as cards ("Popular requests"), and two cards
 // side by side: My requests (the latest few, "All →") and Waiting for your
 // approval (only when something is: an approver decides from here or from
 // /help/approvals). Every list comes from the requester API, so the page
@@ -23,6 +24,7 @@ import type { HdRequestSummary, HdRequestType } from "@/lib/helpdesk/types";
 import type { HdRequestSummaryExtras } from "@/lib/helpdesk/types";
 import type { HdApprovalCard } from "@/lib/helpdesk/types";
 import { KbSearch } from "./KbSearch";
+import { NeedsAnswer } from "./NeedsAnswer";
 import { RequestRowMeta } from "./RequestRowMeta";
 import { RequestStatusChip, fetchJson, requestTypeIcon } from "./shared";
 import { approvalHeadline, approvalMeta, approvalAmount } from "./approval-text";
@@ -57,6 +59,11 @@ export function HelpHome({ viewerName }: { viewerName: string }) {
 
   return (
     <>
+      <NeedsAnswer
+        className="mb-4 max-w-2xl"
+        base="/help/requests"
+        requests={(requests ?? []).filter((r) => r.waiting_on_me).map((r) => ({ number: r.number, subject: r.subject, who: r.team_name || "The helpdesk" }))}
+      />
       <KbSearch className="mb-8" />
 
       <Eyebrow as="h2" className="mb-3">
@@ -115,7 +122,7 @@ function RequestTypeCard({ type }: { type: HdRequestType }) {
 }
 
 function MyRequestsCard({ requests, viewerName }: { requests: Summary[] | null; viewerName: string }) {
-  // Open ones first (the server sorts by activity), then the latest solved.
+  // The ones waiting for an answer first, then the latest (the server's order).
   const shown = (requests ?? []).slice(0, MY_REQUESTS_SHOWN);
   return (
     <section className={`${CARD_CLASS} overflow-hidden`} aria-labelledby="hd-my-requests">

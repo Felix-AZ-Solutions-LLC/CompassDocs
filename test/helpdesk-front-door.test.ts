@@ -926,11 +926,11 @@ describe("pure rules", () => {
     g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
     try {
       const t0 = 1_800_000_000_000;
-      draft.saveRequestDraft({ subject: "Contact form", body: "It stopped sending." }, t0);
-      assert.deepEqual(draft.takeRequestDraft(t0 + 29 * 60_000), { subject: "Contact form", body: "It stopped sending." }, "a new tab within 30 minutes gets it");
-      assert.equal(draft.takeRequestDraft(t0 + 29 * 60_000), null, "taken once");
-      draft.saveRequestDraft({ subject: "x", body: "y" }, t0);
-      assert.equal(draft.takeRequestDraft(t0 + 31 * 60_000), null, "older than 30 minutes: gone");
+      draft.saveRequestDraft({ subject: "Contact form", body: "It stopped sending." }, { now: t0 });
+      assert.deepEqual(draft.takeRequestDraft({ now: t0 + 29 * 60_000 }), { subject: "Contact form", body: "It stopped sending." }, "a new tab within 30 minutes gets it");
+      assert.equal(draft.takeRequestDraft({ now: t0 + 29 * 60_000 }), null, "taken once");
+      draft.saveRequestDraft({ subject: "x", body: "y" }, { now: t0 });
+      assert.equal(draft.takeRequestDraft({ now: t0 + 31 * 60_000 }), null, "older than 30 minutes: gone");
       assert.equal(store.size, 0, "an expired draft is removed too");
       assert.equal(draft.signInAgainHref(), "/support?next=%2Fsupport%2Fnew%3Ffrom%3Ddraft");
       assert.equal(portal.cleanNextPath("/support/new?from=answer"), "/support/new?from=answer", "the sign-in next keeps from=answer");

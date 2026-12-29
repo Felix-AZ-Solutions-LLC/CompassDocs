@@ -1,12 +1,13 @@
 // GET  /support/api/help/search?q=…&j=<journey>   → { articles: HelpSuggestion[], types: HelpTypeSuggestion[] }
 //      suggestions as you type in the Help Center's search box: at most six
-//      in all (1.20.37), up to two of them the request types the portal
+//      in all (1.20.37), up to two of them (and first, 1.29.7) the request types the portal
 //      offers whose title or description matches (lib/helpdesk/portal
 //      offeredTypes, the same list New request shows; none when nothing can
 //      be raised, while the home's Request tiles are switched off, or, on a
 //      portal that admits only some addresses, to anyone but a signed-in
 //      contact it admits: help-centre requestTypesVisible), the rest
-//      articles.
+//      articles. Both know CompassDocs' everyday words, never the
+//      workspace's own (1.29.7, lib/helpdesk/find-forms).
 // POST /support/api/help/search  { q }             → { articles }
 //      the request form's suggestions from its subject: the subject travels
 //      in the body (never the address, so no proxy or access log keeps it)
@@ -56,7 +57,7 @@ export async function GET(req: Request) {
   // Nothing is looked up for a query too short to search (review M2).
   const asksTypes = !form && cleanHelpQuery(q).length >= 2 && ctx.hc.show_tiles && requestTypesVisible(ctx.portal, ctx.portal.access === "anyone" ? null : await currentPortalContact(ctx.portal));
   const types: HelpTypeSuggestion[] = asksTypes
-    ? matchRequestTypes(await offeredTypes(ctx.portal), q, HC_LIMITS.suggestTypes).map((t) => ({ id: t.id, title: t.title, href: newRequestHref(t.id), icon: t.icon }))
+    ? matchRequestTypes(await offeredTypes(ctx.portal), q, HC_LIMITS.suggestTypes).map((t) => ({ id: t.id, title: t.title, href: newRequestHref(t.id), icon: t.icon, eta_label: t.eta_label }))
     : [];
   const articles = await searchHelpCentre(
     q,

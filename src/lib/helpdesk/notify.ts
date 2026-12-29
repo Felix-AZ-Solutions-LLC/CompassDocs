@@ -726,6 +726,23 @@ export const notifyTaskAssigned = guarded("task_assigned", async (taskTicketId: 
 });
 
 /**
+ * 1.29.7 (lib/helpdesk/sorted): a requester said their own request is
+ * sorted, or took that back. Its agent hears it on the desk's bell, as they
+ * hear a reply; a request nobody has is only gone from the queue.
+ */
+export const notifySorted = guarded("sorted", async (ticketId: number, back: boolean, ctx: NotifyContext = {}) => {
+  const t = await loadTicket(ticketId);
+  if (!t?.assignee_id) return;
+  const who = ctx.actorName || t.requester_name || "The requester";
+  await deliverToAgent(
+    t.assignee_id,
+    back ? "reopened" : "requester_replied",
+    { ticketNumber: t.number, title: back ? `Not sorted after all: #${t.number}` : `${who} says #${t.number} is sorted`, body: t.subject, urgent: false, url: hdLinks.ticket(t.number) },
+    { ...ctx, origin: await helpdeskOrigin(ctx.origin) }
+  );
+});
+
+/**
  * A request was solved: the requester hears it, with the one-question
  * survey when CSAT is on and the request is not rated yet. Not for task
  * tickets (the request's own finish step tells the requester).

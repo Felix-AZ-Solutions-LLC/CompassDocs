@@ -20,6 +20,7 @@ import { Button } from "@/components/Button";
 import { Field, FormError, Textarea } from "@/components/form";
 import { portalFetch } from "./client";
 import { PORTAL_REQUEST_THING, PortalNewRequest, parsePortalRequestDraft, type PortalRequestDraft, type PortalTypeForForm } from "./PortalNewRequest";
+import { useDraftOwner } from "@/components/drafts/DraftOwner";
 import { useDraft } from "@/components/drafts/use-draft";
 import { DraftNotice } from "@/components/drafts/DraftNotice";
 import { ArticleLink } from "./help/HelpBits";
@@ -33,6 +34,7 @@ interface Triage {
 }
 
 export function PortalTriage({ types, askName, helpCentre }: { types: PortalTypeForForm[]; askName: boolean; helpCentre: boolean }) {
+  const { owner } = useDraftOwner();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -81,7 +83,7 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
     setBusy(false);
     if (r.ok) toForm(() => setResult(r.data));
     else if (r.status === 401) {
-      if (!draft.flush()) saveRequestDraft({ subject: "", body: text.trim() });
+      if (!draft.flush()) saveRequestDraft({ subject: "", body: text.trim() }, { owner: owner ?? undefined });
       window.location.assign(signInAgainHref());
     }
     // Anything else: the type picker, with the description kept.

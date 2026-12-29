@@ -27,6 +27,7 @@ import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Clock, TrendingUp } fr
 import { Button } from "@/components/Button";
 import { articleCount, categoryHref, newRequestHref, spaceHref, type HelpSuggestion } from "@/lib/helpdesk/help-centre-shared";
 import { requestTypeIcon } from "@/components/helpdesk/help/request-type-icon";
+import { NeedsAnswer, type WaitingRequest } from "@/components/helpdesk/help/NeedsAnswer";
 import { ArticleDate, ArticleLink } from "./HelpBits";
 import type { LibrarySize, StatusLine } from "@/lib/helpdesk/help-front-shared";
 import { Hero, NoticeBanners, StartHere, TalkToUs, TopicGrid, cardGridClass, type NoticeView, type TalkToUsProps, type TopicView } from "./FrontDoor";
@@ -66,6 +67,8 @@ export interface HelpHomeProps {
   /** Public articles in all (0: the "No articles yet" line). */
   total: number;
   canRaise: boolean;
+  /** 1.29.7: the signed-in customer's requests waiting for their answer. */
+  waiting: WaitingRequest[];
   /** 1.23.0, the front door: the hero's eyebrow and image (null: the accent alone). */
   eyebrow: string;
   heroImage: string | null;
@@ -255,8 +258,9 @@ export function HelpCentreHome(p: HelpHomeProps) {
   const empty = p.size === "empty";
   return (
     <>
-      <Hero eyebrow={p.eyebrow} heading={p.greeting} imageUrl={p.heroImage} ask={p.assistant} status={p.status} />
+      <Hero eyebrow={p.eyebrow} heading={p.greeting} imageUrl={p.heroImage} ask={p.assistant} canRaise={p.canRaise} status={p.status} />
       <div className={`mx-auto mt-6 flex w-full flex-col gap-8 sm:mt-7 ${empty ? "max-w-3xl" : "max-w-5xl"}`} data-library={p.size}>
+        <NeedsAnswer requests={p.waiting} base="/support/requests" />
         <NoticeBanners notices={p.notices} />
         {empty ? (
           <p className="flex items-center gap-2 text-sm text-slate-500" data-help-section="empty">
