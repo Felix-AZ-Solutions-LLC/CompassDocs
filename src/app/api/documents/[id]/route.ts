@@ -19,6 +19,9 @@ import type { DocType, DocStatus, SessionUser } from "@/lib/types";
 import { parseAppliesTo, parseSummaryPoints } from "@/lib/handbooks";
 import { policyFactsChanges, setPolicyFacts } from "@/lib/policy-facts";
 import type { PolicyFactsPatch } from "@/lib/policy-facts";
+import { textHash } from "@/lib/take-back";
+import type { DocumentsBefore } from "@/lib/take-back";
+import { sealUndo } from "@/lib/undo-token";
 
 export const dynamic = "force-dynamic";
 
@@ -412,7 +415,42 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   // published document changed): the ledger row is the record, the audit
   // entry is its echo with the same version, counts and reason (C1).
   await auditAckDecision(existing, doc, { actor: actorFrom(user), ip: ipFrom(req) });
-  return NextResponse.json({ doc, parentWarning, ack_outcome: ackOutcome });
+
+  // Undo of an Unpublish (1.29.0): offered only when unpublishing is all this
+  // save did, so putting the status back is putting everything back. Sent to
+  // /api/documents/bulk as { action: "undo", token }.
+  let undo: string | undefined;
+  if (
+    doc &&
+    existing.status === "published" &&
+    doc.status === "draft" &&
+    doc.title === existing.title &&
+    doc.content === existing.content &&
+    doc.summary === existing.summary &&
+    doc.type === existing.type &&
+    doc.tags.join(",") === existing.tags.join(",") &&
+    doc.space_id === existing.space_id &&
+    (doc.category_id ?? null) === (existing.category_id ?? null) &&
+    !schedulePatch.publishAt &&
+    Object.keys(sideChanges).every((k) => k === "schedule")
+  ) {
+    const before: DocumentsBefore = {
+      of: "status",
+      docs: [
+        {
+          id: existing.id,
+          at: doc.updated_at,
+          author: existing.author,
+          status: "published",
+          text: textHash(existing),
+          archive_at: existing.archive_at ?? null,
+        },
+      ],
+      places: [],
+    };
+    undo = sealUndo("documents", user.id, before);
+  }
+  return NextResponse.json({ doc, parentWarning, ack_outcome: ackOutcome, ...(undo ? { undo } : {}) });
 }
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -460,5 +498,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     targetLabel: doc.title,
     ip: ipFrom(req),
   });
-  return NextResponse.json({ ok: true });
+  // Whether this person may also take it out of the Trash: Undo is offered only then.
+  const restorable = await userHolds(user, "document.restore", { spaceId: doc.space_id, legacyMin: "editor" });
+  return NextResponse.json({ ok: true, restorable });
 }

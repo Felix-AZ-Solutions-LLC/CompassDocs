@@ -16691,6 +16691,11 @@ export async function dismissAnnouncement(id: number, userId: number): Promise<v
   );
 }
 
+/** Undo of a dismiss (1.29.0): on this person's dashboard again. */
+export async function undismissAnnouncement(id: number, userId: number): Promise<void> {
+  await q("DELETE FROM announcement_dismissals WHERE announcement_id = $1 AND user_id = $2", [id, userId]);
+}
+
 /**
  * Email recipients for an announcement: every active account with an email,
  * or only members of the given groups. Deduplicated.

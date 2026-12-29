@@ -8,6 +8,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Megaphone, TriangleAlert, Siren, X } from "lucide-react";
 import { useFormatDate } from "./SettingsProvider";
+import { toast } from "./Toasts";
+import { toastUndo } from "./toast-undo";
 
 export interface AnnouncementView {
   id: number;
@@ -48,15 +50,30 @@ export function AnnouncementBoard({ initial }: { initial: AnnouncementView[] }) 
   const router = useRouter();
   const fmt = useFormatDate();
   const [items, setItems] = useState(initial);
-  if (items.length === 0) return null;
-
-  async function dismiss(id: number) {
-    setItems((prev) => prev.filter((a) => a.id !== id));
-    await fetch(`/api/announcements/${id}/dismiss`, { method: "POST" }).catch(() => {});
+  async function dismiss(a: AnnouncementView) {
+    const order = items.map((x) => x.id);
+    const putBack = () =>
+      setItems((prev) =>
+        prev.some((x) => x.id === a.id) ? prev : [...prev, a].sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id))
+      );
+    setItems((prev) => prev.filter((x) => x.id !== a.id));
+    const url = `/api/announcements/${a.id}/dismiss`;
+    const res = await fetch(url, { method: "POST" }).catch(() => null);
+    if (!res?.ok) {
+      putBack();
+      toast("error", "Couldn't dismiss the announcement.");
+      return;
+    }
     // Re-render server components so the sidebar's unread badge follows.
     router.refresh();
+    toastUndo(`"${a.title}" is off your dashboard.`, () => fetch(url, { method: "DELETE" }), {
+      done: "Back on your dashboard.",
+      fallback: "Couldn't put the announcement back.",
+      after: (ok) => (ok ? putBack() : undefined),
+    });
   }
 
+  if (items.length === 0) return null;
   return (
     <div className="mb-6 space-y-3">
       {items.map((a) => {
@@ -81,7 +98,7 @@ export function AnnouncementBoard({ initial }: { initial: AnnouncementView[] }) 
                 </p>
               </div>
               <button
-                onClick={() => dismiss(a.id)}
+                onClick={() => dismiss(a)}
                 data-tt="Dismiss for me"
                 aria-label="Dismiss announcement"
                 className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-white/60 hover:text-slate-600 dark:hover:bg-white/10"

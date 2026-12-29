@@ -29,6 +29,9 @@ import { TypeBadge, StatusBadge } from "./Badges";
 import { timeAgo } from "@/lib/ui";
 import type { DocumentWithSpace, SpaceView } from "@/lib/types";
 import { HandbookOnlyChip } from "./handbooks/HandbookOnlyChip";
+import { toast } from "./Toasts";
+import { toastUndo } from "./toast-undo";
+import { undoDocuments } from "./undo-documents";
 
 // Handbooks 1.18.0 (H6): document id → the published handbooks its readers
 // find it in, for the handbook-only documents this viewer still sees here
@@ -378,7 +381,7 @@ function TableView({
   // Multi-select for bulk actions.
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [notice, setNotice] = useState("");
   const toggleOne = (id: number) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -389,7 +392,7 @@ function TableView({
 
   async function runBulk(payload: Record<string, unknown>) {
     setBusy(true);
-    setNotice(null);
+    setNotice("");
     try {
       const res = await fetch("/api/documents/bulk", {
         method: "POST",
@@ -398,26 +401,27 @@ function TableView({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setNotice({ kind: "err", text: data?.error || "Bulk action failed." });
+        setNotice(data?.error || "Bulk action failed.");
       } else {
         const skipped: { title: string; reason: string }[] = data.skipped ?? [];
-        setNotice({
-          kind: "ok",
-          text:
-            `Updated ${data.updated} document${data.updated === 1 ? "" : "s"}.` +
-            (skipped.length
-              ? ` Skipped ${skipped.length}: ${skipped
-                  .slice(0, 3)
-                  .map((s) => `${s.title} (${s.reason})`)
-                  .join(", ")}${skipped.length > 3 ? ", …" : ""}`
-              : ""),
-        });
+        const text =
+          `Updated ${data.updated} document${data.updated === 1 ? "" : "s"}.` +
+          (skipped.length
+            ? ` Skipped ${skipped.length}: ${skipped
+                .slice(0, 3)
+                .map((s) => `${s.title} (${s.reason})`)
+                .join(", ")}${skipped.length > 3 ? ", …" : ""}`
+            : "");
+        // No token after a publish: its notices have gone out.
+        const token: string | undefined = data.undo;
+        if (token) toastUndo(text, () => undoDocuments(token));
+        else if (data.updated > 0) toast("ok", text);
+        else setNotice(text);
         setSelected(new Set());
-        // Server data changed; re-fetch it while keeping the notice visible.
         router.refresh();
       }
     } catch {
-      setNotice({ kind: "err", text: "Bulk action failed." });
+      setNotice("Bulk action failed.");
     }
     setBusy(false);
   }
@@ -466,12 +470,10 @@ function TableView({
       )}
       {notice && (
         <div
-          role="status"
-          className={`mb-2 rounded-lg border px-3 py-2 text-sm ${
-            notice.kind === "ok" ? "notice-ok" : "notice-error"
-          }`}
+          role="alert"
+          className="notice-error mb-2 rounded-lg border px-3 py-2 text-sm"
         >
-          {notice.text}
+          {notice}
         </div>
       )}
     <div className="rounded-xl border border-slate-200 bg-surface">

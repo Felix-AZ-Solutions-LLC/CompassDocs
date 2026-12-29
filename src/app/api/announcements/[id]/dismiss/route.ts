@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
-import { dismissAnnouncement } from "@/lib/db";
+import { dismissAnnouncement, undismissAnnouncement } from "@/lib/db";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -13,5 +13,16 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   const { id } = await params;
   await dismissAnnouncement(Number(id), user.id);
+  return NextResponse.json({ ok: true });
+}
+
+// The notice's Undo (1.29.0).
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const gate = await apiGuard("viewer", "announcement.dismiss");
+  if (gate instanceof NextResponse) return gate;
+  const user = gate as SessionUser;
+
+  const { id } = await params;
+  await undismissAnnouncement(Number(id), user.id);
   return NextResponse.json({ ok: true });
 }

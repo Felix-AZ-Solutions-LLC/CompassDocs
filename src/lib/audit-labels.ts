@@ -77,6 +77,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "document.bulk_type": "Changed type of documents",
   "document.bulk_add_tag": "Tagged documents",
   "document.bulk_remove_tag": "Untagged documents",
+  "document.change_undone": "Undid a change to documents",
   "attachment.upload": "Uploaded attachment",
   "document.import": "Imported documents",
   "comment.create": "Added comment",

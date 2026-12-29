@@ -15,6 +15,8 @@ import { confirmDialog } from "./Dialog";
 import { ReconfirmHost, assessChange, reconfirmDialog, sameText, NOTE_MIN, NOTE_MAX, NOTE_TOO_SHORT } from "./ReconfirmModal";
 import type { ReconfirmResult, ReconfirmText } from "./ReconfirmModal";
 import { toast } from "./Toasts";
+import { toastUndo } from "./toast-undo";
+import { undoDocuments } from "./undo-documents";
 import { useDraft } from "./drafts/use-draft";
 import { versionMark } from "@/lib/drafts";
 import { DraftKept, DraftNotice, keptLeavePrompt } from "./drafts/DraftNotice";
@@ -900,6 +902,17 @@ export function DocEditor({
         // The document's 'material' setting kept a change that looks
         // editorial (A5); the ledger row says so.
         toast("ok", "Saved as an editorial fix (document setting). Confirmations kept.");
+      }
+      // An Unpublish that changed nothing else can be taken back exactly (the
+      // server sends the token only then); one that also saved edits can't.
+      const undoToken: string | undefined = data?.undo;
+      if (undoToken) {
+        toastUndo("Unpublished. Readers can't open it.", async () => {
+          const r = await undoDocuments(undoToken);
+          return r.ok ? { ok: true } : r;
+        }, {
+          done: "Published again. Nobody was notified.",
+        });
       }
       // Refresh BEFORE navigating: it invalidates the client router cache, so
       // the doc page fetches the just-saved content instead of briefly (or,

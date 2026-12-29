@@ -11,6 +11,9 @@ import {
 import { apiGuard } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import type { User } from "@/lib/types";
+import { closedSince, dbNow, rejoinAsBefore } from "@/lib/take-back";
+import type { ClosedRow } from "@/lib/take-back";
+import { openUndo, sealUndo, UNDO_EXPIRED } from "@/lib/undo-token";
 
 export const dynamic = "force-dynamic";
 
@@ -87,9 +90,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     });
   }
   const removeId = Number(body?.removeUserId);
+  let undo: string | undefined;
   if (Number.isInteger(removeId) && removeId > 0) {
     const target = await getUserById(removeId);
+    const wasMember = (await listGroupMembers(id)).some((m) => m.id === removeId);
+    const since = await dbNow();
     await removeGroupMember(id, removeId);
+    if (wasMember) undo = sealUndo("group.member_remove", gate.id, { group: id, user: removeId, closed: await closedSince(removeId, since) });
     await audit({
       actor: actorFrom(gate),
       action: "group.member_remove",
@@ -101,8 +108,26 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     });
   }
 
+  // Undo of a removal (1.29.0): back in, with the read confirmation deadlines
+  // they had; adding again would date them afresh (lib/take-back).
+  if (body?.undo !== undefined) {
+    const was = openUndo<{ group: number; user: number; closed: ClosedRow[] }>(body.undo, "group.member_remove", gate.id);
+    if (!was || was.group !== id) return NextResponse.json({ error: UNDO_EXPIRED }, { status: 409 });
+    const reopened = await rejoinAsBefore(id, was.user, was.closed);
+    if (reopened === null) return NextResponse.json({ error: "That person or group no longer exists." }, { status: 409 });
+    await audit({
+      actor: actorFrom(gate),
+      action: "group.member_add",
+      targetType: "group",
+      targetId: id,
+      targetLabel: group.name,
+      details: { user: (await getUserById(was.user))?.username ?? String(was.user), undo: true, policies_reopened: reopened },
+      ip: ipFrom(req),
+    });
+  }
+
   const members = (await listGroupMembers(id)).map(memberView);
-  return NextResponse.json({ group: await getGroup(id), members });
+  return NextResponse.json({ group: await getGroup(id), members, ...(undo ? { undo } : {}) });
 }
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {

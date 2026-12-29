@@ -45,6 +45,7 @@ import { EntityPicker, type PickerOption } from "@/components/EntityPicker";
 import { EmptyState, SectionEmpty, Select, TextInput } from "@/components/form";
 import { PageHeader } from "@/components/PageHeader";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { useFormatDate } from "@/components/SettingsProvider";
 
@@ -1519,16 +1520,25 @@ function DeckCard({
     await loadPeople();
   }
 
-  async function patch(body: unknown, done = "Saved.") {
-    setBusy(true);
-    const res = await fetch(`/api/training/decks/${deck.id}`, {
+  const send = (body: unknown) =>
+    fetch(`/api/training/decks/${deck.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
+  async function patch(body: unknown, done = "Saved.") {
+    setBusy(true);
+    const res = await send(body);
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       onError(data.error || "Could not save the deck settings.");
+    } else if ((body as { archived?: boolean }).archived) {
+      toastUndo(done, () => send({ archived: false }), {
+        done: "Deck restored.",
+        fallback: "Couldn't restore the deck. Look in Archived decks.",
+        refresh: false,
+        after: reload,
+      });
     } else onNotice(done);
     setBusy(false);
     await reload();
