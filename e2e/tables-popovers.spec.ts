@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN, login } from "./helpers";
+import { ADMIN, login, withPerson } from "./helpers";
 
 // 1.6.2: sortable headers carry aria-sort, the audit log's header sticks,
 // and floating panels share one Popover (outside click, Escape, focus
@@ -55,13 +55,15 @@ test("the bell's panel closes on Escape and hands focus back", async ({ page }) 
 
 test("the directory Export menu is a menu with menu items", async ({ page }) => {
   await login(page, ADMIN);
-  await page.goto("/directory");
-  const trigger = page.getByRole("button", { name: /^Export/ }).first();
-  await trigger.click();
-  const menu = page.getByRole("menu", { name: "Export" });
-  await expect(menu).toBeVisible();
-  expect(await menu.getByRole("menuitem").count()).toBeGreaterThan(0);
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await withPerson(page, async () => {
+    await page.goto("/directory");
+    const trigger = page.getByRole("button", { name: /^Export/ }).first();
+    await trigger.click();
+    const menu = page.getByRole("menu", { name: "Export" });
+    await expect(menu).toBeVisible();
+    expect(await menu.getByRole("menuitem").count()).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
 });

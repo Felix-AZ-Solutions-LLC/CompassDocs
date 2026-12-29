@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { ADMIN, api, login } from "./helpers";
+import { ADMIN, api, login, withPerson } from "./helpers";
 
 // "Back brings you where you were" (1.29.0, STYLEGUIDE §Lists keep their place) in a real browser:
 //   filters     what is typed reaches the address after a pause without losing the box; a link away and Back keeps
@@ -155,17 +155,13 @@ test("the audit log is filtered from its address, and an old page number shows t
 
 test("the Directory opens a shared view and search", async ({ page }) => {
   await login(page, ADMIN);
-  // A directory with nobody in it has no toolbar.
-  const made = await api(page, "/api/admin/directory/people", { method: "POST", body: { name: "E2E Somebody" } });
-  try {
+  await withPerson(page, async () => {
     await page.goto("/directory?view=list&q=zzz-nobody");
     await see(page.getByRole("radio", { name: "Table", exact: true })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByLabel("Search people")).toHaveValue("zzz-nobody");
     await page.goto("/directory?view=upside-down");
     await see(page.getByLabel("Search people")).toHaveValue("");
-  } finally {
-    await api(page, `/api/admin/directory/people/${made.body.person.id}`, { method: "DELETE" });
-  }
+  });
 });
 
 test.describe("the desk (licensed)", () => {
