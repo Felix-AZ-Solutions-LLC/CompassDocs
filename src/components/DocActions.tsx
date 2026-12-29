@@ -220,7 +220,7 @@ export function DocActions({
           Edit
         </Link>
       )}
-      <CopyButton text={() => `${location.origin}/doc/${id}`} label="Copy link" copiedLabel="Link copied" icon={Link2} size={size} className="px-3!" />
+      <CopyButton text={() => `${location.origin}/doc/${id}`} label="Copy link" copiedLabel="Link copied" icon={Link2} size={size} className="px-3!" labelClass="max-sm:sr-only" />
       <div className="relative">
         <MoreMenu
           name={title}

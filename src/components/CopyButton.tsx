@@ -33,6 +33,7 @@ export function CopyButton({
   variant = "secondary",
   size = "sm",
   iconOnly = false,
+  labelClass,
   className = "",
   icon = Copy,
   onCopied,
@@ -45,6 +46,8 @@ export function CopyButton({
   size?: ButtonSize;
   /** Icon only (28px box); the label becomes the tooltip and name. */
   iconOnly?: boolean;
+  /** For the words beside the icon, such as "max-sm:sr-only" where a phone has no room for them. */
+  labelClass?: string;
   className?: string;
   /** What it shows until it is copied: Link2 where it copies an address. */
   icon?: LucideIcon;
@@ -81,7 +84,9 @@ export function CopyButton({
   return (
     <button type="button" onClick={copy} className={buttonClass(variant, size, className)}>
       <Icon className={glyph} aria-hidden />
-      <span aria-live="polite">{copied ? copiedLabel : label}</span>
+      <span aria-live="polite" className={labelClass}>
+        {copied ? copiedLabel : label}
+      </span>
     </button>
   );
 }
