@@ -60,3 +60,9 @@ export function parseSearchQuery(input: string): ParsedSearchQuery {
     .trim();
   return { text, filters, hasFilters: Object.keys(filters).length > 0 };
 }
+
+/** Search for everything that carries a tag, without putting a question to the AI: `tag:release`, `tag:"on call"`. */
+export function tagSearchHref(tag: string): string {
+  const value = tag.replace(/"/g, " ").trim();
+  return `/search?${new URLSearchParams({ q: /^[^\s"]+$/.test(value) ? `tag:${value}` : `tag:"${value}"`, only: "search" })}`;
+}
