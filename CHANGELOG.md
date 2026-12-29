@@ -35,6 +35,7 @@ changed since your last visit, and checklists remember the right steps.
 - Breadcrumbs, search results and Claude could show the title of a draft
   parent page to people who may not read it.
 - A page opened by CompassDocs support no longer counts as a view.
+- The button that clears a filter sits inside its box again, not under it.
 
 ### Upgrade notes
 - Nothing to configure. One table and one column are added by themselves at
