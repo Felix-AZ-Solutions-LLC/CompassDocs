@@ -2693,18 +2693,9 @@ text-slate-500` before them ("Notary · Phoenix").
   real button with `aria-sort` and a lucide icon (never a typed arrow);
   `<Th fit>` / `<Td fit>` shrink a column to its content (dates, counts,
   actions) so the primary column takes the slack; `TR` carries the hover
-  band. Row actions: rare destructive actions keep text buttons (Trash);
-  dense admin lists use icon buttons with a separator before Delete
-  (People admin). When a row's actions would push the table past its
-  column, keep the frequent ones inline (at most three) and fold the rest
-  into one quiet `MoreHorizontal` button (`iconButtonClass("quiet",
-  "sm")`, `aria-label` "More actions for {name}", `data-tt` "More", one
-  word as §Tooltips asks of a control at a card's right edge) opening a `Popover role="menu"` of `MenuItem`s, each with its
-  `data-tt` where it needs explaining, Delete… last after a separator
-  (Users, 1.19.1: Email…, Reset password and Disable inline; Reset 2FA,
-  Unlink from single sign-on (only on an account that is linked),
-  Compliance record, Anonymize, Download personal data and Delete… in the
-  menu).
+  band. Row actions: §One main action, the rest in More; a list whose
+  whole job is one pair of actions (Trash: Restore, Delete permanently)
+  keeps both as text buttons.
 - **A measurement in a cell is ink, never a chip** (1.11.0, the Record
   tab's Read time in `doc/[id]/acknowledgements/page.tsx` is the worked
   example). A value that fails a threshold renders in `ink-warn` on a
@@ -2757,6 +2748,47 @@ text-slate-500` before them ("Notary · Phoenix").
   page's "No policies to confirm", 1.14.0) keeps its Person cell and puts
   a `SectionEmpty` in one `Td` spanning the rest, so the member is still
   counted and found.
+
+### One main action, the rest in More
+
+Every row and every header shows **one clear button** and folds the rest
+into **one named menu** (1.29.0). `<MoreMenu name items>` from
+`components/MoreMenu` is the only ⋯ menu; `test/more-menu.test.ts` fails
+on a private copy.
+
+- **The one button** is what people come to the row for, as a text button
+  (`buttonClass("secondary", "sm")`; an `iconButtonClass` pencil in a
+  one-line list): Edit on a space, a link or a directory person, Reset
+  password on a user, Members on a group, Archive on an announcement, Test
+  on a webhook. Its label says what it does; when rows repeat it, the
+  `aria-label` adds the name ("Edit Runbooks").
+- **`name` is the thing**, so the trigger reads "More actions for
+  Runbooks" (`data-tt` "More", one word as §Tooltips asks of a control at
+  a card's right edge). `variant="bordered" size="md"` beside a header's
+  buttons, `size="md"` beside 36px row buttons, the quiet `sm` default
+  elsewhere.
+- **Items** are `{ key, label, icon, tt, danger, disabled, separated,
+  href, onClick }`; one that doesn't apply is left out by the caller
+  (`mayDelete && {…}`), and a menu with nothing left renders nothing.
+  `tt` only where the label can't say it all. An item that opens a dialog
+  ends in "…".
+- **Danger comes last**, behind a hairline, wherever the caller wrote it.
+  `separated: true` starts any other group.
+- **Keyboard**: Enter, Space or Down opens it on its first item; the
+  arrows, Home and End walk it; Escape, Tab and a choice close it, and a
+  choice gives focus back to the trigger before it acts, so a dialog
+  returns there too. It opens upwards near the end of a scroll box: the
+  `Popover` places it, never pass a direction.
+- Items that come from hooks as `MenuItem`s (the ticket's share, incident
+  and workflow items) use the function child: `{(close) => …}`.
+- **What stays out of the menu**: a state the row shows and toggles in
+  place (a link's Dashboard and Sign-in page chips), and halves of one job
+  (a backup's Download and Attachments: a copy is both files).
+- **Lists come first.** A settings list never opens with its create form:
+  the form is behind the page's one primary button, top right ("New
+  announcement", "Add a webhook", "Add a person"), opens above the list
+  with focus in its first field, and closes on **Cancel** or success. The
+  empty list's sentence carries the same action.
 
 ## Loading
 
@@ -4656,10 +4688,10 @@ Personal and team queue views (1.19.1, mock-up #1). Components live in
   any. Each row is a house rail link with `Bookmark` and its count
   (`tabular-nums`), `aria-current="page"` when open. Empty My views is a
   `SectionEmpty` with a "Save this list" action.
-- **Row actions** on a view you may change: a quiet `MoreHorizontal` button
-  over the count, shown on hover and on keyboard focus (`opacity-0
-  group-hover:opacity-100 focus-within:opacity-100`; the count hides while
-  it shows), opening a `Popover role="menu"`: Rename..., Edit filters...,
+- **Row actions** on a view you may change: a `MoreMenu`
+  over the count, shown on hover, on keyboard focus and while it is open
+  (`opacity-0 group-hover:opacity-100 focus-within:opacity-100
+  has-aria-expanded:opacity-100`; the count hides while it shows): Rename..., Edit filters...,
   Use the current list (when it differs), a separator, and Delete...
   (danger, confirmed). Folded into the list title's menu under `xl`, rows
   are plain menu items without actions.
@@ -5207,7 +5239,7 @@ Explore, schedules) is one step further.
   `overflow-hidden`: its ⋯ menu hangs out of it), an `h3` in the
   sub-heading tier that wraps to two lines (never truncates on a phone),
   an optional `text-xs` line ("Own filters: 1", "Top values only"), and
-  one ⋯ `iconButtonClass` menu: Show as table / chart, Download CSV (only
+  one `MoreMenu`: Show as table / chart, Download CSV (only
   with Export tickets), Open in Explore. A **Time logged** widget (1.19.1)
   also carries a `Button variant="ghost" size="sm"` **Export** with the
   lucide `Download` icon, a `data-tt` naming what is downloaded and which
@@ -6746,7 +6778,7 @@ copy); a pair is written **Category › Sub-category** (`categoryLabel`).
   text-slate-500` facts line ("12 tickets · 2 request types · 1
   automation", or "Not used yet"), then quiet 28px icon buttons: **Add a
   sub-category** (`Plus`), **Rename** (`Pencil`) and **More**
-  (`MoreHorizontal`), a `Popover role="menu"` of Move up, Move down,
+  (`MoreMenu`): Move up, Move down,
   Archive or Restore, Merge into…, Delete (`danger`). Moving is a menu,
   as in the workflow builder. Sub-categories are a nested list under
   their category behind a hairline guide (`border-l border-slate-200
@@ -7193,7 +7225,7 @@ ApiWebhooksSettings.tsx`; the server in `lib/helpdesk/api-tokens`,
   "Failing"), `neutral` "Off" (its `data-tt` says why: "Turned off after
   failing for 24 hours."), `info` "No deliveries yet". Actions: `Pencil`
   Edit and `Send` "Send a test" inline (the test toasts the endpoint's
-  answer), then the `MoreHorizontal` menu: Delivery log, Rotate secret…,
+  answer), then the `MoreMenu`: Delivery log, Rotate secret…,
   Turn off… / Turn on, a separator, Delete… (`danger`). Rotate, turn off
   and delete ask first.
 - **The webhook dialog** is a `Modal` (max-w-xl): Endpoint (`https` only;

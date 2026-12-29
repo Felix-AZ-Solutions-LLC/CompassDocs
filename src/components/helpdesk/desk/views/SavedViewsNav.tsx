@@ -8,12 +8,11 @@
 // Folded into the list title's menu (under xl) the rows are plain menu
 // items; saving and editing live on the list's own controls there.
 
-import { useRef, useState } from "react";
 import Link from "next/link";
-import { Bookmark, Filter, ListRestart, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { Bookmark, Filter, ListRestart, Pencil, Plus, Trash2 } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { SectionEmpty } from "@/components/form";
-import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
+import { MoreMenu } from "@/components/MoreMenu";
 import { railIconClass, railRowClass, RAIL_GROUP_TEXT } from "@/components/RailLink";
 import type { HdSavedView } from "@/lib/helpdesk/saved-views-shared";
 import { selQs, type QueueSel } from "../queue/views";
@@ -102,66 +101,21 @@ function ViewRow({ v, sv, sel, onPick, asMenu }: { v: HdSavedView; sv: SavedView
 }
 
 function ViewRowMenu({ v, sv, sel }: { v: HdSavedView; sv: SavedViews; sel: QueueSel }) {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
   const current = filtersFromSel(sel, sv.list?.views);
   const same = sel.saved === v.id || JSON.stringify(sortKeys(current)) === JSON.stringify(sortKeys(v.filters));
   return (
-    <div className={`absolute inset-y-0 right-1 my-auto flex h-7 items-center ${open ? "" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}>
-      <button
-        ref={btn}
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Actions for the view ${v.name}`}
-        data-tt="View actions"
-        className={iconButtonClass("quiet", "sm")}
-      >
-        <MoreHorizontal aria-hidden />
-      </button>
-      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label={`View ${v.name}`} align="end" width="w-48">
-        <MenuItem
-          icon={<Pencil />}
-          onClick={() => {
-            setOpen(false);
-            sv.setDialog({ kind: "rename", view: v });
-          }}
-        >
-          Rename…
-        </MenuItem>
-        <MenuItem
-          icon={<Filter />}
-          onClick={() => {
-            setOpen(false);
-            sv.setDialog({ kind: "filter", filters: { ...v.filters }, view: v });
-          }}
-        >
-          Edit filters…
-        </MenuItem>
-        {!same && (
-          <MenuItem
-            icon={<ListRestart />}
-            onClick={() => {
-              setOpen(false);
-              void sv.setFilters(v, current);
-            }}
-          >
-            Use the current list
-          </MenuItem>
-        )}
-        <MenuSeparator />
-        <MenuItem
-          danger
-          icon={<Trash2 />}
-          onClick={() => {
-            setOpen(false);
-            void sv.remove(v);
-          }}
-        >
-          Delete…
-        </MenuItem>
-      </Popover>
+    // Shown on hover, on focus and while its menu is open.
+    <div className="absolute inset-y-0 right-1 my-auto flex h-7 items-center opacity-0 focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100">
+      <MoreMenu
+        name={`the view ${v.name}`}
+        width="w-48"
+        items={[
+          { key: "rename", label: "Rename…", icon: <Pencil />, onClick: () => sv.setDialog({ kind: "rename", view: v }) },
+          { key: "filter", label: "Edit filters…", icon: <Filter />, onClick: () => sv.setDialog({ kind: "filter", filters: { ...v.filters }, view: v }) },
+          !same && { key: "current", label: "Use the current list", icon: <ListRestart />, onClick: () => void sv.setFilters(v, current) },
+          { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => void sv.remove(v) },
+        ]}
+      />
     </div>
   );
 }

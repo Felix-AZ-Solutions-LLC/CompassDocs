@@ -27,15 +27,17 @@ import {
   ListChecks,
   ListPlus,
   Mail,
-  MoreHorizontal,
+  Pencil,
   Plus,
   Split,
   Stamp,
   Trash2,
+  Undo2,
   Workflow,
   Wrench,
 } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
+import { MoreMenu } from "@/components/MoreMenu";
 import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
 import { PageHeader } from "@/components/PageHeader";
 import { LoadingRow } from "@/components/Spinner";
@@ -319,7 +321,16 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
               <Button busy={busy === "publish"} disabled={!!busy || (!dirty && !wf.has_changes && !!wf.published)} onClick={publish}>
                 {wf.published ? "Publish changes" : "Publish"}
               </Button>
-              <MoreMenu onRename={rename} onDiscard={wf.has_changes ? discard : undefined} onDelete={remove} />
+              <MoreMenu
+                name={wf.title}
+                variant="bordered"
+                size="md"
+                items={[
+                  { key: "rename", label: "Rename…", icon: <Pencil />, onClick: rename },
+                  wf.has_changes && { key: "discard", label: "Discard unpublished changes…", icon: <Undo2 />, onClick: discard },
+                  { key: "delete", label: "Delete workflow…", icon: <Trash2 />, danger: true, onClick: remove },
+                ]}
+              />
             </>
             )
           }
@@ -620,39 +631,6 @@ function AddBetween({ onAdd, last = false }: { onAdd: (kind: AddKind) => void; l
             <span className="block text-xs text-slate-500">{o.hint}</span>
           </button>
         ))}
-      </Popover>
-    </div>
-  );
-}
-
-function MoreMenu({ onRename, onDiscard, onDelete }: { onRename: () => void; onDiscard?: () => void; onDelete: () => void }) {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const act = (fn: () => void) => () => {
-    setOpen(false);
-    fn();
-  };
-  return (
-    <div className="relative">
-      <button
-        ref={btn}
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label="More workflow actions"
-        data-tt="More"
-        className={iconButtonClass("bordered", "md")}
-      >
-        <MoreHorizontal aria-hidden />
-      </button>
-      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label="More workflow actions" align="end" width="w-56">
-        <MenuItem onClick={act(onRename)}>Rename…</MenuItem>
-        {onDiscard && <MenuItem onClick={act(onDiscard)}>Discard unpublished changes…</MenuItem>}
-        <MenuSeparator />
-        <MenuItem danger icon={<Trash2 />} onClick={act(onDelete)}>
-          Delete workflow…
-        </MenuItem>
       </Popover>
     </div>
   );

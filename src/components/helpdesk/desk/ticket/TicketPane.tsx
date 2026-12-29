@@ -12,10 +12,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDownUp, ArrowLeft, ChevronDown, CircleCheck, Inbox, MoreHorizontal, ShieldOff, Trash2, TriangleAlert } from "lucide-react";
-import { MenuItem, Popover } from "@/components/Popover";
+import { ArrowDownUp, ArrowLeft, ChevronDown, CircleCheck, Inbox, ShieldOff, Trash2, TriangleAlert } from "lucide-react";
+import { MenuItem, MenuSeparator } from "@/components/Popover";
+import { MoreMenu } from "@/components/MoreMenu";
 import { useRouter } from "next/navigation";
-import { Button, iconButtonClass } from "@/components/Button";
+import { Button } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
 import { EmptyState } from "@/components/form";
 import { LoadingRow } from "@/components/Spinner";
@@ -56,7 +57,6 @@ import { OutsideCustomerChip, isPortalTicket } from "../OutsideCustomerChip";
 import { BlockedRunBanner } from "../workflow-multi/BlockedRunBanner";
 import { TaskOutcomeBar, openTaskOutcome } from "../workflow-multi/TaskOutcome";
 import { GitMerge } from "lucide-react";
-import { MenuSeparator } from "@/components/Popover";
 import { MergeDialog, type MergeCandidate } from "../merge/MergeDialog";
 import { MergedComposerLock, MergedNotice } from "../merge/MergeCards";
 import { askTimeOnSolve } from "../time/TimeCard";
@@ -614,54 +614,40 @@ function TicketMoreMenu({
   /** 1.20.21: a workflow was started from this ticket (on it, or on a new request linked to it). */
   onWorkflowStarted?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [merging, setMerging] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
   const incident = useIncidentMenu(ticket);
   const share = useShareMenu(ticket, { onShared });
   // 1.20.21: "Start a workflow…" (../workflow-start), workflows.start on an open ticket that is not a task.
   const workflow = useStartWorkflowMenu(ticket, { onStarted: onWorkflowStarted });
   // 1.19.4 (C7): "Delete ticket…" moves it to the recycle bin (../recycle-bin DeleteTicketsDialog, mock-up v1).
   const [deleting, setDeleting] = useState(false);
-  function remove() {
-    setOpen(false);
-    setDeleting(true);
-  }
   if (!share.any && !canDelete && !mergeFrom && !incident.any && !workflow.any) return null;
   return (
-    <div className="relative">
-      <button
-        ref={btn}
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`More actions for ticket #${number}`}
-        data-tt="More"
-        className={iconButtonClass("bordered", "md")}
-      >
-        <MoreHorizontal aria-hidden />
-      </button>
-      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label={`Ticket #${number}`} align="end" width="w-64">
-        {/* 1.19.4 order (mock-up u1): share, copy link, print (C6) | incidents | start a workflow (1.20.21) | merge | delete (C7). */}
-        {share.items(() => setOpen(false))}
-        {(incident.any || workflow.any || mergeFrom || canDelete) && <MenuSeparator />}
-        {incident.items(() => setOpen(false))}
-        {incident.any && (workflow.any || mergeFrom || canDelete) && <MenuSeparator />}
-        {workflow.items(() => setOpen(false))}
-        {workflow.any && (mergeFrom || canDelete) && <MenuSeparator />}
-        {mergeFrom && (
-          <MenuItem icon={<GitMerge />} onClick={() => { setOpen(false); setMerging(true); }}>
-            Merge into another ticket…
-          </MenuItem>
+    <div>
+      <MoreMenu name={`ticket #${number}`} variant="bordered" size="md" width="w-64">
+        {(close) => (
+          <>
+            {/* 1.19.4 order (mock-up u1): share, copy link, print (C6) | incidents | start a workflow (1.20.21) | merge | delete (C7). */}
+            {share.items(close)}
+            {(incident.any || workflow.any || mergeFrom || canDelete) && <MenuSeparator />}
+            {incident.items(close)}
+            {incident.any && (workflow.any || mergeFrom || canDelete) && <MenuSeparator />}
+            {workflow.items(close)}
+            {workflow.any && (mergeFrom || canDelete) && <MenuSeparator />}
+            {mergeFrom && (
+              <MenuItem icon={<GitMerge />} onClick={() => { close(); setMerging(true); }}>
+                Merge into another ticket…
+              </MenuItem>
+            )}
+            {mergeFrom && canDelete && <MenuSeparator />}
+            {canDelete && (
+              <MenuItem danger icon={<Trash2 />} onClick={() => { close(); setDeleting(true); }}>
+                Delete ticket…
+              </MenuItem>
+            )}
+          </>
         )}
-        {mergeFrom && canDelete && <MenuSeparator />}
-        {canDelete && (
-          <MenuItem danger icon={<Trash2 />} onClick={remove}>
-            Delete ticket…
-          </MenuItem>
-        )}
-      </Popover>
+      </MoreMenu>
       {mergeFrom && (
         <MergeDialog
           open={merging}

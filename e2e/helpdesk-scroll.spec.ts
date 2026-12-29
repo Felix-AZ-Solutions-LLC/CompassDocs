@@ -393,7 +393,7 @@ test.describe("desk scroll areas (licensed)", () => {
         const rb = (await more.boundingBox())!;
         expect(rb.y + rb.height, "the row is near the bottom of the screen").toBeGreaterThan(h - 200);
         await more.click();
-        const menu = page.getByRole("menu", { name: `Actions for ${lastName}` });
+        const menu = page.getByRole("menu", { name: `More actions for ${lastName}` });
         await expect(menu).toBeVisible();
         const fit = await menuFits(menu);
         expect(fit.fits, JSON.stringify(fit)).toBe(true);

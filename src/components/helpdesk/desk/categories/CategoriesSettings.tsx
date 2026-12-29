@@ -19,7 +19,7 @@
 // Claude" chip. ?id=<entry> scrolls to that row and tints it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Folder, FolderTree, GitMerge, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Folder, FolderTree, GitMerge, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { CARD_CLASS } from "@/components/Card";
 import { Chip, chipClass } from "@/components/Chip";
@@ -28,7 +28,7 @@ import { EmptyState, SectionEmpty } from "@/components/form";
 import { ListFilter } from "@/components/ListFilter";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
-import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
+import { MoreMenu } from "@/components/MoreMenu";
 import { LoadingRow } from "@/components/Spinner";
 import { Tooltip } from "@/components/Tooltip";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
@@ -440,48 +440,18 @@ function RowMenu({
   onMerge: () => void;
   onDelete: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const run = (fn: () => void) => () => {
-    setOpen(false);
-    fn();
-  };
   return (
-    <div className="relative">
-      <button
-        ref={btn}
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`More actions for ${name}`}
-        data-tt="More"
-        className={iconButtonClass("quiet", "sm")}
-      >
-        <MoreHorizontal aria-hidden />
-      </button>
-      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label={`Actions for ${name}`} align="end" width="w-48">
-        <MenuItem icon={<ArrowUp />} disabled={first} onClick={run(() => onMove("up"))}>
-          Move up
-        </MenuItem>
-        <MenuItem icon={<ArrowDown />} disabled={last} onClick={run(() => onMove("down"))}>
-          Move down
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem icon={archived ? <ArchiveRestore /> : <Archive />} onClick={run(onArchive)}>
-          {archived ? "Restore" : "Archive"}
-        </MenuItem>
-        {canMerge && (
-          <MenuItem icon={<GitMerge />} onClick={run(onMerge)}>
-            Merge into…
-          </MenuItem>
-        )}
-        <MenuSeparator />
-        <MenuItem icon={<Trash2 />} danger onClick={run(onDelete)}>
-          Delete
-        </MenuItem>
-      </Popover>
-    </div>
+    <MoreMenu
+      name={name}
+      width="w-48"
+      items={[
+        { key: "up", label: "Move up", icon: <ArrowUp />, disabled: first, onClick: () => onMove("up") },
+        { key: "down", label: "Move down", icon: <ArrowDown />, disabled: last, onClick: () => onMove("down") },
+        { key: "archive", label: archived ? "Restore" : "Archive", icon: archived ? <ArchiveRestore /> : <Archive />, separated: true, onClick: onArchive },
+        canMerge && { key: "merge", label: "Merge into…", icon: <GitMerge />, onClick: onMerge },
+        { key: "delete", label: "Delete", icon: <Trash2 />, danger: true, onClick: onDelete },
+      ]}
+    />
   );
 }
 

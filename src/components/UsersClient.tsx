@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { PASSWORD_HELP, passwordProblem } from "@/lib/password-policy";
-import { buttonClass, iconButtonClass } from "@/components/Button";
+import { buttonClass } from "@/components/Button";
 import { Chip, labelCase } from "@/components/Chip";
 import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
-import { Download, FileCheck, MoreHorizontal, Plus, ShieldOff, Trash2, Unlink, UserX } from "lucide-react";
-import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
+import { Download, FileCheck, Mail, Plus, ShieldOff, Trash2, Unlink, UserCheck, UserX, VenetianMask } from "lucide-react";
+import { MoreMenu } from "@/components/MoreMenu";
 import { useRouter } from "next/navigation";
 import { ROLE_ORDER, ROLE_LABEL, ROLE_BLURB } from "@/lib/types";
 import type { User, Role } from "@/lib/types";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { Field, SectionEmpty, Select, TextInput } from "@/components/form";
 import { ListFilter } from "@/components/ListFilter";
@@ -118,17 +118,15 @@ function UserTable({
   // page commits, so a changed role or status never flickers back.
   const { run, isBusy, busy } = useAction();
 
+  function send(id: number, body: Record<string, unknown>) {
+    return fetch(`/api/admin/users/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
   function patch(id: number, body: Record<string, unknown>, opts: { fallback: string; ok?: string }) {
-    return run(
-      id,
-      () =>
-        fetch(`/api/admin/users/${id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }),
-      opts
-    );
+    return run(id, () => send(id, body), opts);
   }
 
   // The select is controlled from server state (`value={u.role}`), so on
@@ -151,11 +149,30 @@ function UserTable({
   }
 
   async function toggleStatus(u: User) {
-    const next = u.status === "active" ? "disabled" : "active";
-    await patch(u.id, { status: next }, {
-      fallback: next === "active" ? "Couldn't enable the user." : "Couldn't disable the user.",
-      ok: next === "active" ? "User enabled." : "User disabled.",
-    });
+    if (u.status !== "active") {
+      await patch(u.id, { status: "active" }, { fallback: "Couldn't enable the user.", ok: "User enabled." });
+      return;
+    }
+    let token: string | undefined;
+    const ok = await run(
+      u.id,
+      async () => {
+        const res = await send(u.id, { status: "disabled" });
+        if (res.ok) token = (await res.clone().json().catch(() => ({})))?.undo;
+        return res;
+      },
+      { fallback: "Couldn't disable the user." }
+    );
+    if (!ok) return;
+    // Undo sends the server's token back, not a plain Enable: that would ask
+    // the person to confirm every policy afresh.
+    const name = u.name || u.username;
+    if (token) {
+      toastUndo(`${name} is disabled and signed out.`, () => send(u.id, { undo: token }), {
+        done: `${name} is active again and can sign in.`,
+        fallback: "Couldn't enable the user again.",
+      });
+    } else toast("ok", "User disabled.");
   }
 
   async function resetPassword(u: User) {
@@ -271,8 +288,7 @@ function UserTable({
 
   return (
     /* Scrolls rather than clips on a narrow screen (below ~45rem). From
-       1.19.1 a row keeps three actions inline and folds the rest into a ⋯
-       menu, so at 1440 the table fits its column and names never clip. */
+       1.29.0 a row keeps one action inline and the rest in its More menu, so at 1440 the table fits its column and names never clip. */
     <div className="rounded-xl border border-slate-200 bg-surface shadow-xs">
       <Table scroll minWidth="45rem" aria-busy={busy}>
         <thead className={TABLE_HEAD_ROW}>
@@ -291,7 +307,7 @@ function UserTable({
               </td>
             </tr>
           )}
-          {users.map((u, row) => (
+          {users.map((u) => (
             <tr key={u.id} className={`${TR} ${isBusy(u.id) ? "opacity-50" : ""}`.trim()}>
               {/* w-full max-w-0: the column takes the spare width and its
                   lines truncate inside it, so one long email never pushes
@@ -359,34 +375,25 @@ function UserTable({
               <Td fit>
                 <div className="flex items-center justify-end gap-1.5 text-xs">
                   <button
-                    onClick={() => editEmail(u)}
-                    disabled={isBusy(u.id)}
-                    className={buttonClass("secondary", "sm")}
-                  >
-                    Email…
-                  </button>
-                  <button
                     onClick={() => resetPassword(u)}
                     disabled={isBusy(u.id)}
                     className={buttonClass("secondary", "sm")}
                   >
                     Reset password
                   </button>
-                  <button
-                    onClick={() => toggleStatus(u)}
-                    disabled={isBusy(u.id)}
-                    className={buttonClass("secondary", "sm")}
-                  >
-                    {u.status === "active" ? "Disable" : "Enable"}
-                  </button>
-                  {/* The rest folds into one ⋯ menu so the row fits at 1440 and on a
-                      phone (STYLEGUIDE §Row actions): Reset 2FA, Unlink, Compliance
-                      record, Anonymise, Personal data, then Delete. */}
-                  <RowMenu
-                    label={u.name || u.username}
-                    up={users.length > 3 && row >= users.length - 2}
+                  <MoreMenu
+                    name={u.name || u.username}
+                    width="w-64"
                     disabled={isBusy(u.id)}
                     items={[
+                      { key: "email", label: "Email…", icon: <Mail />, onClick: () => editEmail(u) },
+                      {
+                        key: "status",
+                        label: u.status === "active" ? "Disable" : "Enable",
+                        icon: u.status === "active" ? <UserX /> : <UserCheck />,
+                        tt: u.status === "active" ? "They're signed out and can't sign in until the account is enabled again" : undefined,
+                        onClick: () => toggleStatus(u),
+                      },
                       u.totp_enabled === 1 && {
                         key: "2fa",
                         label: "Reset 2FA…",
@@ -437,7 +444,7 @@ function UserTable({
                         (attestations?.[u.id] ?? 0) > 0 && {
                           key: "anon",
                           label: "Anonymize compliance record…",
-                          icon: <UserX />,
+                          icon: <VenetianMask />,
                           danger: true,
                           tt: "Replace their name, email and IP on every attestation record; counts, dates, versions and hashes stay",
                           onClick: () => anonymise(u),
@@ -450,7 +457,7 @@ function UserTable({
                         disabled: exporting === u.id,
                         onClick: () => void downloadPersonalData(u),
                       },
-                      u.id !== currentUserId && { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, separated: true, onClick: () => remove(u) },
+                      u.id !== currentUserId && { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => remove(u) },
                     ]}
                   />
                 </div>
@@ -459,94 +466,6 @@ function UserTable({
           ))}
         </tbody>
       </Table>
-    </div>
-  );
-}
-
-interface RowMenuItem {
-  key: string;
-  label: string;
-  icon: React.ReactNode;
-  /** A tooltip (data-tt) saying what the action does. */
-  tt?: string;
-  danger?: boolean;
-  disabled?: boolean;
-  /** A hairline above it (Delete comes last, on its own). */
-  separated?: boolean;
-  href?: string;
-  onClick?: () => void | Promise<void>;
-}
-
-/**
- * A user row's less frequent actions behind one quiet ⋯ button (STYLEGUIDE
- * §Row actions): Email…, Reset password and Disable stay inline. Renders
- * nothing when the row has none of these.
- */
-function RowMenu({
-  label,
-  disabled,
-  up = false,
-  items,
-}: {
-  label: string;
-  disabled: boolean;
-  /** The last rows open upwards, so the menu stays inside the table's scroll box. */
-  up?: boolean;
-  items: (RowMenuItem | false | null | undefined)[];
-}) {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const list = items.filter((i): i is RowMenuItem => Boolean(i));
-  if (!list.length) return null;
-  return (
-    <div className="relative">
-      <button
-        ref={btn}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`More actions for ${label}`}
-        data-tt="More"
-        disabled={disabled}
-        onClick={() => setOpen((o) => !o)}
-        className={iconButtonClass("quiet", "sm")}
-      >
-        <MoreHorizontal aria-hidden />
-      </button>
-      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label={`More actions for ${label}`} align="end" side={up ? "top" : "bottom"} width="w-64">
-        {list.map((i, n) => (
-          <div key={i.key}>
-            {i.separated && n > 0 && <MenuSeparator />}
-            {i.href ? (
-              <Link
-                role="menuitem"
-                href={i.href}
-                onClick={() => setOpen(false)}
-                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-              >
-                <span className="shrink-0 text-slate-400 [&>svg]:h-4 [&>svg]:w-4" aria-hidden>
-                  {i.icon}
-                </span>
-                {i.label}
-              </Link>
-            ) : (
-              <MenuItem
-                icon={i.icon}
-                danger={i.danger}
-                disabled={i.disabled}
-                data-tt={i.tt}
-                data-tt-wrap={i.tt ? "" : undefined}
-                onClick={() => {
-                  setOpen(false);
-                  void i.onClick?.();
-                }}
-              >
-                {i.label}
-              </MenuItem>
-            )}
-          </div>
-        ))}
-      </Popover>
     </div>
   );
 }
