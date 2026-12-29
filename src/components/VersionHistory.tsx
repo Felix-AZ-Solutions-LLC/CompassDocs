@@ -12,6 +12,7 @@ import {
   BookOpenText,
   GitBranch,
   History,
+  Replace,
   RotateCcw,
   Columns2,
   AlignJustify,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { diffBlocks, diffLines, diffStats, withFolds } from "@/lib/diff";
 import type { BlockDiffRow, DiffRow, DiffSegment, DisplayRow } from "@/lib/diff";
+import type { UrlRewrite } from "@/lib/md-url-rewrite";
 import { MarkdownView } from "./MarkdownView";
 import {
   ReconfirmHost,
@@ -52,6 +54,9 @@ export type VersionItem = {
   /** ISO created_at, for the restore note "Restored version 9 from 2026-02-01" (A6). */
   createdAt?: string;
 };
+
+/** A file replaced behind its address: `version_id` is the version that says so, `filename` what it was called until then. */
+export type ReplacedFileItem = { version_id: number; attachment_id: number; filename: string };
 
 export type BranchItem = {
   id: number;
@@ -184,6 +189,7 @@ export function VersionHistory({
   initialOld = null,
   initialNew = null,
   ackRequired = false,
+  replacedFiles = [],
 }: {
   docId: number;
   docStatus: string;
@@ -206,6 +212,8 @@ export function VersionHistory({
    *  ids of this document's own versions; null falls back to the default. */
   initialOld?: number | null;
   initialNew?: number | null;
+  /** Files replaced behind their address (1.29.3), oldest first: `version_id` is the version that says so. */
+  replacedFiles?: ReplacedFileItem[];
 }) {
   const router = useRouter();
   // Default compare: previous vs current (when there are at least two),
@@ -248,6 +256,22 @@ export function VersionHistory({
     if (!rows) return null;
     return expanded ? rows : withFolds(rows);
   }, [rows, expanded]);
+  // The files that aren't the same on both sides. The text says nothing of
+  // them (the address stayed), so the compare does, and each side shows its own.
+  const swapped = useMemo(() => {
+    if (!oldV || !newV) return [];
+    const [lo, hi] = oldV.id < newV.id ? [oldV.id, newV.id] : [newV.id, oldV.id];
+    const names = new Map<number, string>();
+    for (const f of replacedFiles) if (f.version_id > lo && f.version_id <= hi && !names.has(f.attachment_id)) names.set(f.attachment_id, f.filename);
+    return [...names].map(([id, filename]) => ({ id, filename }));
+  }, [replacedFiles, oldV, newV]);
+  const fileAt = (version: number): UrlRewrite | undefined =>
+    swapped.length
+      ? (url) => {
+          const id = /^\/api\/attachments\/(\d+)$/.exec(url)?.[1];
+          return id && swapped.some((f) => f.id === Number(id)) ? `${url}?at=${version}` : url;
+        }
+      : undefined;
   const blockRows = useMemo(() => {
     if (!oldV || !newV || oldV.id === newV.id || mode !== "rendered") return null;
     return diffBlocks(oldV.content, newV.content);
@@ -522,6 +546,22 @@ export function VersionHistory({
               </div>
             </div>
           )}
+          {swapped.length > 0 && (
+            <ul className="space-y-1 border-b border-slate-100 px-4 py-2 text-sm text-slate-600" aria-label="Files replaced between these versions">
+              {swapped.map((f) => (
+                <li key={f.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <Replace className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+                  <span className="min-w-0 break-words">The file “{f.filename}” was replaced.</span>
+                  <a href={`/api/attachments/${f.id}?at=${oldV.id}`} target="_blank" rel="noreferrer" className="link">
+                    Open v{oldV.rev}’s file
+                  </a>
+                  <a href={`/api/attachments/${f.id}?at=${newV.id}`} target="_blank" rel="noreferrer" className="link">
+                    Open v{newV.rev}’s file
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
           {/* Grows with the viewport (1.9.2): at 1440p the pane used to
               scroll inside 540px while 900px of screen sat empty. Never
               smaller than before. */}
@@ -532,6 +572,8 @@ export function VersionHistory({
                 docId={docId}
                 expanded={expanded}
                 onExpand={() => setExpanded(true)}
+                oldFiles={fileAt(oldV.id)}
+                newFiles={fileAt(newV.id)}
               />
             ) : mode === "inline" ? (
               <table className="w-full border-collapse font-mono text-xs">
@@ -687,11 +729,16 @@ function RenderedDiff({
   docId,
   expanded,
   onExpand,
+  oldFiles,
+  newFiles,
 }: {
   blocks: BlockDiffRow[];
   docId: number;
   expanded: boolean;
   onExpand: () => void;
+  /** Where each side's files are, when some were replaced in between. */
+  oldFiles?: UrlRewrite;
+  newFiles?: UrlRewrite;
 }) {
   // Zip each changed run pairwise (old block directly above its replacement)
   // so a rewritten section reads Removed → Added, not all-removed-then-all-added.
@@ -770,7 +817,7 @@ function RenderedDiff({
                   Removed
                 </div>
               )}
-              <MarkdownView content={b.text} docKey={`vh-${docId}-${b.key}`} />
+              <MarkdownView content={b.text} docKey={`vh-${docId}-${b.key}`} checklistProgress={false} rewriteUrl={b.type === "del" ? oldFiles : newFiles} />
             </div>
           ))
         )

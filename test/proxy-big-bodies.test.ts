@@ -25,6 +25,7 @@ const BIG = [
   "/api/admin/migrate",
   "/api/import",
   "/api/documents/12/attachments",
+  "/api/documents/12/attachments/34",
   "/api/upload-tickets/tok",
   "/api/file-requests/upload",
   "/api/file-requests/12",

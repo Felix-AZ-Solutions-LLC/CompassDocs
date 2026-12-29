@@ -2,8 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/Button";
-import { confirmDialog } from "@/components/Dialog";
+import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { CopyButton } from "@/components/CopyButton";
+import { MoreMenu } from "@/components/MoreMenu";
+import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { controlClass, SectionEmpty } from "@/components/form";
 import { useRouter } from "next/navigation";
 import {
@@ -11,8 +14,11 @@ import {
   ChevronRight,
   ExternalLink,
   FileText,
+  Link2,
   Paperclip,
+  Pencil,
   Plus,
+  Replace,
   Trash2,
 } from "lucide-react";
 import { usePanelCollapse } from "@/lib/use-panel-collapse";
@@ -28,6 +34,8 @@ interface Att {
   filename: string;
   mime_type: string;
   size: number;
+  /** Changes when the file is replaced; null for one that never was. */
+  replaced?: number | null;
   /** 1.29.1: set when the Claude connector added it. */
   claude?: ClaudeAddedInfo;
 }
@@ -69,16 +77,23 @@ export function Attachments({
   attachments,
   dmsLinks = [],
   canEdit,
+  noReplace = null,
   maxMb,
 }: {
   documentId: number;
   attachments: Att[];
   dmsLinks?: DmsLinkItem[];
   canEdit: boolean;
+  /** Why no file on this page can be replaced by this person (lib/attachment-files), or null. */
+  noReplace?: string | null;
   maxMb: number;
 }) {
   const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
+  /** The file the picker is open for. */
+  const replacing = useRef<Att | null>(null);
+  const [replacePercent, setReplacePercent] = useState<{ id: number; percent: number } | null>(null);
   const [error, setError] = useState("");
   const [linkFormOpen, setLinkFormOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
@@ -93,10 +108,11 @@ export function Attachments({
 
   // 1.29.0: several at once, picked, dropped or pasted here; each says how far it is and what went wrong with it.
   // Videos have a limit of their own, which the server knows.
+  const tooBig = (f: File) => (f.size > maxMb * 1024 * 1024 && !f.type.startsWith("video/") ? `“${f.name}” is too big. Files can be up to ${maxMb} MB.` : f.size === 0 ? `“${f.name}” is empty.` : null);
   const files = useFileList<{ id: number }>({
     max: 50,
     tooMany: "Add up to 50 files at a time.",
-    check: (f) => (f.size > maxMb * 1024 * 1024 && !f.type.startsWith("video/") ? `“${f.name}” is too big. Files can be up to ${maxMb} MB.` : f.size === 0 ? `“${f.name}” is empty.` : null),
+    check: tooBig,
     send: async (file, onPercent, signal) => {
       const body = new FormData();
       body.append("file", file);
@@ -164,6 +180,68 @@ export function Attachments({
     );
   }
 
+  // Another file behind the same address (1.29.3): every link to it, and the picture in the text, show the new one.
+  function pickReplacement(a: Att) {
+    if (noReplace) {
+      toast("error", noReplace);
+      return;
+    }
+    replacing.current = a;
+    replaceInput.current?.click();
+  }
+
+  async function replace(a: Att, file: File) {
+    const refused = tooBig(file);
+    if (refused) {
+      toast("error", refused);
+      return;
+    }
+    const url = `/api/documents/${documentId}/attachments/${a.id}`;
+    const body = new FormData();
+    body.append("file", file);
+    setReplacePercent({ id: a.id, percent: 0 });
+    const r = await postForm(url, body, { method: "PUT", onProgress: (sent, all) => setReplacePercent({ id: a.id, percent: Math.floor((sent / all) * 100) }) });
+    setReplacePercent(null);
+    if (!r.ok) {
+      toast("error", typeof r.data.error === "string" ? r.data.error : `Couldn't replace “${a.filename}”.`);
+      return;
+    }
+    router.refresh();
+    const text = a.filename === file.name ? `“${a.filename}” is replaced. Its link stays.` : `“${a.filename}” is now “${file.name}”. Its link stays.`;
+    const undo = r.data.undo;
+    if (typeof undo !== "string") toast("ok", text);
+    else {
+      toastUndo(text, () => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ undo }) }), {
+        done: `“${a.filename}” is back.`,
+        fallback: "Couldn't put the file back.",
+      });
+    }
+  }
+
+  const saveName = (id: number, filename: string) =>
+    fetch(`/api/attachments/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filename }) });
+
+  async function rename(a: Att) {
+    const name = await promptDialog({
+      title: "Rename the file",
+      body: "Its link stays, and so does its ending.",
+      label: "File name",
+      initial: a.filename,
+      confirmLabel: "Rename",
+      validate: (v) => (v.trim() ? undefined : "Enter a name."),
+    });
+    if (name === null || name.trim() === a.filename) return;
+    const res = await saveName(a.id, name).catch(() => null);
+    const data = (await res?.json().catch(() => null)) as { error?: string; attachment?: { filename: string }; was?: string } | null;
+    if (!res?.ok || !data?.attachment) {
+      toast("error", data?.error || "Couldn't rename the file.");
+      return;
+    }
+    if (data.attachment.filename === data.was) return;
+    router.refresh();
+    toastUndo(`Renamed to “${data.attachment.filename}”.`, () => saveName(a.id, data.was!), { done: `It's “${data.was}” again.`, fallback: "Couldn't put the name back." });
+  }
+
   return (
     <section className="relative mt-8 border-t border-slate-100 pt-6" aria-label="Attachments" {...intake.zone}>
       <DropVeil over={intake.over} />
@@ -185,6 +263,18 @@ export function Attachments({
         </h2>
         {canEdit && (
           <div className="flex items-center gap-1.5">
+            <input
+              ref={replaceInput}
+              type="file"
+              className="hidden"
+              aria-label="The new file"
+              tabIndex={-1}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file && replacing.current) void replace(replacing.current, file);
+              }}
+            />
             <input
               ref={fileInput}
               type="file"
@@ -343,7 +433,7 @@ export function Attachments({
             {isImg(a.mime_type) ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={`/api/attachments/${a.id}`}
+                src={`/api/attachments/${a.id}${a.replaced ? `?v=${a.replaced}` : ""}`}
                 alt={a.filename}
                 className="h-8 w-8 shrink-0 rounded-sm object-cover ring-1 ring-slate-200"
               />
@@ -362,7 +452,7 @@ export function Attachments({
               >
                 {a.filename}
               </a>
-              <div className="text-xs text-slate-500">{bytes(a.size)}</div>
+              <div className="text-xs text-slate-500">{replacePercent?.id === a.id ? `Replacing… ${replacePercent.percent}%` : bytes(a.size)}</div>
               {a.claude && <ClaudeAddedLine id={a.id} filename={a.filename} info={a.claude} canUndo={canEdit} />}
             </div>
             <div className="flex shrink-0 items-center gap-0.5">
@@ -372,18 +462,19 @@ export function Attachments({
               <CopyButton
                 text={() => `${location.origin}/api/attachments/${a.id}`}
                 label="Copy link"
+                icon={Link2}
                 iconOnly
               />
               {canEdit && (
-                <button
-                  onClick={() => remove(a)}
-                  disabled={isBusy(`att-${a.id}`)}
-                  data-tt="Delete"
-                  aria-label={`Delete ${a.filename}`}
-                  className="rounded-md p-1.5 text-slate-400 hover-danger"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <MoreMenu
+                  name={a.filename}
+                  disabled={isBusy(`att-${a.id}`) || replacePercent !== null}
+                  items={[
+                    { key: "replace", label: "Replace the file…", icon: <Replace />, tt: "Its link stays", onClick: () => pickReplacement(a) },
+                    { key: "rename", label: "Rename…", icon: <Pencil />, onClick: () => rename(a) },
+                    { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => remove(a) },
+                  ]}
+                />
               )}
             </div>
           </li>

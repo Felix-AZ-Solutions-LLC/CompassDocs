@@ -12,6 +12,7 @@ import { HD_ASSIGNMENT_SCHEMA } from "./helpdesk/assignment-schema";
 import { HD_CC_SCHEMA } from "./helpdesk/cc-schema";
 import { HD_DRAFTS_SCHEMA } from "./helpdesk/drafts-schema";
 import { FILE_REQUESTS_SCHEMA } from "./file-requests-schema";
+import { ATTACHMENT_FILES_SCHEMA } from "./attachment-files-schema";
 import { HD_MERGE_SCHEMA } from "./helpdesk/merge-schema";
 import { HD_PRESENCE_SCHEMA } from "./helpdesk/presence-schema";
 import { HD_SAVED_VIEWS_SCHEMA } from "./helpdesk/saved-views-schema";
@@ -2058,6 +2059,8 @@ const SCHEMA_SQL = `
     deleted_at timestamptz,
     deleted_by text NOT NULL DEFAULT ''
   );
+  -- 1.29.3: when its author last changed the words. NULL: never.
+  ALTER TABLE doc_comments ADD COLUMN IF NOT EXISTS edited_at timestamptz;
   CREATE INDEX IF NOT EXISTS doc_comments_doc_idx ON doc_comments(document_id);
   CREATE TABLE IF NOT EXISTS doc_comment_mentions (
     comment_id integer NOT NULL REFERENCES doc_comments(id) ON DELETE CASCADE,
@@ -2678,6 +2681,8 @@ const SCHEMA_SQL = `
   ${HD_DRAFTS_SCHEMA}
   -- Files the Claude connector is waiting for, on documents and tickets (1.29.1, lib/file-requests-schema; after hd_reply_drafts).
   ${FILE_REQUESTS_SCHEMA}
+  -- The files attachments had before they were replaced (1.29.3, lib/attachment-files-schema).
+  ${ATTACHMENT_FILES_SCHEMA}
   -- Merged tickets (1.19.1, agent V2, lib/helpdesk/merge-schema).
   ${HD_MERGE_SCHEMA}
   -- Ticket presence for collision warnings (1.19.1, agent V4, lib/helpdesk/presence-schema).
@@ -3783,9 +3788,11 @@ export async function createAttachment(input: {
 }
 
 export async function listAttachments(documentId: number): Promise<Attachment[]> {
-  return q("SELECT * FROM attachments WHERE document_id = $1 ORDER BY created_at DESC", [
-    documentId,
-  ]);
+  return q(
+    `SELECT a.*, (SELECT MAX(v.id) FROM attachment_versions v WHERE v.attachment_id = a.id) AS replaced
+     FROM attachments a WHERE a.document_id = $1 ORDER BY a.created_at DESC`,
+    [documentId]
+  );
 }
 
 export async function getAttachment(id: number): Promise<Attachment | undefined> {
@@ -4117,7 +4124,9 @@ export async function listActiveUserIds(): Promise<number[]> {
 
 export async function attachmentsUsage(): Promise<{ count: number; bytes: number }> {
   const [row] = await q<{ count: number; bytes: string }>(
-    "SELECT COUNT(*)::int AS count, COALESCE(SUM(size),0)::text AS bytes FROM attachments"
+    // The bytes of files that were replaced count too (1.29.3): they are kept for the version history.
+    `SELECT COUNT(*)::int AS count,
+            (COALESCE(SUM(size),0) + (SELECT COALESCE(SUM(size),0) FROM attachment_versions))::text AS bytes FROM attachments`
   );
   return { count: row.count, bytes: Number(row.bytes) };
 }
@@ -16519,6 +16528,8 @@ export interface DocComment {
   author_name: string;
   body: string;
   created_at: string;
+  /** When its author last changed the words (1.29.3); null when they never did. */
+  edited_at: string | null;
   deleted_at: string | null;
   deleted_by: string;
   /** Users @mentioned in this comment (for highlighting + notifications). */
@@ -16534,7 +16545,7 @@ export async function listDocComments(documentId: number): Promise<DocComment[]>
   return q(
     `SELECT c.id, c.document_id, c.user_id, c.author_name,
        CASE WHEN c.deleted_at IS NULL THEN c.body ELSE '' END AS body,
-       c.created_at, c.deleted_at, c.deleted_by,
+       c.created_at, c.edited_at, c.deleted_at, c.deleted_by,
        COALESCE(
          (SELECT json_agg(json_build_object('id', u.id, 'name', u.name) ORDER BY u.name)
             FROM doc_comment_mentions m JOIN users u ON u.id = m.user_id
@@ -16586,6 +16597,44 @@ export async function getDocComment(
       [id]
     )
   )[0];
+}
+
+/**
+ * Its author's new words (1.29.3), and the people newly mentioned in them.
+ * A mention stays on record once made, also when an edit takes the name out
+ * of the text: naming somebody again doesn't tell them twice. Undefined when
+ * the comment is gone, or isn't this person's.
+ */
+export async function updateDocComment(
+  id: number,
+  userId: number,
+  body: string,
+  mentionUserIds: number[]
+): Promise<{ comment: DocComment; added: number[] } | undefined> {
+  const changed = await q<{ document_id: number }>(
+    `UPDATE doc_comments SET body = $3, edited_at = CASE WHEN body = $3 THEN edited_at ELSE now() END
+     WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL RETURNING document_id`,
+    [id, userId, body]
+  );
+  if (!changed[0]) return undefined;
+  const added = mentionUserIds.length
+    ? await q<{ user_id: number }>(
+        `INSERT INTO doc_comment_mentions (comment_id, user_id)
+         SELECT $1, u.id FROM users u WHERE u.id = ANY($2) AND u.status = 'active'
+         ON CONFLICT DO NOTHING RETURNING user_id`,
+        [id, mentionUserIds]
+      )
+    : [];
+  const comment = (
+    await q<DocComment>(
+      `SELECT c.id, c.document_id, c.user_id, c.author_name, c.body, c.created_at, c.edited_at, c.deleted_at, c.deleted_by,
+              COALESCE((SELECT json_agg(json_build_object('id', u.id, 'name', u.name) ORDER BY u.name)
+                          FROM doc_comment_mentions m JOIN users u ON u.id = m.user_id WHERE m.comment_id = c.id), '[]'::json) AS mentions
+         FROM doc_comments c WHERE c.id = $1`,
+      [id]
+    )
+  )[0];
+  return comment ? { comment, added: added.map((r) => r.user_id) } : undefined;
 }
 
 /** Soft delete: clears nothing in the row but marks it removed; the body is
