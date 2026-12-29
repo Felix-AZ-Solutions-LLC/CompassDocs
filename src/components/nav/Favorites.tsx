@@ -9,7 +9,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Star } from "lucide-react";
 import { toast } from "@/components/Toasts";
 import { toastUndo } from "@/components/toast-undo";
-import type { Favorite, FavoriteKind } from "@/lib/favorites-shared";
+import { promptDialog } from "@/components/Dialog";
+import { MAX_FAVORITE_LABEL, type Favorite, type FavoriteKind } from "@/lib/favorites-shared";
 
 interface FavoritesApi {
   list: Favorite[];
@@ -18,16 +19,20 @@ interface FavoritesApi {
   add: (kind: FavoriteKind, id: number) => Promise<boolean>;
   /** Take the star off, with Undo on the notice. */
   remove: (kind: FavoriteKind, id: number) => Promise<boolean>;
+  /** 1.29.12: ask what to call a person they starred ("Payroll"). */
+  rename: (person: Favorite) => Promise<void>;
+  /** 1.29.12: the people this browser had pinned before favorites followed the account. True when they are over. */
+  handOver: (ids: number[]) => Promise<boolean>;
 }
 
-const Ctx = createContext<FavoritesApi>({ list: [], has: () => false, add: async () => false, remove: async () => false });
+const Ctx = createContext<FavoritesApi>({ list: [], has: () => false, add: async () => false, remove: async () => false, rename: async () => {}, handOver: async () => false });
 export const useFavorites = () => useContext(Ctx);
 
 /** Asked again when the window comes back, at most this often. */
 const STALE_MS = 60_000;
 
-const post = (kind: FavoriteKind, id: number, position?: number) =>
-  fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, id, position }) });
+const send = (method: "POST" | "PATCH", body: unknown) =>
+  fetch("/api/favorites", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export function FavoritesProvider({ initial, children }: { initial: Favorite[]; children: ReactNode }) {
   const [list, setList] = useState(initial);
@@ -68,7 +73,7 @@ export function FavoritesProvider({ initial, children }: { initial: Favorite[]; 
       list,
       has: (kind, id) => list.some((f) => f.kind === kind && f.id === id),
       add: async (kind, id) => {
-        const res = await post(kind, id).catch(() => null);
+        const res = await send("POST", { kind, id }).catch(() => null);
         if (!res?.ok) return refused(res, "Couldn't add it to your favorites.");
         await reload();
         return true;
@@ -76,14 +81,37 @@ export function FavoritesProvider({ initial, children }: { initial: Favorite[]; 
       remove: async (kind, id) => {
         const res = await fetch(`/api/favorites?kind=${kind}&id=${id}`, { method: "DELETE" }).catch(() => null);
         if (!res?.ok) return refused(res, "Couldn't remove it from your favorites.");
-        const { position } = (await res.json()) as { position: number };
+        const was = (await res.json()) as { position: number; label?: string };
         setList((l) => l.filter((f) => !(f.kind === kind && f.id === id)));
-        toastUndo("Removed from your favorites.", () => post(kind, id, position), {
+        toastUndo("Removed from your favorites.", () => send("POST", { kind, id, ...was }), {
           done: "Back in your favorites.",
           fallback: "Couldn't put it back. Star it again on its page.",
           after: () => reload(),
           refresh: false,
         });
+        return true;
+      },
+      rename: async (person) => {
+        const own = person.name ?? person.label;
+        const label = await promptDialog({
+          title: `What do you call ${own}?`,
+          body: "Only you see it: in your favorites, in the Directory and in Ctrl K. Leave it empty for their own name.",
+          label: "Name in your favorites",
+          initial: person.name ? person.label : "",
+          placeholder: own,
+          required: false,
+          validate: (v) => (v.trim().length > MAX_FAVORITE_LABEL ? `Up to ${MAX_FAVORITE_LABEL} characters.` : undefined),
+          confirmLabel: "Save",
+        });
+        if (label === null) return;
+        const res = await send("PATCH", { kind: "person", id: person.id, label }).catch(() => null);
+        if (!res?.ok) return void refused(res, "Couldn't save the name.");
+        await reload();
+      },
+      handOver: async (people) => {
+        const res = await send("POST", { people }).catch(() => null);
+        if (!res?.ok) return false;
+        await reload();
         return true;
       },
     };
@@ -92,8 +120,8 @@ export function FavoritesProvider({ initial, children }: { initial: Favorite[]; 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }
 
-/** The star on a space's or a document's page. */
-export function FavoriteButton({ kind, id, className }: { kind: FavoriteKind; id: number; className: string }) {
+/** The star on a space's, a document's or a person's page. `name` where several are on screen: "Favorite: Ann Lee". */
+export function FavoriteButton({ kind, id, className, name }: { kind: FavoriteKind; id: number; className: string; name?: string }) {
   const { has, add, remove } = useFavorites();
   const [busy, setBusy] = useState(false);
   const on = has(kind, id);
@@ -107,7 +135,7 @@ export function FavoriteButton({ kind, id, className }: { kind: FavoriteKind; id
         setBusy(false);
       }}
       aria-pressed={on}
-      aria-label="Favorite"
+      aria-label={name ? `Favorite: ${name}` : "Favorite"}
       data-tt={on ? "Remove from favorites" : "Add to favorites"}
       className={className}
     >

@@ -16,6 +16,7 @@ import { ATTACHMENT_FILES_SCHEMA } from "./attachment-files-schema";
 import { SPACES_SCHEMA } from "./spaces-schema";
 import { HANDBOOKS_SCHEMA } from "./handbooks-schema";
 import { NEWS_SCHEMA } from "./news-schema";
+import { DIRECTORY_FINDING_SCHEMA } from "./directory-finding-schema";
 import { HD_MERGE_SCHEMA } from "./helpdesk/merge-schema";
 import { HD_PRESENCE_SCHEMA } from "./helpdesk/presence-schema";
 import { HD_SAVED_VIEWS_SCHEMA } from "./helpdesk/saved-views-schema";
@@ -2712,6 +2713,8 @@ const SCHEMA_SQL = `
   ${HANDBOOKS_SCHEMA}
   -- Who an announcement is for, its schedule, its edits and its emails (1.29.11, lib/news-schema).
   ${NEWS_SCHEMA}
+  -- Favorite people and suggested corrections (1.29.12, lib/directory-finding-schema).
+  ${DIRECTORY_FINDING_SCHEMA}
   -- Merged tickets (1.19.1, agent V2, lib/helpdesk/merge-schema).
   ${HD_MERGE_SCHEMA}
   -- Ticket presence for collision warnings (1.19.1, agent V4, lib/helpdesk/presence-schema).
@@ -7380,6 +7383,15 @@ const HOLDS_GLOBALLY = (permission: string, userCol: string) => `
        AND (ra.user_id = ${userCol}
             OR ra.group_id IN (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = ${userCol}))
   )`;
+
+/** Active people who hold a permission for the whole workspace, for a notice; without the one it is about. */
+export async function listHoldersOf(permission: import("./permissions").PermissionKey, excludeUserId = 0): Promise<number[]> {
+  const rows = await q<{ id: number }>(
+    `SELECT u.id FROM users u WHERE u.status = 'active' AND u.id <> $1 AND ${HOLDS_GLOBALLY(permission, "u.id")} ORDER BY u.id`,
+    [excludeUserId]
+  );
+  return rows.map((r) => r.id);
+}
 
 /**
  * The spaces a user may read, as a subquery. `userParam` is a placeholder this
