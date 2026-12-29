@@ -6,7 +6,8 @@
 // and teams; the workspace level below only ever narrows that.
 //
 //   read     find and read what the person can see, and summarise it
-//   notes    (default) also write: internal notes, reply drafts, the
+//   notes    (default) also write: internal notes, reply drafts, (1.29.1)
+//            files on either (add_file), the
 //            person's own requests and replies on them, and drafts of
 //            workflows, request types, macros, (1.20.14) checklists and
 //            (1.20.16) category list changes, automations and recurring
@@ -79,6 +80,8 @@ export const HD_CLAUDE_AUDIT_ACTIONS = [
   "helpdesk.automation.updated",
   "helpdesk.recurring.created",
   "helpdesk.recurring.updated",
+  // 1.29.1: a file added to a ticket or the person's own request (lib/file-intake).
+  "helpdesk.file.added",
 ] as const;
 
 /** One line of "Recent activity via Claude". */
@@ -145,6 +148,11 @@ export function claudeActivitySummary(action: string, details: Record<string, un
     case "helpdesk.recurring.created":
     case "helpdesk.recurring.updated":
       return name ? `Saved a recurring ticket draft: ${name}` : "Saved a recurring ticket draft";
+    case "helpdesk.file.added": {
+      const file = typeof details?.filename === "string" ? details.filename : "a file";
+      const where = details?.as === "draft" ? " (with a reply draft)" : details?.as === "note" ? " (internal note)" : "";
+      return n ? `Added ${file} to ${n}${where}` : `Added ${file}${where}`;
+    }
     default:
       return name || action;
   }

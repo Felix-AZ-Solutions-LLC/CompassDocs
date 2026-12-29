@@ -394,6 +394,10 @@ export interface Attachment {
   size: number;
   created_by: number | null;
   created_at: string;
+  /** 1.29.1: "claude" when the Claude connector added it (lib/file-intake), else "". */
+  added_via?: string;
+  /** The exact text the connector put in the page for it, so Undo can take it out again. */
+  placed_markdown?: string;
 }
 
 export interface DocVersion {

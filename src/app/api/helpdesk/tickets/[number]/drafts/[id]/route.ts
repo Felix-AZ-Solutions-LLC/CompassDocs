@@ -1,7 +1,8 @@
 // PATCH  /api/helpdesk/tickets/[number]/drafts/[id]  { state: "used" }
 //          "Use as reply": the agent moved the draft into the composer. The
 //          text is sent (or not) by the agent's own reply, under the normal
-//          rules; this only closes the draft. → { draft }
+//          rules; this only closes the draft. → { draft }; its files
+//          (1.29.1) are the caller's own uploads now, for the same reply.
 // DELETE /api/helpdesk/tickets/[number]/drafts/[id]   "Discard" → { ok: true }
 // Helpdesk 1.19.1 (helpdesk.agent, agents who work the ticket). 404 for a
 // ticket outside the caller's queues or a draft not of this ticket; 409 when
@@ -27,7 +28,7 @@ async function close(gate: SessionUser, req: Request, ctx: Ctx, how: "used" | "d
   const id = /^\d{1,9}$/.test(rawId) ? Number(rawId) : 0;
   const existing = id ? await getReplyDraft(id) : undefined;
   if (!existing || existing.ticket_id !== found.ticket.id) return notFound();
-  const draft = await closeReplyDraft(found.ticket.id, id, how);
+  const draft = await closeReplyDraft(found.ticket.id, id, how, gate.id);
   if (!draft) return NextResponse.json({ error: "Someone already used or discarded this draft." }, { status: 409 });
   await auditDraft(gate, found.ticket, draft.id, how, req);
   return draft;

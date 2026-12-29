@@ -247,11 +247,15 @@ export async function deleteTicketFiles(ticketId: number): Promise<number> {
   return rows.length;
 }
 
-/** The sweep: unbound uploads older than a day, rows and files. `olderThanMs` for tests. */
+/**
+ * The sweep: unbound uploads older than a day, rows and files. `olderThanMs` for tests.
+ * 1.29.1: a file waiting with a pending reply draft (draft_id) stays until the draft is used or discarded.
+ */
 export async function sweepUnboundAttachments(olderThanMs: number = ATTACHMENT_LIMITS.unboundMs, ids?: number[]): Promise<number> {
   const rows = await hq<{ stored_name: string }>(
     `DELETE FROM hd_attachments
       WHERE message_id IS NULL AND created_at < now() - make_interval(secs => $1)
+        AND NOT EXISTS (SELECT 1 FROM hd_reply_drafts d WHERE d.id = hd_attachments.draft_id AND d.discarded_at IS NULL AND d.used_at IS NULL)
         ${ids ? "AND id = ANY($2::bigint[])" : ""}
       RETURNING stored_name`,
     ids ? [olderThanMs / 1000, ids] : [olderThanMs / 1000]

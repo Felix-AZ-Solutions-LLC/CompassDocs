@@ -11,6 +11,7 @@ import { HD_ANALYTICS_SCHEMA } from "./helpdesk/analytics/schema";
 import { HD_ASSIGNMENT_SCHEMA } from "./helpdesk/assignment-schema";
 import { HD_CC_SCHEMA } from "./helpdesk/cc-schema";
 import { HD_DRAFTS_SCHEMA } from "./helpdesk/drafts-schema";
+import { FILE_REQUESTS_SCHEMA } from "./file-requests-schema";
 import { HD_MERGE_SCHEMA } from "./helpdesk/merge-schema";
 import { HD_PRESENCE_SCHEMA } from "./helpdesk/presence-schema";
 import { HD_SAVED_VIEWS_SCHEMA } from "./helpdesk/saved-views-schema";
@@ -2057,37 +2058,8 @@ const SCHEMA_SQL = `
   -- customSchemas.HR.employee_id. One column each, one input each in the mapper.
   ALTER TABLE directory_fields ADD COLUMN IF NOT EXISTS google_path text NOT NULL DEFAULT '';
 
-  -- (Placed after users and documents, which it references. 1.1.0 declared
-  -- it earlier in this file, which worked on every existing database and
-  -- failed on a fresh one -- the 1.1.1 fix.)
-  -- Image upload tickets (1.1): the handoff for "put this screenshot in the
-  -- doc" when the picture only exists in someone's chat window.
-  --
-  -- An MCP client cannot send us that image. A screenshot pasted into a
-  -- conversation reaches the model as vision input, not as a file it can read
-  -- back byte for byte, so add_image's base64 argument is unfillable for the
-  -- single most common request. (Even when the bytes ARE available the
-  -- argument is the wrong pipe: base64 inflates by a third, and a 300 KB
-  -- screenshot is ~400,000 characters in one tool call.)
-  --
-  -- So the model asks for a ticket instead and hands the human a link. Tickets
-  -- are single-use and short-lived: one image, then consumed. The token is the
-  -- only credential the drop page needs, which is why it is long, why it
-  -- expires, and why used_at is set in the same statement that claims it.
-  CREATE TABLE IF NOT EXISTS image_upload_tickets (
-    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    token text NOT NULL UNIQUE,
-    document_id integer NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-    created_by integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    -- Where the markdown goes once the file lands, if anywhere.
-    insert_mode text NOT NULL DEFAULT 'none',
-    alt text NOT NULL DEFAULT '',
-    created_at timestamptz NOT NULL DEFAULT now(),
-    expires_at timestamptz NOT NULL,
-    used_at timestamptz,
-    attachment_id integer
-  );
-  CREATE INDEX IF NOT EXISTS idx_image_tickets_doc ON image_upload_tickets(document_id);
+  -- (Image upload tickets, 1.1, stood here: they are file_requests since
+  -- 1.29.1, declared after the helpdesk tables, lib/file-requests-schema.)
 
   -- --- Directory registry (1.2) ----------------------------------------------
   --
@@ -2684,6 +2656,8 @@ const SCHEMA_SQL = `
   ${HD_CC_SCHEMA}
   -- Reply drafts from the Claude connector (1.19.1, agent V1, lib/helpdesk/drafts-schema).
   ${HD_DRAFTS_SCHEMA}
+  -- Files the Claude connector is waiting for, on documents and tickets (1.29.1, lib/file-requests-schema; after hd_reply_drafts).
+  ${FILE_REQUESTS_SCHEMA}
   -- Merged tickets (1.19.1, agent V2, lib/helpdesk/merge-schema).
   ${HD_MERGE_SCHEMA}
   -- Ticket presence for collision warnings (1.19.1, agent V4, lib/helpdesk/presence-schema).
@@ -3769,10 +3743,12 @@ export async function createAttachment(input: {
   mime_type: string;
   size: number;
   created_by: number | null;
+  /** 1.29.1: "claude" when the connector added it (lib/file-intake); the Attachments panel says so and offers Undo. */
+  added_via?: "claude";
 }): Promise<Attachment> {
   const r = await q<Attachment>(
-    `INSERT INTO attachments (document_id, filename, stored_name, mime_type, size, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    `INSERT INTO attachments (document_id, filename, stored_name, mime_type, size, created_by, added_via)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
     [
       input.document_id,
       input.filename,
@@ -3780,6 +3756,7 @@ export async function createAttachment(input: {
       input.mime_type,
       input.size,
       input.created_by,
+      input.added_via ?? "",
     ]
   );
   return r[0];
@@ -5365,6 +5342,8 @@ export async function runDbMaintenance(): Promise<{ sessions: number; oauthCodes
   } catch (e) {
     console.error("[maintenance] outbox prune failed:", e instanceof Error ? e.message : String(e));
   }
+  // 1.29.1: files the Claude connector was waiting for, a week past their time.
+  await (await import("./file-requests")).sweepFileRequests().catch((e) => console.error("[maintenance] file requests:", e instanceof Error ? e.message : String(e)));
   // The notice outbox is a queue, not a record (ack_notices is the record):
   // closed rows are kept a month for support and then dropped. A row that
   // gave up (three failed attempts, or an instance that died on the last
