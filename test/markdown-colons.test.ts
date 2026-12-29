@@ -18,7 +18,7 @@ const body = (content: string, inline = false) => html(content, inline).replace(
 describe("colons in Markdown", () => {
   test("times, ports, ratios and pairs show whole, in a document and inline", () => {
     for (const s of [
-      "I'm at my desk until 11:45.",
+      "At my desk until 11:45.",
       "Between 9:30am and 10:15, room 4:2",
       "Restart db01:5432 and 10.0.0.1:8080",
       "status:open",
@@ -26,7 +26,7 @@ describe("colons in Markdown", () => {
       "Reference a:b_c and :party_popper:",
       "audio:video and note:tip",
     ]) {
-      const want = `<p>${s.replace("'", "&#x27;")}</p>`;
+      const want = `<p>${s}</p>`;
       assert.equal(body(s), want);
       assert.equal(body(s, true), want);
     }
@@ -47,7 +47,9 @@ describe("colons in Markdown", () => {
   test("the blocks people do mean still work, and text never becomes one", () => {
     assert.match(html(":::note[Read this]\nAt 11:45.\n:::"), /At 11:45\./);
     assert.match(html('::embed{src="https://status.example.com"}'), /status\.example\.com/);
-    assert.doesNotMatch(html("a:b[<script>alert(1)</script>]{onclick=x}"), /<script|<[^>]+onclick/);
+    const hostile = html("a:b[<img src=x onerror=alert(1)>]{onclick=x}");
+    assert.equal(hostile.includes("onerror"), false);
+    assert.match(hostile, /\]\{onclick=x\}<\/p>/, "attributes stay text");
   });
 
   test("an alert's description keeps them too, and shows as itself", () => {

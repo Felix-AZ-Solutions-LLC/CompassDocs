@@ -33,8 +33,8 @@ after each update. Times and addresses with a colon show whole again.
   reads your own copy.
 
 ### Changed
-- **Color in the queue means someone has to act**: red for a missed
-  deadline, amber for one that is close or a reply that has waited an hour.
+- **A time in color means someone has to act**: red for a missed deadline,
+  amber for one that is close or a reply that has waited an hour.
   A ticket whose first reply was late no longer stays red while its next
   deadline is days away.
 - **The reply in the queue leaves the signature out**, so the two lines show

@@ -19,7 +19,7 @@
         {
           "for": "agents",
           "title": "Each ticket is its own card",
-          "text": "The queue has more room, and each card shows one time, who has the ticket and who is replying right now. Red means a deadline has passed, and only that.",
+          "text": "The queue has more room, and each card shows one time, who has the ticket and who is replying right now. A time in red means a deadline has passed.",
           "picture": "queue",
           "link": { "label": "Open the queue", "href": "/desk" },
           "site": "/helpdesk/desk"
