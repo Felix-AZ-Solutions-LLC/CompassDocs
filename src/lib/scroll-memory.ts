@@ -122,7 +122,8 @@ export function useScrollMemory(ref: RefObject<HTMLElement | null>, name: string
       // entry of the same page.
       if (address() !== at) return;
       mine = entry();
-      if (!frame) remember(place(), el.scrollTop);
+      // While it is being held only our own scrolling is left out: the person's first scroll ends the hold, and counts.
+      if (!frame || returned !== mine) remember(place(), el.scrollTop);
     };
     // Back between two places of one page (#headings): the address Next watches doesn't change.
     const back = () => {

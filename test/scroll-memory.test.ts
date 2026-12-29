@@ -117,6 +117,28 @@ describe("useScrollMemory", () => {
     assert.equal(pane().scrollTop, 50);
   });
 
+  test("that first scroll is remembered too, though the hold was still on", async () => {
+    visit("/admin/users");
+    show();
+    scrollTo(700);
+    press();
+    act(() => {
+      visit("/doc/5");
+      pane().scrollTop = 0;
+    });
+    await act(() => back());
+    dom.window.dispatchEvent(new dom.window.WheelEvent("wheel", { deltaY: -400 }));
+    scrollTo(300); // one jump, no more scroll events after it
+    await wait(30);
+    press();
+    act(() => {
+      visit("/doc/6");
+      pane().scrollTop = 0;
+    });
+    await act(() => back());
+    assert.equal(pane().scrollTop, 300);
+  });
+
   test("a pane that wasn't on screen when Back was pressed", async () => {
     visit("/desk/assets");
     show();

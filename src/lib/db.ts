@@ -4324,7 +4324,11 @@ const DOC_SELECT = `
          s.color AS space_color, s.visibility AS space_visibility
   FROM documents d JOIN spaces s ON s.id = d.space_id`;
 
+/** An id from an address can be anything ("/doc/abc" is NaN): only a number a row can have is looked up, so the page says "not found" instead of failing (1.29.0). */
+const rowId = (id: number) => Number.isInteger(id) && id > 0 && id <= 2_147_483_647;
+
 export async function getDocument(id: number): Promise<DocumentWithSpace | undefined> {
+  if (!rowId(id)) return undefined;
   const rows = await q(`${DOC_SELECT} WHERE d.id = $1 AND d.deleted_at IS NULL`, [id]);
   return rows[0] ? mapDoc(rows[0]) : undefined;
 }
@@ -5715,6 +5719,7 @@ const USER_COLUMNS = `id, username, email, name, role, status, auth_provider, ex
   avatar, notify_prefs, email_self_set, created_at, last_login_at`;
 
 export async function getUserById(id: number): Promise<User | undefined> {
+  if (!rowId(id)) return undefined;
   return (await q<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [id]))[0];
 }
 
@@ -14366,6 +14371,7 @@ export async function countArchivedTrainingDecks(): Promise<number> {
 }
 
 export async function getTrainingDeck(id: number): Promise<TrainingDeck | undefined> {
+  if (!rowId(id)) return undefined;
   return (
     await q<TrainingDeck>(
       `SELECT t.*, d.title, d.status AS doc_status, s.name AS space_name, s.icon AS space_icon,
@@ -14481,6 +14487,7 @@ export async function getMyTrainingAssignment(
   assignmentId: number,
   userId: number
 ): Promise<MyTraining | undefined> {
+  if (!rowId(assignmentId)) return undefined;
   return (
     await q<MyTraining>(
       `SELECT a.id AS assignment_id, t.id AS deck_id, d.id AS document_id, d.title,
@@ -14838,6 +14845,7 @@ export async function getTrainingAssignment(assignmentId: number): Promise<
     })
   | undefined
 > {
+  if (!rowId(assignmentId)) return undefined;
   const r = await q<
     MyTraining & {
       user_id: number;
@@ -16791,6 +16799,7 @@ export async function createNewsletterDraft(input: {
 }
 
 export async function getNewsletter(id: number): Promise<Newsletter | undefined> {
+  if (!rowId(id)) return undefined;
   return (await q<Newsletter>("SELECT * FROM newsletters WHERE id = $1", [id]))[0];
 }
 

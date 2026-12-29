@@ -23,7 +23,7 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGM4YWNjU3G
 async function newDoc(page: Page, content = "First text."): Promise<number> {
   const made = await api(page, "/api/documents", { method: "POST", body: { space_id: 1, title: `Kept drafts ${stamp()}`, type: "article", status: "published", content } });
   expect([200, 201], JSON.stringify(made.body)).toContain(made.status);
-  return (made.body.document ?? made.body).id as number;
+  return made.body.doc.id as number;
 }
 
 async function openEditor(page: Page, id: number): Promise<Locator> {

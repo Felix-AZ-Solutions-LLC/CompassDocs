@@ -83,7 +83,7 @@ export function Attachments({
   const [linkBusy, setLinkBusy] = useState(false);
   // Row actions; keys are prefixed because link and attachment ids overlap.
   const { run, isBusy } = useAction();
-  const [open, toggleOpen] = usePanelCollapse(
+  const [open, toggleOpen, show] = usePanelCollapse(
     "attachments",
     attachments.length + dmsLinks.length > 0
   );
@@ -106,6 +106,10 @@ export function Attachments({
   const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: !canEdit });
   const uploading = files.busy;
   const { done, items, remove: dropChip } = files;
+  // What someone just added is never tucked away in a closed section.
+  useEffect(() => {
+    if (uploading) show();
+  }, [uploading, show]);
   // Once all are through, the page's list is read again; a file leaves the chips when it is in that list.
   useEffect(() => {
     if (!uploading && done.length) router.refresh();
@@ -135,6 +139,7 @@ export function Attachments({
     setLinkUrl("");
     setLinkTitle("");
     setLinkFormOpen(false);
+    show();
     router.refresh();
   }
 

@@ -33,7 +33,7 @@ async function newSpace(page: Page): Promise<{ id: number; slug: string }> {
 async function newDoc(page: Page, space: number, title: string, content: string): Promise<number> {
   const made = await api(page, "/api/documents", { method: "POST", body: { space_id: space, title, type: "article", status: "published", content } });
   expect([200, 201], JSON.stringify(made.body)).toContain(made.status);
-  return (made.body.document ?? made.body).id as number;
+  return made.body.doc.id as number;
 }
 
 const LONG = Array.from({ length: 30 }, (_, i) => `## Part ${i + 1}\n\n${"A line of this part of the document. ".repeat(12)}`).join("\n\n");
@@ -52,7 +52,7 @@ test("a filter survives Back and a reload, and never adds a step", async ({ page
   await page.reload();
   await see(box).toHaveValue(ADMIN.username);
 
-  await follow(page, page.locator("aside, nav").locator("a[href='/admin/audit']").first());
+  await follow(page, page.locator("a[href='/admin/audit']:visible").first());
   await page.waitForURL("**/admin/audit");
   await page.goBack();
   await page.waitForURL(/\/admin\/users\?q=/);
@@ -150,7 +150,7 @@ test("the audit log is filtered from its address, and an old page number shows t
   await page.goto("/admin/audit?category=no-such-thing&page=9999");
   await see(page.locator("#main")).toBeVisible();
   await page.goto("/admin/audit?page=9999");
-  await see(page.getByRole("navigation", { name: "Pages" })).toContainText("Showing 1–");
+  await see(page.getByRole("navigation", { name: "Pages" }).first()).toContainText("Showing 1–");
 });
 
 test("the Directory opens a shared view and search", async ({ page }) => {
@@ -175,12 +175,19 @@ test.describe("the desk (licensed)", () => {
     await page.waitForURL(/date=2027-03-09/);
     expect(query(page).get("view")).toBe("day");
 
+    // Enough tickets to scroll the queue, on any database.
+    const team = await api(page, "/api/helpdesk/admin/teams", { method: "POST", body: { name: `Back ${stamp}`, icon: "monitor", members: [] } });
+    expect(team.status, JSON.stringify(team.body)).toBe(201);
+    for (let i = 0; i < 12; i++) {
+      const t = await api(page, "/api/helpdesk/tickets", { method: "POST", body: { subject: `Queue ${i} ${stamp}`, body: "Raised at the desk.", team_id: team.body.team.id } });
+      expect(t.status, JSON.stringify(t.body)).toBe(201);
+    }
     await page.goto("/desk?view=all");
     const row = page.locator("section[aria-labelledby=queue-title] li[data-number]");
     await see(row.first()).toBeVisible();
     const list = page.locator("section[aria-labelledby=queue-title]").locator("xpath=descendant-or-self::*[contains(@class,'overflow-y-auto')]").first();
     const room = await list.evaluate((el) => el.scrollHeight - el.clientHeight);
-    test.skip(room < 200, "too few tickets here to scroll the queue");
+    expect(room).toBeGreaterThan(200);
     await list.evaluate((el) => el.scrollTo(0, 180));
     await page.waitForTimeout(300);
     await page.reload();
