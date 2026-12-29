@@ -71,7 +71,7 @@ import {
   deptPayload,
   deptValue,
   deskDepartmentsChanged,
-  useDeskDepartmentChoices,
+  useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "./DeskDepartmentField";
 import type { HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
 import {
@@ -120,7 +120,7 @@ export function AutomationsSettings() {
   const { types } = useRequestTypes();
   // 1.20.23: rules by desk department (settings/DeskDepartmentField).
   const depts = useDeskDepartmentChoices("automations");
-  const [deptFilter, setDeptFilter] = useState("");
+  const [deptFilter, setDeptFilter] = useDeskDepartmentFilter(depts);
   const shown = rows ? byDeskDepartment(rows, deptFilter) : null;
   const mine = (rows ?? []).filter((r) => r.can_edit !== false).map((r) => r.id);
 

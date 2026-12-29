@@ -18,6 +18,7 @@
 // (STYLEGUIDE §Print).
 
 import { useCallback, useEffect, useState } from "react";
+import { useListParam, whole } from "@/lib/use-list-state";
 import { Camera, CircleAlert, Download, Package } from "lucide-react";
 import { Button, buttonClass, iconButtonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -73,7 +74,7 @@ export function Evidence({ licensed, canManageLicense = false, canManage }: Evid
   const { run, isBusy } = useAction();
   const [rows, setRows] = useState<SnapshotRow[] | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [page, setPage] = useState(0);
+  const [picked, setPage] = useListParam("page", whole());
 
   const load = useCallback(async () => {
     try {
@@ -148,6 +149,7 @@ export function Evidence({ licensed, canManageLicense = false, canManage }: Evid
   // Off the paper, with the bands that hold it (STYLEGUIDE §Print: the
   // record stays, the controls go; a printed record past one page shows
   // one page's rows and no paging buttons).
+  const page = Math.min(picked, Math.max(0, Math.ceil(rows.length / SNAPSHOT_PAGE) - 1));
   const pager =
     rows.length > SNAPSHOT_PAGE ? (
       <Pager page={page} limit={SNAPSHOT_PAGE} total={rows.length} onPage={setPage} className="print:hidden" />

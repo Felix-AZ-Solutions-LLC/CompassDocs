@@ -8,6 +8,7 @@
 // a 404 means the licence carries no plan, said as the page's empty state.
 
 import { useEffect, useId, useMemo, useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -568,7 +569,7 @@ function People({ d }: { d: PlanData }) {
   // The count, the chips and the list: one answer, one read (they always agree).
   const [body, setBody] = useState<PeopleBody | null>(null);
   const [error, setError] = useState("");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useListParam("q", text());
   useEffect(() => {
     fetch("/api/admin/plan/people", { cache: "no-store" })
       .then(async (r) => {

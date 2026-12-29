@@ -5,7 +5,8 @@
 // clears the badge for the bell too (it polls, and the router refresh
 // re-renders the layout's count).
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useListParam, whole } from "@/lib/use-list-state";
 import { Spinner } from "@/components/Spinner";
 import { buttonClass } from "@/components/Button";
 import { useRouter } from "next/navigation";
@@ -14,6 +15,8 @@ import { EmptyState } from "./form";
 import { NotificationRow, type NotificationItem } from "./NotificationRow";
 
 const PAGE = 50;
+/** The most Back loads again. */
+const MAX_BACK = 500;
 
 export function NotificationsInbox({
   initial,
@@ -29,6 +32,12 @@ export function NotificationsInbox({
   const [unread, setUnread] = useState(initialUnread);
   const [busy, setBusy] = useState<"older" | "all" | null>(null);
   const router = useRouter();
+  // How many rows Load older had brought (1.29.0): Back loads as many again, a page at a time.
+  const [rows, setRows] = useListParam("rows", whole(PAGE, MAX_BACK));
+  useEffect(() => {
+    if (items.length < rows && more && !busy) void loadOlder();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.length, rows, more]);
 
   async function loadOlder() {
     const last = items[items.length - 1];
@@ -39,6 +48,7 @@ export function NotificationsInbox({
       if (res.ok) {
         const data = await res.json();
         setItems((prev) => [...prev, ...data.items]);
+        setRows((n) => Math.min(MAX_BACK, Math.max(n, items.length + data.items.length)));
         setMore(Boolean(data.more));
       }
     } catch {

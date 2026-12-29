@@ -11,7 +11,8 @@
 // Customer portal → Notices). Filtering happens on the rows the page holds
 // (at most 200, newest activity first).
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { oneOf, text, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { GitMerge, Megaphone, Search, TriangleAlert } from "lucide-react";
 import { chipClass } from "@/components/Chip";
@@ -40,8 +41,8 @@ export interface PortalRequestCard {
 export function PortalRequestList({ rows }: { rows: PortalRequestCard[] }) {
   const open = rows.filter(requestOpen).length;
   const solved = rows.filter(requestSolved).length;
-  const [filter, setFilter] = useState<RequestFilter>(open > 0 ? "open" : "all");
-  const [q, setQ] = useState("");
+  const [filter, setFilter] = useListParam<RequestFilter>("show", oneOf(["open", "solved", "all"], open > 0 ? "open" : "all"));
+  const [q, setQ] = useListParam("q", text());
   const shown = useMemo(() => filterRequests(rows, filter, q), [rows, filter, q]);
   return (
     <>

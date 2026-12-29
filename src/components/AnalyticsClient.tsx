@@ -7,6 +7,7 @@
 // author, and tag. Charts are hand-rolled SVG so the design stays native.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { matching, oneOf, openRow, text, useListParam } from "@/lib/use-list-state";
 import { LoadingRow, Spinner } from "@/components/Spinner";
 import { buttonClass } from "@/components/Button";
 import Link from "next/link";
@@ -395,15 +396,16 @@ function DocDrilldown({ docId, days, onClose }: { docId: number; days: number; o
 
 export function AnalyticsClient() {
   const fmt = useFormatDate();
-  const [days, setDays] = useState(30);
-  const [space, setSpace] = useState("");
-  const [category, setCategory] = useState("");
-  const [author, setAuthor] = useState("");
-  const [tag, setTag] = useState("");
+  const [period, setPeriod] = useListParam("days", oneOf(["7", "30", "90", "365"], "30"));
+  const days = Number(period);
+  const [space, setSpace] = useListParam("space", matching(/^\d+$/));
+  const [category, setCategory] = useListParam("category", matching(/^\d+$/));
+  const [author, setAuthor] = useListParam("author", matching(/\S/));
+  const [tag, setTag] = useListParam("tag", text());
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [drill, setDrill] = useState<number | null>(null);
+  const [drill, setDrill] = useListParam("doc", openRow());
 
   const filtered = Boolean(space || category || author || tag);
 
@@ -455,15 +457,15 @@ export function AnalyticsClient() {
       {/* Filters */}
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <div className="flex overflow-hidden rounded-lg border border-slate-200">
-          {[7, 30, 90, 365].map((d) => (
+          {(["7", "30", "90", "365"] as const).map((d) => (
             <button
               key={d}
-              onClick={() => setDays(d)}
+              onClick={() => setPeriod(d)}
               className={`px-3 py-1.5 text-sm font-medium ${
-                days === d ? "bg-compass-600 text-white" : "bg-surface text-slate-500 hover:bg-slate-50"
+                period === d ? "bg-compass-600 text-white" : "bg-surface text-slate-500 hover:bg-slate-50"
               }`}
             >
-              {d === 365 ? "1y" : `${d}d`}
+              {d === "365" ? "1y" : `${d}d`}
             </button>
           ))}
         </div>

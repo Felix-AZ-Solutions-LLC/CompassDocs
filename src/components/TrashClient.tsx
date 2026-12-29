@@ -11,7 +11,8 @@ import { EmptyState, SectionEmpty } from "./form";
 import { ListFilter } from "./ListFilter";
 import { Pager } from "./Pager";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useCallback } from "react";
+import { text, useListParam, whole } from "@/lib/use-list-state";
 import { formatDate, formatDateTime } from "@/lib/format";
 import type { AppSettings } from "@/lib/settings";
 import type { DocType, DocStatus } from "@/lib/types";
@@ -54,24 +55,10 @@ export function TrashClient({
   const { run, isBusy, busy } = useAction();
   const router = useRouter();
   // The filter and the page live in the URL so the list is paged and
-  // searched by the server (the Trash no longer loads every body); typing
-  // is debounced before the route changes.
-  const [draft, setDraft] = useState(query);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  function go(next: { q?: string; page?: number }) {
-    const q = next.q ?? query;
-    const p = next.page ?? 0;
-    const sp = new URLSearchParams();
-    if (q) sp.set("q", q);
-    if (p > 0) sp.set("page", String(p));
-    const qs = sp.toString();
-    router.replace(qs ? `/trash?${qs}` : "/trash");
-  }
-  function onFilter(v: string) {
-    setDraft(v);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => go({ q: v, page: 0 }), 250);
-  }
+  // searched by the server (the Trash no longer loads every body).
+  const go = useCallback((href: string) => router.replace(href, { scroll: false }), [router]);
+  const [draft, onFilter] = useListParam("q", text(), { go, clears: ["page"] });
+  const [, setPage] = useListParam("page", whole(), { go });
 
   async function restore(d: TrashedDoc) {
     await run(d.id, () => fetch(`/api/trash/${d.id}`, { method: "POST" }), {
@@ -113,7 +100,7 @@ export function TrashClient({
     );
   }
 
-  const pager = <Pager page={page} limit={pageSize} total={total} onPage={(p) => go({ page: p })} busy={busy} />;
+  const pager = <Pager page={page} limit={pageSize} total={total} onPage={setPage} busy={busy} />;
 
   return (
     <div className="space-y-3">

@@ -222,7 +222,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
       const w = itemOf<HdWorkflowListRow>(d, "workflow");
       toast("ok", "Workflow renamed.");
       reload();
-      if (w?.slug && w.slug !== slug) router.replace(workflowHref(w));
+      if (w?.slug && w.slug !== slug) router.replace(`${workflowHref(w)}${window.location.search}`);
       else setWf((prev) => (prev ? { ...prev, title: v.trim() } : prev));
     } catch (e) {
       toast("error", (e as Error).message);
@@ -281,7 +281,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
       markClean();
       toast("ok", "Workflow deleted.");
       reload();
-      router.push("/desk/workflows");
+      router.push(`/desk/workflows${window.location.search}`);
     } catch (e) {
       toast("error", (e as Error).message);
     }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import { chipClass } from "@/components/Chip";
 import { buttonClass, iconButtonClass } from "@/components/Button";
 import { SettingsLink } from "@/components/SettingsLink";
@@ -61,7 +62,7 @@ export function SpacesManager({
   const [togglingEditAll, setTogglingEditAll] = useState(false);
   const [editing, setEditing] = useState<number | null>(initialEditing);
   const [creating, setCreating] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useListParam("q", text());
   const { run, isBusy } = useAction();
 
   const needle = query.trim().toLowerCase();

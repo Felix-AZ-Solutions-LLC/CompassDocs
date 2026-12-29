@@ -44,7 +44,7 @@ import {
   deptPayload,
   deptValue,
   deskDepartmentsChanged,
-  useDeskDepartmentChoices,
+  useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "./DeskDepartmentField";
 import type { HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
 
@@ -57,7 +57,7 @@ export function MacrosSettings() {
   const [editing, setEditing] = useState<MacroRow | "new" | null>(null);
   const { teams } = useTeams();
   const depts = useDeskDepartmentChoices("macros");
-  const [deptFilter, setDeptFilter] = useState("");
+  const [deptFilter, setDeptFilter] = useDeskDepartmentFilter(depts);
   const shown = rows ? byDeskDepartment(rows, deptFilter) : null;
 
   const load = () =>

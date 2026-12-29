@@ -6,6 +6,7 @@
 // per space per browser, defaulting to the admin-configured space view.
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { ids, oneOf, sortBy, useListParam } from "@/lib/use-list-state";
 import { RelativeTime } from "./RelativeTime";
 import { chipClass } from "@/components/Chip";
 import Link from "next/link";
@@ -85,20 +86,27 @@ export function SpaceViews({
   handbookOnly?: Record<number, string[]>;
 }) {
   const storageKey = `compass_space_view_${spaceId}`;
-  const [view, setView] = useState<SpaceView>(defaultView === "tree" && !nestedPages ? "cards" : defaultView);
+  // 1.29.0: a layout picked on this visit is in the address, so a link shows it; a plain address shows this
+  // browser's usual one.
+  const [picked, setPicked] = useListParam("view", oneOf(["", ...VIEWS.filter((v) => v.key !== "tree" || nestedPages).map((v) => v.key)], ""), {
+    clears: ["sort", "by", "folded", "more"],
+  });
+  const [usual, setUsual] = useState<SpaceView>(defaultView === "tree" && !nestedPages ? "cards" : defaultView);
+  const view = picked || usual;
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem(storageKey) as SpaceView | null;
       if (saved && VIEWS.some((v) => v.key === saved) && (saved !== "tree" || nestedPages)) {
-        setView(saved);
+        setUsual(saved);
       }
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function pick(v: SpaceView) {
-    setView(v);
+    setPicked(v);
+    setUsual(v);
     try {
       localStorage.setItem(storageKey, v);
     } catch {}
@@ -258,7 +266,9 @@ function flattenSubtree(
 const CARD_SUBS_CAP = 4;
 
 function CardSubs({ parentId, map }: { parentId: number; map: Map<number, DocumentWithSpace[]> }) {
-  const [expanded, setExpanded] = useState(false);
+  const [more, setMore] = useListParam("more", ids());
+  const expanded = more.includes(parentId);
+  const setExpanded = (on: boolean) => setMore((m) => (on ? [...m, parentId] : m.filter((x) => x !== parentId)));
   const rows = useMemo(() => flattenSubtree(parentId, map), [parentId, map]);
   if (!rows.length) return null;
   // Folding a single row behind a "+ 1 more" button would be pure friction —
@@ -357,7 +367,8 @@ function CardsView({
 
 // --- Table ---------------------------------------------------------------------
 
-type SortKey = "title" | "type" | "status" | "author" | "updated_at";
+const SORT_KEYS = ["title", "type", "status", "author", "updated_at"] as const;
+type SortKey = (typeof SORT_KEYS)[number];
 
 function TableView({
   docs,
@@ -376,7 +387,7 @@ function TableView({
 }) {
   const router = useRouter();
   const handbookOnly = useContext(HandbookOnlyContext);
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "updated_at", dir: -1 });
+  const [sort, setSort] = useListParam("sort", sortBy(SORT_KEYS, { key: "updated_at", dir: -1 }));
 
   // Multi-select for bulk actions.
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -446,7 +457,7 @@ function TableView({
   }, [docs, sort]);
 
   // The kit's <Th sort> wants "asc" | "desc"; the component keeps its 1 | -1.
-  const sortBy = (key: SortKey) => ({
+  const thSort = (key: SortKey) => ({
     key,
     by: sort.key,
     dir: sort.dir === 1 ? ("asc" as const) : ("desc" as const),
@@ -492,12 +503,12 @@ function TableView({
                 />
               </Th>
             )}
-            <Th sort={sortBy("title")}>Title</Th>
-            <Th sort={sortBy("type")}>Type</Th>
-            <Th sort={sortBy("status")}>Status</Th>
+            <Th sort={thSort("title")}>Title</Th>
+            <Th sort={thSort("type")}>Type</Th>
+            <Th sort={thSort("status")}>Status</Th>
             <Th>Category</Th>
-            <Th fit sort={sortBy("author")}>Author</Th>
-            <Th fit sort={sortBy("updated_at")}>Updated</Th>
+            <Th fit sort={thSort("author")}>Author</Th>
+            <Th fit sort={thSort("updated_at")}>Updated</Th>
           </tr>
         </thead>
         <tbody>
@@ -699,23 +710,17 @@ function TreeNode({
 
 function TreeView({ docs }: { docs: DocumentWithSpace[] }) {
   const map = useMemo(() => byParent(docs), [docs]);
-  const ids = useMemo(() => new Set(docs.map((d) => d.id)), [docs]);
+  const here = useMemo(() => new Set(docs.map((d) => d.id)), [docs]);
   const roots = useMemo(
     () =>
       docs
-        .filter((d) => d.parent_id === null || !ids.has(d.parent_id))
+        .filter((d) => d.parent_id === null || !here.has(d.parent_id))
         .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title)),
-    [docs, ids]
+    [docs, here]
   );
-  const [open, setOpen] = useState<Set<number>>(() => new Set(docs.map((d) => d.id)));
-  function onToggle(id: number) {
-    setOpen((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
+  const [folded, setFolded] = useListParam("folded", ids());
+  const open = useMemo(() => new Set(docs.map((d) => d.id).filter((id) => !folded.includes(id))), [docs, folded]);
+  const onToggle = (id: number) => setFolded((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
   return (
     <div className="rounded-xl border border-slate-200 bg-surface p-3">
       {roots.map((d) => (
@@ -728,7 +733,7 @@ function TreeView({ docs }: { docs: DocumentWithSpace[] }) {
 // --- Board ---------------------------------------------------------------------
 
 function BoardView({ docs }: { docs: DocumentWithSpace[] }) {
-  const [groupBy, setGroupBy] = useState<"status" | "type">("status");
+  const [groupBy, setGroupBy] = useListParam("by", oneOf(["status", "type"], "status"));
   const columns = useMemo(() => {
     if (groupBy === "status") {
       return [

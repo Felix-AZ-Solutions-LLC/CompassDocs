@@ -5,6 +5,7 @@
 // import them from Microsoft Entra and keep membership in sync.
 
 import { useState } from "react";
+import { openRow, useListParam } from "@/lib/use-list-state";
 import { chipClass, EnterpriseBadge } from "@/components/Chip";
 import { buttonClass } from "@/components/Button";
 import { SettingsLink } from "@/components/SettingsLink";
@@ -43,7 +44,7 @@ export function GroupsPanel({
 }) {
   const router = useRouter();
   const [groups, setGroups] = useState<GroupRow[]>(initial);
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useListParam("group", openRow());
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);

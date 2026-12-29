@@ -10,6 +10,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { text, useListParam, whole } from "@/lib/use-list-state";
 import { ChevronDown, Search, Trash2, Undo2 } from "lucide-react";
 import { Button, buttonClass } from "@/components/Button";
 import { confirmDialog } from "@/components/Dialog";
@@ -35,9 +36,10 @@ interface BinList {
 export function RecycleBinView() {
   const { timezone } = useAppSettings();
   const { counts, refresh: refreshCounts } = useDeskCounts();
-  const [q, setQ] = useState("");
-  const [query, setQuery] = useState("");
-  const [team, setTeam] = useState<number>(0);
+  // Names of their own: the queue's layout, which these pages share, reads ?team= as its own list.
+  const [q, setQ] = useListParam("bin", text());
+  const [query, setQuery] = useState(q.trim());
+  const [team, setTeam] = useListParam("bin-team", whole());
   const [list, setList] = useState<BinList | null>(null);
   const [error, setError] = useState("");
   const [picked, setPicked] = useState<Set<number>>(new Set());

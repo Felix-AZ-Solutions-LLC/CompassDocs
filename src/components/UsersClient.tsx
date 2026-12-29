@@ -16,6 +16,7 @@ import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { Field, SectionEmpty, Select, TextInput } from "@/components/form";
 import { ListFilter } from "@/components/ListFilter";
 import { useAction } from "@/lib/use-action";
+import { text, useListParam } from "@/lib/use-list-state";
 
 export function UsersClient({
   users,
@@ -46,7 +47,7 @@ export function UsersClient({
 }) {
   // The filter state sits here so the ListFilter's count and the table rows
   // always agree.
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useListParam("q", text());
   const [creating, setCreating] = useState(false);
   const needle = query.trim().toLowerCase();
   const visible = needle

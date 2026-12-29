@@ -5,6 +5,7 @@
 // Approver (review, approve, send). Admins always have full access.
 
 import { useRef, useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import { buttonClass } from "@/components/Button";
 import { SettingsLink } from "@/components/SettingsLink";
 import Link from "next/link";
@@ -51,7 +52,7 @@ export function NewsletterPeople({
   initialAppearance?: Appearance;
 }) {
   const [rows, setRows] = useState(initial);
-  const [peopleQuery, setPeopleQuery] = useState("");
+  const [peopleQuery, setPeopleQuery] = useListParam("q", text());
   const [busyId, setBusyId] = useState(0);
   const [error, setError] = useState("");
   const [senders, setSenders] = useState<string[]>(initialSenders);

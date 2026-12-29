@@ -46,6 +46,7 @@
 // name (`via_handbook_title`), its tooltip naming the handbook.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { oneOf, text, useListParam, whole } from "@/lib/use-list-state";
 import Link from "next/link";
 import {
   BellOff,
@@ -155,7 +156,8 @@ export interface AckLedgerViewRow {
   ip: string;
 }
 
-type Show = "all" | "pending" | "overdue" | "confirmed" | "exempt";
+const SHOWS = ["all", "pending", "overdue", "confirmed", "exempt"] as const;
+type Show = (typeof SHOWS)[number];
 type View = "current" | "ledger";
 
 /** A row's standing (STYLEGUIDE §Status chips: the closed set). */
@@ -582,10 +584,11 @@ export function AckRoster({
    */
   recordLinks?: boolean;
 }) {
-  const [show, setShow] = useState<Show>("all");
-  const [view, setView] = useState<View>("current");
-  const [filter, setFilter] = useState("");
-  const [page, setPage] = useState(0);
+  // Names of its own in the address (1.29.0): the roster also opens inside the Policies list, which has a filter too.
+  const [show, setShow] = useListParam("who", oneOf(SHOWS, "all"));
+  const [view, setView] = useListParam("roster", oneOf(["current", "ledger"], "current"));
+  const [filter, setFilter] = useListParam("person", text());
+  const [page, setPage] = useListParam("people", whole());
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const needle = filter.trim().toLowerCase();
   const { run, busy } = useAction();

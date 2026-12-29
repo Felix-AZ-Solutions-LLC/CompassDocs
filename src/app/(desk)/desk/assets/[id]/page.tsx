@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { DeskPageForbidden } from "@/components/helpdesk/desk/DeskGate";
 import { AssetPageView } from "@/components/helpdesk/desk/assets/AssetPage";
 import { deskRoleCaps } from "../../../desk-access";
+import { ScrollPane } from "@/components/ScrollPane";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Asset" };
@@ -17,8 +18,8 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <ScrollPane className="min-w-0 flex-1 overflow-y-auto">
       <AssetPageView id={id} />
-    </div>
+    </ScrollPane>
   );
 }

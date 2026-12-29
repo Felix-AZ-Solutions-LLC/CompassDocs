@@ -16,6 +16,7 @@
 // grace, when nothing is refused.
 
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { matching, oneOf, text, useListParam } from "@/lib/use-list-state";
 import { ArrowUpRight, ExternalLink, Info, Pencil, Plus, TriangleAlert, UserMinus, UsersRound, X } from "lucide-react";
 import { Button, buttonClass, iconButtonClass } from "@/components/Button";
 import { PlanMeter } from "@/components/plan/PlanMeter";
@@ -125,9 +126,9 @@ function plural(n: number, role: HdRole): string {
 export function AgentsSettings() {
   const [data, setData] = useState<AgentsData | null>(null);
   const [error, setError] = useState("");
-  const [query, setQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"" | HdRole>("");
-  const [teamFilter, setTeamFilter] = useState("");
+  const [query, setQuery] = useListParam("q", text());
+  const [roleFilter, setRoleFilter] = useListParam<"" | HdRole>("role", oneOf(["", ...HD_ROLES], ""));
+  const [teamFilter, setTeamFilter] = useListParam("team", matching(/^\d+$/));
   const [busyId, setBusyId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [editingTeams, setEditingTeams] = useState<AgentRow | null>(null);

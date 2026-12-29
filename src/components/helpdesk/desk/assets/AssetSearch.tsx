@@ -6,6 +6,7 @@
 // on an asset's page leads here. GET /api/helpdesk/assets?q= (agents).
 
 import { useEffect, useState } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { Package, Search } from "lucide-react";
 import { chipClass } from "@/components/Chip";
@@ -20,7 +21,7 @@ import { getJson } from "../api";
 import { AssetGlyph, assetHref } from "./TicketAssets";
 
 export function AssetSearch() {
-  const [q, setQ] = useState("");
+  const [q, setQ] = useListParam("q", text());
   const [rows, setRows] = useState<HdAsset[] | null>([]);
   const [meta, setMeta] = useState<{ search_all: boolean; notice: string | null }>({ search_all: true, notice: null });
   const [error, setError] = useState("");

@@ -20,6 +20,7 @@ import { toast } from "@/components/Toasts";
 import { getJson, sendJson } from "../api";
 import { useDeskCounts } from "../counts";
 import { AddressStep } from "../WorkspaceAddressNotice";
+import { ScrollPane } from "@/components/ScrollPane";
 
 interface StepState {
   key: "teams" | "hours" | "email" | "forms" | "csat";
@@ -105,7 +106,7 @@ export function SetupChecklist() {
   const teamsDone = c?.steps.find((s) => s.key === "teams")?.done;
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <ScrollPane className="min-w-0 flex-1 overflow-y-auto">
       <PageContainer>
         <PageHeader
           icon={<LifeBuoy />}
@@ -192,6 +193,6 @@ export function SetupChecklist() {
           </>
         )}
       </PageContainer>
-    </div>
+    </ScrollPane>
   );
 }

@@ -10,6 +10,7 @@
 // question, Decline and Approve.
 
 import { useCallback, useEffect, useId, useState } from "react";
+import { oneOf, useListParam } from "@/lib/use-list-state";
 import Link from "next/link";
 import { Check, MessageCircleQuestion, Stamp, X } from "lucide-react";
 import { Button } from "@/components/Button";
@@ -28,13 +29,14 @@ import type { HdApprovalCard } from "@/lib/helpdesk/types";
 import { getJson, listOf, sendJson } from "../api";
 import { useDeskCounts } from "../counts";
 import { useDeskMe } from "../me";
+import { ScrollPane } from "@/components/ScrollPane";
 
-type Tab = "pending" | "desk" | "decided";
+const TABS = ["pending", "desk", "decided"] as const;
 
 export function DeskApprovals() {
   const me = useDeskMe();
   const { refresh: refreshCounts } = useDeskCounts();
-  const [tab, setTab] = useState<Tab>("pending");
+  const [tab, setTab] = useListParam("tab", oneOf(me.agent ? TABS : ["pending", "decided"], "pending"));
   const [rows, setRows] = useState<HdApprovalCard[] | null>(null);
   const [error, setError] = useState("");
 
@@ -57,7 +59,7 @@ export function DeskApprovals() {
   ];
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <ScrollPane className="min-w-0 flex-1 overflow-y-auto">
       <PageContainer>
         <PageHeader
           icon={<Stamp />}
@@ -103,7 +105,7 @@ export function DeskApprovals() {
           </ul>
         )}
       </PageContainer>
-    </div>
+    </ScrollPane>
   );
 }
 

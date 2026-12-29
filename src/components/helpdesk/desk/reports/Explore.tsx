@@ -42,6 +42,7 @@ import { WidgetCard } from "./Widget";
 import { DataTable } from "./charts";
 import { createDashboard, downloadQueryCsv, listDashboards, saveDashboard, useReportOptions, useReportQuery } from "./data";
 import { widgetQuery } from "./Widget";
+import { ScrollPane } from "@/components/ScrollPane";
 
 interface Question {
   measure: HdMeasureKey;
@@ -175,7 +176,7 @@ export function Explore() {
   const types = (Object.keys(HD_WIDGET_TYPES) as HdWidgetType[]).filter((t) => !widgetProblem({ type: t, measure: q.measure, groupBy: q.groupBy }));
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <ScrollPane className="min-w-0 flex-1 overflow-y-auto">
       <PageContainer>
         <PageHeader
           icon={<Compass />}
@@ -260,6 +261,6 @@ export function Explore() {
           </div>
         </div>
       </PageContainer>
-    </div>
+    </ScrollPane>
   );
 }

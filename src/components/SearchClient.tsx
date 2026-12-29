@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { text, useListParam } from "@/lib/use-list-state";
 import { Spinner } from "./Spinner";
 import { chipClass } from "@/components/Chip";
 import { Button, buttonClass } from "@/components/Button";
@@ -95,20 +96,23 @@ export interface PopularDoc {
   space_icon?: string;
 }
 
+/** A question can run longer than a filter, and is asked when sent, not while typed. */
+const QUESTION = { ...text(2000), typed: false };
+
 export function SearchClient({
-  initialQuery,
   companyName = "CompassDocs",
   popular = [],
   spaceSlugs = [],
 }: {
-  initialQuery: string;
   companyName?: string;
   /** Most-read documents in the viewer's scope — the first-run state. */
   popular?: PopularDoc[];
   /** A few space slugs the viewer can narrow to, for the operator hint. */
   spaceSlugs?: string[];
 }) {
-  const [query, setQuery] = useState(initialQuery);
+  // What was asked is in the address (?q=), so Back from a result, a reload and a link all ask it again.
+  const [submitted, setSubmitted] = useListParam("q", QUESTION);
+  const [query, setQuery] = useState(submitted);
   const inputRef = useRef<HTMLInputElement>(null);
   // This browser's own recent questions (never sent anywhere).
   const [recent, setRecent] = useState<string[]>([]);
@@ -136,13 +140,14 @@ export function SearchClient({
   }
   function ask(q: string) {
     setQuery(q);
-    setSubmitted(q);
     remember(q);
+    shown.current = q;
+    setSubmitted(q);
     runSearch(q);
     runAsk(q);
-    window.history.replaceState(null, "", `/search?q=${encodeURIComponent(q)}`);
   }
-  const [submitted, setSubmitted] = useState(initialQuery);
+  /** The question whose results are on screen. */
+  const shown = useRef<string | null>(null);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [answer, setAnswer] = useState<AiAnswer | null>(null);
@@ -199,14 +204,14 @@ export function SearchClient({
     }
   }, []);
 
-  // Run search + ask on initial load if a query was provided.
+  // The address's question: on arriving, and when a link or Back brings another while the page is open.
   useEffect(() => {
-    if (initialQuery.trim()) {
-      runSearch(initialQuery);
-      runAsk(initialQuery);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (shown.current === submitted) return;
+    shown.current = submitted;
+    setQuery(submitted);
+    runSearch(submitted);
+    runAsk(submitted);
+  }, [submitted, runSearch, runAsk]);
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -347,9 +352,9 @@ export function SearchClient({
             .replace(/\s+/g, " ")
             .trim();
           setQuery(next);
+          shown.current = next;
           setSubmitted(next);
           runSearch(next);
-          window.history.replaceState(null, "", `/search?q=${encodeURIComponent(next)}`);
         };
         return (
           <div className="-mt-3 mb-5 flex flex-wrap items-center gap-1.5 text-xs">

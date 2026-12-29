@@ -26,6 +26,7 @@ import { Chip, chipClass } from "@/components/Chip";
 import { TextInput } from "@/components/form";
 import { EmptyState, SectionEmpty } from "@/components/form";
 import { ListFilter } from "@/components/ListFilter";
+import { text, useListParam } from "@/lib/use-list-state";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
 import { MoreMenu } from "@/components/MoreMenu";
@@ -67,7 +68,7 @@ interface Entry {
 export function CategoriesSettings() {
   const [list, setList] = useState<HdCategoryAdmin[] | null>(null);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useListParam("q", text());
   const [merge, setMerge] = useState<MergeSource | null>(null);
   // 1.20.16: Claude's draft, and the person's edits to it on this page.
   const [draft, setDraft] = useState<HdCategoryDraft | null>(null);
