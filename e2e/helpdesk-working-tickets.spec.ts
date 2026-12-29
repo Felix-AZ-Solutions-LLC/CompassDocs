@@ -7,9 +7,9 @@ import { setUndoSeconds } from "./global-setup";
 // server, the formatting buttons and Preview, On hold until a day, files that
 // stay with a draft, the arrows and "After solving", a ticket for a caller
 // without an account, pictures over the ticket, "See all results" and events
-// added and moved on the Calendar. The rest of the suite runs with the wait
+// added and moved on the Calendar, and the desk app's tabs. The rest of the suite runs with the wait
 // off (e2e/global-setup.ts): this file turns it on for one test and off
-// again. Five tickets; all it makes is removed. Licensed rig only.
+// again. Seven tickets; all it makes is removed. Licensed rig only.
 
 const slow = expect.configure({ timeout: 60_000 });
 const DB = process.env.DATABASE_URL || "postgresql://postgres@127.0.0.1:5599/compass_e2e";
@@ -205,5 +205,53 @@ test.describe("working tickets (licensed)", () => {
     await page.keyboard.press("Enter");
     await slow(page.getByTestId("event-dialog")).toBeVisible();
     await expect(page.getByTestId("event-start")).toHaveValue(`${day(1)}T09:00`);
+  });
+
+  test("the desk app: tickets open in tabs, with Back and Refresh, and are there after a restart", async ({ page }) => {
+    test.setTimeout(240_000);
+    // An app window: what the browser answers once the desk is installed.
+    await page.addInitScript(() => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (q: string) =>
+        q.includes("display-mode") ? ({ matches: q.includes("standalone"), media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false } as MediaQueryList) : real(q);
+    });
+    // Two of its own: the ones above are solved or on hold by now.
+    const mine: number[] = [];
+    for (const s of ["Echo", "Foxtrot"]) {
+      const r = await api(page, "/api/helpdesk/tickets", { method: "POST", body: { subject: `${s} ${stamp}`, body: "The screen flickers.", team_id: teamId, priority: "normal" } });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      mine.push(r.body.ticket.number);
+    }
+    tickets.push(...mine);
+    const [a, b] = mine;
+    await page.goto(`/desk?team=${teamId}`);
+    const strip = page.getByTestId("ticket-tabs");
+    await slow(strip.getByRole("button", { name: "Refresh" })).toBeVisible();
+    const row = (s: string) => page.locator(`a[data-ticket-name="${s} ${stamp}"]`);
+    await slow(row("Echo")).toBeVisible();
+    await row("Echo").click({ modifiers: ["ControlOrMeta"] });
+    await row("Foxtrot").click({ button: "middle" });
+    const tabs = strip.getByRole("navigation", { name: "Open tickets" });
+    await expect(tabs.getByRole("link")).toHaveText([/Desk/, new RegExp(`#${a}.*Echo`), new RegExp(`#${b}.*Foxtrot`)]);
+    expect(page.context().pages(), "no browser window opened").toHaveLength(1);
+
+    await tabs.getByRole("link", { name: `#${a}` }).click();
+    await slow(page.getByRole("heading", { name: `Echo ${stamp}` })).toBeVisible();
+    await box(page).fill("Half a reply");
+    await tabs.getByRole("link", { name: `#${b}` }).click();
+    await slow(page.getByRole("heading", { name: `Foxtrot ${stamp}` })).toBeVisible();
+    await strip.getByRole("button", { name: "Back" }).click();
+    await slow(page.getByRole("heading", { name: `Echo ${stamp}` })).toBeVisible();
+    await expect(box(page)).toHaveValue("Half a reply");
+
+    await strip.getByRole("button", { name: "Refresh" }).click();
+    await slow(tabs.getByRole("link", { name: `#${a}` })).toHaveAttribute("aria-current", "page");
+    await expect(tabs.getByRole("link")).toHaveCount(3);
+    await slow(box(page)).toHaveValue("Half a reply");
+    await box(page).fill("");
+    // Closing the one on screen goes to its neighbor.
+    await tabs.getByRole("button", { name: `Close #${a}` }).click();
+    await slow(page).toHaveURL(new RegExp(`/desk/tickets/${b}`));
+    await expect(tabs.getByRole("link")).toHaveCount(2);
   });
 });
