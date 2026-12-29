@@ -15,9 +15,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { oneOf, whole } from "@/lib/list-params";
 import { useSearchParams } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, Printer, Rss } from "lucide-react";
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Printer, Rss } from "lucide-react";
 import { Button, buttonClass, iconButtonClass } from "@/components/Button";
-import { EmptyState, Select } from "@/components/form";
+import { EmptyState, SectionEmpty, Select } from "@/components/form";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
 import { Segmented } from "@/components/Segmented";
@@ -36,7 +36,12 @@ import {
   type HdCalendarView,
 } from "@/lib/helpdesk/desk-calendar-shared";
 import { getJson, sendJson } from "../api";
-import { abbreviate, calendarItems, teamSlots } from "./calendar-model";
+import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
+import { eventWhen, type HdTicketEventView } from "@/lib/helpdesk/desk-calendar-shared";
+import { AddEvent } from "./AddEvent";
+import { abbreviate, calendarItems, movedTimes, teamSlots, timesOf, type CalItem, type CalSpot, type EventTimesBody } from "./calendar-model";
+import { EventDialog } from "./EventDialog";
 import { AgendaList, MonthGrid, TimeGrid, type ViewProps } from "./CalendarViews";
 import { FeedLinksDialog } from "./FeedLinks";
 import styles from "./Calendar.module.css";
@@ -150,7 +155,61 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
     setDay(d);
     setView("day");
   }, []);
-  const props: ViewProps = { days: range.days, items, tz: data?.timezone ?? tz, h12, today, colour, slots, onOpenDay: openDay };
+
+  // 1.29.8: add an event on a day, change one, and move one by dragging it.
+  const [adding, setAdding] = useState<CalSpot | null>(null);
+  const [changing, setChanging] = useState<{ number: number; subject: string; view: HdTicketEventView } | null>(null);
+  const zone = data?.timezone ?? tz;
+
+  async function change(i: CalItem) {
+    try {
+      const v = await getJson<HdTicketEventView>(`/api/helpdesk/tickets/${i.number}/event`, "Couldn't open the event.");
+      if (v.event && v.can_edit) setChanging({ number: i.number!, subject: i.title, view: v });
+      else {
+        toast("error", "That event can't be changed now.");
+        load();
+      }
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  }
+
+  const put = (n: number, times: EventTimesBody) => sendJson<HdTicketEventView>(`/api/helpdesk/tickets/${n}/event`, "PUT", times, "Couldn't move the event.");
+
+  async function move(i: CalItem, days: number, minutes: number) {
+    const to = movedTimes(i, days, minutes, zone);
+    if (!to || !i.number) return;
+    const n = i.number;
+    const before = timesOf(i);
+    // Where it was dropped at once; the calendar is read again whatever the answer.
+    setData((d) => {
+      if (!d) return d;
+      const setup = i.start - i.ready;
+      return {
+        ...d,
+        events: d.events.map((e) => {
+          if (e.number !== n) return e;
+          if (to.all_day) return { ...e, start_date: to.start_date, end_date: to.end_date };
+          return { ...e, starts_at: to.starts_at, ends_at: to.ends_at, ready_at: new Date(Date.parse(to.starts_at) - setup).toISOString() };
+        }),
+      };
+    });
+    try {
+      const v = await put(n, to);
+      const when = v.event ? eventWhen(v.event, zone, h12) : "";
+      toastUndo(`#${n} moved to ${when}.${v.conflicts.length ? ` Double-booked: ${v.event?.place ?? "the place"}.` : ""}`, () => put(n, before).then(() => ({ ok: true })), {
+        done: `#${n} moved back.`,
+        fallback: "Couldn't move the event back. Change it on its ticket.",
+        refresh: false,
+        after: load,
+      });
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+    load();
+  }
+
+  const props: ViewProps = { days: range.days, items, tz: zone, h12, today, colour, slots, onOpenDay: openDay, onAdd: setAdding, onMove: (i, d, m) => void move(i, d, m), onChange: (i) => void change(i) };
   const month = parseDay(day)!.m;
   const toggleLayer = (l: HdCalendarLayer, on: boolean) => setLayers((cur) => (on ? [...cur.filter((x) => x !== l), l].sort() : cur.filter((x) => x !== l)));
   const empty = !!data && items.length === 0;
@@ -176,6 +235,9 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
           subtitle="The events on tickets: room setups, meetings and visits. Times are in your time zone."
           actions={
             <>
+              <Button icon={<CalendarPlus />} onClick={() => setAdding({ day: view === "day" || !range.days.includes(today) ? day : today, minutes: null })} className="print:hidden" data-testid="calendar-add">
+                Add an event
+              </Button>
               <Button variant="secondary" icon={<Rss />} onClick={() => setFeeds(true)} className="print:hidden">
                 Subscribe
               </Button>
@@ -264,19 +326,25 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
           {data && data.truncated && <p className="text-xs text-slate-500">This range holds more than the calendar shows at once. Pick a team or a shorter view to see everything.</p>}
 
           {data && empty && (
-            <EmptyState
-              icon={<CalendarDays />}
-              title={`Nothing on the calendar this ${VIEW_WORD[view]}`}
-              body="Events show here when a ticket has one. Add an event from a ticket's side panel, or let a request type put its requests on the calendar."
-              action={{ href: "/desk", label: "Open the tickets" }}
-            />
+            <div className="md:hidden">
+              <EmptyState
+                icon={<CalendarDays />}
+                title={`Nothing on the calendar this ${VIEW_WORD[view]}`}
+                body="Events show here when a ticket has one. Add an event here or from a ticket's side panel, or let a request type put its requests on the calendar."
+                action={{ href: "/desk", label: "Open the tickets" }}
+              />
+            </div>
           )}
-          {data && !empty && (
+          {data && (
             <div className={loading ? "opacity-70 transition-opacity" : "transition-opacity"} aria-busy={loading}>
+              {/* The grid shows with nothing on it too: its days are where an event is added. */}
+              {empty && <SectionEmpty className="mb-2 hidden md:block">Nothing on the calendar this {VIEW_WORD[view]}. Click a day to add an event.</SectionEmpty>}
               <div className="hidden md:block">{view === "month" ? <MonthGrid {...props} month={month} /> : <TimeGrid {...props} />}</div>
-              <div className="md:hidden">
-                <AgendaList {...props} view={view} month={month} />
-              </div>
+              {!empty && (
+                <div className="md:hidden">
+                  <AgendaList {...props} view={view} month={month} />
+                </div>
+              )}
             </div>
           )}
 
@@ -310,6 +378,31 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
         </div>
       </PageContainer>
       {feeds && <FeedLinksDialog onClose={() => setFeeds(false)} />}
+      {adding && (
+        <AddEvent
+          spot={adding}
+          tz={tz}
+          h12={h12}
+          onClose={() => setAdding(null)}
+          onSaved={() => {
+            setAdding(null);
+            load();
+          }}
+        />
+      )}
+      {changing && (
+        <EventDialog
+          number={changing.number}
+          subject={changing.subject}
+          event={changing.view.event}
+          defaultSetup={changing.view.default_setup_minutes}
+          onClose={() => setChanging(null)}
+          onSaved={() => {
+            setChanging(null);
+            load();
+          }}
+        />
+      )}
     </ScrollPane>
   );
 }

@@ -10,23 +10,19 @@
 // refusals (a workflow, another team, an earlier merge) show under the
 // cards with the ticket each one is about.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { GitMerge, Search, TriangleAlert } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { GitMerge, TriangleAlert } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/Button";
 import { EYEBROW_TEXT } from "@/components/Heading";
-import { controlClass, FormError, SectionEmpty } from "@/components/form";
-import { Spinner } from "@/components/Spinner";
+import { FormError } from "@/components/form";
 import { toast } from "@/components/Toasts";
-import { HD_STATUS_LABEL, type HdTicketListRow } from "@/lib/helpdesk/types";
+import { HD_STATUS_LABEL } from "@/lib/helpdesk/types";
 import { crossRequesterWarning, listNames, listNumbers, mergedNote, MERGE_MAX, type CrossRequesterWarning } from "@/lib/helpdesk/merge-shared";
-import { getJson, listOf } from "../api";
 import { compactDue } from "../ui";
+import { TicketFinder, type FoundTicket } from "../TicketFinder";
 
-export type MergeCandidate = Pick<
-  HdTicketListRow,
-  "number" | "subject" | "requester_id" | "requester_name" | "status" | "created_at" | "due_label" | "sla_state"
->;
+export type MergeCandidate = FoundTicket;
 
 interface Refusal {
   number: number;
@@ -165,7 +161,16 @@ export function MergeDialog({
         Pick the ticket to keep. The others close as merged, with a link to it, and their messages, attachments and people move across.
       </p>
 
-      {findOther && <TicketFinder exclude={tickets.map((t) => t.number)} picked={picked} onPick={setPicked} />}
+      {findOther && <TicketFinder
+          label="The other ticket"
+          help="Tickets in your queues; closed ones can't be merged into."
+          empty="No open ticket matches that."
+          chosen="With"
+          exclude={tickets.map((t) => t.number)}
+          accept={(t) => t.status !== "closed" && !t.in_workflow}
+          picked={picked}
+          onPick={setPicked}
+        />}
 
       {all.length > 1 && (
         <div
@@ -289,87 +294,4 @@ export function MergeDialog({
 /** A queue row as the merge warning compares it: an account by its id, anyone else by name (the queue carries no addresses). */
 function asParty(t: MergeCandidate) {
   return { number: t.number, requester_id: t.requester_id, requester_name: t.requester_name, requester_email: t.requester_id ? null : t.requester_name.trim().toLowerCase() || null };
-}
-
-/** "Merge into another ticket…": a search over the agent's queues (any status but closed). */
-function TicketFinder({ exclude, picked, onPick }: { exclude: number[]; picked: MergeCandidate | null; onPick: (t: MergeCandidate | null) => void }) {
-  const [q, setQ] = useState("");
-  const [rows, setRows] = useState<MergeCandidate[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const seq = useRef(0);
-  // A stable key: the caller passes a fresh array each render.
-  const skip = exclude.join(",");
-
-  useEffect(() => {
-    const term = q.trim();
-    if (term.length < 2) {
-      setRows(null);
-      return;
-    }
-    const n = ++seq.current;
-    setLoading(true);
-    const id = setTimeout(() => {
-      getJson(`/api/helpdesk/tickets?view=all&q=${encodeURIComponent(term)}&limit=8&sort=updated`, "Couldn't search the tickets.")
-        .then((d) => {
-          if (n !== seq.current) return;
-          const out = new Set(skip.split(",").map(Number));
-          setRows(listOf<HdTicketListRow>(d, "tickets", "rows").filter((t) => !out.has(t.number) && t.status !== "closed" && !t.in_workflow));
-        })
-        .catch(() => n === seq.current && setRows([]))
-        .finally(() => n === seq.current && setLoading(false));
-    }, 200);
-    return () => clearTimeout(id);
-  }, [q, skip]);
-
-  if (picked) {
-    return (
-      <p className="mt-3 text-sm text-slate-600">
-        With #{picked.number} {picked.subject}.{" "}
-        <button type="button" className="link" onClick={() => onPick(null)}>
-          Choose another
-        </button>
-      </p>
-    );
-  }
-  return (
-    <div className="mt-4">
-      <label htmlFor="merge-find" className="block text-sm font-medium text-slate-800">
-        The other ticket
-      </label>
-      <div className="relative mt-1">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
-        <input
-          id="merge-find"
-          data-autofocus=""
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Number, subject or requester"
-          autoComplete="off"
-          className={controlClass(false, "pl-8")}
-          aria-describedby="merge-find-help"
-        />
-      </div>
-      <p id="merge-find-help" className="mt-1 text-xs text-slate-500">
-        Tickets in your queues; closed ones can&apos;t be merged into.
-      </p>
-      {loading && !rows && <Spinner size="sm" className="mt-2" label="Searching" />}
-      {rows && rows.length === 0 && <SectionEmpty className="mt-2">No open ticket matches that.</SectionEmpty>}
-      {rows && rows.length > 0 && (
-        <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200" aria-label="Matching tickets">
-          {rows.map((t) => (
-            <li key={t.number}>
-              <button type="button" onClick={() => onPick(t)} className="block w-full px-3 py-2 text-left hover:bg-slate-50">
-                <span className="block truncate text-sm font-medium text-slate-800">
-                  #{t.number} {t.subject}
-                </span>
-                <span className="block truncate text-xs text-slate-500">
-                  {t.requester_name} · {HD_STATUS_LABEL[t.status]}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
 }
