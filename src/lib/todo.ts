@@ -10,11 +10,12 @@
 // are a line under the list, not rows of it.
 
 import "server-only";
-import { listMyPolicies, listMyTraining, readingMinutes, countOpenSuggestions, countPendingChangeRequests } from "./db";
+import { listMyPolicies, listMyTraining, readingMinutes } from "./db";
 import { spaceScopeFor, userHolds } from "./access";
 import { featureEnabled } from "./ee";
 import { getAppSettings } from "./settings-store";
 import { daysLeft } from "./ack-due";
+import { reviewWaiting } from "./review-queue";
 import { slideCount } from "./training";
 import { setGroupLabel } from "./policy-sets";
 import { helpdeskCapabilities } from "./helpdesk/access";
@@ -28,7 +29,7 @@ export interface MyTodos {
   done: DoneItem[];
   /** The kinds this person can have, whether or not one waits now. */
   kinds: TodoKind[];
-  /** Changes to documents waiting in Review, for someone who reviews; 0 for anyone else. */
+  /** Changes and suggestions waiting in Review that this person may answer; 0 for anyone else. */
   reviews: number;
 }
 
@@ -174,7 +175,7 @@ export async function myTodos(user: SessionUser, opts: { done?: boolean; now?: D
     kinds.includes("training") ? training(user, tz, now) : NONE,
     kinds.includes("approval") ? approvals(user, withDone).catch(() => NONE) : NONE,
     withDone && (await userHolds(user, "change_request.read", { legacyMin: "approver" }))
-      ? Promise.all([countOpenSuggestions(), countPendingChangeRequests()]).then(([x, y]) => x + y)
+      ? reviewWaiting(user).then((w) => w.changes.total + w.suggestions.total)
       : 0,
   ]);
   return {
