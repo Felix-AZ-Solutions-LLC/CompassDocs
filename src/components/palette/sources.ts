@@ -8,8 +8,8 @@
 
 import type { SearchHit } from "@/lib/types";
 import type { Favorite } from "@/lib/favorites-shared";
-import { rankSettings } from "@/lib/settings-search";
-import { SETTINGS_INDEX, canOpenEntry, sectionLanding } from "@/lib/settings-sections";
+import { AREA_LABEL, findSettings } from "@/lib/settings-find";
+import type { DeskSettingsViewer } from "@/lib/helpdesk/desk-settings-registry";
 import type { PaletteItem } from "@/lib/palette-types";
 import { bestScore, fuzzy, SCORE_FLOOR } from "@/lib/palette-score";
 import { askLabel, NAV_ITEMS, type CapKey } from "@/lib/nav-items";
@@ -61,6 +61,8 @@ export interface SourceContext {
   handbooks: { id: number; title: string; draft: boolean }[];
   /** The settings pages this person may open (lib/auth reachableSettingsSections). */
   reachable: Set<string>;
+  /** And of the desk's settings (lib/helpdesk/desk-viewer); null without a desk. */
+  desk: DeskSettingsViewer | null;
   companyName: string;
   /** Ids most recently activated, best first — used to break score ties. */
   frecency: (id: string) => number;
@@ -197,23 +199,16 @@ export function handbookItems(ctx: SourceContext): PaletteItem[] {
   return take(out);
 }
 
-/** Settings: the same index and ranking as the settings rail's own search, and only what this person may open. */
+/** Settings, the workspace's and the desk's: the same search as the settings rails' (lib/settings-find), and only what this person may open. */
 export function settingItems(ctx: SourceContext): PaletteItem[] {
-  if (ctx.query.length < 2 || ctx.reachable.size === 0) return [];
-  return rankSettings(
-    SETTINGS_INDEX.filter((e) => canOpenEntry(ctx.reachable, e)),
-    ctx.query,
-    (e) => e.label,
-    (e) => e.haystack
-  )
-    .slice(0, LIMIT_PER_GROUP)
-    .map((e) => ({
-      id: `setting:${e.kind}:${e.href}`,
-      kind: "setting" as const,
-      label: e.label,
-      sub: e.kind === "section" ? undefined : e.section.label,
-      href: e.kind === "section" ? sectionLanding(ctx.reachable, e.section) : e.href,
-    }));
+  if (ctx.query.length < 2 || (ctx.reachable.size === 0 && !ctx.desk)) return [];
+  return findSettings({ reachable: [...ctx.reachable], desk: ctx.desk }, ctx.query, { limit: LIMIT_PER_GROUP }).map((h) => ({
+    id: `setting:${h.area === "desk" ? "desk:" : ""}${h.kind}:${h.href}`,
+    kind: "setting" as const,
+    label: h.label,
+    sub: [...(h.area === "desk" ? [AREA_LABEL.desk] : []), ...h.trail].join(" › ") || undefined,
+    href: h.href,
+  }));
 }
 
 /** Whatever was typed can still be searched for and asked: the palette never ends in nothing. */

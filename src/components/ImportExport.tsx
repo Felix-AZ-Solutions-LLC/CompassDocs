@@ -48,7 +48,7 @@ export function ImportExport() {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {/* Export */}
-      <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div id="export" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h3 className="mb-1 font-semibold text-slate-900">Export</h3>
         <p className="mb-3 text-sm text-slate-500">
           Download every document (including drafts) as a zip of Markdown files with
@@ -63,7 +63,7 @@ export function ImportExport() {
       </div>
 
       {/* Import */}
-      <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div id="import" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h3 className="mb-1 font-semibold text-slate-900">Import</h3>
         <p className="mb-3 text-sm text-slate-500">
           Upload a CompassDocs export (or any zip of front-matter Markdown). Matching

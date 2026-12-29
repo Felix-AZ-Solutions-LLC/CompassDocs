@@ -86,6 +86,7 @@ describe("Ctrl K", () => {
     favorites: [],
     handbooks: [],
     reachable: new Set(),
+    desk: null,
     companyName: "Acme",
     frecency: () => 0,
     ...more,

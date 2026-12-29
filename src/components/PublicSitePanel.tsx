@@ -52,7 +52,7 @@ export function PublicSitePanel({
         </p>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div id="public-site" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <Toggle
           label="Enable the public site"
           help={
@@ -92,7 +92,7 @@ export function PublicSitePanel({
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div id="share-links" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <Toggle
           label="Allow public share links"
           help={
@@ -115,7 +115,7 @@ export function PublicSitePanel({
         />
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div id="public-spaces" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <Globe className="h-4 w-4 text-emerald-600" />
           Public spaces

@@ -34,6 +34,7 @@ if (!require.cache[EE_STUB]) {
     ee: () => edition,
     eePresent: () => edition.present,
     featureEnabled: async (feature: string) => edition.features.includes(feature), featureEnforced: async (feature: string) => edition.features.includes(feature), featureEnabledFrom: (feature: string) => edition.features.includes(feature), featureEnforcedFrom: (feature: string) => edition.features.includes(feature),
+    enterpriseLicensed: async () => edition.present && edition.features.length > 0,
   };
   require.cache[EE_STUB] = ee;
 

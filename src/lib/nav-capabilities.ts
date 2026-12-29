@@ -14,6 +14,7 @@ import { hasPolicyInScope } from "./db";
 import { teamViewAllowed } from "./team-access";
 import { seesHandbooks } from "./handbooks";
 import { helpdeskCapabilities } from "./helpdesk/access";
+import { reachableSettingsSections } from "./auth";
 import type { SessionUser } from "./types";
 import type { CapKey } from "./nav-items";
 import { NAV_ITEMS } from "./nav-items";
@@ -27,6 +28,8 @@ export interface NavCapabilities {
   /** Reviews queued changes. */
   isApprover: boolean;
   isAdmin: boolean;
+  /** Settings (1.29.14): at least one settings page opens for this person, whatever role gave it. */
+  showSettings: boolean;
   showNewsletter: boolean;
   showAnnouncements: boolean;
   /** My to-dos (1.29.10): training is licensed, a policy is in scope, or there is a team to follow. Approvals alone stay under Get help. */
@@ -83,7 +86,7 @@ async function trainingFor(user: SessionUser): Promise<{ runs: boolean; licensed
 }
 
 export async function navCapabilities(user: SessionUser): Promise<NavCapabilities> {
-  const [showAnnouncements, compliance, training, showHandbooks, canAuthor, isEditor, isApprover, helpdesk] =
+  const [showAnnouncements, compliance, training, showHandbooks, canAuthor, isEditor, isApprover, helpdesk, settings] =
     await Promise.all([
       canAccessSection(user, "announcements"),
       complianceFor(user),
@@ -95,11 +98,13 @@ export async function navCapabilities(user: SessionUser): Promise<NavCapabilitie
       // A helpdesk that cannot answer (its tables mid-migration) hides the
       // entries rather than breaking every page's shell.
       helpdeskCapabilities(user).catch(() => null),
+      reachableSettingsSections(user),
     ]);
   return {
     isEditor,
     isApprover,
     isAdmin: user.role === "admin",
+    showSettings: settings.length > 0,
     showNewsletter: canUseNewsletter(user),
     showAnnouncements,
     showTodo: training.licensed || compliance.asked,

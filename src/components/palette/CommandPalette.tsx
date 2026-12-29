@@ -10,6 +10,7 @@
 
 import { allowedCommandIds, type NavCapabilities } from "@/lib/nav-capabilities";
 import { CommandPaletteClient } from "./CommandPaletteClient";
+import type { DeskSettingsViewer } from "@/lib/helpdesk/desk-settings-registry";
 import type { SpaceLite } from "./sources";
 
 export function CommandPalette({
@@ -18,6 +19,7 @@ export function CommandPalette({
   spaces,
   handbooks,
   reachable,
+  desk = null,
   companyName,
   singleKey = true,
 }: {
@@ -28,6 +30,8 @@ export function CommandPalette({
   handbooks: { id: number; title: string; draft: boolean }[];
   /** The settings pages they may open. */
   reachable: string[];
+  /** And of the desk's settings (1.29.14). */
+  desk?: DeskSettingsViewer | null;
   companyName: string;
   /** The account's single-key shortcuts preference. */
   singleKey?: boolean;
@@ -40,6 +44,7 @@ export function CommandPalette({
       spaces={spaces}
       handbooks={handbooks}
       reachable={reachable}
+      desk={desk}
       companyName={companyName}
       singleKey={singleKey}
     />

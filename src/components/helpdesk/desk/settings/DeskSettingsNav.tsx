@@ -18,18 +18,18 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { LayoutGrid } from "lucide-react";
 import { RailLink } from "@/components/RailLink";
-import { SettingsRail, type SettingsRailHit } from "@/components/SettingsRail";
+import { SettingsRail } from "@/components/SettingsRail";
+import { railHits, useSettingsVisit } from "@/components/settings-hits";
 import {
   DESK_SETTINGS_HOME,
   deskSectionLanding,
   deskSettingsGroups,
   deskSettingsPageFor,
-  searchDeskSettings,
   type DeskSettingsViewer,
 } from "@/lib/helpdesk/desk-settings-registry";
 import { DeskNewChip, useDeskNew } from "./DeskNew";
 
-export function DeskSettingsNav({ viewer }: { viewer: DeskSettingsViewer }) {
+export function DeskSettingsNav({ viewer, workspace = [] }: { viewer: DeskSettingsViewer; /** The workspace settings this person may open (reachableSettingsSections). */ workspace?: string[] }) {
   const pathname = usePathname() || "";
   const fresh = useDeskNew();
   const here = deskSettingsPageFor(pathname)?.section.key;
@@ -58,12 +58,10 @@ export function DeskSettingsNav({ viewer }: { viewer: DeskSettingsViewer }) {
       el.scrollTop = Math.max(0, top - el.clientHeight / 3);
     }
   }, [here]);
-  const search = (q: string): SettingsRailHit[] =>
-    searchDeskSettings(viewer, q).map((h) =>
-      h.kind === "section"
-        ? { key: `s:${h.section.key}`, href: h.href, label: h.label, section: { icon: h.section.icon, active: here === h.section.key } }
-        : { key: h.href, href: h.href, label: h.label, trail: [...h.trail, h.kind === "page" ? "page" : "setting"] }
-    );
+  // 1.29.14: the workspace's settings too, for whoever may open some (lib/settings-find).
+  const reach = { reachable: workspace, desk: viewer };
+  const search = (q: string) => railHits(reach, q, "desk", (href) => groups.some((g) => g.entries.some((e) => e.active && e.href === href)));
+  useSettingsVisit(reach, pathname);
 
   return (
     <nav

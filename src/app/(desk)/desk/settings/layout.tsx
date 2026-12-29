@@ -37,7 +37,7 @@ export default async function DeskSettingsLayout({ children }: { children: React
     <ReachableSettingsProvider sections={adminSections}>
     <DeskNewProvider initial={fresh}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
-        <DeskSettingsNav viewer={viewer} />
+        <DeskSettingsNav viewer={viewer} workspace={adminSections} />
         <ScrollPane className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <DeskSettingsChrome viewer={viewer}>{children}</DeskSettingsChrome>
         </ScrollPane>

@@ -101,7 +101,8 @@ export function UpdatePanel() {
 
   return (
     <div
-      className={`rounded-xl border p-4 shadow-xs ${
+      id="version"
+      className={`scroll-mt-6 rounded-xl border p-4 shadow-xs ${
         available ? "border-compass-300 bg-compass-50/60" : "border-slate-200 bg-surface"
       }`}
     >

@@ -39,6 +39,7 @@ import {
   ScrollText,
   ShieldCheck,
   Sparkles,
+  Stethoscope,
   SquareArrowOutUpRight,
   Users,
   UsersRound,
@@ -104,7 +105,17 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   {
     label: "Platform",
     sections: [
-      { href: "/admin", label: "System", icon: Monitor, description: "Version, updates, health, and diagnostics for this deployment.", keywords: "version update health status docker diagnostics metrics prometheus probes healthz readyz observability", permission: "system.diagnostics_read", docs: "https://docs.compassdocs.io/self-hosting/monitoring/" },
+      // 1.29.14: System and its checks moved here from /admin, which is the front page of Settings (lib/settings-home).
+      { href: "/admin/system", label: "System", icon: Monitor, description: "Version, updates, health, and diagnostics for this deployment.", keywords: "version update health status docker diagnostics metrics prometheus probes healthz readyz observability", permission: "system.diagnostics_read", docs: "https://docs.compassdocs.io/self-hosting/monitoring/", pages: [
+          { href: "/admin/system", label: "Version and server", icon: Monitor, keywords: "version update upgrade release server database storage memory uptime" },
+          { href: "/admin/system/diagnostics", label: "Diagnostics", icon: Stethoscope, keywords: "diagnostics checks run health failing attention database uploads email ai license outbound https metrics" },
+        ], topics: [
+          { href: "/admin/system#version", label: "Version & updates", keywords: "update upgrade new version release notes changelog" },
+          { href: "/admin/system#application", label: "Application", keywords: "version image node uptime" },
+          { href: "/admin/system#database", label: "Database", keywords: "postgres size documents counts" },
+          { href: "/admin/system#storage", label: "Storage", keywords: "disk space free uploads backups folder" },
+          { href: "/admin/system#resources", label: "Resources", keywords: "memory cpu load" },
+        ] },
       { href: "/admin/workspace", label: "Workspace", icon: Palette, description: "Name, branding, accent color, sign-in page, and workspace-wide content options.", keywords: "name logo accent color brand theme dark style black graphite icon company date format nested pages backlinks sub-pages tree comments sign-in login page artwork", permission: "workspace.branding_manage", docs: "https://docs.compassdocs.io/admin/appearance/", pages: [
           { href: "/admin/workspace", label: "Branding", icon: Palette, keywords: "name logo accent color colour date time" },
           { href: "/admin/workspace/content", label: "Content", icon: FileText, keywords: "retention attachments comments nested pages approval session" },
@@ -130,7 +141,10 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
           { href: "/admin/domain#tls", label: "HTTPS / TLS", keywords: "certificate let's encrypt self-signed pem key caddy" },
           { href: "/admin/domain#cookies", label: "Session cookie security", keywords: "secure cookie https http login loop" },
         ] },
-      { href: "/admin/license", label: "License", icon: KeyRound, description: "Enterprise license and entitlements.", keywords: "enterprise entitlements sso scim policy audit export training", permission: "workspace.settings_read", docs: "https://docs.compassdocs.io/admin/license/" },
+      { href: "/admin/license", label: "License", icon: KeyRound, description: "Enterprise license and entitlements.", keywords: "enterprise entitlements sso scim policy audit export training", permission: "workspace.settings_read", docs: "https://docs.compassdocs.io/admin/license/", topics: [
+          { href: "/admin/license#license-key", label: "License key", keywords: "activate paste key remove renew" },
+          { href: "/admin/license#license-features", label: "Enterprise features", keywords: "included entitlements what my license covers" },
+        ] },
       // 1.22.0: only in a CompassDocs Cloud workspace whose licence carries a plan (lib/plan; lib/cloud sectionHiddenInMode, lib/auth reachableSettingsSections).
       { href: "/admin/plan", label: "Plan & usage", icon: Gauge, description: "Your CompassDocs Cloud plan, what this workspace used this month, and what's billed beyond it.", keywords: "plan billing usage limits agents active users storage ai allowance spending cap upgrade starter shared dedicated meters", permission: "workspace.settings_manage", pages: [
           { href: "/admin/plan", label: "Overview", icon: Gauge, keywords: "plan meters renewal" },
@@ -148,11 +162,32 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     sections: [
       { href: "/admin/spaces", label: "Spaces", icon: FolderKanban, description: "Create spaces, control visibility, categories, and edit rights.", keywords: "visibility private public categories edit rights permissions subscriptions", permission: "space.manage_members", docs: "https://docs.compassdocs.io/admin/spaces-and-permissions/" },
       { href: "/admin/templates", label: "Templates", icon: LayoutTemplate, description: "Document templates and per-space defaults.", keywords: "document template sop runbook policy postmortem meeting notes decision record placeholder default blank", permission: "template.manage", docs: "https://docs.compassdocs.io/guides/templates/" },
-      { href: "/admin/public-site", label: "Public site", icon: Megaphone, description: "What anonymous visitors can see, and how it's indexed.", keywords: "anonymous internet seo indexing share", permission: "workspace.public_site_manage", docs: "https://docs.compassdocs.io/admin/public-site/" },
-      { href: "/admin/links", label: "Links", icon: SquareArrowOutUpRight, description: "The launchpad of external shortcuts on the dashboard.", keywords: "quick launchpad shortcuts tools clicks usage featured dashboard pinned sign-in login page", permission: "link.manage", docs: "https://docs.compassdocs.io/admin/quick-links/" },
-      { href: "/admin/newsletter", label: "Newsletter", icon: Mail, description: "Contributors, approvers, scheduling, and appearance.", keywords: "email campaign digest contributors approvers schedule appearance", permission: "newsletter.configure", docs: "https://docs.compassdocs.io/admin/newsletter/" },
-      { href: "/admin/health", label: "Content health", icon: HeartPulse, description: "Broken links, stale documents, orphans, and quality reports.", keywords: "broken links orphans stale duplicates unread overdue review rot quality report", permission: "system.diagnostics_read", docs: "https://docs.compassdocs.io/admin/content-health/" },
-      { href: "/admin/data", label: "Import & export", icon: Package, description: "Move content in and out as Markdown.", keywords: "markdown zip migrate confluence notion download", permission: "system.export", docs: "https://docs.compassdocs.io/guides/import-export/" },
+      { href: "/admin/public-site", label: "Public site", icon: Megaphone, description: "What anonymous visitors can see, and how it's indexed.", keywords: "anonymous internet seo indexing share", permission: "workspace.public_site_manage", docs: "https://docs.compassdocs.io/admin/public-site/", topics: [
+          { href: "/admin/public-site#public-site", label: "Public site on or off", keywords: "enable anonymous visitors seo indexing search engines" },
+          { href: "/admin/public-site#share-links", label: "Public share links", keywords: "share link token outside anyone" },
+          { href: "/admin/public-site#public-spaces", label: "Public spaces", keywords: "spaces visible to anyone" },
+        ] },
+      { href: "/admin/links", label: "Links", icon: SquareArrowOutUpRight, description: "The launchpad of external shortcuts on the dashboard.", keywords: "quick launchpad shortcuts tools clicks usage featured dashboard pinned sign-in login page", permission: "link.manage", docs: "https://docs.compassdocs.io/admin/quick-links/", topics: [
+          { href: "/admin/links#link-categories", label: "Link categories", keywords: "categories group links order" },
+          { href: "/admin/links#all-links", label: "All links", keywords: "add edit link icon featured" },
+        ] },
+      { href: "/admin/newsletter", label: "Newsletter", icon: Mail, description: "Contributors, approvers, scheduling, and appearance.", keywords: "email campaign digest contributors approvers schedule appearance", permission: "newsletter.configure", docs: "https://docs.compassdocs.io/admin/newsletter/", topics: [
+          { href: "/admin/newsletter#newsletter-appearance", label: "Newsletter appearance", keywords: "email width header banner background texture" },
+          { href: "/admin/newsletter#newsletter-senders", label: "Newsletter from addresses", keywords: "from sender address reply" },
+        ] },
+      { href: "/admin/health", label: "Content health", icon: HeartPulse, description: "Broken links, stale documents, orphans, and quality reports.", keywords: "broken links orphans stale duplicates unread overdue review rot quality report", permission: "system.diagnostics_read", docs: "https://docs.compassdocs.io/admin/content-health/", topics: [
+          { href: "/admin/health#broken", label: "Broken internal links", keywords: "missing document dead link" },
+          { href: "/admin/health#overdue", label: "Overdue reviews", keywords: "review due late" },
+          { href: "/admin/health#stale", label: "Stale documents", keywords: "old not updated" },
+          { href: "/admin/health#orphans", label: "Orphaned documents", keywords: "nothing links to" },
+          { href: "/admin/health#dups", label: "Possible duplicates", keywords: "same similar copies" },
+          { href: "/admin/health#ownerless", label: "No active owner", keywords: "author left disabled" },
+        ] },
+      { href: "/admin/data", label: "Import & export", icon: Package, description: "Move content in and out as Markdown.", keywords: "markdown zip migrate confluence notion download", permission: "system.export", docs: "https://docs.compassdocs.io/guides/import-export/", topics: [
+          { href: "/admin/data#export", label: "Export", keywords: "download markdown zip" },
+          { href: "/admin/data#import", label: "Import", keywords: "upload markdown zip restore" },
+          { href: "/admin/data#migrate", label: "Migrate from Confluence or Notion", keywords: "move confluence notion html space" },
+        ] },
     ],
   },
   {
@@ -216,6 +251,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
           { href: "/admin/ai#key", label: "Anthropic API key", keywords: "api key sk-ant" },
           { href: "/admin/ai#model", label: "Model", keywords: "model opus sonnet haiku" },
           { href: "/admin/ai#openai", label: "OpenAI-compatible endpoint", keywords: "openai compatible endpoint url ollama lm studio vllm" },
+          { href: "/admin/ai#semantic-search", label: "Semantic search", keywords: "meaning embeddings vector voyage pgvector index" },
         ] },
     ],
   },
@@ -228,6 +264,9 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
           { href: "/admin/notifications/templates", label: "Email templates", icon: MailPlus, keywords: "email templates subject body tags" },
           { href: "/admin/notifications/policies", label: "Policies", icon: ListChecks, keywords: "notification policy defaults lock locked digest hourly daily quiet hours preferences who decides", permission: "notification.policy_read" },
           { href: "/admin/notifications/chat", label: "Ask in chat", icon: MessageSquare, keywords: "ask chat slack teams bot" },
+        ], topics: [
+          { href: "/admin/notifications/email#smtp", label: "Email › SMTP", keywords: "mail server host port username password from" },
+          { href: "/admin/notifications/email#microsoft-365", label: "Email › Microsoft 365", keywords: "office 365 exchange graph mailbox connect send" },
         ] },
       { href: "/admin/backups", label: "Backups", icon: DatabaseBackup, description: "Schedules, destinations, and restores.", keywords: "restore s3 azure destination encrypted schedule", permission: "system.backup_read", docs: "https://docs.compassdocs.io/self-hosting/backups/", topics: [
           { href: "/admin/backups#schedule", label: "Automatic backups", keywords: "schedule frequency keep daily weekly" },

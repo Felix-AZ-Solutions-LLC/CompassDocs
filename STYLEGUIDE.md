@@ -633,7 +633,8 @@ focus):
   `lib/settings-sections.ts`, the same source the nav uses. Never hand-write
   a settings page header. **The section is the page's `h1`** at the page-title
   size (`text-2xl font-bold`, 24px icon); the console layout above it renders
-  only a small "Settings" eyebrow, never a second heading, so a page has one
+  only a small "Settings" eyebrow (1.29.14: a link to the front page), never a
+  second heading, so a page has one
   `h1` and the first control sits near the top. A routed page that lives
   under a section without the `SettingsPage` header (email templates) renders
   that `h1` itself.
@@ -690,6 +691,27 @@ focus):
   its keywords ("SLA" lists Reply targets before Slack). CompassDocs
   settings (`SettingsNav`) and the desk (`DeskSettingsNav`) only decide
   what the rows are and who may see them; neither draws its own.
+- **The front page of Settings** (1.29.14, `/admin`, `components/SettingsHome`,
+  `lib/settings-home`). Top to bottom: the title, one search box over every
+  setting ("What do you want to change?"; the rail keeps "Search settings"),
+  **Needs attention**, **You use these most**, **Recent changes**. While a
+  query is typed the results take the place of all three. An attention row is
+  an icon (`CircleAlert` in `text-red-600` for what has stopped working, the
+  subject's own icon in `text-amber-600` otherwise), a title, one line, and
+  **one button** that names the act ("Connect Microsoft", "Renew"), never
+  "Fix" or "Open settings"; the first row's button is the page's primary.
+  Something a workspace can do without also has a quiet ✕ ("Don't show this
+  again", for that person only, with Undo). A row is only asked for when the
+  person may open the page it leads to, comes from a check that already
+  exists, and calls nobody. With nothing waiting: "Nothing needs you right
+  now." in one line. A new state worth a row is one entry in `CHECKS`; a new
+  audited settings action is one entry in `lib/settings-changes`.
+- **One search over both areas** (1.29.14, `lib/settings-find`). The front
+  page, both rails and Ctrl K rank the same rows: workspace and desk
+  settings, only what the person may open, the area they are in first when
+  two match alike. A result of the other area says so first in its trail
+  ("Desk settings › Email › setting"). Never a second search box, and never
+  a filter of one area's rows.
 - **A result lands on its setting.** A result or link whose address ends
   in `#anchor` scrolls the card with that id into view once it renders
   (cards that load after the first paint included) and flashes it:

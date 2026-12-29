@@ -17,6 +17,7 @@ import { SPACES_SCHEMA } from "./spaces-schema";
 import { HANDBOOKS_SCHEMA } from "./handbooks-schema";
 import { NEWS_SCHEMA } from "./news-schema";
 import { DIRECTORY_FINDING_SCHEMA } from "./directory-finding-schema";
+import { SETTINGS_HOME_SCHEMA } from "./settings-home-schema";
 import { HD_MERGE_SCHEMA } from "./helpdesk/merge-schema";
 import { HD_PRESENCE_SCHEMA } from "./helpdesk/presence-schema";
 import { HD_SAVED_VIEWS_SCHEMA } from "./helpdesk/saved-views-schema";
@@ -2717,6 +2718,8 @@ const SCHEMA_SQL = `
   ${NEWS_SCHEMA}
   -- Favorite people and suggested corrections (1.29.12, lib/directory-finding-schema).
   ${DIRECTORY_FINDING_SCHEMA}
+  -- The front page of Settings (1.29.14, lib/settings-home-schema).
+  ${SETTINGS_HOME_SCHEMA}
   -- Merged tickets (1.19.1, agent V2, lib/helpdesk/merge-schema).
   ${HD_MERGE_SCHEMA}
   -- Ticket presence for collision warnings (1.19.1, agent V4, lib/helpdesk/presence-schema).

@@ -245,7 +245,7 @@ export function SidebarClient({
               // The panel shows these on their own rows.
               badge={drawer === "browse" || waiting === 0 ? undefined : { count: waiting, label: "waiting for you", className: shown === "browse" ? "md:hidden" : "" }}
             />
-            {isAdmin && <RailLink href="/admin" icon={<Settings />} label="Settings" active={section === "settings"} />}
+            {has("/admin") && <RailLink href="/admin" icon={<Settings />} label="Settings" active={section === "settings"} />}
           </nav>
 
           {isEditor && (

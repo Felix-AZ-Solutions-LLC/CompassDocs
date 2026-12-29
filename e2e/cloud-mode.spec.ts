@@ -35,7 +35,7 @@ const SECRET_KEY = randomBytes(32).toString("hex");
 
 /** The pages that change in cloud mode: [file name, path, what to wait for]. */
 const CHANGED_PAGES: [string, string][] = [
-  ["system", "/admin"],
+  ["system", "/admin/system"],
   ["domain", "/admin/domain"],
   ["backups", "/admin/backups"],
   ["license", "/admin/license"],
@@ -135,7 +135,7 @@ test.describe("self-hosted: nothing changed", () => {
 
   test("Domain & HTTPS, Backups and the update check are all there, and their APIs answer", async ({ page }) => {
     await login(page, ADMIN);
-    await page.goto("/admin");
+    await page.goto("/admin/system");
     await expect(page.getByRole("heading", { name: "Version & updates" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Check now|Checking/ })).toBeVisible();
     await expect(page.getByTestId("cloud-managed-updates")).toHaveCount(0);
@@ -230,7 +230,7 @@ test.describe.serial("cloud mode", () => {
 
   test("the hidden sections are out of the rail and its search; their pages say who manages them", async ({ page }) => {
     await login(page, ADMIN);
-    await page.goto("/admin");
+    await page.goto("/admin/system");
     const rail = settingsRail(page);
     await expect(rail.getByRole("link", { name: "System" })).toBeVisible();
     await expect(rail.getByRole("link", { name: "Domain & HTTPS" })).toHaveCount(0);

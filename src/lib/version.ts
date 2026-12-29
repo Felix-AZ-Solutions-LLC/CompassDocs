@@ -109,6 +109,12 @@ async function fetchLatestRelease(force = false): Promise<{ release: ReleaseInfo
   return result;
 }
 
+/** What the last check found, without making one (1.29.14, the front page of Settings); null before the first one. */
+export function knownUpdate(): { available: boolean; latest: string } | null {
+  if (!cache) return null;
+  return { available: !!cache.release && compareVersions(cache.release.tag, currentVersion()) > 0, latest: cache.release?.tag ?? "" };
+}
+
 export async function getUpdateStatus(force = false): Promise<UpdateStatus> {
   const current = currentVersion();
   const { release, note } = await fetchLatestRelease(force);

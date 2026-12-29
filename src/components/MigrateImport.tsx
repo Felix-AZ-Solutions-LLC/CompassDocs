@@ -101,7 +101,7 @@ export function MigrateImport({ spaces }: { spaces: SpaceOpt[] }) {
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+    <div id="migrate" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
       <h3 className="mb-1 font-semibold text-slate-900">Migrate from Confluence or Notion</h3>
       <p className="mb-3 text-sm text-slate-500">
         Upload the <strong>.zip</strong> you exported from Confluence (<em>Export space → HTML</em>)

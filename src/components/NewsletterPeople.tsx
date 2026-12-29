@@ -160,7 +160,7 @@ export function NewsletterPeople({
         </Link>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div id="newsletter-appearance" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h2 className="font-semibold text-slate-900">Email appearance</h2>
         <p className="mt-1 text-sm text-slate-500">
           How newsletter emails look in the inbox: the content width, and an optional
@@ -388,7 +388,7 @@ export function NewsletterPeople({
         )}
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div id="newsletter-senders" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h2 className="font-semibold text-slate-900">From addresses</h2>
         <p className="mt-1 text-sm text-slate-500">
           Senders a newsletter can go out as — composers pick one per newsletter, or leave
