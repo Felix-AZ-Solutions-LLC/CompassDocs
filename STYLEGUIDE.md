@@ -135,12 +135,12 @@ none of those pages writes an `<h1>` of its own.
   `max-sm:sr-only` to trim "Publish handbook" to "Publish". A status chip
   in the slot (the handbook editor's Published / Draft) wraps with the
   buttons; `print:hidden` goes on each control.
-- **A page under a section layout that owns the h1** (the Compliance
-  section's pages, 1.14.0) titles itself with a `SectionHeading` (h2, its
-  lucide icon) and one `text-sm text-slate-500` sentence under it, never a
-  second `PageHeader`: the layout's h1 is the page title, and a second one
-  breaks the heading ladder. `TeamPolicies` ("Your team's policies") is
-  the worked example.
+- **A page under a section layout that owns the h1** (Compliance, Training,
+  My to-dos) never gets a second `PageHeader`: the layout's h1 is the page
+  title, and a second one breaks the heading ladder. The lit tab says which
+  page it is; one that needs more than that titles itself with a
+  `SectionHeading` (h2, its lucide icon) and one `text-sm text-slate-500`
+  sentence under it.
 - **A sub-page that must not inherit its section's header** lives in its
   own route group, as `(home)` does: the person record is
   `(record)/compliance/person/[id]` (1.14.0), so it renders its own
@@ -280,10 +280,11 @@ what changed for the person reading it. Its words are `whats-new.json`
   inline flash; the toast is the announcement, and focus moves to the
   section after success. The done state carries one `link`, **View your
   record** (1.14.0, `/compliance/person/me`), beside the confirmed line;
-  My policies (1.12.0) links the other way, from its rows to this card
+  My to-dos (1.29.10) links the other way, from its rows to this card
   (a policy asked through a handbook, 1.18.3, to the reader's
   `PolicyConfirmBar` instead, §Handbooks), and to the same record as
-  **Your record**. The strip at the top keeps **one
+  **Your record**. Right after confirming, the card offers the next one
+  (§What waits on you). The strip at the top keeps **one
   sentence and one action**: a `secondary` `sm` `<Button
   href="#confirm-reading">` (a real anchor so it works without JS;
   `onClick` adds `scrollIntoView` unless reduced motion, then focuses the
@@ -292,24 +293,74 @@ what changed for the person reading it. Its words are `whats-new.json`
   reader's standing, so a printed policy carries it. `AckCard`
   (`#confirm-reading`) is the first.
 - **A triage queue** (1.14.0; the compliance Overview's Needs attention in
-  `PortalOverview` is the worked example; the training Overview's is the
-  older hand-rolled one): a `padding="none"` `Card` whose description is
+  `PortalOverview` is the worked example): a `padding="none"` `Card` whose description is
   the count line ("showing 12 of 19 · 7 snoozed"), rows in a `divide-y`
   list: the person (a link to their record), the subject (a link), one
   `sm` chip for the reason (tone by severity: `error`, `warn`, `neutral`)
   and the actions as `secondary` `sm` Buttons with `data-tt`; policy-level
   rows lead; a `SectionEmpty` "Nothing needs attention."; after an action
   removes a row, focus moves to the neighboring row, else the card.
-- **An invitation strip** (1.14.0, the lead's banner on My policies): one
+- **An invitation strip** (1.14.0): one
   sentence and one `link` in the bulk bar's tint (`rounded-lg border
   border-compass-200 bg-compass-50/70 px-3 py-2 text-sm text-slate-700`),
   `print:hidden`, above the page's content; never a `notice-*` class
-  (those are state, not an invitation) and never a second card.
-  `TeamLeadBanner` is the first. In the desk (1.20.27) the strip and the
+  (those are state, not an invitation) and never a second card. Where a tab
+  can carry the invitation it does (a lead's My team, 1.29.10), and there is
+  no strip. In the desk (1.20.27) the strip and the
   bulk bars that share its tint pair the border for dark mode
   (`dark:border-compass-500/40`: compass-200 does not flip), and
   `test/style-drift-desk.test.ts` fails on a helpdesk compass-200 or -300
   border or ring without a pair.
+
+### Number tiles
+
+A section's numbers above its work are `<StatTiles stats>`
+(`components/StatTiles`, 1.29.10): a description list, icon, number, label.
+
+- **A number opens the list behind it.** `href` is the list's page with its
+  filter in the address (`/compliance/policies?only=overdue`,
+  `/training/decks?only=overdue`), and the whole tile is that one link, named
+  by its label. The list it opens shows the filter as an ordinary control
+  that is set, so the way back is there. A number with no list behind it has
+  no `href` and no hover.
+- `alert` (red ink) is for a number above zero that needs someone, one tile
+  in the row. Four to seven tiles; more is a report.
+
+### What waits on you
+
+Policies, training and requests to decide are one job to the person who has
+to do them, so they are one list: **My to-dos** (`/todo`, 1.29.10), with
+**To do**, **Done** and, for someone who follows a group, **My team**. The
+program pages (Compliance, Training) are for who runs them.
+
+- **A row** is the kind's icon, the title, one line of what it is ("Training
+  · slide 4 of 9"), when it is due as a chip that counts days ("2 days late",
+  "Tomorrow", "9 days"; the date is its tooltip) and one button that says
+  what happens (Read, Start, Continue, Decide). The first row's button is the
+  page's primary. Late ones come first, then what someone else waits for,
+  then by date.
+- **The next one is offered where the last was finished**: `<NextTodo kind
+  id>` under the done state, "3 left. Next: Remote work" with its button, or
+  "That was the last one. You're up to date." It appears for something
+  finished on this visit, never for something finished before, and says
+  nothing when it can't be read. A handbook keeps its own Continue and never
+  gets this one.
+- **A new kind of thing that waits on a person** is a new `TodoKind` in
+  `lib/todo`, following its own rights, never a page of its own; the old
+  address then passes through (`lib/todo-redirects`).
+- **Its count is one number**: the sidebar's badge, the To do tab (`SubNav`'s
+  `count`) and the list agree.
+
+### Reminding many people at once
+
+`<RemindOverdue kinds scope>` (`components/todo/RemindOverdue`, 1.29.10):
+one button, **Remind everyone overdue**, that first shows who gets a reminder
+and for what, then who is left out and why ("Reminded 2 days ago (again from
+Jan 3)"), and only then sends. The confirming button carries the number
+("Remind 12 people"). The server counts again when it sends, so two people
+pressing it send one reminder. With nobody to remind the dialog says why and
+has no button but Close. A lead reaches their own people; whoever runs the
+program reaches everyone (`lib/remind-overdue`).
 
 ## Dashboard tiles
 
@@ -1466,6 +1517,11 @@ screen's own `localStorage` draft.
 - **Never a secret.** No password, key or one-time code goes into `value`;
   a form's answers pass through `keepableAnswers`. Settings pages with
   credentials keep no drafts.
+- **Answers that belong to a record already on the server stay there**
+  (1.29.10): a training quiz's half-given answers are kept with the person's
+  own assignment, like the slide they were on, so they are there on another
+  device too. Only that person gets them back, nobody running the program
+  sees them, and they go once the training is confirmed.
 
 ### Attaching files
 
@@ -2080,14 +2136,17 @@ what belongs to the section you're in (1.29.2, `components/SidebarClient`,
   corner, "99+" past 99, with its noun for screen readers.
 - **The panel** starts with the company's name in full (two lines at most),
   the search box, then **Favorites**, then the section's own list: the pages
-  without an icon, grouped by what people do (Everyday, Your work, and
-  **Manage**, folded); the spaces, each opening its page tree; the handbooks;
+  without an icon, grouped by what people do (Everyday, Your work (which
+  starts with My to-dos), and **Manage**, folded); the spaces, each opening its page tree; the handbooks;
   or Get help's pages. Every list is a named `nav` with a `RAIL_GROUP_TEXT`
   heading. Settings and Account have a list of their own on the page, so
   they open without a panel.
 - **A new page** goes in `NAV_ITEMS` and in exactly one place of
   `lib/nav-sections`: a group, or the rail when people open it every day. The
-  rail stays at eight.
+  rail stays at eight. When its pages live under more than one address, or
+  its address isn't the start of all of them, the item lists them in `at`
+  (My to-dos also stands for the deck being taken); `currentNavHref` lights
+  the longest that fits, so exactly one row is current.
 - **What is remembered** (the panel open or closed, Manage unfolded) is one
   cookie the server reads (`compass-nav`), so the first paint is right; never
   read it in an effect. Only Collapse and Expand change it. A panel opened
@@ -2715,7 +2774,7 @@ a menu. The document sticky bar is the worked example (B2): while a read
 confirmation is pending the control is a `secondary` `sm` `<Button href>`
 that jumps to the card at the end of the article, and once confirmed it
 becomes `chipClass("ok", "sm")` with `CircleCheckBig` and "Confirmed
-{date}" — a status, not a link (My policies, 1.12.0, links from its rows
+{date}" — a status, not a link (My to-dos links from its rows
 to the card; the card's **View your record** link, 1.14.0, lives in the
 card, never on the chip).
 The read-confirmation chips are a closed set — **Confirmed** (`ok`),
@@ -3138,6 +3197,10 @@ on a private copy.
   (`mayDelete && {…}`), and a menu with nothing left renders nothing.
   `tt` only where the label can't say it all. An item that opens a dialog
   ends in "…".
+  Where people hesitate over what a choice does to others (a policy's row,
+  1.29.10) every item in the menu carries a `description`: a line under the
+  label, read out as the item's description. All of a menu's items have one
+  or none has; a disabled item's says why it is off.
 - **Danger comes last**, behind a hairline, wherever the caller wrote it.
   `separated: true` starts any other group.
 - **Keyboard**: Enter, Space or Down opens it on its first item; the
@@ -3257,7 +3320,8 @@ on a private copy.
   (§Undo on the notice). Only the genuinely irreversible
   gets a `confirmDialog`, and its body ends "This cannot be undone."
   Sending mail is that case (1.10.1): the compliance portal's **Remind**
-  asks "Remind 88 people?" with **Send reminders**; switching a
+  asks "Remind 88 people?" with **Send reminders**, and everyone overdue at
+  once shows who first (§Reminding many people at once); switching a
   requirement on asks through the shared `requireAckDialog`
   (`components/RequireAckDialog`), a `confirmDialog` with a `secondary`
   "Require quietly" button, so the document's menu and the portal cannot
@@ -3424,8 +3488,16 @@ identifiers (`docs`, `doc_count`) keep their names.
     and labels. Never "revision" in UI copy; the CSV column
     `revision_as_of` keeps its name because exports never rename a column.
   - A **policy** is a document that requires read confirmation, and the
-    word is used only on the compliance pages (the portal, the record). On
+    word is used only on the compliance pages (the portal, the record) and in
+    My to-dos. On
     the document page it is always "this document".
+  - What waits on one person is a **to-do**, and the list is **My to-dos**
+    with **To do** and **Done** (1.29.10): never "My policies", "My
+    training", "To confirm", "Open" or "Assigned to me" as a heading. The
+    people someone leads are **My team**.
+  - A setting that is on says what happens while it is on, beside a
+    `Switch` ("Everyone who joins gets every deck in it"): never a button
+    that names the other state ("Auto-assign off").
   - A group of policies is a **set** — never "pack" or "bundle", except
     inside an example name an admin types.
   - **People** wherever a count is shown ("42 of 50 people", "3 people
@@ -4073,14 +4145,11 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   when there are unsaved edits.
 - **A policy asked through a handbook, from the reader's side** (1.18.3).
   Someone who can't open a policy's space but reads it in a published
-  handbook is asked to confirm it there (`via_handbook` on the My policies
+  handbook is asked to confirm it there (`via_handbook` on the My to-dos
   and dashboard rows), and every place that lists their policies says so
-  instead of pointing at a space they can't open. On **My policies** the
-  row is otherwise identical (the same status chip, the same groups):
-  the emoji slot holds a `BookOpen` in `text-compass-600`, centered in a
-  `w-7` slot so the titles line up; the subtitle reads "In **{handbook}**
-  · Updated {RelativeTime}" with the handbook's title `font-semibold
-  text-slate-700`; the title links to `handbookConfirmHref` —
+  instead of pointing at a space they can't open. In **My to-dos** the
+  row is otherwise identical: its line reads "Policy · in {handbook}"; the
+  title and the button link to `handbookConfirmHref` —
   `/handbooks/{id}/{docId}#confirm-reading`, the reader's confirm bar —
   never to `/doc`; the filter matches the handbook's title too. On the
   **dashboard**'s Needs your attention the count includes them, the

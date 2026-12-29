@@ -212,7 +212,7 @@ test("a lead with the setting on sees their group with a count for a private-spa
       expect(assignmentId).toBeTruthy();
 
       // The page behind the old address: the lit My team tab, the group's card with its counts, the member's row
-      // linking to their record, the policy, its To confirm chip, the count of
+      // linking to their record, the policy, the Pending chip, the count of
       // what the lead cannot see, and the private title nowhere.
       await lpage.goto("/compliance/team");
       await lpage.waitForURL((u) => u.pathname === "/todo/team" && u.searchParams.get("kind") === "policies");
@@ -229,7 +229,7 @@ test("a lead with the setting on sees their group with a count for a private-spa
       await expect(row).toHaveCount(1);
       await expect(row.getByRole("link", { name: memberName })).toHaveAttribute("href", `/compliance/person/${memberId}`);
       await expect(row.getByRole("link", { name: title })).toHaveAttribute("href", `/doc/${docId}`);
-      await expect(row.getByText("To confirm", { exact: true })).toBeVisible();
+      await expect(row.getByText("Pending", { exact: true })).toBeVisible();
       // The count of what the lead cannot see, once per member (on their first shown row).
       await expect(card.getByText("and 1 policy you can't view")).toHaveCount(1);
       await expect(lpage.getByText(privateTitle)).toHaveCount(0);

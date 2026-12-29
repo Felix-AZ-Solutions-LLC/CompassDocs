@@ -83,7 +83,7 @@ function policyRow(r: TeamViewRow): Row | null {
     title: r.title,
     href: `/doc/${r.document_id}`,
     standing,
-    status: { done: "Confirmed", overdue: "Overdue", left_out: "Exempt", open: "To confirm" }[standing],
+    status: { done: "Confirmed", overdue: "Overdue", left_out: "Exempt", open: "Pending" }[standing],
     due_at: standing === "left_out" ? null : r.due_at,
     reminded_at: r.reminded_at,
     may_remind: r.may_remind,
