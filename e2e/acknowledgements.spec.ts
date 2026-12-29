@@ -172,6 +172,8 @@ test("admin requires confirmation; the reader is pointed to the card, confirms t
     await expect(card.getByText(STATEMENT)).toBeVisible();
     await expect(card.getByText(/published .+ by /)).toBeVisible();
     await expect(card.getByRole("button", { name: CONFIRM })).toBeEnabled();
+    // The feedback row comes with its own request.
+    await expect(page.getByText("Was this helpful?", { exact: true })).toBeVisible();
     const order = await page.evaluate(() => {
       const article = document.querySelector("article.doc-read");
       const section = document.getElementById("confirm-reading");
