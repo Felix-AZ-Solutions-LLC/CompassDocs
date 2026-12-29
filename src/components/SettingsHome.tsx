@@ -166,7 +166,7 @@ export function SettingsHome({
           {usual.places.length > 0 && (
             <section aria-labelledby="usual">
               <SectionHeading id="usual">{usual.used >= Math.min(3, usual.places.length) ? "You use these most" : "Good places to start"}</SectionHeading>
-              <ul role="list" className="card-grid gap-3" style={{ "--card-min": "9rem" } as React.CSSProperties}>
+              <ul role="list" className="card-grid gap-3" style={{ "--card-min": "7.5rem" } as React.CSSProperties}>
                 {usual.places.map((p) => (
                   <li key={p.href}>
                     <Link href={p.href} className={`${CARD_CLASS} flex h-full flex-col items-center justify-center gap-1.5 px-3 py-4 text-center transition hover:border-compass-300 hover:bg-slate-50`}>

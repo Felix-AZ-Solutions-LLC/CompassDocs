@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { Client } from "pg";
-import { ADMIN, EDITOR, api, login } from "./helpers";
+import { ADMIN, EDITOR, api, ensureUser, login } from "./helpers";
 
 // Settings, running the workspace (1.29.14): the front page and its one
 // search, the audit log by person and word, several users at once, the logo,
@@ -27,6 +27,9 @@ const db = async <T>(run: (c: Client) => Promise<T>): Promise<T> => {
 
 test("the front page: one search over every setting lands on its card; Ctrl K finds the same", async ({ page }) => {
   await login(page, ADMIN);
+  // Something to be a recent change.
+  const made = await api(page, "/api/admin/groups", { method: "POST", body: { name: `${S} changed` } });
+  await api(page, `/api/admin/groups/${made.body?.group?.id}`, { method: "DELETE" });
   await page.goto("/admin");
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
@@ -38,13 +41,20 @@ test("the front page: one search over every setting lands on its card; Ctrl K fi
   await expect(page.locator("#session")).toBeInViewport();
 });
 
-test("Diagnostics has its own page, and someone without settings is told nothing", async ({ page }) => {
+test("Diagnostics has its own page, and someone without settings is told nothing", async ({ page, browser }) => {
   await login(page, ADMIN);
   await page.goto("/admin/system/diagnostics");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await login(page, EDITOR);
-  const r = await api(page, "/api/settings/attention?check=update");
-  expect([401, 403, 404]).toContain(r.status);
+  await ensureUser(page, EDITOR, "editor", "E2E Editor");
+  const cx = await browser.newContext();
+  try {
+    const editor = await cx.newPage();
+    await login(editor, EDITOR);
+    const r = await api(editor, "/api/settings/attention?check=update");
+    expect([401, 403, 404]).toContain(r.status);
+  } finally {
+    await cx.close();
+  }
 });
 
 test("the audit log by word, kept in the address", async ({ page }) => {

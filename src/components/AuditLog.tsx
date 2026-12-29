@@ -290,7 +290,7 @@ export function AuditLog({
                     </span>
                     {detail && <div className="mt-1 text-xs text-slate-500">{detail}</div>}
                   </Td>
-                  <Td className="break-all text-slate-600">
+                  <Td className="min-w-40 text-slate-600 [overflow-wrap:anywhere]">
                     {row.target_label || (row.target_id ? `#${row.target_id}` : "—")}
                     {row.target_type && (
                       <span className="ml-1 text-xs text-slate-500">{humanise(row.target_type).toLowerCase()}</span>
