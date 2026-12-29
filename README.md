@@ -49,8 +49,8 @@ pricing on the core product, ever.
 - **Quick links** — a launchpad of categorized shortcuts to your other tools, group-restricted, with auto-fetched icons. Pin your own on the dashboard, see your most used, feature links for everyone, and put chosen links on the sign-in page.
 
 **Communicate**
-- **Announcements** — org-wide dashboard alerts (info/warning/critical) with a sidebar unread badge, optional email and chat delivery.
-- **Newsletter** — branded HTML email written in the doc editor, sent to everyone or selected groups.
+- **News** — announcements (info/warning/critical) for everyone or chosen groups, on their dashboards now or on a schedule, with light formatting and optional email and chat delivery. Everything sent stays readable on one News page, for the people it was for.
+- **Newsletter** — branded HTML email written in the doc editor, reviewed, then sent to everyone or selected groups; the number of people is asked about before it goes.
 - **Subscriptions** — anyone can follow a space and get an email when its docs change; admins can auto-subscribe groups.
 - **Notifications** — Webex, Microsoft Teams, Slack, email, or any webhook on review/publish/announcement events. Workspace policies set each event's default per channel (locked on, locked off, or person chooses); everyone gets a personal matrix with quiet hours, a pause, and hourly or daily email digests.
 - **Email templates in parts** — every email is a header, a body, a signature, and a footer, with a branded Standard header and footer on by default; preview at desktop or phone width, or send yourself a test.

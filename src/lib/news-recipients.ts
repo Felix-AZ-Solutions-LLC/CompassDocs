@@ -19,7 +19,8 @@ export const NEWS_MAX_RECIPIENTS = 20_000;
 /** The addresses an email for this audience goes to. */
 export async function newsEmails(to: NewsAudience, event: "announcement" | "newsletter"): Promise<string[]> {
   const listed = await listAnnouncementRecipients(to);
-  const allowed = await emailAllowedAddresses(listed.map((r) => r.email), event);
+  const all = listed.map((r) => r.email);
+  const allowed = event === "newsletter" ? await emailAllowedAddresses(all, "newsletter") : await emailAllowedAddresses(all, "announcement");
   const once = new Map<string, string>();
   for (const r of listed) {
     const key = r.email.trim().toLowerCase();

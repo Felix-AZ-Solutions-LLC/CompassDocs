@@ -435,6 +435,8 @@ export function NewsletterWorkspace({
   async function sent(data: any) {
     setSendOpen(null);
     if (data.delivery) setDelivery(data.delivery);
+    // Refused by the mail service at once: the Delivery card says why, and has Try again.
+    if (data.delivery?.state === "stopped") return void (await refresh());
     await stepped(data.newsletter?.status === "sent" ? `Sent to ${peopleWord(data.queued)}.` : `Sending to ${peopleWord(data.queued)}.`);
   }
 
