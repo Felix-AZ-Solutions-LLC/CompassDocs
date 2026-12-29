@@ -182,7 +182,7 @@ test.describe("the desk (licensed)", () => {
       const t = await api(page, "/api/helpdesk/tickets", { method: "POST", body: { subject: `Queue ${i} ${stamp}`, body: "Raised at the desk.", team_id: team.body.team.id } });
       expect(t.status, JSON.stringify(t.body)).toBe(201);
     }
-    await page.goto("/desk?view=all");
+    await page.goto("/desk?view=open");
     const row = page.locator("section[aria-labelledby=queue-title] li[data-number]");
     await see(row.first()).toBeVisible();
     const list = page.locator("section[aria-labelledby=queue-title]").locator("xpath=descendant-or-self::*[contains(@class,'overflow-y-auto')]").first();
