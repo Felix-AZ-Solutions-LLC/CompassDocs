@@ -20,6 +20,7 @@ export function AssignedAgentCard({
   request,
   teamName = null,
   refreshKey,
+  solved = false,
   className = "",
 }: {
   /** The request's number (#1047). */
@@ -27,6 +28,8 @@ export function AssignedAgentCard({
   /** The team it is with, shown until it is assigned (the API sends it too). */
   teamName?: string | null;
   refreshKey?: unknown;
+  /** Nobody will pick it up any more: without an agent there is nothing to show. */
+  solved?: boolean;
   className?: string;
 }) {
   const [data, setData] = useState<HdTicketContacts | null | undefined>(undefined);
@@ -42,6 +45,7 @@ export function AssignedAgentCard({
   if (data === undefined) return null;
   const agents = data?.audience === "requester" ? data.contacts : [];
   const team = data?.team_name ?? teamName;
+  if (solved && agents.length === 0) return null;
 
   return (
     <section aria-labelledby="hd-helping" className={`${CARD_CLASS} p-4 ${className}`}>

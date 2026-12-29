@@ -154,7 +154,7 @@ export function RequestDetail({
 
         <div className="flex min-w-0 flex-col gap-4">
         {/* Contact cards (agent O): the agent working on it, or the team it is with. */}
-        {!closed && <AssignedAgentCard request={req.number} teamName={req.team_name} refreshKey={req.updated_at} />}
+        {!closed && <AssignedAgentCard request={req.number} teamName={req.team_name} refreshKey={req.updated_at} solved={req.status === "solved"} />}
         {/* CCs (1.19.1, agent V3): the requester and the people copied. */}
         <RequestPeopleCard number={req.number} viewerId={viewerId} requesterName={req.requester_name} onChanged={() => void load()} />
         {/* Public custom fields the desk filled in (1.20.6, lib/helpdesk/custom-fields): read-only, only those with a value. */}
