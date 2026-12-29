@@ -34,6 +34,12 @@ const nextConfig = {
   // Emit a self-contained server (.next/standalone) for small Docker images and
   // easy deploys on Railway / Render / Fly. Vercel ignores this and works too.
   output: "standalone",
+  // 1.29.0: the proxy sees the router's own headers. Without it a built server
+  // takes Next-Router-Prefetch off before src/proxy.ts runs, and a link
+  // fetched ahead of time looks like a page someone opened: the audit log
+  // named every sidebar link as viewed in a support session. The proxy takes
+  // the router's _rsc off the address itself (src/proxy.ts pageQuery).
+  skipProxyUrlNormalize: true,
   // 1.20.6: an image build may leave the type check to a separate step
   // (COMPASSDOCS_BUILD_SKIP_TYPECHECK=1, see the Dockerfile). The check is
   // the build's memory peak, and on a 7 GB build machine it took the machine

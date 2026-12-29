@@ -811,8 +811,8 @@ export function isBotAgent(ua: string | null | undefined): boolean {
 /**
  * The request header src/proxy.ts sets (to "1") on a request Next's router
  * made as a prefetch (it sees Next-Router-Prefetch, which a page's
- * headers() does not in Next 16), and strips from any request a client
- * sent with it.
+ * headers() does not in Next 16, and which next.config.js keeps for it:
+ * skipProxyUrlNormalize), and strips from any request a client sent with it.
  */
 export const PREFETCH_HEADER = "x-compass-prefetch";
 
