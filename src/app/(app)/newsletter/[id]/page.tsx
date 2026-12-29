@@ -1,8 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import {
-  getNewsletter,
-  getNewsletterApproverIds,
   listNewsletterComments,
   listNewsletterFiles,
   listNewsletterApproverPool,
@@ -11,8 +9,8 @@ import {
 } from "@/lib/db";
 import { spaceScopeFor } from "@/lib/access";
 import {
+  canApprove,
   canUseNewsletter,
-  canView,
   canEditContent,
   canSubmit,
   canDecide,
@@ -22,6 +20,7 @@ import {
 } from "@/lib/newsletter-access";
 import { getMailMethod, mailConfigured } from "@/lib/mail-config";
 import { listNewsletterFromAddresses } from "@/lib/newsletter";
+import { newsletterFor, readerCopy } from "@/lib/newsletter-load";
 import { PageContainer } from "@/components/PageWidth";
 import { NewsletterWorkspace } from "@/components/NewsletterWorkspace";
 
@@ -31,8 +30,15 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const n = await cachedNewsletter(Number(id)).catch(() => undefined);
-  return { title: n?.subject ? n.subject : "Newsletter" };
+  const got = await load(Number(id)).catch(() => null);
+  return { title: got?.n.subject || "Newsletter" };
+}
+
+/** Its title and its page both ask who is reading. */
+async function load(id: number) {
+  const user = await requireUser();
+  const n = await cachedNewsletter(id);
+  return n ? newsletterFor(user, n.id, n) : null;
 }
 
 export default async function NewsletterDetailPage({
@@ -42,24 +48,21 @@ export default async function NewsletterDetailPage({
 }) {
   const user = await requireUser();
   const hasModuleAccess = canUseNewsletter(user);
-  const home = hasModuleAccess ? "/newsletter" : "/";
-
-  const { id } = await params;
-  const n = await cachedNewsletter(Number(id));
-  if (!n) redirect(home);
-  const approverIds = await getNewsletterApproverIds(n.id);
-  // Sent newsletters are readable by every signed-in user (the dashboard
-  // links here); everything unsent stays with the editorial crew.
-  if (!canView(user, n, approverIds)) redirect(home);
+  // Somebody it wasn't sent to, and who doesn't work on it, has nothing here.
+  const got = await load(Number((await params).id));
+  if (!got) redirect(hasModuleAccess ? "/newsletter" : "/news");
+  const { n: whole, approverIds, crew } = got;
+  const n = hasModuleAccess ? whole : readerCopy(whole);
 
   const [comments, groups, pool, smtp, fromAddresses, nlFiles, spaces, mailVia] = await Promise.all([
     hasModuleAccess ? listNewsletterComments(n.id) : Promise.resolve([]),
-    listGroups(),
-    listNewsletterApproverPool(),
+    // What only somebody who works on it needs.
+    crew ? listGroups() : [],
+    crew ? listNewsletterApproverPool() : [],
     mailConfigured(),
-    listNewsletterFromAddresses(),
+    crew ? listNewsletterFromAddresses() : [],
     listNewsletterFiles(n.id),
-    spaceScopeFor(user).then((scope) => listSpaces(scope)),
+    crew ? spaceScopeFor(user).then((scope) => listSpaces(scope)) : [],
     getMailMethod(),
   ]);
 
@@ -81,7 +84,7 @@ export default async function NewsletterDetailPage({
             created_at: String(c.created_at),
           })),
           files: nlFiles.map((f) => ({ id: f.id, filename: f.filename, size: f.size })),
-          approver_ids: approverIds,
+          approver_ids: hasModuleAccess ? approverIds : [],
           can: {
             edit: canEditContent(user, n, approverIds),
             submit: canSubmit(user, n),
@@ -98,6 +101,8 @@ export default async function NewsletterDetailPage({
         mailVia={mailVia}
         fromAddresses={fromAddresses}
         hasModuleAccess={hasModuleAccess}
+        crew={crew}
+        mayRetry={canApprove(user, approverIds)}
       />
     </PageContainer>
   );

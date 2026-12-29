@@ -4,10 +4,10 @@
 // where it sits in the editorial workflow, plus the "New newsletter" entry
 // point (creates an empty draft and jumps into the editor).
 
-import { useState } from "react";
 import { chipClass } from "@/components/Chip";
-import { buttonClass } from "@/components/Button";
-import { useRouter } from "next/navigation";
+import { Button } from "@/components/Button";
+import { NewsTabs } from "@/components/news/NewsTabs";
+import { useNewNewsletter } from "@/components/news/WriteNews";
 import Link from "next/link";
 import { Plus, Mail, CalendarClock, Newspaper } from "lucide-react";
 import { EmptyState } from "./form";
@@ -66,51 +66,27 @@ const SECTIONS: { status: string; title: string }[] = [
   { status: "sent", title: "Sent" },
 ];
 
-export function NewsletterList({ initial }: { initial: NewsletterRow[] }) {
+export function NewsletterList({ initial, announcements }: { initial: NewsletterRow[]; /** Shows the Announcements tab. */ announcements: boolean }) {
   const fmt = useFormatDate();
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function createDraft() {
-    setBusy(true);
-    setError("");
-    const res = await fetch("/api/newsletter", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    const data = await res.json().catch(() => ({}));
-    setBusy(false);
-    if (!res.ok) {
-      setError(data?.error || "Couldn't create a draft.");
-      return;
-    }
-    router.push(`/newsletter/${data.newsletter.id}`);
-  }
+  const { create, creating } = useNewNewsletter();
 
   const anyRows = initial.length > 0;
 
   return (
-    <div className="space-y-6">
+    <div>
       <PageHeader
         icon={<Newspaper />}
-        title="Newsletter"
-        subtitle="Draft with the document editor, hand it to an approver for review, then send it as a branded email."
+        title="Newsletters"
+        subtitle="Write one in the document editor, have it approved, and send it as an email. The people it goes to can read it again in News."
         actions={
-          <button
-            onClick={createDraft}
-            disabled={busy}
-            className={buttonClass("primary")}
-          >
-            <Plus className="h-4 w-4" />
-            {busy ? "Creating…" : "New newsletter"}
-          </button>
+          <Button icon={<Plus />} busy={creating} onClick={() => void create()}>
+            New newsletter
+          </Button>
         }
-        className=""
+        className="mb-5"
       />
-
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      <NewsTabs announcements={announcements} newsletters />
+      <div className="space-y-6">
 
       {!anyRows && (
         <EmptyState
@@ -118,8 +94,8 @@ export function NewsletterList({ initial }: { initial: NewsletterRow[] }) {
           title="Nothing here yet"
           body="Drafts, scheduled issues, and everything you've sent appear here."
           action={{
-            label: busy ? "Creating…" : "Start your first newsletter",
-            onClick: createDraft,
+            label: "Start your first newsletter",
+            onClick: () => void create(),
             icon: <Plus />,
           }}
         />
@@ -167,6 +143,7 @@ export function NewsletterList({ initial }: { initial: NewsletterRow[] }) {
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

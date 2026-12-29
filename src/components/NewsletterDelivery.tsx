@@ -1,6 +1,6 @@
 "use client";
 
-// 1.20.31: a newsletter's background send through Microsoft 365
+// 1.20.31: a newsletter's background send
 // (lib/newsletter-delivery): how far it has got, read again every few
 // seconds while it goes on; why it paused or stopped; who failed and why;
 // "Try again" for a stopped send and "Retry the N that failed" once it is
@@ -47,7 +47,7 @@ export function NewsletterDeliveryPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const d = delivery;
-  const pct = d.total ? Math.round(((d.sent + d.failed) / d.total) * 100) : 0;
+  const pct = d.total ? Math.round(((d.sent + d.failed + d.unsure) / d.total) * 100) : 0;
 
   async function act(action: "retry" | "resume") {
     setBusy(true);
@@ -63,16 +63,17 @@ export function NewsletterDeliveryPanel({
     toast("ok", action === "retry" ? "The failed recipients are queued again." : "Sending goes on.");
   }
 
+  const unsure = d.unsure ? ` ${d.unsure} may or may not have gone out, and won't be sent again.` : "";
   const line =
     d.state === "done"
       ? d.failed
-        ? `Sent to ${d.sent} of ${d.total}. ${d.failed} failed.`
-        : `Sent to all ${d.total} recipients.`
+        ? `Sent to ${d.sent} of ${d.total}. ${d.failed} failed.${unsure}`
+        : `${d.unsure ? `Sent to ${d.sent} of ${d.total}.${unsure}` : `Sent to all ${d.total} recipients.`}`
       : d.state === "stopped"
         ? `Stopped after ${d.sent} of ${d.total}.`
         : d.state === "paused"
           ? `${d.sent} of ${d.total} sent. Microsoft 365 asked to slow down: sending goes on at ${fmt.dateTime(d.paused_until)}.`
-          : `Sending through Microsoft 365: ${d.sent} of ${d.total} sent${d.failed ? `, ${d.failed} failed` : ""}.`;
+          : `${d.paced ? "Sending in the background" : "Sending"}: ${d.sent} of ${d.total} sent${d.failed ? `, ${d.failed} failed` : ""}.`;
 
   return (
     <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs" data-testid="newsletter-delivery" data-state={d.state}>
@@ -92,7 +93,7 @@ export function NewsletterDeliveryPanel({
       >
         <div className="h-full rounded-full bg-compass-500" style={{ width: `${pct}%` }} />
       </div>
-      {(d.state === "sending" || d.state === "paused") && (
+      {d.paced && (d.state === "sending" || d.state === "paused") && (
         <p className="mt-2 text-xs text-slate-500">
           It goes out in the background, about 25 a minute: Microsoft 365 lets one mailbox send about 30 a minute and 10,000 a day. You can leave this page.
         </p>
@@ -104,14 +105,14 @@ export function NewsletterDeliveryPanel({
       )}
       {d.failures.length > 0 && (
         <details className="mt-2 text-sm text-slate-600">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-900">Who failed, and why</summary>
+          <summary className="cursor-pointer text-sm font-semibold text-slate-900">Who it didn&apos;t reach, and why</summary>
           <ul role="list" className="mt-1 space-y-0.5 text-xs">
             {d.failures.map((f) => (
               <li key={f.email} className="[overflow-wrap:anywhere]">
                 {f.email}: {f.error}
               </li>
             ))}
-            {d.failed > d.failures.length && <li>…and {d.failed - d.failures.length} more.</li>}
+            {d.failed + d.unsure > d.failures.length && <li>…and {d.failed + d.unsure - d.failures.length} more.</li>}
           </ul>
         </details>
       )}

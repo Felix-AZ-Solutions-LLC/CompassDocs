@@ -4,11 +4,20 @@
 // submits, approvers comment / edit / send back or approve, and an approver
 // (or admin) fires the actual send. One page, capabilities decided server-side
 // and re-fetched after every action.
+//
+// 1.29.11: the bar at the top has the one next step for this person and this
+// state (Submit for review, Approve or Send), and everything else is in More.
+// A draft saves by itself; a step saves first. Somebody it was only sent to
+// reads it here.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { buttonClass } from "@/components/Button";
+import { Button, buttonClass } from "@/components/Button";
 import { SettingsLink } from "@/components/SettingsLink";
-import { confirmDialog } from "@/components/Dialog";
+import { confirmDialog, promptDialog } from "@/components/Dialog";
+import { MoreMenu } from "@/components/MoreMenu";
+import { NewsletterSendDialog } from "@/components/news/NewsletterSendDialog";
+import { toast } from "@/components/Toasts";
+import { peopleWord } from "@/lib/announcements-shared";
 import { useRouter } from "next/navigation";
 import { BackLink } from "@/components/BackLink";
 import { NewsletterDeliveryPanel, useNewsletterDelivery } from "@/components/NewsletterDelivery";
@@ -20,9 +29,8 @@ import {
   Trash2,
   MessageSquare,
   Mail,
-  Save,
   CalendarClock,
-  Check,
+  CalendarX2,
   X,
   Paperclip,
 } from "lucide-react";
@@ -32,7 +40,7 @@ import { StatusBadge } from "./NewsletterList";
 import { useFormatDate } from "./SettingsProvider";
 import { useDraft } from "./drafts/use-draft";
 import { DraftKept, DraftNotice, keptLeavePrompt } from "./drafts/DraftNotice";
-import { UnsavedHint, useSaveShortcut } from "./SaveRow";
+import { useSaveShortcut } from "./SaveRow";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { versionMark } from "@/lib/drafts";
 import { controlClass, SectionEmpty, SELECT_EXTRA } from "@/components/form";
@@ -113,6 +121,21 @@ const idsOf = (csv: string) => (csv || "").split(",").map(Number).filter(Boolean
 const contentOf = (n: NewsletterDetail) => [n.subject, n.body, n.mode === "groups" ? "groups" : "all", idsOf(n.group_ids), n.from_address || "", n.archive_space_id ?? null];
 const sameContent = (a: NewsletterDetail, b: NewsletterDetail) => JSON.stringify(contentOf(a)) === JSON.stringify(contentOf(b));
 
+/** How long the typing rests before a draft saves itself. */
+const SAVE_DELAY_MS = 2_000;
+
+const sorted = (ids: number[]) => [...ids].sort((a, b) => a - b).join(",");
+
+/** Is there anything here that isn't saved? A space still being typed at the end of the subject is none. */
+const differs = (w: NewsletterDraft, n: NewsletterDetail, approvers: number[]) =>
+  w.subject.trim() !== n.subject ||
+  w.body !== n.body ||
+  w.mode !== (n.mode === "groups" ? "groups" : "all") ||
+  (w.mode === "groups" && sorted(w.group_ids) !== sorted(idsOf(n.group_ids))) ||
+  w.from_address !== (n.from_address || "") ||
+  w.archive_space_id !== (n.archive_space_id ?? null) ||
+  sorted(w.approver_ids) !== sorted(approvers);
+
 const pickContent = (n: NewsletterDetail) => ({ subject: n.subject, body: n.body, mode: n.mode, group_ids: n.group_ids, from_address: n.from_address, archive_space_id: n.archive_space_id });
 
 /** What the draft keeper keeps of a newsletter (1.29.0). */
@@ -140,8 +163,12 @@ export function NewsletterWorkspace({
   mailVia = "smtp",
   fromAddresses = [],
   hasModuleAccess = true,
+  crew = true,
+  mayRetry = false,
 }: {
   initial: DetailPayload;
+  /** An approver of this one: may try the recipients that failed again. */
+  mayRetry?: boolean;
   groups: GroupLite[];
   /** Spaces the current user can see — the archive destination choices. */
   spaces?: SpaceLite[];
@@ -153,6 +180,8 @@ export function NewsletterWorkspace({
   fromAddresses?: string[];
   /** False for readers who only see sent pieces (no editorial thread). */
   hasModuleAccess?: boolean;
+  /** Its author or an approver of it: the others only read it. */
+  crew?: boolean;
 }) {
   const router = useRouter();
   const fmt = useFormatDate();
@@ -162,11 +191,11 @@ export function NewsletterWorkspace({
   const [approverIds, setApproverIds] = useState(initial.approver_ids);
   const [can, setCan] = useState(initial.can);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { delivery, setDelivery } = useNewsletterDelivery(initial.newsletter.id, true);
+  const { delivery, setDelivery } = useNewsletterDelivery(initial.newsletter.id, crew);
   const sending = !!delivery && delivery.state !== "done";
 
-  // Editable copy of the content; `dirty` gates the workflow buttons so a
-  // submit/approve always acts on what's saved, never on unsaved edits.
+  // Editable copy of the content. A step always acts on what is saved: it
+  // saves first.
   const [subject, setSubject] = useState(initial.newsletter.subject);
   const [body, setBody] = useState(initial.newsletter.body);
   const [mode, setMode] = useState<"all" | "groups">(
@@ -183,24 +212,9 @@ export function NewsletterWorkspace({
 
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [decisionOpen, setDecisionOpen] = useState(false);
-  const [decisionNote, setDecisionNote] = useState("");
-  const [submitNote, setSubmitNote] = useState("");
-  const [submitOpen, setSubmitOpen] = useState(false);
-  const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [scheduleAt, setScheduleAt] = useState("");
+  const [saveState, setSaveState] = useState<"" | "saving" | "saved">("");
+  const [sendOpen, setSendOpen] = useState<"now" | "later" | null>(null);
   const [newComment, setNewComment] = useState("");
-
-  const dirty =
-    can.edit &&
-    (subject !== n.subject ||
-      body !== n.body ||
-      mode !== (n.mode === "groups" ? "groups" : "all") ||
-      groupIds.join(",") !== (n.group_ids || "").split(",").map(Number).filter(Boolean).join(",") ||
-      fromAddress !== (n.from_address || "") ||
-      archiveSpaceId !== (n.archive_space_id ?? null) ||
-      pickedApprovers.join(",") !== approverIds.join(","));
 
   // 1.29.0: the same care the document editor takes. What is typed is kept in
   // this browser (components/drafts), leaving asks first, Ctrl/⌘+S saves, and
@@ -214,6 +228,7 @@ export function NewsletterWorkspace({
     from_address: fromAddress,
     archive_space_id: archiveSpaceId,
   };
+  const dirty = can.edit && differs(written, n, approverIds);
   const { dirty: touched, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(written));
   const unsaved = dirty && touched;
   const subjectRef = useRef<HTMLInputElement>(null);
@@ -237,8 +252,27 @@ export function NewsletterWorkspace({
   });
   useLeaveGuard(unsaved, hasUnsavedChanges, { message: keptLeavePrompt(draft) });
   useSaveShortcut(can.edit && n.status !== "sent", () => {
-    if (!busy && dirty) void save();
+    if (!busy) void save();
   });
+
+  // What a save that runs behind the typing works from: always the latest.
+  const live = useRef({ written, n, approverIds });
+  live.current = { written, n, approverIds };
+  const saving = useRef<Promise<boolean> | null>(null);
+  /** What a save was last tried with: the same text isn't tried again by itself. */
+  const tried = useRef("");
+  const snapshot = JSON.stringify(written);
+
+  // Saves by itself while it is the author's to write. In review and once
+  // approved, what others read and signed off changes only when somebody
+  // says so (Save, or the next step).
+  const savesItself = can.edit && (n.status === "draft" || n.status === "changes_requested");
+  useEffect(() => {
+    if (!savesItself || !unsaved || busy || conflict || tried.current === snapshot) return;
+    const t = setTimeout(() => void save(), SAVE_DELAY_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savesItself, unsaved, busy, conflict, snapshot]);
 
   const apply = useCallback((data: DetailPayload) => {
     setN(data.newsletter);
@@ -277,6 +311,7 @@ export function NewsletterWorkspace({
     markClean();
     setError("");
     setConflict(false);
+    setSaveState("");
     const res = await fetch(`/api/newsletter/${n.id}`);
     if (res.ok) apply(await res.json());
     else setError("Couldn't load the latest version. Try again.");
@@ -285,144 +320,127 @@ export function NewsletterWorkspace({
   async function call(path: string, init: RequestInit, busyKey: string): Promise<any | null> {
     setBusy(busyKey);
     setError("");
-    setNotice("");
-    const res = await fetch(path, init);
-    const data = await res.json().catch(() => ({}));
+    const res = await fetch(path, init).catch(() => null);
+    const data = await res?.json().catch(() => ({}));
     setBusy("");
-    if (!res.ok) {
+    if (!res?.ok) {
       setError(data?.error || "That didn't work.");
       return null;
     }
     return data;
   }
 
+  /** Save what is here now; true when nothing is left unsaved. One at a time, the newest text last. */
   async function save(): Promise<boolean> {
+    while (saving.current) await saving.current;
+    if (!can.edit || !differs(live.current.written, live.current.n, live.current.approverIds)) return true;
+    saving.current = saveNow();
+    try {
+      return await saving.current;
+    } finally {
+      saving.current = null;
+    }
+  }
+
+  async function saveNow(): Promise<boolean> {
+    const { written: w, n: from } = live.current;
     const patch = (base: string) =>
-      fetch(`/api/newsletter/${n.id}`, {
+      fetch(`/api/newsletter/${from.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subject,
-          body,
-          mode,
-          group_ids: mode === "groups" ? groupIds : [],
-          from_address: fromAddress,
-          archive_space_id: archiveSpaceId,
-          approver_ids: pickedApprovers,
-          base_updated_at: base,
-        }),
+        body: JSON.stringify({ ...w, group_ids: w.mode === "groups" ? w.group_ids : [], base_updated_at: base }),
       }).catch(() => null);
-    setBusy("save");
+    tried.current = JSON.stringify(w);
+    setSaveState("saving");
     setError("");
-    setNotice("");
     setConflict(false);
-    let res = await patch(n.updated_at);
+    let res = await patch(from.updated_at);
     let data = await res?.json().catch(() => ({}));
-    if (res?.status === 409 && data?.newsletter && sameContent(n, data.newsletter)) {
+    if (res?.status === 409 && data?.newsletter && sameContent(from, data.newsletter)) {
       // Only its status or schedule moved (an approver answered meanwhile): nobody's text is in the way.
       res = await patch(data.newsletter.updated_at);
       data = await res?.json().catch(() => ({}));
     }
-    setBusy("");
     if (!res?.ok) {
-      setConflict(res?.status === 409);
+      setSaveState("");
+      setConflict(res?.status === 409 && !!data?.newsletter);
       setError(data?.error || "Couldn't save. Your text is still here: try again.");
       return false;
     }
-    // Stored trimmed; the box follows, unless it was typed in meanwhile.
-    setSubject((cur) => (cur === subject ? data.newsletter.subject : cur));
-    setGroupIds(idsOf(data.newsletter.group_ids));
-    markClean();
-    draft.clear();
+    markClean(tried.current);
+    draft.clear(w);
+    // Words typed while it was saving are still to save.
+    if (JSON.stringify(live.current.written) !== tried.current) markDirty();
+    live.current = { ...live.current, n: data.newsletter, approverIds: data.approver_ids };
     setN(data.newsletter);
     setApproverIds(data.approver_ids);
-    setPickedApprovers(data.approver_ids);
-    setNotice("Saved.");
+    setSaveState("saved");
     return true;
   }
 
+  const postJson = (path: string, body: unknown, key: string) =>
+    call(`/api/newsletter/${n.id}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, key);
+
+  /** After a step: what it is now, and what comes next for this person. */
+  async function stepped(said: string) {
+    toast("ok", said);
+    await refresh();
+    router.refresh();
+  }
+
   async function submitForReview() {
-    const data = await call(
-      `/api/newsletter/${n.id}/submit`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ note: submitNote.trim() }),
-      },
-      "submit"
-    );
-    if (!data) return;
-    setSubmitOpen(false);
-    setSubmitNote("");
-    setNotice("Submitted — the approvers have been notified.");
-    await refresh();
-    router.refresh();
+    if (!(await save())) return;
+    const note = await promptDialog({
+      title: "Submit for review",
+      label: "Note for the approvers (optional)",
+      type: "textarea",
+      required: false,
+      placeholder: "Anything they should know?",
+      confirmLabel: "Submit",
+    });
+    if (note === null) return;
+    if (await postJson("submit", { note: note.trim() }, "submit")) await stepped("Submitted. The approvers were told.");
   }
 
-  async function decide(action: "approve" | "request_changes") {
-    if (action === "request_changes" && !decisionNote.trim()) {
-      setError("Tell the author what to change — a note is required.");
-      return;
-    }
-    const data = await call(
-      `/api/newsletter/${n.id}/decision`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, note: decisionNote.trim() }),
-      },
-      action
-    );
-    if (!data) return;
-    setDecisionOpen(false);
-    setDecisionNote("");
-    setNotice(action === "approve" ? "Approved — it can be sent now." : "Sent back to the author.");
-    await refresh();
-    router.refresh();
+  async function approve() {
+    if (!(await save())) return;
+    const data = await postJson("decision", { action: "approve", note: "", base_updated_at: live.current.n.updated_at }, "approve");
+    if (data) await stepped("Approved. It can be sent now.");
+    else await refresh();
   }
 
-  async function sendIt(test: boolean) {
-    if (!test) {
-      const who =
-        mode === "all"
-          ? "every active user"
-          : `members of ${groupIds.length} group${groupIds.length === 1 ? "" : "s"}`;
-      if (
-        !(await confirmDialog({
-          title: `Send this newsletter to ${who}?`,
-          body:
-            mailVia === "m365"
-              ? "This cannot be undone. It goes out in the background through Microsoft 365, about 25 a minute (Microsoft allows one mailbox about 10,000 a day)."
-              : mailVia === "acs"
-                ? "This cannot be undone. It goes out in the background, paced under the workspace's email sending limits."
-                : "This cannot be undone.",
-          confirmLabel: "Send",
-          danger: true,
-        }))
-      )
-        return;
-    }
-    const data = await call(
-      `/api/newsletter/${n.id}/send`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ test }),
-      },
-      test ? "test" : "send"
-    );
-    if (!data) return;
-    if (test) {
-      setNotice("Test sent to your inbox — check how it looks.");
-    } else if (data.delivery) {
-      setDelivery(data.delivery);
-      setNotice(`Sending to ${data.queued} ${data.queued === 1 ? "person" : "people"} in the background.`);
-      await refresh();
-    } else {
-      setNotice(`Newsletter sent to ${data.sent} ${data.sent === 1 ? "person" : "people"}.`);
-      await refresh();
-      router.refresh();
-    }
+  async function askForChanges() {
+    if (!(await save())) return;
+    const note = await promptDialog({
+      title: "Ask for changes",
+      label: "What should change?",
+      type: "textarea",
+      body: "It goes back to the author with your note.",
+      confirmLabel: "Send back",
+    });
+    if (!note?.trim()) return;
+    if (await postJson("decision", { action: "request_changes", note: note.trim() }, "request_changes")) await stepped("Sent back to the author.");
+    else await refresh();
+  }
+
+  async function sendTest() {
+    if (!(await save())) return;
+    if (await postJson("send", { test: true }, "test")) toast("ok", "A test is on its way to your inbox.");
+  }
+
+  async function openSend(when: "now" | "later") {
+    if (await save()) setSendOpen(when);
+  }
+
+  async function sent(data: any) {
+    setSendOpen(null);
+    if (data.delivery) setDelivery(data.delivery);
+    await stepped(data.newsletter?.status === "sent" ? `Sent to ${peopleWord(data.queued)}.` : `Sending to ${peopleWord(data.queued)}.`);
+  }
+
+  async function cancelSchedule() {
+    if (await postJson("schedule", { at: null }, "schedule")) await stepped("It won't be sent by itself any more.");
+    else await refresh();
   }
 
   async function remove() {
@@ -476,28 +494,6 @@ export function NewsletterWorkspace({
     setFiles((prev) => prev.filter((f) => f.id !== fileId));
   }
 
-  async function schedule(at: string | null) {
-    const data = await call(
-      `/api/newsletter/${n.id}/schedule`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ at: at ? new Date(at).toISOString() : null }),
-      },
-      "schedule"
-    );
-    if (!data) return;
-    setScheduleOpen(false);
-    setScheduleAt("");
-    setNotice(
-      at
-        ? `Scheduled — it will go out ${fmt.dateTime(at)}.`
-        : "Schedule canceled."
-    );
-    await refresh();
-    router.refresh();
-  }
-
   async function postComment() {
     const text = newComment.trim();
     if (!text) return;
@@ -515,64 +511,108 @@ export function NewsletterWorkspace({
     setComments((prev) => [...prev, data.comment]);
   }
 
-  // Clear the transient "Saved." notice when edits resume.
-  useEffect(() => {
-    if (dirty) setNotice("");
-  }, [dirty]);
-
   const showRecipients = can.edit;
   const isSent = n.status === "sent";
+  const complete = !!subject.trim() && !!body.trim();
+  const scheduled = n.status === "approved" && !sending ? n.scheduled_at : null;
+
+  // The one thing to do next, for this person and this state.
+  const next = isSent || sending
+    ? null
+    : can.submit
+      ? { label: "Submit for review", icon: <Send />, key: "submit", ready: complete, go: submitForReview }
+      : can.decide
+        ? { label: "Approve", icon: <CheckCircle2 />, key: "approve", ready: complete, go: approve }
+        : can.send
+          ? scheduled
+            ? { label: "Change the time", icon: <CalendarClock />, key: "schedule", ready: smtpReady, go: () => openSend("later") }
+            : { label: "Send…", icon: <Mail />, key: "send", ready: smtpReady && complete, go: () => openSend("now") }
+          : null;
+  const state = sending
+    ? "It is being sent."
+    : scheduled
+      ? `Goes out ${fmt.dateTimeZone(scheduled)}.`
+      : n.status === "in_review" && !can.decide
+        ? "The approvers have it."
+        : n.status === "approved" && !can.send
+          ? "An approver sends it."
+          : "";
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <BackLink
-            href={hasModuleAccess ? "/newsletter" : "/"}
-            label={hasModuleAccess ? "Newsletter" : "Dashboard"}
-            className=""
-          />
-          <StatusBadge status={n.status} />
+      <BackLink href={hasModuleAccess ? "/newsletter" : "/news"} label={hasModuleAccess ? "Newsletters" : "News"} className="" />
+      <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 ${isSent ? "" : "sticky top-0 z-20 border-b border-slate-200 bg-canvas py-3"}`} data-testid="newsletter-bar">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          {hasModuleAccess && <StatusBadge status={n.status} />}
           <span className="text-xs text-slate-500">
             by {n.author_name}
             {n.sent_at ? ` · sent ${fmt.dateTime(n.sent_at)}` : ""}
           </span>
+          {state && (
+            <span className="text-sm text-slate-700" data-testid="newsletter-state">
+              {state}
+            </span>
+          )}
+          {can.edit && !isSent && (
+            <span className="text-xs text-slate-500" aria-live="polite" data-testid="newsletter-saved">
+              {saveState === "saving" ? "Saving…" : unsaved ? <DraftKept draft={draft} /> : saveState === "saved" ? "Saved" : ""}
+            </span>
+          )}
         </div>
-        {can.delete && (
-          <button
-            onClick={remove}
-            disabled={!!busy}
-            data-tt="Delete newsletter"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-red-600 hover-danger disabled:opacity-50 dark:text-red-400"
-          >
-            <Trash2 className="h-4 w-4" /> Delete
-          </button>
+        {crew && (
+          <div className="flex flex-wrap items-center gap-2">
+            {unsaved && !savesItself && (
+              <Button variant="secondary" busy={saveState === "saving"} disabled={!!busy} onClick={() => void save()}>
+                Save changes
+              </Button>
+            )}
+            {can.decide && !sending && (
+              <Button variant="secondary" icon={<Undo2 />} busy={busy === "request_changes"} disabled={!!busy} onClick={() => void askForChanges()}>
+                Ask for changes
+              </Button>
+            )}
+            {next && (
+              <Button icon={next.icon} busy={busy === next.key} disabled={!!busy || !next.ready} onClick={() => void next.go()}>
+                {next.label}
+              </Button>
+            )}
+            <MoreMenu
+              name="this newsletter"
+              variant="bordered"
+              size="md"
+              disabled={!!busy}
+              items={[
+                can.comment && !sending && { key: "test", label: "Send a test to me", icon: <FlaskConical />, disabled: !smtpReady || !complete, onClick: sendTest },
+                scheduled && can.send && { key: "now", label: "Send now…", icon: <Mail />, disabled: !smtpReady, onClick: () => openSend("now") },
+                scheduled && can.send && { key: "cancel", label: "Cancel the schedule", icon: <CalendarX2 />, onClick: cancelSchedule },
+                can.delete && !sending && { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: remove },
+              ]}
+            />
+          </div>
         )}
       </div>
+
+      {error && (
+        <div role="alert" className="notice-error rounded-lg border px-3 py-2 text-sm">
+          <p>{error}</p>
+          {conflict && (
+            <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+              <a href={`/newsletter/${n.id}`} target="_blank" rel="noreferrer" className="link py-1 font-medium">
+                See the latest version<span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <button type="button" className="link py-1 font-medium" onClick={() => void loadLatest()}>
+                Load it here and keep mine as a draft
+              </button>
+            </p>
+          )}
+        </div>
+      )}
 
       {!smtpReady && !isSent && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
           Email isn't set up yet — an admin can set it up under{" "}
           <SettingsLink href="/admin/notifications/email" />. You can still draft
           and review in the meantime.
-        </div>
-      )}
-
-      {n.scheduled_at && n.status === "approved" && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-          <span className="inline-flex items-center gap-1.5">
-            <CalendarClock className="h-4 w-4" />
-            Scheduled to send {fmt.dateTime(n.scheduled_at)}.
-          </span>
-          {can.send && (
-            <button
-              onClick={() => schedule(null)}
-              disabled={!!busy}
-              className="inline-flex items-center gap-1 font-medium underline hover:no-underline disabled:opacity-50"
-            >
-              <X className="h-3.5 w-3.5" /> Cancel schedule
-            </button>
-          )}
         </div>
       )}
 
@@ -758,7 +798,7 @@ export function NewsletterWorkspace({
         </div>
       )}
 
-      {delivery && <NewsletterDeliveryPanel id={n.id} delivery={delivery} canAct={can.send || isSent || sending} onChange={setDelivery} />}
+      {delivery && <NewsletterDeliveryPanel id={n.id} delivery={delivery} canAct={mayRetry} onChange={setDelivery} />}
 
       {/* Email attachments: sent WITH the newsletter as real files. */}
       {(can.edit || files.length > 0) && (
@@ -839,194 +879,26 @@ export function NewsletterWorkspace({
         </p>
       )}
 
-      {error && (
-        <div role="alert" className="text-sm text-red-600 dark:text-red-400">
-          <p>{error}</p>
-          {conflict && (
-            <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-              <a href={`/newsletter/${n.id}`} target="_blank" rel="noreferrer" className="link py-1 font-medium">
-                See the latest version<span className="sr-only"> (opens in a new tab)</span>
-              </a>
-              <button type="button" className="link py-1 font-medium" onClick={() => void loadLatest()}>
-                Load it here and keep mine as a draft
-              </button>
-            </p>
-          )}
-        </div>
-      )}
-      {notice && <p className="inline-flex items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400"><Check className="inline h-4 w-4" aria-hidden /> {notice}</p>}
-
-      {/* Action bar: what you can do next, given the state and your capability. */}
-      {!isSent && (
-        <div className="flex flex-wrap items-center gap-2">
-          {can.edit && (
-            <button
-              onClick={save}
-              disabled={!!busy || !dirty}
-              className={buttonClass("primary")}
-            >
-              <Save className="h-4 w-4" />
-              {busy === "save" ? "Saving…" : dirty ? "Save changes" : "Saved"}
-            </button>
-          )}
-          {can.comment && (
-            <button
-              onClick={() => sendIt(true)}
-              disabled={!!busy || dirty || !smtpReady || !n.subject.trim() || !n.body.trim()}
-              data-tt={dirty ? "Save your changes first" : undefined} aria-label={dirty ? "Save your changes first" : undefined}
-              className={buttonClass("secondary")}
-            >
-              <FlaskConical className="h-4 w-4" />
-              {busy === "test" ? "Sending…" : "Send test to me"}
-            </button>
-          )}
-          {can.submit && (
-            <button
-              onClick={() => setSubmitOpen((v) => !v)}
-              disabled={!!busy || dirty || !n.subject.trim() || !n.body.trim()}
-              data-tt={dirty ? "Save your changes first" : undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-compass-200 bg-compass-50 px-4 py-2 text-sm font-semibold text-compass-700 hover:bg-compass-100 disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" /> Submit for review
-            </button>
-          )}
-          {can.decide && (
-            <button
-              onClick={() => setDecisionOpen((v) => !v)}
-              disabled={!!busy || dirty}
-              data-tt={dirty ? "Save your changes first" : undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-compass-200 bg-compass-50 px-4 py-2 text-sm font-semibold text-compass-700 hover:bg-compass-100 disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-4 w-4" /> Review decision
-            </button>
-          )}
-          {can.send && (
-            <button
-              onClick={() => sendIt(false)}
-              disabled={!!busy || dirty || !smtpReady || sending}
-              data-tt={dirty ? "Save your changes first" : undefined} aria-label={dirty ? "Save your changes first" : undefined}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
-            >
-              <Mail className="h-4 w-4" />
-              {busy === "send" ? "Sending…" : "Send newsletter"}
-            </button>
-          )}
-          {can.send && !n.scheduled_at && (
-            <button
-              onClick={() => setScheduleOpen((v) => !v)}
-              disabled={!!busy || dirty || !smtpReady}
-              data-tt={dirty ? "Save your changes first" : "Pick a date and time for the send"}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
-            >
-              <CalendarClock className="h-4 w-4" /> Schedule…
-            </button>
-          )}
-          {unsaved && (
-            <span className="ml-auto inline-flex flex-wrap items-center gap-x-3">
-              <DraftKept draft={draft} />
-              <UnsavedHint dirty className="max-sm:[&>kbd]:hidden" />
-            </span>
-          )}
-        </div>
-      )}
-
-      {scheduleOpen && can.send && !n.scheduled_at && (
-        <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-500">
-              Send date &amp; time (your local time — delivered within a minute of it)
-            </span>
-            <input
-              type="datetime-local"
-              value={scheduleAt}
-              onChange={(e) => setScheduleAt(e.target.value)}
-              className={`${field} max-w-xs`}
-            />
-          </label>
-          <div className="mt-2 flex gap-2">
-            <button
-              onClick={() => schedule(scheduleAt)}
-              disabled={!!busy || !scheduleAt}
-              className={buttonClass("primary")}
-            >
-              <CalendarClock className="h-4 w-4" />
-              {busy === "schedule" ? "Scheduling…" : "Confirm schedule"}
-            </button>
-            <button
-              onClick={() => setScheduleOpen(false)}
-              className={buttonClass("secondary")}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {submitOpen && can.submit && (
-        <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-500">
-              Note for the approvers (optional)
-            </span>
-            <textarea
-              value={submitNote}
-              onChange={(e) => setSubmitNote(e.target.value)}
-              rows={2}
-              className={field}
-              placeholder="Anything the reviewers should know?"
-            />
-          </label>
-          <div className="mt-2 flex gap-2">
-            <button
-              onClick={submitForReview}
-              disabled={!!busy}
-              className={buttonClass("primary")}
-            >
-              {busy === "submit" ? "Submitting…" : "Confirm submit"}
-            </button>
-            <button
-              onClick={() => setSubmitOpen(false)}
-              className={buttonClass("secondary")}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {decisionOpen && can.decide && (
-        <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-500">
-              Note to the author (required when requesting changes)
-            </span>
-            <textarea
-              value={decisionNote}
-              onChange={(e) => setDecisionNote(e.target.value)}
-              rows={3}
-              className={field}
-              placeholder="What should change — or a note to go with your approval?"
-            />
-          </label>
-          <div className="mt-2 flex gap-2">
-            <button
-              onClick={() => decide("approve")}
-              disabled={!!busy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              {busy === "approve" ? "Working…" : "Approve"}
-            </button>
-            <button
-              onClick={() => decide("request_changes")}
-              disabled={!!busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20"
-            >
-              <Undo2 className="h-4 w-4" />
-              {busy === "request_changes" ? "Working…" : "Request changes"}
-            </button>
-          </div>
-        </div>
+      {sendOpen && can.send && (
+        <NewsletterSendDialog
+          id={n.id}
+          subject={n.subject}
+          baseUpdatedAt={n.updated_at}
+          scheduledAt={n.scheduled_at}
+          start={sendOpen}
+          mailVia={mailVia}
+          onClose={() => setSendOpen(null)}
+          onSent={(data) => void sent(data)}
+          onScheduled={(at) => {
+            setSendOpen(null);
+            void stepped(`It goes out ${fmt.dateTimeZone(at)}.`);
+          }}
+          onMoved={(why) => {
+            setSendOpen(null);
+            setError(why);
+            void refresh();
+          }}
+        />
       )}
 
       {/* Activity: workflow events and discussion, oldest first. Hidden from

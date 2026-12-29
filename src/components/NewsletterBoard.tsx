@@ -1,13 +1,16 @@
 "use client";
 
-// Dashboard block for recently sent newsletters: every user sees pieces from
-// the last few days until they dismiss them (per-user, like announcements).
+// Dashboard block for recently sent newsletters: the people one went to see it
+// for a few days or until they dismiss it (per-user, like announcements). It
+// stays in News.
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Mail, X } from "lucide-react";
 import { useFormatDate } from "./SettingsProvider";
+import { toast } from "./Toasts";
+import { toastUndo } from "./toast-undo";
 
 export interface NewsletterCard {
   id: number;
@@ -20,15 +23,28 @@ export function NewsletterBoard({ initial }: { initial: NewsletterCard[] }) {
   const router = useRouter();
   const fmt = useFormatDate();
   const [items, setItems] = useState(initial);
-  if (items.length === 0) return null;
 
-  async function dismiss(id: number) {
-    setItems((prev) => prev.filter((n) => n.id !== id));
-    await fetch(`/api/newsletter/${id}/dismiss`, { method: "POST" }).catch(() => {});
+  async function dismiss(n: NewsletterCard) {
+    const before = items;
+    const url = `/api/newsletter/${n.id}/dismiss`;
+    const putBack = () => setItems((prev) => before.filter((x) => x.id === n.id || prev.some((p) => p.id === x.id)));
+    setItems((prev) => prev.filter((x) => x.id !== n.id));
+    const res = await fetch(url, { method: "POST" }).catch(() => null);
+    if (!res?.ok) {
+      putBack();
+      toast("error", "Couldn't dismiss the newsletter.");
+      return;
+    }
     // Re-render server components so the sidebar's unread badge follows.
     router.refresh();
+    toastUndo(`"${n.subject}" is off your dashboard. It stays in News.`, () => fetch(url, { method: "DELETE" }), {
+      done: "Back on your dashboard.",
+      fallback: "Couldn't put the newsletter back.",
+      after: (ok) => (ok ? putBack() : undefined),
+    });
   }
 
+  if (items.length === 0) return null;
   return (
     <div className="mb-6 space-y-3">
       {items.map((n) => (
@@ -58,7 +74,7 @@ export function NewsletterBoard({ initial }: { initial: NewsletterCard[] }) {
               </p>
             </div>
             <button
-              onClick={() => dismiss(n.id)}
+              onClick={() => dismiss(n)}
               data-tt="Dismiss for me"
               aria-label="Dismiss newsletter"
               className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-white/60 hover:text-slate-600 dark:hover:bg-white/10"

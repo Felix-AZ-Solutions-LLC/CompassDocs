@@ -35,6 +35,9 @@ export async function linkOpener(user: SessionUser): Promise<(href: string) => P
     if (under(path, "/desk/reports")) return !!desk?.licensed && desk.reports;
     // The queue, and what is worked from it.
     if (under(path, "/desk")) return !!desk?.licensed && desk.agent;
+    // Tabs of News, for the people who write there.
+    if (under(path, "/announcements")) return caps.showAnnouncements;
+    if (under(path, "/newsletter")) return caps.showNewsletter;
     // 1.29.10: their old addresses lead to the person's own list.
     if (path === "/training" || path === "/compliance") return capAllowed(caps, "showTodo");
     const at = currentNavHref(path, NAV_ITEMS);
