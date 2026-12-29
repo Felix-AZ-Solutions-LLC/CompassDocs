@@ -24,6 +24,7 @@ import { logEvent } from "./log";
 import type { ProviderKey } from "./identity-provider";
 import { buildPeopleIndex, MICROSOFT_RESOLVER_PROPERTIES } from "./directory-people-resolve";
 import { normalizePhoto } from "./directory-photos";
+import { FOLD_FROM, FOLD_LONG, FOLD_TO, PUNCT_FROM, PUNCT_TO, readPeopleQuery, wordDigits } from "./people-search";
 import { parseVisibility, parseColumnVisibility, type Visibility, type ColumnVisibility } from "./directory-visibility";
 import {
   applyMapping,
@@ -169,27 +170,30 @@ function hydrate(rows: Row[]): DirectoryPerson[] {
   }));
 }
 
-/** Visible people for the directory page, optionally filtered. */
+/** COLS with the photo as an address (the route's own rights apply) instead of ~3 KB of base64 a person. */
+const COLS_PHOTO_URL = COLS.replace(
+  "p.photo,",
+  "CASE WHEN p.photo <> '' THEN '/api/directory/' || p.id || '/photo?v=' || floor(extract(epoch FROM p.updated_at))::bigint ELSE '' END AS photo,"
+);
+
+/**
+ * Visible people for the directory, by name. Searching them is lib/people-search on what the viewer may see, never a
+ * condition here: SQL would match a detail that is about to be taken out.
+ */
 export async function listPeople(opts?: {
-  q?: string;
   department?: string;
   includeHidden?: boolean;
+  /** For a page: `photo` is an address the browser fetches when the row comes into view. */
+  photoUrls?: boolean;
 }): Promise<DirectoryPerson[]> {
   const where: string[] = [];
   const params: unknown[] = [];
   if (!opts?.includeHidden) where.push("p.hidden = 0");
-  if (opts?.q) {
-    params.push(`%${opts.q}%`);
-    const p = `$${params.length}`;
-    where.push(
-      `(p.name ILIKE ${p} OR p.title ILIKE ${p} OR p.department ILIKE ${p} OR p.email ILIKE ${p} OR (p.synced || p.custom)::text ILIKE ${p})`
-    );
-  }
   if (opts?.department) {
     params.push(opts.department);
     where.push(`p.department = $${params.length}`);
   }
-  const sql = `SELECT ${COLS} ${FROM}${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY p.name`;
+  const sql = `SELECT ${opts?.photoUrls ? COLS_PHOTO_URL : COLS} ${FROM}${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY p.name`;
   return hydrate((await pool().query<Row>(sql, params)).rows);
 }
 
@@ -259,53 +263,72 @@ export interface PersonTypeaheadRow {
 const TYPEAHEAD_MAX_TOKENS = 4;
 
 /**
- * People typeahead for the command palette: every token must hit something
+ * A column as lib/people-search folds it, so Ctrl K and the Directory page find the same names. Only a value with a
+ * letter outside ASCII goes through the long translate: it is the slow part, and most have none.
+ */
+function foldSql(col: string, from: string, to: string): string {
+  const long = FOLD_LONG.reduce((x, [a, b]) => `replace(${x}, '${a}', '${b}')`, `translate(${col}, ${from}, ${to})`);
+  return `translate(lower(CASE WHEN octet_length(${col}) = char_length(${col}) THEN ${col} ELSE ${long} END), '${PUNCT_FROM.replace("'", "''")}', '${PUNCT_TO}')`;
+}
+
+/**
+ * People typeahead for the command palette: every word must hit something
  * (AND, not a summed OR), so "chen technology" can't match everyone in
  * Technology. Prefix hits on name and email outrank substring hits, so typing
- * "ma" puts Maya above Osman.
+ * "ma" puts Maya above Osman. Words in any order, accents and phone numbers as
+ * in lib/people-search.
  *
- * Hidden people are excluded in SQL with no escape hatch — unlike `listPeople`,
- * this path has no `includeHidden` option to get wrong. `custom` is
- * deliberately not searched (the jsonb cast matches field *keys*, and it can
- * hold admin-only data).
+ * Hidden people are excluded in SQL with no escape hatch: this path has no
+ * `includeHidden` option to get wrong. `custom` is deliberately not searched
+ * (it can hold admin-only data). `hidden` is the viewer's own (lib/directory-viewer
+ * viewerScope): a contact column in it is neither searched nor returned.
  */
 export async function searchPeopleTypeahead(
   query: string,
-  limit = 8
+  limit = 8,
+  hidden: ReadonlySet<string> = new Set()
 ): Promise<PersonTypeaheadRow[]> {
-  // The allowlist doubles as LIKE-wildcard scrubbing: % and _ are not in it,
-  // so a token can never smuggle a pattern in (values are parameterized too).
-  const tokens = query
-    .toLowerCase()
-    .replace(/[^a-z0-9\s@.'-]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((t) => t.slice(0, 40))
-    .slice(0, TYPEAHEAD_MAX_TOKENS);
-  if (tokens.length === 0) return [];
+  const q = readPeopleQuery(query.slice(0, 80));
+  const words = q.words.slice(0, TYPEAHEAD_MAX_TOKENS);
+  if (words.length === 0) return [];
 
   const params: unknown[] = [];
-  const perToken = tokens.map((t) => {
-    params.push(t);
-    const p = `$${params.length}`;
-    return `(CASE WHEN lower(p.name)       LIKE ${p} || '%'         THEN 100 ELSE 0 END
-           + CASE WHEN lower(p.name)       LIKE '% ' || ${p} || '%' THEN  60 ELSE 0 END
-           + CASE WHEN lower(p.email)      LIKE ${p} || '%'         THEN  40 ELSE 0 END
-           + CASE WHEN lower(p.name)       LIKE '%' || ${p} || '%'  THEN  25 ELSE 0 END
-           + CASE WHEN lower(p.title)      LIKE '%' || ${p} || '%'  THEN  15 ELSE 0 END
-           + CASE WHEN lower(p.department) LIKE '%' || ${p} || '%'  THEN  10 ELSE 0 END)`;
+  const arg = (v: unknown) => `$${params.push(v)}`;
+  const from = `${arg(FOLD_FROM)}::text`;
+  const to = `${arg(FOLD_TO)}::text`;
+  const email = !hidden.has("email");
+  const phoneCols = (["phone", "mobile"] as const).filter((c) => !hidden.has(c));
+  const byPhone = phoneCols.length > 0 && (q.phone.length > 0 || words.some(wordDigits));
+  const digits = byPhone ? phoneCols.map((c) => `regexp_replace(p.${c}, '\\D', '', 'g')`).join(" || ' ' || ") : "''";
+
+  // position(), not LIKE: a word is only ever letters to look for, whatever is in it.
+  const perWord = words.map((w) => {
+    const p = `${arg(w)}::text`;
+    const num = byPhone ? wordDigits(w) : "";
+    return `(CASE WHEN position(${p} IN f.n) = 1 THEN 100 ELSE 0 END
+           + CASE WHEN position(' ' || ${p} IN f.n) > 0 THEN 60 ELSE 0 END
+           + CASE WHEN position(${p} IN f.n) > 0 THEN 25 ELSE 0 END
+           + CASE WHEN position(${p} IN f.t) > 0 THEN 15 ELSE 0 END
+           + CASE WHEN position(${p} IN f.d) > 0 THEN 10 ELSE 0 END
+           ${email ? `+ CASE WHEN position(${p} IN f.e) = 1 THEN 40 ELSE 0 END` : ""}
+           ${email && w.includes("@") ? `+ CASE WHEN position(${p} IN f.e) > 0 THEN 30 ELSE 0 END` : ""}
+           ${num ? `+ CASE WHEN position(${arg(num)}::text IN f.ph) > 0 THEN 20 ELSE 0 END` : ""})`;
   });
-  params.push(Math.max(1, Math.min(20, Math.trunc(limit) || 8)));
+  const wholeNumber = byPhone && q.phone.length ? `(${q.phone.map((d) => `position(${arg(d)}::text IN f.ph) > 0`).join(" OR ")})` : "";
+  const all = `(${perWord.map((x) => `${x} > 0`).join(" AND ")})`;
+  const max = arg(Math.max(1, Math.min(20, Math.trunc(limit) || 8)));
 
   const res = await pool().query<PersonTypeaheadRow & { score: number }>(
-    `SELECT p.id, p.name, p.title, p.department, p.email,
+    `SELECT p.id, p.name, p.title, p.department, ${email ? "p.email" : "'' AS email"},
             (p.photo <> '') AS has_photo,
-            (${perToken.join(" + ")}) AS score
+            (${perWord.join(" + ")}${wholeNumber ? ` + CASE WHEN ${wholeNumber} THEN 80 ELSE 0 END` : ""}) AS score
      FROM directory_people p
-     WHERE p.hidden = 0
-       AND ${perToken.map((x) => `${x} > 0`).join(" AND ")}
+     CROSS JOIN LATERAL (SELECT ${foldSql("p.name", from, to)} AS n, ${foldSql("p.title", from, to)} AS t,
+                                ${foldSql("p.department", from, to)} AS d, ${email ? foldSql("p.email", from, to) : "''"} AS e, ${digits} AS ph
+                         OFFSET 0) f
+     WHERE p.hidden = 0 AND ${wholeNumber ? `(${all} OR ${wholeNumber})` : all}
      ORDER BY score DESC, p.name
-     LIMIT $${params.length}`,
+     LIMIT ${max}`,
     params
   );
   // `score` is a ranking detail, not part of the endpoint's contract.

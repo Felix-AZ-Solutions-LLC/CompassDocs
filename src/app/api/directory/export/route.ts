@@ -16,6 +16,7 @@ import { apiGuard } from "@/lib/api-auth";
 import { getSetting } from "@/lib/db";
 import { listFields, listPeople } from "@/lib/directory";
 import { peopleForViewer, viewerScope } from "@/lib/directory-viewer";
+import { findPeople } from "@/lib/people-search";
 import { defaultExportPreset, getExportPreset, sanitizePreset, type ExportPreset } from "@/lib/directory-export-config";
 import { exportFilename } from "@/lib/directory-export";
 import { listMarkers, markersForViewer } from "@/lib/directory-markers";
@@ -116,15 +117,17 @@ async function run(user: SessionUser, req: Request, params: Record<string, unkno
 
   const wanted = String(params.format ?? "pdf").toLowerCase();
   const format: "pdf" | "csv" | "vcf" = wanted === "csv" ? "csv" : wanted === "vcf" ? "vcf" : "pdf";
-  const q = typeof params.q === "string" && params.q.trim() ? params.q.trim().slice(0, 80) : undefined;
+  const q = typeof params.q === "string" ? params.q.trim() : "";
   // Everyone the viewer may see is the assistant lookup: "what I see" sends
   // only the ids on screen, and an assistant off screen still carries their
   // details.
-  const everyone = peopleForViewer(scope, await listPeople({ q }));
-  let people = everyone;
+  const everyone = peopleForViewer(scope, await listPeople());
+  let people = findPeople(everyone, fields, q);
   if (Array.isArray(params.ids)) {
+    // 1.29.12: a list with nobody on it is nobody, not everyone.
+    if (!params.ids.length) return NextResponse.json({ error: "There is nobody on this list to export." }, { status: 400 });
     const wanted = new Set(params.ids.map(Number).filter((n) => Number.isInteger(n)));
-    if (wanted.size) people = everyone.filter((p) => wanted.has(p.id));
+    if (wanted.size) people = people.filter((p) => wanted.has(p.id));
   }
 
   const settings = await getAppSettings();
