@@ -236,12 +236,12 @@ test.describe("working tickets (licensed)", () => {
     expect(page.context().pages(), "no browser window opened").toHaveLength(1);
 
     await tabs.getByRole("link", { name: `#${a}` }).click();
-    await slow(page.getByRole("heading", { name: `Echo ${stamp}` })).toBeVisible();
+    await slow(page.getByRole("heading", { name: `Echo ${stamp}`, exact: true })).toBeVisible();
     await box(page).fill("Half a reply");
     await tabs.getByRole("link", { name: `#${b}` }).click();
-    await slow(page.getByRole("heading", { name: `Foxtrot ${stamp}` })).toBeVisible();
+    await slow(page.getByRole("heading", { name: `Foxtrot ${stamp}`, exact: true })).toBeVisible();
     await strip.getByRole("button", { name: "Back" }).click();
-    await slow(page.getByRole("heading", { name: `Echo ${stamp}` })).toBeVisible();
+    await slow(page.getByRole("heading", { name: `Echo ${stamp}`, exact: true })).toBeVisible();
     await expect(box(page)).toHaveValue("Half a reply");
 
     await strip.getByRole("button", { name: "Refresh" }).click();
