@@ -63,6 +63,11 @@ export default async function PublicSearchPage({
                   {h.title}
                 </Link>
                 <span className="ml-2 text-xs text-slate-500">{h.space_name}</span>
+                {h.also && (
+                  <p className="mt-1 text-sm text-slate-600">
+                    “{h.also.word}” also means “{h.also.found}”
+                  </p>
+                )}
                 <p
                   className="mt-1 text-sm text-slate-500 [&_mark]:bg-amber-100 [&_mark]:font-medium"
                   dangerouslySetInnerHTML={{ __html: safeSnippet(h.snippet) }}

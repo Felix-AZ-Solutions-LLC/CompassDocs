@@ -94,6 +94,9 @@ import type {
   AckNoticeChannel,
   AckOutboxRow,
 } from "./types";
+import { conceptsIn, conceptsOf, spaced, type Concept } from "./everyday-words";
+import { fileTerms, FILE_WORDS_SQL, rankedSql } from "./search-rank";
+import { updatedSince } from "./search-query";
 import { changeSummary, suggestReconfirm, RESET_MIN_PCT } from "./diff";
 import type { ChangeSummary } from "./diff";
 import type { EditDefault } from "./compliance-settings";
@@ -886,6 +889,8 @@ const SCHEMA_SQL = `
     searched_at timestamptz NOT NULL DEFAULT now()
   );
   CREATE INDEX IF NOT EXISTS idx_search_at ON search_events(searched_at);
+  -- 1.29.6: whether the AI's answer to an "ask" was right, as the asker said (1 or 0). The answer itself is never kept.
+  ALTER TABLE search_events ADD COLUMN IF NOT EXISTS helpful smallint;
 
   CREATE TABLE IF NOT EXISTS download_events (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -5731,35 +5736,66 @@ export interface SearchSqlFilters {
   tag?: string;
   author?: string;
   status?: "draft" | "published";
+  /** Changed since: a week, a month or a day (lib/search-query updatedSince). */
+  updated?: string;
 }
+
+/**
+ * Who may see what, and the filters they chose, for every search over
+ * documents (`d`, joined to spaces `s`): words, everyday words, file names,
+ * what Ask reads, the filter menus' values. One place, so a new source can't
+ * forget a rule: drafts per space, the space scope, handbook-only documents.
+ */
+function documentFilterSql(
+  who: { drafts: DraftScope; scope: SpaceScope; find?: FindScope; spaceId?: number },
+  f: SearchSqlFilters | undefined,
+  params: unknown[]
+): string {
+  const p = (v: unknown) => `$${params.push(v)}`;
+  let filter =
+    draftFilterSql(who.drafts) +
+    (Array.isArray(who.scope) ? ` AND d.space_id = ANY(${p([...who.scope])}::int[])` : "") +
+    (who.spaceId ? ` AND d.space_id = ${Number(who.spaceId)}` : "");
+  if (f?.space) filter += ` AND (s.slug = lower(${p(f.space)}) OR lower(s.name) = lower(${p(f.space)}))`;
+  if (f?.type) filter += ` AND d.type = ${p(f.type)}`;
+  if (f?.tag) filter += ` AND EXISTS (SELECT 1 FROM unnest(string_to_array(lower(d.tags), ',')) tg(t) WHERE btrim(tg.t) = ${p(f.tag.toLowerCase())})`;
+  if (f?.author) filter += ` AND d.author ILIKE ${p(`%${f.author.replace(/[\\%_]/g, "\\$&")}%`)}`;
+  if (f?.status && seesDrafts(who.drafts)) filter += ` AND d.status = ${p(f.status)}`;
+  const since = f?.updated ? updatedSince(f.updated) : null;
+  if (since) filter += ` AND d.updated_at >= ${p(since)}::timestamptz`;
+  return filter + handbookFilterSql("d", who.find, params); // Handbooks 1.18.0 (H6)
+}
+
+const HIT_COLUMNS = `d.id, d.title, d.slug, d.type, d.status, d.tags, d.updated_at,
+            s.name AS space_name, s.slug AS space_slug, s.icon AS space_icon, s.color AS space_color`;
+const mapHit = (r: any): SearchHit => ({
+  id: r.id,
+  title: r.title,
+  slug: r.slug,
+  type: r.type,
+  status: r.status,
+  space_name: r.space_name,
+  space_slug: r.space_slug,
+  space_icon: r.space_icon,
+  space_color: r.space_color,
+  tags: parseTags(r.tags),
+  snippet: r.snippet,
+  updated_at: r.updated_at,
+});
 
 /** Operator-only search (no words): newest matching docs, summary as snippet. */
 async function browseDocuments(
   limit: number,
   includeDrafts: DraftScope,
-  scope: number[] | "all" | undefined,
+  scope: SpaceScope,
   spaceId: number | undefined,
   f: SearchSqlFilters,
   find?: FindScope
 ): Promise<SearchHit[]> {
   const params: unknown[] = [limit];
-  const p = (v: unknown) => {
-    params.push(v);
-    return `$${params.length}`;
-  };
-  let filter =
-    draftFilterSql(includeDrafts) +
-    (Array.isArray(scope) ? ` AND d.space_id = ANY(${p(scope)})` : "") +
-    (spaceId ? ` AND d.space_id = ${Number(spaceId)}` : "");
-  if (f.space) filter += ` AND (s.slug = lower(${p(f.space)}) OR lower(s.name) = lower(${p(f.space)}))`;
-  if (f.type) filter += ` AND d.type = ${p(f.type)}`;
-  if (f.tag) filter += ` AND (',' || lower(d.tags) || ',') LIKE ${p(`%,${f.tag.toLowerCase()},%`)}`;
-  if (f.author) filter += ` AND d.author ILIKE ${p(`%${f.author}%`)}`;
-  if (f.status && seesDrafts(includeDrafts)) filter += ` AND d.status = ${p(f.status)}`;
-  filter += handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
+  const filter = documentFilterSql({ drafts: includeDrafts, scope, find, spaceId }, f, params);
   const rows = await q(
-    `SELECT d.id, d.title, d.slug, d.type, d.status, d.tags, d.updated_at,
-            s.name AS space_name, s.slug AS space_slug, s.icon AS space_icon, s.color AS space_color,
+    `SELECT ${HIT_COLUMNS},
             left(d.summary, 160) AS snippet
      FROM documents d
      JOIN spaces s ON s.id = d.space_id
@@ -5768,20 +5804,25 @@ async function browseDocuments(
      LIMIT $1`,
     params
   );
-  return rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    slug: r.slug,
-    type: r.type,
-    status: r.status,
-    space_name: r.space_name,
-    space_slug: r.space_slug,
-    space_icon: r.space_icon,
-    space_color: r.space_color,
-    tags: parseTags(r.tags),
-    snippet: r.snippet,
-    updated_at: r.updated_at,
-  }));
+  return rows.map(mapHit);
+}
+
+/** Best first: the pages for a question with everyday words in it (lib/search-rank), and which word stood in for a typed one. */
+async function rankWithEverydayWords(
+  raw: string,
+  concepts: Concept[],
+  limit: number,
+  who: { drafts: DraftScope; scope: SpaceScope; find?: FindScope; spaceId?: number },
+  f?: SearchSqlFilters
+): Promise<{ id: number; also?: { word: string; found: string } }[]> {
+  const params: unknown[] = [raw, limit];
+  const filter = documentFilterSql(who, f, params);
+  const { sql } = rankedSql(concepts, { typedQuery: OR_TSQUERY, title: "$1", filter, limit: "$2" }, (v) => `$${params.push(v)}`);
+  const rows = await q(sql, params);
+  return rows.map((r) => {
+    const i = concepts.findIndex((_, n) => r[`a${n}`] != null);
+    return { id: r.id, ...(i >= 0 && { also: { word: concepts[i].typed, found: concepts[i].also[r[`a${i}`] - 1] } }) };
+  });
 }
 
 export async function searchDocuments(
@@ -5794,63 +5835,163 @@ export async function searchDocuments(
   /** Parsed `type:`/`tag:`/… operators from the query. */
   f?: SearchSqlFilters,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
-  find?: FindScope
+  find?: FindScope,
+  /**
+   * 1.29.6: the workspace's own everyday words (lib/search-words), for a
+   * search by somebody signed in. The built-in ones always apply.
+   */
+  own: string[][] = []
 ): Promise<SearchHit[]> {
   // Filter-only queries ("type:sop" with no words) browse by recency instead.
   if (!raw.trim()) {
     if (!f || Object.keys(f).length === 0) return [];
     return browseDocuments(limit, includeDrafts, scope, spaceId, f, find);
   }
+  const headline = (query: string) => `ts_headline('english', d.summary || ' ' || d.content, ${query},
+              'StartSel=<mark>, StopSel=</mark>, MaxWords=22, MinWords=8, ShortWord=2, MaxFragments=1') AS snippet`;
+
+  // A word that others stand in for ("vacation"): ranked with them, then read for the snippets.
+  const concepts = conceptsOf(raw, own);
+  if (concepts) {
+    const found = await rankWithEverydayWords(raw, concepts, limit, { drafts: includeDrafts, scope, find, spaceId }, f);
+    if (!found.length) return [];
+    const params: unknown[] = [raw, found.map((r) => r.id)];
+    const also = concepts.flatMap((c) => c.also).map((t) => `phraseto_tsquery('english', $${params.push(spaced(t))})`);
+    const rows = await q(
+      `SELECT ${HIT_COLUMNS}, ${headline([OR_TSQUERY, ...also].join(" || "))}
+       FROM documents d JOIN spaces s ON s.id = d.space_id WHERE d.id = ANY($2::int[])`,
+      params
+    );
+    const byId = new Map(rows.map((r) => [r.id, mapHit(r)]));
+    return found.flatMap((r) => {
+      const hit = byId.get(r.id);
+      return hit ? [r.also ? { ...hit, also: r.also } : hit] : [];
+    });
+  }
+
   const params: unknown[] = [raw, limit];
-  const p = (v: unknown) => {
-    params.push(v);
-    return `$${params.length}`;
-  };
-  let filter =
-    draftFilterSql(includeDrafts) +
-    (Array.isArray(scope) ? ` AND d.space_id = ANY(${p(scope)})` : "") +
-    (spaceId ? ` AND d.space_id = ${Number(spaceId)}` : "");
-  if (f?.space) filter += ` AND (s.slug = lower(${p(f.space)}) OR lower(s.name) = lower(${p(f.space)}))`;
-  if (f?.type) filter += ` AND d.type = ${p(f.type)}`;
-  if (f?.tag) filter += ` AND (',' || lower(d.tags) || ',') LIKE ${p(`%,${f.tag.toLowerCase()},%`)}`;
-  if (f?.author) filter += ` AND d.author ILIKE ${p(`%${f.author}%`)}`;
-  if (f?.status && seesDrafts(includeDrafts)) filter += ` AND d.status = ${p(f.status)}`;
-  filter += handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
+  const filter = documentFilterSql({ drafts: includeDrafts, scope, find, spaceId }, f, params);
   // Rank = weighted full-text score (normalized to 0..1 with flag 32) plus a
   // bonus when the query appears verbatim in the title, scaled by a gentle
   // freshness factor so recently-updated docs win ties against stale ones.
-  const titleParam = p(raw);
   const rows = await q(
-    `SELECT d.id, d.title, d.slug, d.type, d.status, d.tags, d.updated_at,
-            s.name AS space_name, s.slug AS space_slug, s.icon AS space_icon, s.color AS space_color,
-            ts_headline('english', d.summary || ' ' || d.content, tq.query,
-              'StartSel=<mark>, StopSel=</mark>, MaxWords=22, MinWords=8, ShortWord=2, MaxFragments=1') AS snippet
+    `SELECT ${HIT_COLUMNS},
+            ${headline("tq.query")}
      FROM documents d
      JOIN spaces s ON s.id = d.space_id
      CROSS JOIN LATERAL (SELECT ${OR_TSQUERY} AS query) tq
      WHERE d.search @@ tq.query AND d.deleted_at IS NULL AND d.branch_of IS NULL${filter}
      ORDER BY
        (ts_rank(d.search, tq.query, 32)
-         + CASE WHEN d.title ILIKE '%' || ${titleParam} || '%' THEN 0.2 ELSE 0 END)
+         + CASE WHEN d.title ILIKE '%' || $1 || '%' THEN 0.2 ELSE 0 END)
        * (1 + 0.3 * exp(-GREATEST(extract(epoch FROM now() - d.updated_at), 0) / (86400.0 * 180)))
        DESC
      LIMIT $2`,
     params
   );
-  return rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    slug: r.slug,
-    type: r.type,
-    status: r.status,
-    space_name: r.space_name,
-    space_slug: r.space_slug,
-    space_icon: r.space_icon,
-    space_color: r.space_color,
-    tags: parseTags(r.tags),
-    snippet: r.snippet,
-    updated_at: r.updated_at,
-  }));
+  return rows.map(mapHit);
+}
+
+export interface FileHit {
+  id: number;
+  filename: string;
+  mime_type: string;
+  size: number;
+  document_id: number;
+  document_title: string;
+  space_name: string;
+}
+
+/**
+ * 1.29.6: attached files whose name has the words, each with its document.
+ * Seen exactly where the document is: the same filter, so a file on a draft,
+ * in a private space, on a handbook-only document or in the Trash comes up
+ * only for who finds that document. The file an attachment has now; what it
+ * was before a replacement (attachment_versions) is history, not a file.
+ *
+ * Only the names with the most of the words: for "budget 2027" the ones with
+ * both, if there are any.
+ */
+export async function searchFiles(
+  raw: string,
+  limit: number,
+  includeDrafts: DraftScope,
+  scope: SpaceScope,
+  spaceId?: number,
+  f?: SearchSqlFilters,
+  find?: FindScope,
+  own: string[][] = []
+): Promise<FileHit[]> {
+  const terms = fileTerms(conceptsIn(raw, own));
+  if (!terms) return [];
+  const params: unknown[] = [limit];
+  const p = (v: unknown) => `$${params.push(v)}`;
+  const filter = documentFilterSql({ drafts: includeDrafts, scope, find, spaceId }, f, params);
+  const typed = terms.map((t) => `x.words LIKE ANY(${p(t.typed)}::text[])`);
+  const any = terms.map((t, i) => (t.also.length ? `(${typed[i]} OR x.words LIKE ANY(${p(t.also)}::text[]))` : typed[i]));
+  const count = (cond: string[]) => cond.map((c) => `(${c})::int`).join(" + ") || "0";
+  const finds = any.filter((_, i) => !terms[i].ending);
+  return q<FileHit>(
+    `SELECT id, filename, mime_type, size, document_id, document_title, space_name
+     FROM (
+       SELECT x.*, ${count(finds)} AS hits, max(${count(finds)}) OVER () AS best, ${count(typed)} AS typed, ${count(any)} AS words_found
+       FROM (
+         SELECT a.id, a.filename, a.mime_type, a.size, a.created_at, d.id AS document_id, d.title AS document_title, s.name AS space_name, ${FILE_WORDS_SQL} AS words
+         FROM attachments a JOIN documents d ON d.id = a.document_id JOIN spaces s ON s.id = d.space_id
+         WHERE d.deleted_at IS NULL AND d.branch_of IS NULL${filter}
+         OFFSET 0
+       ) x
+       WHERE ${finds.join(" OR ")}
+     ) y
+     WHERE hits = best
+     ORDER BY words_found DESC, typed DESC, created_at DESC, id DESC
+     LIMIT $1`,
+    params
+  );
+}
+
+/** How many authors the search page's menu offers: those with the most documents. */
+const AUTHORS_MAX = 500;
+
+/**
+ * 1.29.6: the types and authors of the documents this person finds, for the
+ * search page's menus: nobody is offered an author whose only page is a
+ * draft or in a space they can't open. (Its tags are suggestedTags, under
+ * the same rules.)
+ */
+export async function searchFacets(scope: SpaceScope, drafts: DraftScope, find: FindScope): Promise<{ types: string[]; authors: string[] }> {
+  const params: unknown[] = [];
+  const filter = documentFilterSql({ drafts, scope, find }, undefined, params);
+  const visible = `FROM documents d WHERE d.deleted_at IS NULL AND d.branch_of IS NULL${filter}`;
+  const [types, authors] = await Promise.all([
+    q<{ type: string }>(`SELECT DISTINCT d.type ${visible}`, params),
+    q<{ author: string }>(
+      `SELECT btrim(d.author) AS author ${visible} AND btrim(d.author) NOT IN ('', 'Unknown') GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT ${AUTHORS_MAX}`,
+      params
+    ),
+  ]);
+  return { types: types.map((r) => r.type), authors: authors.map((r) => r.author) };
+}
+
+/**
+ * 1.29.6: what the search page makes its starter questions from
+ * (lib/starter-questions): published documents this person finds, the most
+ * read first. Never a draft, not even for someone who reads drafts.
+ */
+export async function starterDocuments(scope: SpaceScope, find: FindScope, limit = 12): Promise<{ title: string; type: DocType; content: string }[]> {
+  const params: unknown[] = [limit];
+  const filter = documentFilterSql({ drafts: false, scope, find }, undefined, params);
+  return q(
+    `SELECT d.title, d.type, left(d.content, 20000) AS content
+     FROM documents d
+     LEFT JOIN (
+       SELECT document_id, count(*) AS views FROM doc_views WHERE viewed_at > now() - interval '30 days' GROUP BY document_id
+     ) v ON v.document_id = d.id
+     WHERE d.deleted_at IS NULL AND d.branch_of IS NULL${filter}
+     ORDER BY v.views DESC NULLS LAST, d.updated_at DESC, d.id
+     LIMIT $1`,
+    params
+  );
 }
 
 /** Search-hit-shaped cards for a set of ids (for merging semantic results). */
@@ -5890,16 +6031,24 @@ export async function retrieveForAnswer(
   includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
-  find?: FindScope
+  find?: FindScope,
+  /** 1.29.6: the filters chosen on the search page, and the workspace's own everyday words. */
+  f?: SearchSqlFilters,
+  own: string[][] = []
 ): Promise<Document[]> {
   if (!raw.trim()) return [];
-  const params: unknown[] = Array.isArray(scope) ? [raw, limit, scope] : [raw, limit];
-  const filter =
-    draftFilterSql(includeDrafts) +
-    (Array.isArray(scope) ? " AND d.space_id = ANY($3)" : "") +
-    handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
+  const who = { drafts: includeDrafts, scope, find };
+  const concepts = conceptsOf(raw, own);
+  if (concepts) {
+    const ids = (await rankWithEverydayWords(raw, concepts, limit, who, f)).map((r) => r.id);
+    const byId = new Map((await getDocumentsByIds(ids)).map((d) => [d.id, d]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
+  }
+  const params: unknown[] = [raw, limit];
+  const filter = documentFilterSql(who, f, params);
   const rows = await q(
     `SELECT d.* FROM documents d
+     JOIN spaces s ON s.id = d.space_id
      CROSS JOIN LATERAL (SELECT ${OR_TSQUERY} AS query) tq
      WHERE d.search @@ tq.query AND d.deleted_at IS NULL AND d.branch_of IS NULL${filter}
      ORDER BY ts_rank(d.search, tq.query) DESC

@@ -606,6 +606,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
   // Settings
   "settings.workspace": "Updated workspace settings",
+  "settings.search_words": "Changed the words that mean the same in search",
   "settings.approval_mode": "Changed approval mode",
   // 1.20.35 (lib/dark-style): details from / to.
   "settings.dark_style": "Changed the default dark style",

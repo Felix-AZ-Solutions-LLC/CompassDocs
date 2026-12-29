@@ -703,4 +703,6 @@ export interface SearchHit {
   match?: "keyword" | "semantic" | "both";
   /** Ancestor page titles, outermost first (nested pages, when enabled). */
   path?: string[];
+  /** 1.29.6: found by a word that means the same: “vacation” also means “time off” (lib/everyday-words). */
+  also?: { word: string; found: string };
 }
