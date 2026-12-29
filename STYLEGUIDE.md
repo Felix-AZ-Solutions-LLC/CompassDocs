@@ -2793,7 +2793,7 @@ text-slate-500` before them ("Notary · Phoenix").
 - Two live regions are always mounted by `ToastHost` — `role="status"`
   (polite) for successes and `role="alert"` (assertive) for errors — so the
   first toast is an announcement, not a region that appears with its text
-  already inside. Errors stay longer; timers pause on hover; each toast has
+  already inside. Errors stay longer; timers pause on hover and focus; each toast has
   an icon and a 28px dismiss target. No inline "✓ Saved" flashes: `toast()`.
 - **Copying a value** is `<CopyButton text label iconOnly>` from
   `components/CopyButton`: Copy → Copied with a check and a polite
@@ -2831,9 +2831,8 @@ text-slate-500` before them ("Notary · Phoenix").
   to the same search) once the session has ended. Never "nothing found",
   never a count of 0.
 - **Reversible actions tell, they don't ask.** Moving to the Trash,
-  discarding a branch, archiving: do it and toast with an Undo action
-  (`toast("ok", "Moved to the Trash.", { action: { label: "Undo", onClick } })`)
-  that reverses through the existing API. Only the genuinely irreversible
+  discarding a branch, archiving: do it and offer Undo on the notice
+  (§Undo on the notice). Only the genuinely irreversible
   gets a `confirmDialog`, and its body ends "This cannot be undone."
   Sending mail is that case (1.10.1): the compliance portal's **Remind**
   asks "Remind 88 people?" with **Send reminders**; switching a
@@ -2871,6 +2870,40 @@ text-slate-500` before them ("Notary · Phoenix").
 - `toast()` only shows where a `<ToastHost />` is mounted. One is in
   `(app)/layout.tsx` and one in `account/(settings)/layout.tsx` — a new shell
   outside those groups must mount its own or its toasts go nowhere.
+
+### Undo on the notice
+
+`toastUndo(text, undo, { done, fallback, after, refresh })` from
+`components/toast-undo` is the only way to offer Undo (1.29.0;
+`test/toast-undo.test.ts` fails on a hand-made one). It shows **Undo**,
+runs the reverse call once ("Undoing…"), says how it went in plain words
+(the server's own `error` when it refuses), and refreshes the page.
+
+- **Only where the reverse is exact.** Undo puts back what was there, not
+  something like it. When the ordinary reverse is not exact (publishing
+  again tells subscribers and may re-ask people to confirm; enabling an
+  account dates its confirmations afresh; a bulk change had many
+  "befores"), the route answers the change with a signed `undo` token
+  (`lib/undo-token`) and takes it back to restore exactly that
+  (`lib/take-back`). No token, no Undo.
+- **Same rights, same log.** The reverse goes through a permission-checked
+  route and is audited like any change. A record someone changed since is
+  left alone, and the notice names it.
+- **No Undo on what can't come back**: a password or 2FA reset, a delete
+  without a Trash, a revoked key or link, anything sent (mail, a chat
+  message, a publish's notices, a reminder). Those ask first.
+- **Drop the question, keep it for many.** A single, low-risk change with
+  an Undo has no `confirmDialog`. A bulk change to live things, and one
+  many readers notice (Unpublish, archiving a training deck), still asks
+  and offers Undo as well.
+- **The sentence says what happened** ("Ana is disabled and signed out."),
+  `done` says what is true again ("Ana is active again and can sign in.").
+- **Reaching it**: an Undo notice stays 20 seconds, and its clock stops
+  while the pointer or the focus is on it. **F8** moves focus to the
+  newest notice with a button from anywhere, a text field included; F8
+  again, or using the button, puts focus back. The notice is announced by
+  the polite live region with "Press F8 to go to this notice.", and the
+  host is the "Notices" region.
 
 ## Vocabulary
 
@@ -3146,6 +3179,9 @@ per-route variants:
   typing, not as a modifier.
 - Mod means ⌘ *or* Ctrl in handlers, always both. For labels use
   `modLabel()` — never hard-code a glyph, or Windows users read "⌘K".
+- **F8 goes to the newest notice** (§Undo on the notice). It is not a
+  bare character key, so the single-key switch leaves it on, and it types
+  nothing, so it works from a text field.
 - A shortcut must never fire while the user is typing or while an overlay
   is open. Gate every binding on capability too: a shortcut for something
   the user can't reach must not be bound at all.

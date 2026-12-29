@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Spinner } from "@/components/Spinner";
 import { confirmDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { GitBranch, GitMerge, Trash2 } from "lucide-react";
@@ -234,23 +235,18 @@ export function BranchBanner({
     setError("");
     const res = await fetch(`/api/documents/${branchId}`, { method: "DELETE" });
     if (res.ok) {
+      const { restorable } = await res.json().catch(() => ({}));
       router.push(`/doc/${sourceId}`);
       router.refresh();
-      toast("ok", "Branch discarded.", {
-        action: {
-          label: "Undo",
-          onClick: async () => {
-            const r = await fetch(`/api/trash/${branchId}`, { method: "POST" });
-            if (r.ok) {
-              toast("ok", "Branch restored.");
-              router.push(`/doc/${branchId}`);
-              router.refresh();
-            } else {
-              toast("error", (await r.json().catch(() => ({})))?.error || "Couldn't restore the branch — look in Settings → Trash.");
-            }
-          },
-        },
-      });
+      if (restorable) {
+        toastUndo("Branch discarded.", () => fetch(`/api/trash/${branchId}`, { method: "POST" }), {
+          done: "Branch restored.",
+          fallback: "Couldn't restore the branch. Look in Settings → Trash.",
+          after: (ok) => (ok ? router.push(`/doc/${branchId}`) : undefined),
+        });
+      } else {
+        toast("ok", "Branch discarded.");
+      }
     } else {
       const data = await res.json().catch(() => ({}));
       setError(data?.error || "Couldn't discard the branch.");

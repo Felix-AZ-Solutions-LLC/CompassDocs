@@ -28,6 +28,7 @@ import { Field, Select, Textarea, TextInput } from "@/components/form";
 import { Modal } from "@/components/Modal";
 import { Tooltip } from "@/components/Tooltip";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { LoadingRow } from "@/components/Spinner";
 import {
   DeadlineFields,
@@ -354,9 +355,7 @@ export function PolicyBulkBar({
     if (r.done === 0) return nothingChanged(r);
     close();
     const moved = moveExisting || rule.due_at !== null;
-    toast("ok", `Deadline set on ${policies(r.done)}${skippedNote(r.skipped, "policies")}`, {
-      action: { label: "Undo", onClick: () => void undoDeadline(r.previous ?? [], moved) },
-    });
+    toastUndo(`Deadline set on ${policies(r.done)}${skippedNote(r.skipped, "policies")}`, () => undoDeadline(r.previous ?? [], moved), { refresh: false });
     await finished();
   }
 
@@ -388,10 +387,10 @@ export function PolicyBulkBar({
     if (!r) return;
     if (r.done === 0) return nothingChanged(r);
     close();
-    toast(
-      "ok",
+    toastUndo(
       ownerId === null ? `Owner cleared on ${policies(r.done)}${skippedNote(r.skipped, "policies")}` : `${ownerName} now owns ${policies(r.done)}${skippedNote(r.skipped, "policies")}`,
-      { action: { label: "Undo", onClick: () => void undoOwner(r.previous ?? []) } }
+      () => undoOwner(r.previous ?? []),
+      { refresh: false }
     );
     await finished();
   }
@@ -414,9 +413,7 @@ export function PolicyBulkBar({
     if (!r) return;
     if (r.done === 0) return nothingChanged(r);
     close();
-    toast("ok", `Reminders set on ${policies(r.done)}${skippedNote(r.skipped, "policies")}`, {
-      action: { label: "Undo", onClick: () => void undoReminders(r.previous ?? []) },
-    });
+    toastUndo(`Reminders set on ${policies(r.done)}${skippedNote(r.skipped, "policies")}`, () => undoReminders(r.previous ?? []), { refresh: false });
     await finished();
   }
 
@@ -847,17 +844,16 @@ export function PeopleBulkBar({
     if (r.done === 0) return nothingChanged(r);
     setExemptOpen(false);
     const changed = r.changed ?? [];
-    toast("ok", `Exempted ${people(r.people ?? 0)} from ${policies(docIds.length)}${skippedNote(r.skipped, "people")}`, {
-      action: {
-        label: "Undo",
-        onClick: () =>
-          void revert("unexempt", changed, "Couldn't remove the exemptions.").then((reverted) => {
-            if (reverted === null) return;
-            toast("ok", `${reverted} ${reverted === 1 ? "exemption" : "exemptions"} undone: pending again with a fresh due date.`);
-            reloadThenFocus();
-          }),
+    toastUndo(
+      `Exempted ${people(r.people ?? 0)} from ${policies(docIds.length)}${skippedNote(r.skipped, "people")}`,
+      async () => {
+        const reverted = await revert("unexempt", changed, "Couldn't remove the exemptions.");
+        if (reverted === null) return;
+        toast("ok", `${reverted} ${reverted === 1 ? "exemption" : "exemptions"} undone: pending again with a fresh due date.`);
+        reloadThenFocus();
       },
-    });
+      { refresh: false }
+    );
     await finished();
   }
 
@@ -872,17 +868,16 @@ export function PeopleBulkBar({
     if (r.done === 0) return nothingChanged(r);
     const changed = r.changed ?? [];
     const by = `${days} ${days === 1 ? "day" : "days"}`;
-    toast("ok", `Extended ${r.done} ${r.done === 1 ? "deadline" : "deadlines"} by ${by} for ${people(r.people ?? 0)}${skippedNote(r.skipped, "people")}`, {
-      action: {
-        label: "Undo",
-        onClick: () =>
-          void revert("undo_extend", changed, "Couldn't undo the extensions.").then((reverted) => {
-            if (reverted === null) return;
-            toast("ok", `Extension undone: ${reverted} ${reverted === 1 ? "deadline is" : "deadlines are"} back to the previous date.`);
-            reloadThenFocus();
-          }),
+    toastUndo(
+      `Extended ${r.done} ${r.done === 1 ? "deadline" : "deadlines"} by ${by} for ${people(r.people ?? 0)}${skippedNote(r.skipped, "people")}`,
+      async () => {
+        const reverted = await revert("undo_extend", changed, "Couldn't undo the extensions.");
+        if (reverted === null) return;
+        toast("ok", `Extension undone: ${reverted} ${reverted === 1 ? "deadline is" : "deadlines are"} back to the previous date.`);
+        reloadThenFocus();
       },
-    });
+      { refresh: false }
+    );
     await finished();
   }
 

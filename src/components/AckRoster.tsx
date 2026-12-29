@@ -72,6 +72,7 @@ import { Button, buttonClass, iconButtonClass } from "@/components/Button";
 import { Tooltip } from "@/components/Tooltip";
 import { formDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { RECONFIRM_REASON_TOO_SHORT } from "@/components/ReconfirmButton";
 import { people } from "@/components/compliance/copy";
 import { ThroughHandbookTag } from "@/components/handbooks/ThroughHandbookTag";
@@ -744,7 +745,7 @@ export function AckRoster({
       toast("ok", text);
       return;
     }
-    toast("ok", text, { action: { label: "Undo", onClick: () => void unexempt(r.changed, { undo: true }) } });
+    toastUndo(text, () => unexempt(r.changed, { undo: true }), { refresh: false });
   }
 
   async function unexempt(ids: number[], opts: { undo?: boolean } = {}) {
@@ -760,9 +761,7 @@ export function AckRoster({
       return;
     }
     const changed = before.filter((row) => r.changed.includes(row.assignment_id!));
-    toast("ok", `Removed the exemption for ${who}: pending again with a fresh due date.${skippedNote(r.skipped.length)}`, {
-      action: { label: "Undo", onClick: () => void reexempt(changed) },
-    });
+    toastUndo(`Removed the exemption for ${who}: pending again with a fresh due date.${skippedNote(r.skipped.length)}`, () => reexempt(changed), { refresh: false });
   }
 
   /** Remove exemption's Undo: the inverse call, one per distinct reason and date (an exemption needs its reason); the date read in the workspace zone, never a UTC slice. */
@@ -799,7 +798,7 @@ export function AckRoster({
       r.changed.length === 1
         ? `Extended the deadline for ${whoOf(r.changed)} by ${by}${skippedNote(r.skipped.length)}`
         : `Extended ${r.changed.length} deadlines by ${by}${skippedNote(r.skipped.length)}`;
-    toast("ok", text, { action: { label: "Undo", onClick: () => void undoExtend(r.changed) } });
+    toastUndo(text, () => undoExtend(r.changed), { refresh: false });
   }
 
   async function undoExtend(ids: number[]) {
@@ -828,7 +827,7 @@ export function AckRoster({
       toast("ok", text);
       return;
     }
-    toast("ok", text, { action: { label: "Undo", onClick: () => void unsnooze(r.changed, { undo: true }) } });
+    toastUndo(text, () => unsnooze(r.changed, { undo: true }), { refresh: false });
   }
 
   async function unsnooze(ids: number[], opts: { undo?: boolean } = {}) {
@@ -841,9 +840,11 @@ export function AckRoster({
       toast("ok", `Snooze undone: reminders resume for ${who}.`);
       return;
     }
-    toast("ok", `Reminders resume for ${who}.${skippedNote(r.skipped.length)}`, {
-      action: { label: "Undo", onClick: () => void resnooze(before.filter((row) => r.changed.includes(row.assignment_id!))) },
-    });
+    toastUndo(
+      `Reminders resume for ${who}.${skippedNote(r.skipped.length)}`,
+      () => resnooze(before.filter((row) => r.changed.includes(row.assignment_id!))),
+      { refresh: false }
+    );
   }
 
   /**

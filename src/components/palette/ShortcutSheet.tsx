@@ -56,6 +56,9 @@ const OPEN_SHORTCUTS: Shortcut[] = [
   { keys: ["#"], label: "Jump to a space", terms: "spaces areas teams" },
 ];
 
+/** Not a character key: works while typing, and stays on with single-key shortcuts off. */
+const NOTICE_SHORTCUT: Shortcut = { keys: ["F8"], label: "Go to the newest notice (Undo)", terms: "toast message notification take back" };
+
 /** Keys that only mean something while the palette is on screen. */
 const IN_PALETTE_SHORTCUTS: Shortcut[] = [
   { keys: ["ArrowUp", "ArrowDown"], label: "Move between results", terms: "arrows up down navigate" },
@@ -127,7 +130,7 @@ export function ShortcutSheet({
         note: bare
           ? "Anywhere in the app, as long as you are not typing."
           : "Single-key shortcuts are off (Account → Preferences).",
-        rows: [...openRows, ...(bare ? commandRows : [])],
+        rows: [...openRows, ...(bare ? commandRows : []), NOTICE_SHORTCUT],
       },
       ...(bare
         ? [

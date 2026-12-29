@@ -30,6 +30,7 @@ import { EmptyState, Field, TextInput, Textarea, Toggle } from "@/components/for
 import { CardTitle } from "@/components/Heading";
 import { Modal } from "@/components/Modal";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { OrderedKeyList } from "@/components/directory-admin/shared";
 import { people } from "@/components/compliance/copy";
 import { policyNoun } from "@/lib/audience";
@@ -83,8 +84,8 @@ export interface PolicySetsProps extends PortalPageProps {
 const SETS_URL = "/api/admin/compliance/sets";
 
 // "Set deactivated · Undo": the sentence is the toast's text and the word
-// after the dot its action (STYLEGUIDE §Feedback: reversible actions tell).
-const [DEACTIVATED_TEXT, UNDO_LABEL] = SET_DEACTIVATED_TOAST.split(" · ");
+// after the dot its action, which toastUndo draws (STYLEGUIDE §Feedback: reversible actions tell).
+const [DEACTIVATED_TEXT] = SET_DEACTIVATED_TOAST.split(" · ");
 
 /** The page's inline sentence when a form is submitted with no policy (the route's own is for API callers). */
 const DOCS_REQUIRED = "Add at least one policy.";
@@ -175,7 +176,7 @@ export function PolicySets({ licensed, canManageLicense = false, canManage, peop
   async function deactivate(set: PolicySetRow) {
     const r = await send(`deactivate-${set.id}`, "PATCH", `${SETS_URL}/${set.id}`, { active: false }, "Couldn't deactivate the set.");
     if (!r) return;
-    toast("ok", DEACTIVATED_TEXT, { action: { label: UNDO_LABEL, onClick: () => void activate(set, true) } });
+    toastUndo(DEACTIVATED_TEXT, () => activate(set, true), { refresh: false });
     await load();
   }
 

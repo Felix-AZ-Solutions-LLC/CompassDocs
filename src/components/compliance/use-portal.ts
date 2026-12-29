@@ -31,6 +31,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { confirmDialog, formDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { requireAckDialog } from "@/components/RequireAckDialog";
 import { askReconfirm, RECONFIRM_LABEL, RECONFIRM_REASON_TOO_SHORT } from "@/components/ReconfirmButton";
 import { exemptDialog, type AckRosterRow } from "@/components/AckRoster";
@@ -471,9 +472,7 @@ export function usePortal(licensed: boolean) {
     );
     if (!r) return;
     dropRoster(d.id);
-    toast("ok", `Read confirmation no longer required for "${d.title}"`, {
-      action: { label: "Undo", onClick: () => void undoStop(d) },
-    });
+    toastUndo(`Read confirmation no longer required for "${d.title}"`, () => undoStop(d), { refresh: false });
     await load();
   }
 
@@ -630,9 +629,7 @@ export function usePortal(licensed: boolean) {
     const id = row.assignment_id;
     const r = await assignment(`extend-${id}`, { action: "extend", assignment_ids: [id], days: EXTEND_DAYS_DEFAULT }, "Couldn't extend the due date.");
     if (!r) return false;
-    toast("ok", `Extended the deadline for ${nameOf(row)} by ${EXTEND_DAYS_DEFAULT} days`, {
-      action: { label: "Undo", onClick: () => void undoExtendFor(row, r.changed!) },
-    });
+    toastUndo(`Extended the deadline for ${nameOf(row)} by ${EXTEND_DAYS_DEFAULT} days`, () => undoExtendFor(row, r.changed!), { refresh: false });
     await load();
     return true;
   }
@@ -651,9 +648,7 @@ export function usePortal(licensed: boolean) {
     const r = await assignment(`snooze-${id}`, { action: "snooze", assignment_ids: [id], days: SNOOZE_DAYS_DEFAULT }, "Couldn't snooze this row.");
     if (!r) return false;
     const until = r.until ? fmt.due(r.until) : `${SNOOZE_DAYS_DEFAULT} days from now`;
-    toast("ok", `Snoozed ${nameOf(row)} until ${until}: out of this queue, automatic reminders paused.`, {
-      action: { label: "Undo", onClick: () => void unsnoozeFor(row, r.changed!) },
-    });
+    toastUndo(`Snoozed ${nameOf(row)} until ${until}: out of this queue, automatic reminders paused.`, () => unsnoozeFor(row, r.changed!), { refresh: false });
     await load();
     return true;
   }
@@ -680,7 +675,7 @@ export function usePortal(licensed: boolean) {
     if (!r) return false;
     const text = `Exempted ${nameOf(row)} from "${row.title}"`;
     if (opts.undo) toast("ok", text);
-    else toast("ok", text, { action: { label: "Undo", onClick: () => void unexemptWith(row, r.changed!, { undo: true }) } });
+    else toastUndo(text, () => unexemptWith(row, r.changed!, { undo: true }), { refresh: false });
     await load();
     return true;
   }
@@ -700,9 +695,11 @@ export function usePortal(licensed: boolean) {
       // The exemption's reason travels on a standing-exemption row as its
       // detail (an exemption needs a reason; the date was open-ended).
       const reason = row.detail || "Exemption restored";
-      toast("ok", `Removed the exemption for ${nameOf(row)}: pending again with a fresh due date.`, {
-        action: { label: "Undo", onClick: () => void exemptWith(row, r.changed!, reason, null, { undo: true }) },
-      });
+      toastUndo(
+        `Removed the exemption for ${nameOf(row)}: pending again with a fresh due date.`,
+        () => exemptWith(row, r.changed!, reason, null, { undo: true }),
+        { refresh: false }
+      );
     }
     await load();
     return true;
