@@ -127,8 +127,8 @@ test.describe("getting around", () => {
     await expect(palette(page).getByText("No matches.", { exact: true })).toBeVisible();
     await expect(palette(page).getByRole("option", { name: /^Ask / })).toBeVisible();
     await palette(page).getByRole("option", { name: /^Search everything for/ }).click();
-    await page.waitForURL(/\/search\?q=zzqx\d+&only=search/);
-    await expect(page.getByLabel("Ask a question or search by keyword")).toHaveValue(`zzqx${s}`);
+    await page.waitForURL(/\/search\?q=zzqx\d+$/);
+    await expect(page.getByLabel("search by keyword")).toHaveValue(`zzqx${s}`);
 
     await openPalette(page);
     await page.keyboard.type("backups");
@@ -158,9 +158,9 @@ test.describe("getting around", () => {
         const [a, n] = await Promise.all([attention.boundingBox(), page.getByText(`Plain news ${s}`).boundingBox()]);
         expect(a!.y).toBeLessThan(n!.y);
       }
-      await page.getByLabel("Ask a question or search by keyword").fill("compass bearings");
+      await page.getByLabel("search by keyword").fill("compass bearings");
       await page.keyboard.press("Enter");
-      await page.waitForURL(/\/search\?q=compass\+bearings/);
+      await page.waitForURL(/\/search\?q=compass\+bearings$/);
       await expect(page.locator("#main").getByRole("link", { name: new RegExp(TITLE) }).first()).toBeVisible();
     } finally {
       const id = note.body?.announcement?.id ?? note.body?.id;

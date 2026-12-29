@@ -24,7 +24,9 @@ import { NewsletterBoard } from "@/components/NewsletterBoard";
 import { DashboardGreeting } from "@/components/DashboardGreeting";
 import { PlanBannerSlot } from "@/components/plan/PlanBannerSlot";
 import { StatusBadge } from "@/components/Badges";
-import { Button } from "@/components/Button";
+import { Button, iconButtonClass } from "@/components/Button";
+import { aiAvailable } from "@/lib/ai-config";
+import { SEARCH_QUERY_MAX } from "@/lib/search-query";
 import { TextInput } from "@/components/form";
 import { myDrafts as listMyDrafts, reviewsDue as listReviewsDue, type WorkPage } from "@/lib/work-lists";
 import { formatDue, settingsForUser } from "@/lib/format";
@@ -42,6 +44,7 @@ import { handbookConfirmHref } from "@/components/handbooks/ThroughHandbookTag";
 import { helpdeskAttention } from "@/lib/helpdesk/attention";
 import { openWhatsNew } from "@/lib/whats-new";
 import {
+  Search,
   Sparkles,
   CalendarClock,
   ClipboardCheck,
@@ -83,7 +86,7 @@ export default async function DashboardPage({
 }) {
   const user = await requireUser();
   await openWhatsNew(user, "app", "navigation");
-  const [{ latest: latestView }, caps, scope, drafts, appSettings, hidden, canCreateSpace, ackOn] = await Promise.all([
+  const [{ latest: latestView }, caps, scope, drafts, appSettings, hidden, canCreateSpace, ackOn, ai] = await Promise.all([
     searchParams,
     // Same resolution the sidebar and palette use, so the dashboard cannot
     // show a review queue the nav says you have no access to.
@@ -101,6 +104,7 @@ export default async function DashboardPage({
       userHolds(user, "space.manage_members", { legacyMin: "admin" }),
     ]).then(([create, page]) => create && page),
     featureEnabled("policy_ack"),
+    aiAvailable(),
   ]);
   const show = (key: string) => !hidden.has(key);
   // Handbooks 1.18.0 (H6): Continue, Latest, Popular and the Spaces tile leave
@@ -130,27 +134,35 @@ export default async function DashboardPage({
           <DashboardGreeting name={user.name || user.username} />
           <EditDashboardButton sections={editable} hidden={[...hidden]} />
         </div>
-        {/* A real box (1.29.2): type here and press Enter, and /search
-            answers and searches. The width follows the page instead of a
-            fixed 24rem that truncated the copy at 1920+. */}
+        {/* A real box (1.29.2). Enter, or the magnifier, only searches; Ask
+            puts it to the AI as /search opens (1.29.6). The first submit
+            button is the one Enter presses, so the magnifier comes first. */}
         <form action="/search" role="search" className="flex w-full gap-2 sm:w-auto sm:min-w-80 sm:max-w-2xl sm:flex-1">
           <span className="relative min-w-0 flex-1">
-            <Sparkles className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-compass-500" aria-hidden />
+            <button type="submit" aria-label="Search" data-tt="Search" className={iconButtonClass("quiet", "sm", "absolute left-2 top-1/2 z-10 -translate-y-1/2")}>
+              <Search aria-hidden />
+            </button>
             <TextInput
               name="q"
               type="search"
               required
-              maxLength={2000}
+              maxLength={SEARCH_QUERY_MAX}
               autoComplete="off"
               enterKeyHint="search"
-              aria-label="Ask a question or search by keyword"
-              placeholder="Ask or search…"
+              aria-label={ai ? "Ask a question or search by keyword" : "Search by keyword"}
+              placeholder={ai ? "Search or ask…" : "Search…"}
               className="py-3 pl-10"
             />
           </span>
-          <Button type="submit" size="lg">
-            Ask
-          </Button>
+          {ai ? (
+            <Button type="submit" name="ask" value="1" size="lg" icon={<Sparkles />}>
+              Ask
+            </Button>
+          ) : (
+            <Button type="submit" size="lg">
+              Search
+            </Button>
+          )}
         </form>
       </header>
 

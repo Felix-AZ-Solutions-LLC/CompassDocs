@@ -120,6 +120,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
           { href: "/admin/workspace/content#outlook", label: "Outlook add-in", keywords: "outlook add-in manifest office" },
           { href: "/admin/workspace/content#session", label: "Session timeout", keywords: "session timeout inactivity logout minutes" },
           { href: "/admin/workspace/content#approval", label: "Approval workflow", keywords: "approval workflow review publish approvers" },
+          { href: "/admin/workspace/content#search-words", label: "Words that mean the same", keywords: "search synonyms everyday words acronyms find ask" },
           { href: "/admin/workspace/sign-in#artwork", label: "Sign-in artwork", keywords: "login background image photo picture cover focus point side upload" },
           { href: "/admin/workspace/sign-in#sign-in-text", label: "Sign-in text", keywords: "login headline tagline caption photo credit" },
           { href: "/admin/workspace/sign-in#sign-in-help", label: "Sign-in help", keywords: "login help text link contact example email forgot password" },

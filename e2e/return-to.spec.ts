@@ -45,7 +45,7 @@ test("the query string survives the round trip", async ({ browser }) => {
     expect(remembered.searchParams.get("q")).toBe("hello world");
     await signIn(page);
     await page.waitForURL(/\/search\?q=hello(%20|\+)world$/);
-    await expect(page.getByLabel("Ask a question or search by keyword")).toHaveValue("hello world");
+    await expect(page.getByLabel("search by keyword")).toHaveValue("hello world");
   } finally {
     await ctx.close();
   }

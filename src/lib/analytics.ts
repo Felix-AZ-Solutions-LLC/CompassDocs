@@ -55,22 +55,48 @@ export async function recordSearch(
   query: string,
   results: number,
   source: "search" | "ask" | "public"
-): Promise<void> {
+): Promise<number | null> {
   const trimmed = query.trim().slice(0, 200);
-  if (!trimmed) return;
+  if (!trimmed) return null;
   await q(
     `DELETE FROM search_events
      WHERE user_id IS NOT DISTINCT FROM $1 AND source = $2
-       AND searched_at > now() - interval '15 seconds'
+       AND searched_at > now() - interval '15 seconds' AND helpful IS NULL
        AND (lower($3) LIKE lower(query) || '%' OR lower(query) LIKE lower($3) || '%')`,
     [userId, source, trimmed]
   );
-  await q("INSERT INTO search_events (user_id, query, results, source) VALUES ($1,$2,$3,$4)", [
+  const [row] = await q<{ id: number }>("INSERT INTO search_events (user_id, query, results, source) VALUES ($1,$2,$3,$4) RETURNING id", [
     userId,
     trimmed,
     results,
     source,
   ]);
+  return row.id;
+}
+
+/**
+ * Whether an answer was right (1.29.6), on the question the asker put: their
+ * own, a day at most after they asked it. null takes it back. The answer was
+ * never kept, so this says only which questions go wrong.
+ */
+export async function rateAnswer(userId: number, askedId: number, helpful: boolean | null): Promise<boolean> {
+  const rows = await q(
+    `UPDATE search_events SET helpful = $3
+      WHERE id = $1 AND user_id = $2 AND source = 'ask' AND searched_at > now() - interval '1 day' RETURNING id`,
+    [askedId, userId, helpful === null ? null : helpful ? 1 : 0]
+  );
+  return rows.length > 0;
+}
+
+/** Questions whose answer somebody said was not right (1.29.6), the most often first. */
+export async function wrongAnswers(days: number, limit = 10) {
+  return q(
+    `SELECT lower(query) AS query, COUNT(*)::int AS count, MAX(searched_at) AS last
+     FROM search_events
+     WHERE searched_at > now() - ($1 * interval '1 day') AND source = 'ask' AND helpful = 0
+     GROUP BY lower(query) ORDER BY count DESC, MAX(searched_at) DESC LIMIT $2`,
+    [days, limit]
+  );
 }
 
 /**

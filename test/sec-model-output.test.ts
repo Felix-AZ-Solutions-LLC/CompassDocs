@@ -139,9 +139,12 @@ describe("where model output is rendered", () => {
   test("the Ask answer, Claude's text in the desk and Claude's draft all pass modelOutput", () => {
     const src = (p: string) => readFileSync(join(__dirname, "..", "src", "components", p), "utf8");
     const uses = (text: string) => [...text.matchAll(/<MarkdownView\b[^>]*>/g)].map((m) => m[0]);
-    const ask = uses(src("SearchClient.tsx")).filter((u) => u.includes("answer.answer"));
-    assert.equal(ask.length, 2);
-    for (const u of ask) assert.match(u, /\bmodelOutput\b/, u);
+    // 1.29.6: one place draws an answer, a follow-up's and a paused plan's included; the page itself draws none.
+    const ask = uses(src("search/AnswerCard.tsx"));
+    assert.equal(ask.length, 1);
+    assert.match(ask[0], /answer\.answer/);
+    assert.match(ask[0], /\bmodelOutput\b/);
+    for (const file of ["SearchClient.tsx", "search/Results.tsx", "search/Failed.tsx", "search/FilterMenus.tsx"]) assert.deepEqual(uses(src(file)), [], file);
     for (const file of ["helpdesk/desk/claude/ClaudePanel.tsx", "helpdesk/desk/ticket/ClaudeDraftCard.tsx"]) {
       const all = uses(src(file));
       assert.ok(all.length >= 1, file);

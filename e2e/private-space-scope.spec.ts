@@ -72,7 +72,7 @@ test("an editor outside a private space cannot share or restore its documents", 
   await adminPage.goto(`/doc/${docId}`);
   await expect(adminPage.locator("h1")).toContainText("E2E Confidential");
   await editorPage.goto("/search");
-  await expect(editorPage.getByRole("heading", { name: "Try asking" })).toBeVisible();
+  await expect(editorPage.getByRole("heading", { level: 1, name: /^Search/ })).toBeVisible();
   expect(await editorPage.content(), "popular documents exclude the private space").not.toContain("E2E Confidential");
 
   // The exploit: mint an anonymous share link for a document you can't read.

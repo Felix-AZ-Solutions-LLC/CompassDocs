@@ -32,9 +32,11 @@ import {
   Activity,
   MousePointerClick,
   FilterX,
+  ThumbsDown,
 } from "lucide-react";
 import { useFormatDate } from "./SettingsProvider";
 import { PageHeader } from "@/components/PageHeader";
+import { searchHref } from "@/lib/search-query";
 import { Modal } from "@/components/Modal";
 import { controlClass, SectionEmpty, SELECT_EXTRA } from "@/components/form";
 
@@ -54,6 +56,7 @@ interface Payload {
   trending: any[];
   searches: any[];
   zeroSearches: any[];
+  wrongAnswers: any[];
   readers: any[];
   authors: any[];
   activity: any[];
@@ -686,7 +689,7 @@ export function AnalyticsClient() {
                   {data.zeroSearches.map((s: any) => (
                     <li key={s.query} className="flex items-center justify-between py-2">
                       <Link
-                        href={`/search?q=${encodeURIComponent(s.query)}`}
+                        href={searchHref(s.query)}
                         className="truncate text-slate-700 hover:text-compass-700 hover:underline"
                       >
                         {s.query}
@@ -699,6 +702,27 @@ export function AnalyticsClient() {
                 </ul>
               )}
             </Card>
+            {/* 1.29.6: only once somebody said so. */}
+            {(data.wrongAnswers?.length ?? 0) > 0 && (
+              <Card
+                icon={<ThumbsDown className="h-4 w-4" />}
+                title="Answers that weren't right"
+                sub="Questions whose AI answer someone marked as not right: check what your documents say"
+              >
+                <ul className="divide-y divide-slate-100 text-sm">
+                  {data.wrongAnswers.map((s: any) => (
+                    <li key={s.query} className="flex items-center justify-between gap-2 py-2">
+                      <Link href={searchHref(s.query)} className="truncate text-slate-700 hover:text-compass-700 hover:underline">
+                        {s.query}
+                      </Link>
+                      <span className="shrink-0 text-xs text-slate-500">
+                        ×{s.count} · last {fmt.date(s.last)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
           </div>
 
           {/* Engagement + authors */}

@@ -25,6 +25,7 @@ import type { DraftScope, SpaceScope } from "./space-scope";
 // Handbooks 1.18.0 (H6): handbook-only documents stay out of reader search.
 import { handbookFilterSql } from "./handbook-visibility";
 import type { FindScope } from "./handbook-visibility";
+import type { SearchFilters } from "./search-query";
 
 async function q<T = any>(sql: string, params: any[] = []): Promise<T[]> {
   return (await pool().query(sql, params)).rows as T[];
@@ -408,6 +409,24 @@ export async function semanticSearch(
 
 // --- Hybrid retrieval --------------------------------------------------------
 
+/** The semantic hits that pass the typed or chosen filters, read off their cards. Cards name no author, so an author filter keeps none. */
+async function keepMatching(hits: SemanticHit[], filters: SearchFilters): Promise<SemanticHit[]> {
+  if (!hits.length || filters.author) return [];
+  const { searchCardsByIds } = await import("./db");
+  const { updatedSince } = await import("./search-query");
+  const since = filters.updated ? updatedSince(filters.updated) : null;
+  const cards = new Map((await searchCardsByIds(hits.map((h) => h.id))).map((c) => [c.id, c]));
+  return hits.filter((h) => {
+    const c = cards.get(h.id);
+    if (!c) return false;
+    if (filters.space && c.space_slug !== filters.space.toLowerCase() && c.space_name.toLowerCase() !== filters.space.toLowerCase()) return false;
+    if (filters.type && c.type !== filters.type) return false;
+    if (filters.tag && !c.tags.map((t) => t.toLowerCase()).includes(filters.tag)) return false;
+    if (filters.status && c.status !== filters.status) return false;
+    return !since || new Date(c.updated_at).getTime() >= Date.parse(since);
+  });
+}
+
 /**
  * Keyword + semantic search merged with reciprocal-rank fusion. When
  * embeddings are off or fail, this is exactly the keyword result list.
@@ -419,35 +438,22 @@ export async function hybridSearchDocuments(
   scope: SpaceScope,
   spaceId?: number,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
-  find?: FindScope
+  find?: FindScope,
+  /** 1.29.6: words only, for a search that runs while somebody types: the semantic side is a paid call per search. */
+  { wordsOnly = false }: { wordsOnly?: boolean } = {}
 ): Promise<SearchHit[]> {
   const { searchDocuments, searchCardsByIds } = await import("./db");
   const { parseSearchQuery } = await import("./search-query");
+  const { ownWords } = await import("./search-words");
   const { text, filters, hasFilters } = parseSearchQuery(raw);
   const [keyword, semanticRaw] = await Promise.all([
-    searchDocuments(text, limit, includeDrafts, scope, spaceId, filters, find),
+    ownWords().then((own) => searchDocuments(text, limit, includeDrafts, scope, spaceId, filters, find, own)),
     // Semantic side embeds only the free text; operator filters are applied
     // to its hits below via the card fields (author isn't on cards, so
     // author-filtered queries stay keyword-only).
-    text.trim() ? semanticSearch(text, limit, includeDrafts, scope, spaceId, find) : Promise.resolve([]),
+    text.trim() && !wordsOnly ? semanticSearch(text, limit, includeDrafts, scope, spaceId, find) : Promise.resolve([]),
   ]);
-  let semantic = semanticRaw;
-  if (hasFilters && semantic.length) {
-    if (filters.author) semantic = [];
-    else {
-      const cardMap = new Map((await searchCardsByIds(semantic.map((h) => h.id))).map((c) => [c.id, c]));
-      semantic = semantic.filter((h) => {
-        const c = cardMap.get(h.id);
-        if (!c) return false;
-        if (filters.space && c.space_slug !== filters.space.toLowerCase() &&
-            c.space_name.toLowerCase() !== filters.space.toLowerCase()) return false;
-        if (filters.type && c.type !== filters.type) return false;
-        if (filters.tag && !c.tags.map((t) => t.toLowerCase()).includes(filters.tag)) return false;
-        if (filters.status && c.status !== filters.status) return false;
-        return true;
-      });
-    }
-  }
+  const semantic = hasFilters ? await keepMatching(semanticRaw, filters) : semanticRaw;
   if (semantic.length === 0) return keyword;
 
   const K = 60; // standard RRF constant
@@ -487,13 +493,17 @@ export async function hybridRetrieveForAnswer(
   includeDrafts: DraftScope = false,
   scope: SpaceScope,
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
-  find?: FindScope
+  find?: FindScope,
+  /** 1.29.6: the filters chosen on the search page: the answer comes from the same documents as the results. */
+  filters: SearchFilters = {}
 ): Promise<Document[]> {
   const { retrieveForAnswer, getDocumentsByIds } = await import("./db");
-  const [keyword, semantic] = await Promise.all([
-    retrieveForAnswer(raw, limit, includeDrafts, scope, find),
+  const { ownWords } = await import("./search-words");
+  const [keyword, found] = await Promise.all([
+    ownWords().then((own) => retrieveForAnswer(raw, limit, includeDrafts, scope, find, filters, own)),
     semanticSearch(raw, limit, includeDrafts, scope, undefined, find),
   ]);
+  const semantic = Object.keys(filters).length ? await keepMatching(found, filters) : found;
   if (semantic.length === 0) return keyword;
 
   const K = 60;

@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { Client } from "pg";
 
 // The admin comes from headless provisioning (COMPASSDOCS_ADMIN_USER /
 // COMPASSDOCS_ADMIN_PASSWORD in the workflow); everyone else is created by
@@ -101,4 +102,23 @@ export async function showWholeConversation(page: Page): Promise<void> {
   const fold = page.getByTestId("conversation-fold").getByRole("button");
   if (await fold.count()) await fold.click();
   await expect(page.getByTestId("conversation-fold")).toHaveCount(0);
+}
+
+/**
+ * The workspace as one with an AI key, for a spec that answers /api/ai-search
+ * itself (page.route): nothing is asked of a real AI, but without a key the
+ * search page has no Ask. Returns what puts the settings back.
+ */
+export async function aiSwitchedOn(): Promise<() => Promise<void>> {
+  const keys = { ai_provider: "anthropic", anthropic_api_key: "sk-ant-e2e-never-called" };
+  const db = new Client({ connectionString: process.env.DATABASE_URL || "postgresql://postgres@127.0.0.1:5599/compass_e2e" });
+  await db.connect();
+  const put = (key: string, value: string) => db.query("INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [key, value]);
+  const saved = (await db.query("SELECT key, value FROM settings WHERE key = ANY($1)", [Object.keys(keys)])).rows;
+  for (const [k, v] of Object.entries(keys)) await put(k, v);
+  return async () => {
+    await db.query("DELETE FROM settings WHERE key = ANY($1)", [Object.keys(keys)]);
+    for (const r of saved) await put(r.key, r.value);
+    await db.end();
+  };
 }

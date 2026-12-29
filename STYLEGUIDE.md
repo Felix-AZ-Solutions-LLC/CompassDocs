@@ -354,7 +354,8 @@ footer flush className>`.
   the title. An initials avatar in a cell is a 22px `bg-compass-100
   text-compass-700` circle; times are `RelativeTime`.
 - **Layout** (1.29.2: what needs you comes before the news): the greeting
-  and the Ask box (a real text box, Enter opens `/search`), a **critical**
+  and the search box (a real text box: Enter or its magnifier only searches,
+  **Ask** asks; 1.29.6, §Search or ask), a **critical**
   announcement if there is one, Needs your attention, the status strip, the
   other announcements and newsletters, Pick up where you left off (three
   drafts, then "All N drafts"), then the tiles in two columns inside an `@container`: from
@@ -2900,6 +2901,60 @@ otherwise it is text. The bulk bar has **Restore {n}** and **Delete
 permanently…**, and "Select all {n}" once the page is all checked and the
 filter matches more. Deleting several for good is typed (`typeToConfirm:
 "DELETE"`) and says how many have read confirmations.
+
+## Search or ask
+
+`/search` (`SearchClient`, 1.29.6) is one box. Documents and files appear as
+it is typed in; the AI answers when somebody asks.
+
+- **Typing never spends anything.** While typing, the search runs 250 ms
+  after the last letter, on words only (`typed=1`: the search by meaning is a
+  paid call); arriving, a filter and Enter run the whole one. What was found
+  stays on screen until the next answer is there.
+- **Asking is a press**: Enter in this box, the **Ask row** under it
+  (`rounded-xl border-compass-200 bg-compass-50/70`, `Sparkles`, Ask
+  “vacation days”, a primary **Ask**), a starter question, **Ask** on the
+  dashboard, or "Ask …" in Ctrl K. Never a link, a reload, a filter or Back.
+- **Nobody presses twice, and nobody pays unasked.** An Ask pressed elsewhere
+  arrives as `searchHref(q, true)` (`&ask=1`), which counts only when the
+  browser came from this app (`lib/asked-here`) and leaves the address at
+  once: the same address in an email shows what matches and offers Ask. Every
+  other link to a search is `searchHref(q)`.
+- **Without an AI key it is a search page**: "Search", no Ask row, no
+  starters, and the dashboard's button says Search. Never an Ask that can't
+  answer.
+- **The answer stays with its history entry** (`lib/kept-answers`): coming
+  back from a source or reloading shows it again without asking, and one that
+  was being written has arrived. It lives in this tab's `sessionStorage` for
+  the last ten, for the person who asked, and goes at sign-out; the server
+  keeps no answer. It shows while the box holds the question it answers;
+  asking anew is **Ask again**, on the answer.
+- **An answer** (`AnswerCard`): the text, its sources, then one row: **Copy
+  answer** (without the [Doc 1] markers, with the sources' addresses), **Ask
+  again**, and "Was this right?" with two bordered icon buttons
+  (`ThumbsUp`/`ThumbsDown`, `aria-pressed`; pressed again takes it back). One
+  field under the last answer asks a follow-up; its question heads its own
+  answer in the same card. A `role="status"` line says when an answer is
+  ready; the text itself is not a live region.
+- **Filters are words in the box.** The menus under it (Space, Type, Tag,
+  Author, Updated: `FilterMenus`) write `type:sop` as somebody would type it
+  (`withFilter`), so the box, the menus and the address can't disagree. A
+  menu is a 28px pill (36px on touch): outlined with its name, tinted with
+  "Type: SOP" and an `X` ("Remove type filter") beside it when it holds one.
+  It opens a labelled dialog of choices (`aria-pressed`, arrow keys), with a
+  box to find one from nine on. It offers only what this person finds
+  (`/api/search/filters`).
+- **One list** (`ResultList`): a card of rows, `FileText`, the title as the
+  row's heading, then “vacation” also means “time off” when only another word
+  matched, the snippet, where it is, and the type at the right. A file is a
+  `Paperclip` row with two links: the file, and "in" its document.
+- **Nothing found is a next step**: Search without filters, Create this
+  document (the name filled in), Report it as missing (to the reviewers) and
+  Send a request, each only for who may.
+- **A new source is filtered like the rest** (`documentFilterSql` in
+  `lib/db`): the space, drafts per space, handbook-only and the Trash.
+  `test/finding-things.test.ts` asks every source who finds which; add yours
+  to it.
 
 ## Tables
 

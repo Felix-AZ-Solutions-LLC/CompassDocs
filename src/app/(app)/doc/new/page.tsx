@@ -20,10 +20,12 @@ export const metadata = { title: "New document" };
 export default async function NewDocPage({
   searchParams,
 }: {
-  searchParams: Promise<{ space?: string; template?: string; parent?: string }>;
+  searchParams: Promise<{ space?: string; template?: string; parent?: string; title?: string }>;
 }) {
   const user = await requirePermission("editor", "document.create");
-  const { space, template: tplParam, parent: parentParam } = await searchParams;
+  const { space, template: tplParam, parent: parentParam, title: titleParam } = await searchParams;
+  // From a search that found nothing (1.29.6): the document gets the name it was looked for by.
+  const title = typeof titleParam === "string" ? titleParam.trim().slice(0, 200) : "";
   // Only spaces the user can author in are offered (per-space edit rights).
   const spaces = await listSpaces(await editableScopeFor(user));
   if (spaces.length === 0) {
@@ -64,7 +66,8 @@ export default async function NewDocPage({
 
   const spaceQS =
     (preselected ? `&space=${encodeURIComponent(preselected.slug)}` : "") +
-    (parentParam && /^\d+$/.test(parentParam) ? `&parent=${parentParam}` : "");
+    (parentParam && /^\d+$/.test(parentParam) ? `&parent=${parentParam}` : "") +
+    (title ? `&title=${encodeURIComponent(title)}` : "");
 
   if (showPicker) {
     return (
@@ -164,7 +167,7 @@ export default async function NewDocPage({
         maxMb={settings.max_attachment_mb}
         initial={{
           space_id: targetSpace.id,
-          title: rendered?.title ?? "",
+          title: title || rendered?.title || "",
           type: rendered?.type ?? "knowledge",
           status: "draft",
           summary: rendered?.summary ?? "",
