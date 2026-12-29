@@ -180,7 +180,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     throw e;
   }
-  await deleteDocument(branch.id);
+  await deleteDocument(branch.id, { id: user.id, name: user.name || user.username });
   // A branch whose text already matches its source has nothing to merge: the
   // source comes back unchanged (no version, no reset) and the branch still
   // moves to the Trash. The branch's own lifecycle (merged, then trashed) is

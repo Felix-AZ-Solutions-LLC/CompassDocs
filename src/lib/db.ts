@@ -13,6 +13,7 @@ import { HD_CC_SCHEMA } from "./helpdesk/cc-schema";
 import { HD_DRAFTS_SCHEMA } from "./helpdesk/drafts-schema";
 import { FILE_REQUESTS_SCHEMA } from "./file-requests-schema";
 import { ATTACHMENT_FILES_SCHEMA } from "./attachment-files-schema";
+import { SPACES_SCHEMA } from "./spaces-schema";
 import { HD_MERGE_SCHEMA } from "./helpdesk/merge-schema";
 import { HD_PRESENCE_SCHEMA } from "./helpdesk/presence-schema";
 import { HD_SAVED_VIEWS_SCHEMA } from "./helpdesk/saved-views-schema";
@@ -350,6 +351,7 @@ async function initialize(): Promise<void> {
     await seedIfEmpty(client);
     await migrateBreakGlassSeed(client);
     await migrateTempPasswordExpiry(client);
+    await migratePageOrder(client);
     await bootstrapAuth(client);
   } finally {
     await client.query("SELECT pg_advisory_unlock(728341)").catch(() => {});
@@ -2683,6 +2685,8 @@ const SCHEMA_SQL = `
   ${FILE_REQUESTS_SCHEMA}
   -- The files attachments had before they were replaced (1.29.3, lib/attachment-files-schema).
   ${ATTACHMENT_FILES_SCHEMA}
+  -- Who trashed it, a space's front page, and files of purged documents (1.29.5, lib/spaces-schema).
+  ${SPACES_SCHEMA}
   -- Merged tickets (1.19.1, agent V2, lib/helpdesk/merge-schema).
   ${HD_MERGE_SCHEMA}
   -- Ticket presence for collision warnings (1.19.1, agent V4, lib/helpdesk/presence-schema).
@@ -3641,6 +3645,19 @@ async function migrateBreakGlassSeed(client: import("pg").PoolClient) {
   console.warn(
     `[sso] SSO only is on: named ${admins.rowCount} administrator account(s) break-glass (${admins.rows.map((r) => r.username).join(", ")}) so they can still sign in with a password. Review the list under Settings → Single sign-on.`
   );
+}
+
+/**
+ * 1.29.5: a space's top level can be put in order by hand, and position 0
+ * means "not placed yet". Until now a page that left its parent kept the
+ * number it had there, which meant nothing at the top: cleared, once, so the
+ * top level reads by title until somebody arranges it.
+ */
+async function migratePageOrder(client: import("pg").PoolClient) {
+  const done = await client.query("SELECT 1 FROM settings WHERE key = 'migrated_page_order'");
+  if (done.rowCount) return;
+  await client.query("UPDATE documents SET position = 0 WHERE parent_id IS NULL AND position <> 0");
+  await client.query("INSERT INTO settings (key, value) VALUES ('migrated_page_order','1') ON CONFLICT (key) DO NOTHING");
 }
 
 /**
@@ -5129,8 +5146,11 @@ export async function updateDocument(
 
     // Nested pages can't span spaces: moving a doc detaches it from its parent
     // and promotes its children to top level (in their own space).
+    // Under the space's tree lock (lib/doc-tree): nobody nests a page under
+    // this one while it leaves.
     if (next.space_id !== existing.space_id) {
-      await client.query("UPDATE documents SET parent_id = NULL WHERE id = $1 OR parent_id = $1", [id]);
+      await client.query(LOCK_TREE_SQL, [existing.space_id]);
+      await client.query("UPDATE documents SET parent_id = NULL, position = 0 WHERE id = $1 OR parent_id = $1", [id]);
     }
 
     // A real content edit refreshes the review clock — the doc was just
@@ -5281,23 +5301,33 @@ export async function updateDocument(
   return doc ? { ...doc, ack_outcome: ack, ...(continued ? { continued } : {}) } : undefined;
 }
 
-/** Soft-delete: move a document to the Trash (recoverable). */
-export async function deleteDocument(id: number): Promise<boolean> {
+/**
+ * Held (to the end of the transaction) by every change to where a space's
+ * pages are: two people nesting pages at once could otherwise make a circle,
+ * pass the depth limit together, or leave a sub-page in another space.
+ */
+export const LOCK_TREE_SQL = "SELECT pg_advisory_xact_lock(hashtext('space-pages'), $1)";
+
+/** Soft-delete: move a document to the Trash (recoverable). `by` is who did, for the Trash to say. */
+export async function deleteDocument(id: number, by?: { id: number; name: string }): Promise<boolean> {
   await ready();
+  await adoptBranchFiles([id]);
   const res = await pool().query(
-    "UPDATE documents SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL",
-    [id]
+    "UPDATE documents SET deleted_at = now(), deleted_by = $2, deleted_by_name = $3 WHERE id = $1 AND deleted_at IS NULL",
+    [id, by?.id ?? null, by?.name ?? ""]
   );
   return (res.rowCount ?? 0) > 0;
 }
 
-/** List the documents currently in the Trash, most-recently-deleted first. */
 export interface TrashedDocRow {
   id: number;
   title: string;
   type: string;
   status: string;
   deleted_at: string | null;
+  /** Who moved it to the Trash; "" when nobody noted it (before 1.29.5). */
+  deleted_by: string;
+  space_id: number;
   space_name: string;
   space_icon: string;
   space_slug: string;
@@ -5307,37 +5337,79 @@ export interface TrashedDocRow {
   ack_retired_at: string | null;
 }
 
+export interface TrashQuery {
+  /** The spaces this person can see: a trashed title is as private as a live one. */
+  scope: SpaceScope;
+  /** Where they may read drafts: a trashed draft is listed only there. */
+  drafts: DraftScope;
+  q?: string;
+}
+
+function trashWhere(opts: TrashQuery): { from: string; params: unknown[] } {
+  const needle = (opts.q ?? "").trim();
+  const params: unknown[] = [];
+  let where = `d.deleted_at IS NOT NULL${draftFilterSql(opts.drafts)}`;
+  if (Array.isArray(opts.scope)) {
+    params.push(opts.scope);
+    where += ` AND d.space_id = ANY($${params.length}::int[])`;
+  }
+  if (needle) {
+    params.push(`%${needle}%`);
+    where += ` AND (d.title ILIKE $${params.length} OR s.name ILIKE $${params.length})`;
+  }
+  return { from: `FROM documents d JOIN spaces s ON s.id = d.space_id LEFT JOIN users du ON du.id = d.deleted_by WHERE ${where}`, params };
+}
+
 /**
- * The Trash, a page at a time and without document bodies (the old query
- * loaded every body of every trashed document to render a title). `q`
- * matches the title or the space name, case-insensitively. Each row carries
- * its confirmation count and its retirement stamp (G3, 1.12.0) so the page
- * can say which rows the retention sweep leaves alone.
+ * The Trash as one person may see it, a page at a time and without document
+ * bodies, most recently deleted first. `q` matches the title or the space
+ * name, case-insensitively. Each row carries its confirmation count and its
+ * retirement stamp (G3, 1.12.0) so the page can say which rows the retention
+ * sweep leaves alone.
  */
-export async function listTrashedDocuments(opts: { q?: string; limit?: number; offset?: number } = {}): Promise<{
+export async function listTrashedDocuments(opts: TrashQuery & { limit?: number; offset?: number }): Promise<{
   rows: TrashedDocRow[];
   total: number;
 }> {
   const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
   const offset = Math.max(0, opts.offset ?? 0);
-  const needle = (opts.q ?? "").trim();
-  const params: unknown[] = [];
-  let where = "d.deleted_at IS NOT NULL";
-  if (needle) {
-    params.push(`%${needle}%`);
-    where += ` AND (d.title ILIKE $${params.length} OR s.name ILIKE $${params.length})`;
-  }
-  const from = `FROM documents d JOIN spaces s ON s.id = d.space_id WHERE ${where}`;
+  const { from, params } = trashWhere(opts);
   const [{ n: total }] = await q<{ n: number }>(`SELECT COUNT(*)::int AS n ${from}`, params);
   const rows = await q<TrashedDocRow>(
-    `SELECT d.id, d.title, d.type, d.status, d.deleted_at,
-            s.name AS space_name, s.icon AS space_icon, s.slug AS space_slug,
+    `SELECT d.id, d.title, d.type, d.status, d.deleted_at, COALESCE(NULLIF(du.name, ''), du.username, d.deleted_by_name) AS deleted_by,
+            s.id AS space_id, s.name AS space_name, s.icon AS space_icon, s.slug AS space_slug,
             (SELECT COUNT(*)::int FROM acknowledgements a WHERE a.document_id = d.id) AS ack_count,
             d.ack_retired_at
-     ${from} ORDER BY d.deleted_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+     ${from} ORDER BY d.deleted_at DESC, d.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset]
   );
   return { rows, total };
+}
+
+/** What the filter matches, for "Select all": ids and what a confirmation should say, newest first. */
+export async function listTrashedIds(opts: TrashQuery, limit: number): Promise<{ id: number; space_id: number; ack_count: number }[]> {
+  const { from, params } = trashWhere(opts);
+  return q(
+    `SELECT d.id, d.space_id, (SELECT COUNT(*)::int FROM acknowledgements a WHERE a.document_id = d.id) AS ack_count
+     ${from} ORDER BY d.deleted_at DESC, d.id DESC LIMIT $${params.length + 1}`,
+    [...params, limit]
+  );
+}
+
+/** One document in the Trash, whole: its preview, and what the audit log says of it. Undefined for a live one. */
+export async function getTrashedDocument(id: number): Promise<(DocumentWithSpace & { trashed_by: string; ack_count: number }) | undefined> {
+  if (!rowId(id)) return undefined;
+  const row = (
+    await q(
+      `SELECT d.*, s.name AS space_name, s.slug AS space_slug, s.icon AS space_icon, s.color AS space_color, s.visibility AS space_visibility,
+              COALESCE(NULLIF(du.name, ''), du.username, d.deleted_by_name) AS trashed_by,
+              (SELECT COUNT(*)::int FROM acknowledgements a WHERE a.document_id = d.id) AS ack_count
+         FROM documents d JOIN spaces s ON s.id = d.space_id LEFT JOIN users du ON du.id = d.deleted_by
+        WHERE d.id = $1 AND d.deleted_at IS NOT NULL`,
+      [id]
+    )
+  )[0];
+  return row ? { ...mapDoc(row), trashed_by: row.trashed_by, ack_count: row.ack_count } : undefined;
 }
 
 /** The space a trashed doc belongs to (for edit-rights checks on restore). */
@@ -5354,7 +5426,7 @@ export async function getTrashedDocumentSpaceId(id: number): Promise<number | un
 export async function restoreDocument(id: number): Promise<boolean> {
   await ready();
   const res = await pool().query(
-    "UPDATE documents SET deleted_at = NULL WHERE id = $1 AND deleted_at IS NOT NULL",
+    "UPDATE documents SET deleted_at = NULL, deleted_by = NULL, deleted_by_name = '' WHERE id = $1 AND deleted_at IS NOT NULL",
     [id]
   );
   return (res.rowCount ?? 0) > 0;
@@ -5394,8 +5466,66 @@ async function archiveAttestedTexts(client: import("pg").PoolClient, docIds: num
   return res.rowCount ?? 0;
 }
 
-/** Permanently delete a trashed document (irreversible). Only affects Trash. */
-export async function purgeDocument(id: number): Promise<boolean> {
+/**
+ * A picture added while editing a draft branch belongs to the branch, and the
+ * merge puts its address in the source's text: the file goes with the text.
+ * Until 1.29.5 it stayed behind, so it stopped loading when the branch went
+ * to the Trash and would go for good with it. Only files the source shows.
+ */
+async function adoptBranchFiles(branchIds: number[], client?: import("pg").PoolClient): Promise<number> {
+  if (branchIds.length === 0) return 0;
+  await ready();
+  const r = await (client ?? pool()).query(
+    `UPDATE attachments a SET document_id = src.id
+       FROM documents b JOIN documents src ON src.id = b.branch_of
+      WHERE a.document_id = b.id AND b.id = ANY($1::int[]) AND src.id <> ALL($1::int[])
+        AND src.content ~ ('/api/attachments/' || a.id || '([^0-9]|$)')`,
+    [branchIds]
+  );
+  return r.rowCount ?? 0;
+}
+
+/**
+ * Delete these trashed documents for good, inside the caller's transaction:
+ * the words behind every confirmation are archived first, their files (and
+ * those of their draft branches, and the ones a replacement kept) are written
+ * down for lib/purged-files to delete once this has happened, and their
+ * sub-pages go to the top level, not placed there.
+ */
+async function purgeTrashedTx(client: import("pg").PoolClient, ids: number[]): Promise<number> {
+  await adoptBranchFiles(ids, client);
+  await archiveAttestedTexts(client, ids);
+  await client.query(
+    `WITH gone AS (
+       SELECT a.id, a.stored_name FROM attachments a JOIN documents d ON d.id = a.document_id
+        WHERE d.id = ANY($1::int[]) OR d.branch_of = ANY($1::int[])
+     )
+     INSERT INTO purged_files (stored_name)
+     SELECT stored_name FROM gone
+     UNION
+     SELECT v.stored_name FROM attachment_versions v JOIN gone ON gone.id = v.attachment_id
+     ON CONFLICT (stored_name) DO NOTHING`,
+    [ids]
+  );
+  await client.query("UPDATE documents SET parent_id = NULL, position = 0 WHERE parent_id = ANY($1::int[])", [ids]);
+  return (await client.query("DELETE FROM documents WHERE id = ANY($1::int[])", [ids])).rowCount ?? 0;
+}
+
+/** Take the purged documents' files out of the store. Never the purge's problem: what fails is tried again (runDbMaintenance). */
+export async function dropPurgedFiles(ms?: number): Promise<void> {
+  try {
+    await (await import("./purged-files")).sweepPurgedFiles(ms);
+  } catch (e) {
+    console.error("[trash] files of purged documents:", e instanceof Error ? e.message : String(e));
+  }
+}
+
+/**
+ * Permanently delete a trashed document (irreversible). Only affects Trash.
+ * The caller audits it (lib/trash). `files: false` leaves its files to a
+ * dropPurgedFiles() after the last of several.
+ */
+export async function purgeDocument(id: number, opts: { files?: boolean } = {}): Promise<boolean> {
   await ready();
   const client = await pool().connect();
   try {
@@ -5411,27 +5541,29 @@ export async function purgeDocument(id: number): Promise<boolean> {
       await client.query("ROLLBACK");
       return false;
     }
-    await archiveAttestedTexts(client, [id]);
-    const res = await client.query("DELETE FROM documents WHERE id = $1", [id]);
+    const n = await purgeTrashedTx(client, [id]);
     await client.query("COMMIT");
-    return (res.rowCount ?? 0) > 0;
+    if (n === 0) return false;
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});
     throw e;
   } finally {
     client.release();
   }
+  if (opts.files !== false) await dropPurgedFiles();
+  return true;
 }
 
 /**
  * Permanently delete trashed documents older than `retentionDays`. A value of
  * 0 (or less) disables auto-purge (Trash is kept forever). Returns the count
- * removed. The attested text behind every confirmation is archived first, in
- * the same transaction.
+ * removed; each one is in the audit log, as the system's (1.29.5). The
+ * attested text behind every confirmation is archived first, in the same
+ * transaction.
  *
  * A document with confirmations on record is never auto-purged (G3,
  * 1.12.0): the NOT EXISTS leaves it in the Trash, where the page says so,
- * until someone chooses "Delete forever" (purgeDocument, which archives the
+ * until someone chooses "Delete permanently" (purgeDocument, which archives the
  * cited versions first). The sweep is for ordinary documents; evidence
  * waits for a deliberate decision.
  */
@@ -5439,30 +5571,44 @@ export async function purgeExpiredTrash(retentionDays: number): Promise<number> 
   if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
   await ready();
   const client = await pool().connect();
+  let due: { id: number; title: string; space: string; deleted_at: string; trashed_by: string }[] = [];
   try {
     await client.query("BEGIN");
-    const due = await client.query<{ id: number }>(
-      `SELECT id FROM documents
-       WHERE deleted_at IS NOT NULL AND deleted_at < now() - ($1 * interval '1 day')
-         AND NOT EXISTS (SELECT 1 FROM acknowledgements a WHERE a.document_id = documents.id)
-       FOR UPDATE SKIP LOCKED`,
-      [retentionDays]
-    );
-    const ids = due.rows.map((r) => r.id);
-    if (ids.length === 0) {
+    due = (
+      await client.query(
+        `SELECT documents.id, documents.title, s.name AS space, documents.deleted_at, documents.deleted_by_name AS trashed_by
+           FROM documents JOIN spaces s ON s.id = documents.space_id
+          WHERE documents.deleted_at IS NOT NULL AND documents.deleted_at < now() - ($1 * interval '1 day')
+            AND NOT EXISTS (SELECT 1 FROM acknowledgements a WHERE a.document_id = documents.id)
+          FOR UPDATE OF documents SKIP LOCKED`,
+        [retentionDays]
+      )
+    ).rows;
+    if (due.length === 0) {
       await client.query("COMMIT");
       return 0;
     }
-    await archiveAttestedTexts(client, ids);
-    const res = await client.query("DELETE FROM documents WHERE id = ANY($1)", [ids]);
+    await purgeTrashedTx(client, due.map((r) => r.id));
     await client.query("COMMIT");
-    return res.rowCount ?? 0;
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});
     throw e;
   } finally {
     client.release();
   }
+  const { audit } = await import("./audit");
+  for (const d of due) {
+    await audit({
+      actor: null,
+      action: "document.purge",
+      targetType: "document",
+      targetId: d.id,
+      targetLabel: d.title,
+      details: { automatic: true, retention_days: retentionDays, space: d.space, trashed_at: d.deleted_at, ...(d.trashed_by ? { trashed_by: d.trashed_by } : {}) },
+    });
+  }
+  await dropPurgedFiles();
+  return due.length;
 }
 
 /**
@@ -5509,6 +5655,8 @@ export async function runDbMaintenance(): Promise<{ sessions: number; oauthCodes
   }
   // 1.29.1: files the Claude connector was waiting for, a week past their time.
   await (await import("./file-requests")).sweepFileRequests().catch((e) => console.error("[maintenance] file requests:", e instanceof Error ? e.message : String(e)));
+  // 1.29.5: files of documents deleted for good that the file store hadn't let go of yet.
+  await dropPurgedFiles(30_000);
   // The notice outbox is a queue, not a record (ack_notices is the record):
   // closed rows are kept a month for support and then dropped. A row that
   // gave up (three failed attempts, or an instance that died on the last

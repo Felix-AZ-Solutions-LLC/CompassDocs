@@ -511,7 +511,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     );
   }
 
-  await deleteDocument(doc.id);
+  await deleteDocument(doc.id, { id: user.id, name: user.name || user.username });
   await audit({
     actor: actorFrom(user),
     action: "document.delete",

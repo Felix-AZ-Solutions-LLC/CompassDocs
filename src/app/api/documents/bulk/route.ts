@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
-import { getDocument, getSpaceById, updateDocument, ackSummary } from "@/lib/db";
+import { getDocument, getSpaceById, getSpaceCategory, getTrashedDocument, updateDocument, ackSummary, deleteDocument, restoreDocument } from "@/lib/db";
 import { mailOrigin } from "@/lib/workspace-origin";
 import { apiGuard } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { notifyWebhooks } from "@/lib/webhooks";
 import { notifySpaceSubscribers } from "@/lib/subscriptions";
-import { canPublishDirectly, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
-import { docChangedSince, placesBefore, putDocumentBack, putPlacesBack, textHash } from "@/lib/take-back";
+import { canPublishDirectly, spaceScopeFor, scopeAllows, canEditSpace, userHolds } from "@/lib/access";
+import { REVIEW_INTERVALS, setReviewSchedule } from "@/lib/reviews";
+import { docChangedSince, placesBefore, putDocumentBack, putPlacesBack, putReviewBack, textHash } from "@/lib/take-back";
 import type { DocBefore, DocumentsBefore } from "@/lib/take-back";
 import { openUndo, sealUndo, UNDO_EXPIRED } from "@/lib/undo-token";
+import type { SpaceCategory } from "@/lib/db";
 import type { DocType, DocStatus, DocumentWithSpace, SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -16,18 +18,23 @@ export const maxDuration = 120;
 
 const TYPES: DocType[] = ["sop", "technical", "policy", "knowledge"];
 const STATUSES: DocStatus[] = ["draft", "published"];
-const ACTIONS = new Set(["move", "status", "type", "add_tag", "remove_tag"]);
+const ACTIONS = new Set(["move", "status", "type", "add_tag", "remove_tag", "category", "review", "trash"]);
 const MAX_IDS = 200;
 
 // Bulk metadata operations from the space table view: move, set status/type,
-// add/remove a tag. Applies the same per-document rules as single-doc edits —
+// add/remove a tag, and since 1.29.5 category, review schedule and Trash. Applies the same per-document rules as single-doc edits —
 // space scope, edit rights, and the approval workflow (a change that affects
 // live content needs publish rights; ineligible docs are skipped, not forced).
 //
 // Undo (1.29.0): every change but a publish answers with `undo`, a signed
 // token of what each changed document was; `{ action: "undo", token }` puts
 // those values back under the same rules (lib/take-back). A publish offers
-// none: its notices have gone out.
+// none: its notices have gone out. A document moved to the Trash is in the
+// token only where this person may also restore it.
+//
+// Trash asks for what trashing one document asks for (document.delete_draft,
+// document.delete_published for a published one), and a review schedule for
+// document.review_manage, each in the document's own space.
 export async function POST(req: Request) {
   const gate = await apiGuard("editor", "document.update");
   if (gate instanceof NextResponse) return gate;
@@ -59,6 +66,8 @@ export async function POST(req: Request) {
   let newStatus: DocStatus | undefined;
   let newType: DocType | undefined;
   let tag: string | undefined;
+  let category: SpaceCategory | null | undefined;
+  let review: number | null = null;
   if (action === "move") {
     targetSpaceId = Number(body?.space_id);
     if (
@@ -84,7 +93,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Unknown document type." }, { status: 400 });
     }
     newType = body.type;
-  } else {
+  } else if (action === "category") {
+    // A category is one space's: documents elsewhere are skipped.
+    if (body?.category_id === null) category = null;
+    else {
+      category = Number.isInteger(body?.category_id) && body.category_id > 0 && body.category_id <= 2_147_483_647 ? await getSpaceCategory(body.category_id) : undefined;
+      if (!category || !scopeAllows(scope, category.space_id)) {
+        return NextResponse.json({ error: "That category isn't available." }, { status: 400 });
+      }
+    }
+  } else if (action === "review") {
+    if (body?.interval_days !== null && !REVIEW_INTERVALS.includes(body?.interval_days)) {
+      return NextResponse.json({ error: `interval_days must be null or one of: ${REVIEW_INTERVALS.join(", ")}.` }, { status: 400 });
+    }
+    review = body.interval_days;
+  } else if (action !== "trash") {
     tag = String(body?.tag || "").trim();
     if (!tag || tag.length > 40 || tag.includes(",")) {
       return NextResponse.json({ error: "A single tag (no commas, max 40 chars) is required." }, { status: 400 });
@@ -100,7 +123,7 @@ export async function POST(req: Request) {
 
   for (const id of ids) {
     const doc = await getDocument(id);
-    const refused = await refusal(user, scope, doc, newStatus, action === "move" ? targetSpaceId : undefined);
+    const refused = await refusal(user, scope, doc, action, newStatus, action === "move" ? targetSpaceId : undefined);
     if (refused || !doc) {
       skipped.push({ id, title: refused === NOT_FOUND ? `#${id}` : doc?.title ?? `#${id}`, reason: refused ?? NOT_FOUND });
       continue;
@@ -128,6 +151,39 @@ export async function POST(req: Request) {
     }
     if (action === "move" && doc.space_id === targetSpaceId) {
       skipped.push({ id, title: doc.title, reason: "already there" });
+      continue;
+    }
+
+    if (action === "category" && category && category.space_id !== doc.space_id) {
+      skipped.push({ id, title: doc.title, reason: "in another space" });
+      continue;
+    }
+    if (action === "category" && (doc.category_id ?? null) === (category?.id ?? null)) {
+      skipped.push({ id, title: doc.title, reason: "already there" });
+      continue;
+    }
+    if (action === "review") {
+      const was = { days: doc.review_interval_days ?? null, due: stamp(doc.review_due_at), reminded: stamp(doc.review_reminded_at) };
+      if (review === null && was.days === null) {
+        skipped.push({ id, title: doc.title, reason: "has no review schedule" });
+        continue;
+      }
+      await setReviewSchedule(doc.id, review);
+      updated++;
+      before.docs.push({ id: doc.id, at: doc.updated_at, author: doc.author, review: { ...was, now: stamp((await getDocument(doc.id))?.review_due_at) } });
+      continue;
+    }
+    if (action === "trash") {
+      if (!(await deleteDocument(doc.id, { id: user.id, name: actorName }))) {
+        skipped.push({ id, title: `#${id}`, reason: NOT_FOUND });
+        continue;
+      }
+      updated++;
+      // One row each, as trashing them one at a time writes: the log is searched by document.
+      await audit({ actor: actorFrom(user), action: "document.delete", targetType: "document", targetId: doc.id, targetLabel: doc.title, details: { via: "bulk", space: doc.space_name }, ip: ipFrom(req) });
+      if (await userHolds(user, "document.restore", { spaceId: doc.space_id, legacyMin: "editor" })) {
+        before.docs.push({ id: doc.id, at: doc.updated_at, author: doc.author, trashed: true });
+      }
       continue;
     }
 
@@ -163,6 +219,7 @@ export async function POST(req: Request) {
       status: action === "status" ? newStatus : undefined,
       tags: action === "add_tag" || action === "remove_tag" ? tags : undefined,
       space_id: action === "move" ? targetSpaceId : undefined,
+      category_id: action === "category" ? category?.id ?? null : undefined,
       author: actorName,
       versionNote: "Bulk edit",
       ackSource: "bulk",
@@ -175,6 +232,7 @@ export async function POST(req: Request) {
       if (action === "status") Object.assign(was, { status: doc.status, text: textHash(doc) });
       else if (action === "type") was.type = doc.type;
       else if (action === "move") Object.assign(was, { space_id: doc.space_id, category_id: doc.category_id });
+      else if (action === "category") was.category = doc.category_id ?? null;
       else was.tags = doc.tags;
       before.docs.push(was);
     }
@@ -202,26 +260,32 @@ export async function POST(req: Request) {
     }
   }
 
-  await audit({
-    actor: actorFrom(user),
-    action: "document.bulk_" + action,
-    targetType: "document",
-    details: {
-      requested: ids.length,
-      updated,
-      skipped: skipped.length,
-      ...(targetSpaceId ? { space_id: targetSpaceId } : {}),
-      ...(newStatus ? { status: newStatus } : {}),
-      ...(newType ? { type: newType } : {}),
-      ...(tag ? { tag } : {}),
-    },
-    ip: ipFrom(req),
-  });
+  // A trash wrote one row for each document already.
+  if (action !== "trash") {
+    await audit({
+      actor: actorFrom(user),
+      action: "document.bulk_" + action,
+      targetType: "document",
+      details: {
+        requested: ids.length,
+        updated,
+        skipped: skipped.length,
+        ...(targetSpaceId ? { space_id: targetSpaceId } : {}),
+        ...(newStatus ? { status: newStatus } : {}),
+        ...(newType ? { type: newType } : {}),
+        ...(tag ? { tag } : {}),
+        ...(action === "category" ? { category: category?.name ?? null } : {}),
+        ...(action === "review" ? { interval_days: review } : {}),
+      },
+      ip: ipFrom(req),
+    });
+  }
 
+  // For a trash, `undoable` says how many of them the Undo covers.
   return NextResponse.json({
     updated,
     skipped: skipped.slice(0, 50),
-    ...(before.docs.length ? { undo: sealUndo("documents", user.id, before) } : {}),
+    ...(before.docs.length ? { undo: sealUndo("documents", user.id, before), undoable: before.docs.length } : {}),
   });
 }
 
@@ -233,11 +297,14 @@ interface Skipped {
 
 const NOT_FOUND = "not found";
 
+const stamp = (at: string | Date | null | undefined): string | null => (at == null ? null : new Date(at).toISOString());
+
 /** The rules every document of a bulk change (and of its Undo) is held to; undefined when this person may change it. */
 async function refusal(
   user: SessionUser,
   scope: Awaited<ReturnType<typeof spaceScopeFor>>,
   doc: DocumentWithSpace | undefined,
+  action: string,
   newStatus: DocStatus | undefined,
   toSpaceId?: number
 ): Promise<string | undefined> {
@@ -246,6 +313,15 @@ async function refusal(
   if (!doc || !scopeAllows(scope, doc.space_id)) return NOT_FOUND;
   if (doc.branch_of) return "draft branches can't be bulk-edited";
   if (!(await canEditSpace(user, doc.space_id))) return "no edit access";
+  // The two that have a right of their own, as they do one document at a time.
+  if (action === "review") {
+    return (await userHolds(user, "document.review_manage", { spaceId: doc.space_id, legacyMin: "editor" })) ? undefined : "needs the right to set reviews";
+  }
+  if (action === "trash") {
+    const live = doc.status === "published";
+    const may = await userHolds(user, live ? "document.delete_published" : "document.delete_draft", { spaceId: doc.space_id, legacyMin: live ? "approver" : "editor" });
+    return may ? undefined : "needs the right to delete it";
+  }
   // The approval rule from single-doc edits: touching live content (already
   // published, or publishing now) needs publish rights. Bulk never queues
   // change requests — it skips instead, so nothing happens invisibly.
@@ -276,14 +352,28 @@ async function undo(req: Request, user: SessionUser, token: unknown) {
   let title = "";
 
   for (const was of before.docs) {
+    if (was.trashed) {
+      const back = await untrash(user, scope, was.id);
+      if ("reason" in back) skipped.push({ id: was.id, title: `#${was.id}`, reason: back.reason });
+      else {
+        restored.push(was.id);
+        title = back.title;
+        await audit({ actor: actorFrom(user), action: "document.restore", targetType: "document", targetId: was.id, targetLabel: back.title, details: { undo: true }, ip: ipFrom(req) });
+      }
+      continue;
+    }
     const doc = await getDocument(was.id);
-    let reason = await refusal(user, scope, doc, was.status, was.space_id);
+    let reason = await refusal(user, scope, doc, before.of, was.status, was.space_id);
     if (!reason && was.space_id !== undefined) {
       if (!(await getSpaceById(was.space_id)) || !scopeAllows(scope, was.space_id)) reason = "its space isn't available";
       else if (!(await canEditSpace(user, was.space_id))) reason = "no edit access to its space";
     }
-    if (!reason && doc) reason = docChangedSince(doc, was);
-    if (!reason && !(await putDocumentBack(was))) reason = "changed since";
+    if (!reason && was.review) {
+      if (!(await putReviewBack(was.id, was.review))) reason = "changed since";
+    } else {
+      if (!reason && doc) reason = docChangedSince(doc, was);
+      if (!reason && !(await putDocumentBack(was))) reason = "changed since";
+    }
     if (reason) {
       skipped.push({ id: was.id, title: !doc || reason === NOT_FOUND ? `#${was.id}` : doc.title, reason });
       continue;
@@ -308,4 +398,14 @@ async function undo(req: Request, user: SessionUser, token: unknown) {
     ip: ipFrom(req),
   });
   return NextResponse.json({ restored: restored.length, skipped: skipped.slice(0, 50), at_top });
+}
+
+/** One document out of the Trash again: the rights POST /api/trash/[id] asks for. */
+async function untrash(user: SessionUser, scope: Awaited<ReturnType<typeof spaceScopeFor>>, id: number): Promise<{ title: string } | { reason: string }> {
+  const doc = await getTrashedDocument(id);
+  if (!doc || !scopeAllows(scope, doc.space_id)) return { reason: "no longer in the Trash" };
+  if (!(await canEditSpace(user, doc.space_id)) || !(await userHolds(user, "document.restore", { spaceId: doc.space_id, legacyMin: "editor" }))) {
+    return { reason: "needs the right to restore it" };
+  }
+  return (await restoreDocument(id)) ? { title: doc.title } : { reason: "no longer in the Trash" };
 }

@@ -22,7 +22,7 @@
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
 import { holdComplianceSettings, type ComplianceSettingsLock } from "./support/compliance-lock";
-import { asScope } from "../src/lib/space-scope";
+import { asScope, EVERY_SPACE_UNFILTERED } from "../src/lib/space-scope";
 import {
   pool,
   getSetting,
@@ -398,7 +398,7 @@ describe("the Trash keeps the evidence", () => {
     assert.equal(await deleteDocument(plain.id), true);
     await pool().query("UPDATE documents SET deleted_at = now() - interval '40 days' WHERE id = ANY($1)", [[kept.id, plain.id]]);
 
-    const listed = await listTrashedDocuments({ q: `${STAMP} trash` });
+    const listed = await listTrashedDocuments({ scope: EVERY_SPACE_UNFILTERED, drafts: true, q: `${STAMP} trash` });
     const keptRow = listed.rows.find((r) => r.id === kept.id);
     const plainRow = listed.rows.find((r) => r.id === plain.id);
     assert.ok(keptRow && plainRow, "both are in the Trash");
@@ -415,6 +415,6 @@ describe("the Trash keeps the evidence", () => {
     assert.deepEqual(after.rows.map((r) => r.id), [kept.id], "the policy with a record stays; the plain document is gone");
     const record = await pool().query("SELECT COUNT(*)::int AS n FROM acknowledgements WHERE document_id = $1", [kept.id]);
     assert.equal(record.rows[0].n, 1, "and its confirmation is intact");
-    assert.ok((await listTrashedDocuments({ q: `${STAMP} trash` })).rows.some((r) => r.id === kept.id), "still listed in the Trash");
+    assert.ok((await listTrashedDocuments({ scope: EVERY_SPACE_UNFILTERED, drafts: true, q: `${STAMP} trash` })).rows.some((r) => r.id === kept.id), "still listed in the Trash");
   });
 });
