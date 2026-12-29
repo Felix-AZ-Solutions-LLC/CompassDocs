@@ -476,10 +476,12 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
       <NavPlace user={user} doc={doc} />
       <DocPageCommands
         id={doc.id}
+        title={doc.title}
         spaceId={doc.space_id}
         canEdit={canEdit}
         canFavorite={doc.branch_of === null}
         moveTargets={actions.moveTargets}
+        pinned={actions.pin?.pinned ?? null}
       />
       <Breadcrumbs
         items={[
