@@ -7,6 +7,7 @@ import type { Components } from "react-markdown";
 import { MD_SANITIZE_SCHEMA, rehypeFilterStyles } from "@/lib/md-html";
 import { remarkDocBlocks } from "@/lib/doc-blocks";
 import { remarkDropTitle } from "@/lib/drop-title";
+import { rehypeChecklist } from "@/lib/checklist-steps";
 import { modelOutputUrl, rehypeRewriteUrls, type UrlRewrite } from "@/lib/md-url-rewrite";
 import { CodeBlock } from "./CodeBlock";
 import { EmailTemplate } from "./EmailTemplate";
@@ -18,8 +19,8 @@ import {
   DocTabs,
   DecisionTreeBlock,
   FilterTable,
-  ChecklistBox,
 } from "./DocBlocks";
+import { ChecklistBox, ChecklistProgress } from "./Checklist";
 import { Callout, DocDetails, VideoBlock, SiteEmbed } from "./DocBlocksStatic";
 
 /**
@@ -112,6 +113,7 @@ export function MarkdownView({
   headingOffset = 0,
   rewriteUrl,
   modelOutput,
+  checklistProgress = true,
 }: {
   content: string;
   docKey?: string;
@@ -165,6 +167,12 @@ export function MarkdownView({
    * Links stay links: a person decides to follow them.
    */
   modelOutput?: boolean;
+  /**
+   * "3 of 8 done" above the first checklist (1.29.3), where `docKey` makes
+   * its boxes tickable. Off where a list is shown in pieces or on a slide: a
+   * comparison, a training deck, a printed handbook.
+   */
+  checklistProgress?: boolean;
 }) {
   // External links become favicon chips; internal links stay plain. Email
   // CTA buttons keep their own styling. The one component inline mode maps.
@@ -223,6 +231,8 @@ export function MarkdownView({
           [rehypeSanitize, MD_SANITIZE_SCHEMA],
           rehypeFilterStyles,
           ...(urlRule ? [[rehypeRewriteUrls, urlRule] as [typeof rehypeRewriteUrls, UrlRewrite]] : []),
+          // Last: nothing the author wrote can pass for the step marks it adds.
+          ...(docKey ? [rehypeChecklist] : []),
           ...(headingOffset > 0 ? [[rehypeHeadingOffset, headingOffset] as [typeof rehypeHeadingOffset, number]] : []),
         ]}
         components={{
@@ -253,6 +263,9 @@ export function MarkdownView({
           div(props: any) {
             const { node, className, children } = props;
             const cls: string = className || "";
+            if (docKey && typeof props["data-steps"] === "string") {
+              return <ChecklistProgress doc={docKey} steps={props["data-steps"]} quiet={!checklistProgress} />;
+            }
             if (cls.includes("md-callout")) {
               const kind = /md-callout-(\w+)/.exec(cls)?.[1] || "note";
               return (
@@ -314,9 +327,8 @@ export function MarkdownView({
           // GFM task-list checkboxes become interactive when we know which
           // document we're rendering (progress saved per device, per doc).
           input(props: any) {
-            if (props.type === "checkbox" && docKey) {
-              const pos = props.node?.position?.start;
-              return <ChecklistBox storageKey={`cdchk:${docKey}:${pos?.line ?? 0}:${pos?.column ?? 0}`} />;
+            if (props.type === "checkbox" && docKey && props["data-step"]) {
+              return <ChecklistBox doc={docKey} step={props["data-step"]} name={props["data-step-name"] ?? ""} />;
             }
             return <input type={props.type} disabled={props.disabled} defaultChecked={props.checked} />;
           },

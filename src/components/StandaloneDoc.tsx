@@ -12,6 +12,7 @@
 import { Paperclip } from "lucide-react";
 import { MarkdownView } from "./MarkdownView";
 import { TypeBadge, Tag } from "./Badges";
+import { ToastHost } from "./Toasts";
 import type { DocType } from "@/lib/types";
 
 export function StandaloneDoc({
@@ -81,6 +82,8 @@ export function StandaloneDoc({
           </ul>
         </section>
       )}
+      {/* These pages are outside the app shell: a checklist's Start over says so here, with its Undo. */}
+      <ToastHost />
     </div>
   );
 }

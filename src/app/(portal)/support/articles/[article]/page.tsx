@@ -29,6 +29,7 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Paperclip } from "lucide-react";
 import { MarkdownView } from "@/components/MarkdownView";
+import { ToastHost } from "@/components/Toasts";
 import { getPortalSettings, offeredTypes } from "@/lib/helpdesk/portal";
 import { headers } from "next/headers";
 import { after } from "next/server";
@@ -161,6 +162,8 @@ export default async function HelpArticlePage({ params }: { params: Params }) {
             </section>
           )}
           <ArticleFeedback articleId={article.id} canRaise={canRaise} />
+          {/* A checklist's Start over, with its Undo: the portal has no notices of its own. */}
+          <ToastHost />
           {related.length > 0 && (
             <section aria-labelledby="hc-related" className="mt-7 print:hidden" data-help-section="related">
               <h2 id="hc-related" className="mb-3 text-lg font-semibold text-slate-900">

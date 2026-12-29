@@ -423,39 +423,3 @@ export function FilterTable({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
-
-// --- Interactive checklists ---------------------------------------------------
-
-/** GFM task-list checkbox that readers can actually tick. Progress is saved
- * per document in this browser (localStorage), never written to the doc. */
-export function ChecklistBox({ storageKey }: { storageKey: string }) {
-  const [checked, setChecked] = useState(false);
-  useEffect(() => {
-    try {
-      setChecked(localStorage.getItem(storageKey) === "1");
-    } catch {
-      /* storage unavailable */
-    }
-  }, [storageKey]);
-
-  function toggle() {
-    const next = !checked;
-    setChecked(next);
-    try {
-      if (next) localStorage.setItem(storageKey, "1");
-      else localStorage.removeItem(storageKey);
-    } catch {
-      /* storage unavailable */
-    }
-  }
-
-  return (
-    <input
-      type="checkbox"
-      checked={checked}
-      onChange={toggle}
-      className="mr-1.5 h-4 w-4 cursor-pointer accent-compass-600 align-middle"
-      aria-label="Toggle checklist item (saved on this device)"
-    />
-  );
-}

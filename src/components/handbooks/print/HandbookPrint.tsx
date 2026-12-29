@@ -79,7 +79,7 @@ export function HandbookPrint({ hb, toolbar }: { hb: PrintHandbook; toolbar?: Re
             <h2 id="hb-print-intro" className="mb-4 text-2xl font-bold text-slate-900">
               Introduction
             </h2>
-            <MarkdownView content={hb.introduction} docKey={`hb-print-intro-${hb.id}`} headingOffset={2} />
+            <MarkdownView content={hb.introduction} docKey={`hb-print-intro-${hb.id}`} headingOffset={2} checklistProgress={false} />
           </div>
           <ScreenFooter hb={hb} />
         </section>
@@ -227,6 +227,7 @@ function PolicySheet({
           <MarkdownView
             content={p.content}
             docKey={`hb-print-${p.docId}`}
+            checklistProgress={false}
             slideBreaks={p.slideBreaks}
             dropTitle={p.title}
             headingOffset={2}
