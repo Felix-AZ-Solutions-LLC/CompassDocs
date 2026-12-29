@@ -39,6 +39,9 @@ favorites, and a Ctrl K that works on the page you have open.
   that only shares a few letters.
 - My drafts and Due for review leave out documents in spaces you can no
   longer open.
+- A page width chosen right before you leave or reload the page is saved.
+- Desk settings, Categories: **Publish changes** pressed right after **Save
+  draft** did nothing and didn't say so.
 
 ### Upgrade notes
 - Nothing to configure. One small table is added by itself at start.
