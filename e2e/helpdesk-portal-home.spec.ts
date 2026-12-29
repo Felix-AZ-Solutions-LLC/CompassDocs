@@ -156,6 +156,9 @@ test.describe("portal Help Center home (licensed)", () => {
     // Suggestions by keyboard: arrows move the active option, Enter opens it, Escape closes.
     await cust.goto("/support");
     const box = cust.getByRole("combobox", { name: "Search the Help Center" });
+    // What is typed can be read: the band around the box sets white text, and the box is white.
+    const [ink, paper] = await box.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]);
+    expect(ink).not.toBe(paper);
     await box.fill(`vpn ${W}`);
     const list = cust.getByRole("listbox", { name: "Suggestions" });
     await expect(list.getByRole("option", { name: new RegExp(`Connecting to the VPN ${W}`) })).toBeVisible({ timeout: 30_000 });
