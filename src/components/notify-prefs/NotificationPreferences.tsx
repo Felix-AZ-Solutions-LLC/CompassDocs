@@ -3,12 +3,13 @@
 // Account → Notifications (1.19.0): everything a person controls about
 // what reaches them, inside the workspace's policy (lib/notify-policy).
 // A pause card (everything except security, with presets; it acts at once)
-// and quiet hours; then one card per section: events × channels, with the
-// section's email frequency in the card header. A channel the workspace
+// and quiet hours; then one line per section that says how it reaches them
+// (1.29.13, ./summary: "Bell and email, daily") and opens to events ×
+// channels with the section's email frequency. A channel the workspace
 // locked shows disabled with "Set by your workspace". One Save for the page.
 
-import { useMemo, useState } from "react";
-import { CirclePause, ExternalLink, Headset, Lock, MoonStar, Play } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronRight, CirclePause, ExternalLink, Headset, Lock, MoonStar, Play } from "lucide-react";
 import { Card } from "@/components/Card";
 import { Table, TABLE_HEAD_ROW, TH, TD, TR } from "@/components/Table";
 import { Field, TextInput, Toggle } from "@/components/form";
@@ -34,6 +35,7 @@ import {
   type UserNotifyPrefs,
 } from "@/lib/notify-policy-shared";
 import { SECTION_ICON } from "./section-icons";
+import { sectionSummary } from "./summary";
 
 export type PolicyViewMap = Record<
   string,
@@ -146,6 +148,20 @@ export function NotificationPreferences({
     toast("ok", preset === "off" ? "Notifications resumed." : "Notifications paused, except security.");
   }
 
+  // Folded until asked for; a link to one (an email's "Manage your notifications") opens it.
+  const [opened, setOpened] = useState<ReadonlySet<NotifySection>>(new Set());
+  useEffect(() => {
+    const fromLink = () => {
+      const section = sections.find((s) => window.location.hash === `#${sectionId(s)}`);
+      if (!section) return;
+      setOpened((o) => new Set(o).add(section));
+      requestAnimationFrame(() => document.getElementById(sectionId(section))?.scrollIntoView({ block: "start" }));
+    };
+    fromLink();
+    window.addEventListener("hashchange", fromLink);
+    return () => window.removeEventListener("hashchange", fromLink);
+  }, [sections]);
+
   const paused = !!prefs.pause && (prefs.pause.until === null || Date.parse(prefs.pause.until) > Date.now());
 
   return (
@@ -240,31 +256,47 @@ export function NotificationPreferences({
         </p>
       )}
 
-      {sections.map((section) => (
-        <SectionCard
-          key={section}
-          section={section}
-          prefs={prefs}
-          policy={policy}
-          cell={cell}
-          onToggle={toggle}
-          webhookConfigured={webhookConfigured}
-          onFrequency={(m) =>
-            update((p) => {
-              if (m === "default") delete p.digest[section];
-              else p.digest[section] = m;
-            })
-          }
-        />
-      ))}
+      <Card padding="none" title="What reaches you" description="How each kind of notice gets to you. Open one to change it.">
+        <div className="divide-y divide-slate-100">
+          {sections.map((section) => (
+            <SectionFold
+              key={section}
+              section={section}
+              open={opened.has(section)}
+              onOpen={() =>
+                setOpened((o) => {
+                  const next = new Set(o);
+                  if (!next.delete(section)) next.add(section);
+                  return next;
+                })
+              }
+              prefs={prefs}
+              policy={policy}
+              cell={cell}
+              onToggle={toggle}
+              webhookConfigured={webhookConfigured}
+              onFrequency={(m) =>
+                update((p) => {
+                  if (m === "default") delete p.digest[section];
+                  else p.digest[section] = m;
+                })
+              }
+            />
+          ))}
+        </div>
+      </Card>
 
       <SaveRow dirty={unsaved.dirty} busy={busy} onSave={save} label="Save preferences" />
     </div>
   );
 }
 
-function SectionCard({
+const sectionId = (section: NotifySection) => `notify-${section.replace(/_/g, "-")}`;
+
+function SectionFold({
   section,
+  open,
+  onOpen,
   prefs,
   policy,
   cell,
@@ -273,6 +305,8 @@ function SectionCard({
   webhookConfigured,
 }: {
   section: NotifySection;
+  open: boolean;
+  onOpen: () => void;
   prefs: UserNotifyPrefs;
   policy: PolicyViewMap;
   cell: (def: NotifyEventDef, ch: NotifyChannel) => { on: boolean; locked: boolean };
@@ -288,6 +322,14 @@ function SectionCard({
   const freq: Freq = prefs.digest[section] ?? "default";
   const Icon = SECTION_ICON[section];
   const label = info.label;
+  const summary = sectionSummary({
+    events,
+    on: (def, ch) => cell(def, ch).on,
+    usual: (def, ch) => def.security || (policy[def.id]?.channels[ch]?.default ?? false),
+    mode: (def) => (policy[def.id]?.modeLocked ? policy[def.id].mode : (prefs.digest[section] ?? policy[def.id]?.mode ?? "instant")),
+    chat: webhookConfigured,
+  });
+  const id = sectionId(section);
   const rowLocked = (def: NotifyEventDef) => !def.security && channels.some((ch) => def.channels[ch] !== undefined && cell(def, ch).locked);
 
   // A render helper, not a component: a component defined here would remount (and drop focus) on every render.
@@ -310,86 +352,96 @@ function SectionCard({
   }
 
   return (
-    <Card
-      id={`notify-${section.replace(/_/g, "-")}`}
-      className="scroll-mt-6"
-      padding="none"
-      icon={<Icon />}
-      title={label}
-      description={info.description}
-    >
-      {digestable.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-slate-100 px-4 py-2.5">
-          <span className="text-sm font-medium text-slate-700" aria-hidden>
-            Email frequency
+    <section id={id} className="scroll-mt-6">
+      <h3>
+        <button type="button" onClick={onOpen} aria-expanded={open} aria-controls={open ? `${id}-body` : undefined} className="flex w-full items-center gap-2.5 px-4 py-3 text-left transition hover:bg-slate-50">
+          <span className="shrink-0 text-compass-600 [&>svg]:h-4 [&>svg]:w-4" aria-hidden>
+            <Icon />
           </span>
-          {free.length > 0 ? (
-            <Segmented size="sm" label={`Email frequency for ${label}`} options={FREQ_OPTIONS} value={freq} onChange={onFrequency} className="flex-wrap" />
-          ) : (
-            <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-              <Lock className="h-3 w-3" aria-hidden /> Set by your workspace
-            </span>
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
+            <span className="text-sm font-medium text-slate-800">{label}</span>
+            <span className="text-sm text-slate-500">{summary}</span>
+          </span>
+          <ChevronRight className={`h-4 w-4 shrink-0 text-slate-400 transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`} aria-hidden />
+        </button>
+      </h3>
+      {open && (
+        <div id={`${id}-body`} className="border-t border-slate-100">
+          <p className="px-4 pt-3 text-sm text-slate-500">{info.description}</p>
+          {digestable.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-slate-100 px-4 py-2.5">
+              <span className="text-sm font-medium text-slate-700" aria-hidden>
+                Email frequency
+              </span>
+              {free.length > 0 ? (
+                <Segmented size="sm" label={`Email frequency for ${label}`} options={FREQ_OPTIONS} value={freq} onChange={onFrequency} className="flex-wrap" />
+              ) : (
+                <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                  <Lock className="h-3 w-3" aria-hidden /> Set by your workspace
+                </span>
+              )}
+            </div>
           )}
+          {/* Phones: one block per event, its channels as labelled boxes in a row. */}
+          <ul className="divide-y divide-slate-100 sm:hidden">
+            {events.map((def) => (
+              <li key={def.id} className="px-4 py-3">
+                <RowLabel def={def} anyLocked={rowLocked(def)} />
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                  {channels
+                    .filter((ch) => def.channels[ch] !== undefined)
+                    .map((ch) => (
+                      <label key={ch} className="inline-flex items-center gap-1.5 text-sm text-slate-700">
+                        {channelBox(def, ch)}
+                        {NOTIFY_CHANNEL_LABEL[ch]}
+                      </label>
+                    ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden sm:block">
+            <Table scroll minWidth={`${14 + channels.length * 4.5}rem`}>
+              <thead>
+                <tr className={TABLE_HEAD_ROW}>
+                  <th scope="col" className={TH}>
+                    Event
+                  </th>
+                  {channels.map((ch) => (
+                    <th key={ch} scope="col" className={`${TH} w-20 text-center`}>
+                      <span data-tt={ch === "webhook" && !webhookConfigured ? `${NOTIFY_CHANNEL_HINT[ch]} (not set up yet)` : NOTIFY_CHANNEL_HINT[ch]}>
+                        {NOTIFY_CHANNEL_LABEL[ch]}
+                      </span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {events.map((def) => (
+                  <tr key={def.id} className={TR}>
+                    <td className={TD}>
+                      <RowLabel def={def} anyLocked={rowLocked(def)} />
+                    </td>
+                    {channels.map((ch) => (
+                      <td key={ch} className={`${TD} text-center`}>
+                        {def.channels[ch] === undefined ? (
+                          <span className="text-slate-500" data-tt="Not sent this way">
+                            <span aria-hidden>–</span>
+                            <span className="sr-only">Not sent by {NOTIFY_CHANNEL_LABEL[ch].toLowerCase()}</span>
+                          </span>
+                        ) : (
+                          channelBox(def, ch)
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </div>
         </div>
       )}
-      {/* Phones: one block per event, its channels as labelled boxes in a row. */}
-      <ul className="divide-y divide-slate-100 sm:hidden">
-        {events.map((def) => (
-          <li key={def.id} className="px-4 py-3">
-            <RowLabel def={def} anyLocked={rowLocked(def)} />
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
-              {channels
-                .filter((ch) => def.channels[ch] !== undefined)
-                .map((ch) => (
-                  <label key={ch} className="inline-flex items-center gap-1.5 text-sm text-slate-700">
-                    {channelBox(def, ch)}
-                    {NOTIFY_CHANNEL_LABEL[ch]}
-                  </label>
-                ))}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <div className="hidden sm:block">
-        <Table scroll minWidth={`${14 + channels.length * 4.5}rem`}>
-          <thead>
-            <tr className={TABLE_HEAD_ROW}>
-              <th scope="col" className={TH}>
-                Event
-              </th>
-              {channels.map((ch) => (
-                <th key={ch} scope="col" className={`${TH} w-20 text-center`}>
-                  <span data-tt={ch === "webhook" && !webhookConfigured ? `${NOTIFY_CHANNEL_HINT[ch]} (not set up yet)` : NOTIFY_CHANNEL_HINT[ch]}>
-                    {NOTIFY_CHANNEL_LABEL[ch]}
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {events.map((def) => (
-              <tr key={def.id} className={TR}>
-                <td className={TD}>
-                  <RowLabel def={def} anyLocked={rowLocked(def)} />
-                </td>
-                {channels.map((ch) => (
-                  <td key={ch} className={`${TD} text-center`}>
-                    {def.channels[ch] === undefined ? (
-                      <span className="text-slate-500" data-tt="Not sent this way">
-                        <span aria-hidden>–</span>
-                        <span className="sr-only">Not sent by {NOTIFY_CHANNEL_LABEL[ch].toLowerCase()}</span>
-                      </span>
-                    ) : (
-                      channelBox(def, ch)
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </Table>
-      </div>
-    </Card>
+    </section>
   );
 }
 
