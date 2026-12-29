@@ -126,6 +126,15 @@ export interface CannedValues {
   agentName: string;
 }
 
+/** 1.29.8: a reply saved for next time: "Hi Daniel," on its first line greets the next customer by their own name. */
+export function withNamePlaceholder(body: string, requesterName: string): string {
+  const first = firstNameOf(requesterName);
+  if (!first) return body;
+  const [greeting, ...rest] = body.trim().split("\n");
+  const name = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return [greeting.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, "u"), "{{requester.first_name}}"), ...rest].join("\n");
+}
+
 /**
  * Fill a canned response for one ticket and one agent. Pure. A requester
  * without a name reads "there" (as macros do); a value that is missing

@@ -32,6 +32,7 @@ import { getHelpdeskSettings } from "./settings";
 import { zoneAbbr } from "../zone";
 import { hdLinks, helpdeskOrigin, sendHelpdeskTemplate, userEmails, type HelpdeskThread } from "./email";
 import { markdownToPlain, MARKDOWN_PLAIN_SOURCE_MAX } from "./inbound-parse";
+import { MESSAGE_SOURCE, renderEmail } from "../email-templates";
 import { csatBlock } from "./csat";
 import { HD_PRIORITY_LABEL } from "./types";
 import type { HdPriority, HdSource, HdStatus } from "./types";
@@ -439,6 +440,33 @@ export const notifyEventRequesterReminder = guarded(
   }
 );
 
+/** How much of a reply its email carries. */
+const REPLY_MAIL_MAX = 8000;
+const replyVars = (body: string) => ({ message: markdownToPlain(body.slice(0, MARKDOWN_PLAIN_SOURCE_MAX)).slice(0, REPLY_MAIL_MAX) });
+
+/**
+ * 1.29.8: the email a reply would send, rendered by the same code from the same
+ * template (the composer's Preview). Nothing is stored or sent. `to` is null
+ * when no email would go to the requester.
+ */
+export async function previewReplyEmail(ticketId: number, author: string, body: string): Promise<{ to: string | null; subject: string; html: string } | null> {
+  const t = await loadTicket(ticketId);
+  if (!t) return null;
+  const to = (t.requester_id ? (await userEmails([t.requester_id])).get(t.requester_id)?.email : t.requester_email) || null;
+  const origin = await helpdeskOrigin();
+  const plain = replyVars(body);
+  const vars: Record<string, string> = {
+    ...baseVars(t),
+    author_name: author,
+    ...plain,
+    ...(body.length <= MARKDOWN_PLAIN_SOURCE_MAX && plain.message.length < REPLY_MAIL_MAX ? { [MESSAGE_SOURCE]: body } : {}),
+    ticket_url: `${origin}${hdLinks.request(t.number)}`,
+    thread_ref: "",
+  };
+  const r = await renderEmail("hd_reply", vars, origin, { scope: t.team_id ? `hd_team:${t.team_id}` : null, recipientEmail: to });
+  return { to, subject: r.subject.replace(/\s+/g, " ").trim(), html: r.html };
+}
+
 /**
  * A message on a ticket. Public from an agent: the requester. Public from
  * the requester: the assignee, else the team (as "reopened" when
@@ -465,7 +493,7 @@ export const notifyReply = guarded(
     const fromRequester =
       (t.requester_id != null && m.author_id === t.requester_id) ||
       (t.requester_id == null && !!t.requester_email && m.author_email.toLowerCase() === t.requester_email.toLowerCase());
-    const vars = { ...baseVars(t), author_name: author, message: markdownToPlain(m.body.slice(0, MARKDOWN_PLAIN_SOURCE_MAX)).slice(0, 8000) };
+    const vars = { ...baseVars(t), author_name: author, ...replyVars(m.body) };
 
     if (m.kind === "internal") {
       if (!t.assignee_id || t.assignee_id === m.author_id) return;
@@ -516,6 +544,8 @@ export const notifyReply = guarded(
       });
       return;
     }
+    // 1.29.8: an agent wrote it, so its bold, lists and links come through in the email too.
+    if (m.body.length <= MARKDOWN_PLAIN_SOURCE_MAX && vars.message.length < REPLY_MAIL_MAX) Object.assign(vars, { [MESSAGE_SOURCE]: m.body });
     // 1.20.32: the reply's emails carry its id, so one that fails shows on it in the ticket (lib/mail-outbox).
     await toRequester(t, `${author} replied on #${t.number}`, excerpt(m.body), "hd_reply", vars, { ...ctx, messageId });
     // 1.19.4 (lib/helpdesk/chat): a request raised in Teams or Slack hears the reply there too (never waited on).
