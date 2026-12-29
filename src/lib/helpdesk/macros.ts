@@ -38,7 +38,8 @@
 // Server-only.
 
 import "server-only";
-import { hq, hqOne } from "./db-core";
+import { hq, hqOne, withTx } from "./db-core";
+import type { DeletedBy } from "./deleted-settings";
 import { mdInline } from "./md-inline";
 import { HD_PRIORITIES, HD_PRIORITY_LABEL, HD_STATUSES, HD_STATUS_LABEL_REQUESTER } from "./types";
 import type { HdMacro, HdMacroActions, HdPriority, HdStatus } from "./types";
@@ -377,9 +378,15 @@ export async function updateMacro(
   return (await getMacro(id)) ? "changed" : undefined;
 }
 
-export async function deleteMacro(id: number): Promise<HdMacroRow | undefined> {
+/** 1.29.14: kept for 30 days (lib/helpdesk/deleted-settings); `kept` is the number to put it back by. */
+export async function deleteMacro(id: number, by?: DeletedBy): Promise<(HdMacroRow & { kept: number }) | undefined> {
   await ensureMacroSchema();
-  return hqOne<HdMacroRow>(`DELETE FROM hd_macros WHERE id = $1 RETURNING ${COLS}`, [id]);
+  const { deleteSettingTx } = await import("./deleted-settings");
+  return withTx(async (client) => {
+    const row = await hqOne<HdMacroRow>(`SELECT ${COLS} FROM hd_macros WHERE id = $1`, [id], client);
+    const kept = row ? await deleteSettingTx(client, "macro", id, by) : null;
+    return row && kept !== null ? { ...row, kept } : undefined;
+  });
 }
 
 /**

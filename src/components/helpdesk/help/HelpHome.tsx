@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Clock, Inbox, Plus } from "lucide-react";
+import { ArrowRight, Inbox, Plus } from "lucide-react";
 import { CARD_CLASS } from "@/components/Card";
 import { CARD_TITLE_TEXT, Eyebrow } from "@/components/Heading";
 import { Button } from "@/components/Button";
@@ -25,8 +25,9 @@ import type { HdRequestSummaryExtras } from "@/lib/helpdesk/types";
 import type { HdApprovalCard } from "@/lib/helpdesk/types";
 import { KbSearch } from "./KbSearch";
 import { NeedsAnswer } from "./NeedsAnswer";
+import { RequestTypeCard } from "./RequestTypeCard";
 import { RequestRowMeta } from "./RequestRowMeta";
-import { RequestStatusChip, fetchJson, requestTypeIcon } from "./shared";
+import { RequestStatusChip, fetchJson } from "./shared";
 import { approvalHeadline, approvalMeta, approvalAmount } from "./approval-text";
 
 type Summary = HdRequestSummary & HdRequestSummaryExtras;
@@ -95,29 +96,6 @@ export function HelpHome({ viewerName }: { viewerName: string }) {
         {approvals && approvals.length > 0 && <ApprovalsCard approvals={approvals} onDecided={load} />}
       </div>
     </>
-  );
-}
-
-function RequestTypeCard({ type }: { type: HdRequestType }) {
-  const Icon = requestTypeIcon(type.icon);
-  return (
-    <Link
-      href={`/help/new/${encodeURIComponent(type.slug)}`}
-      className={`${CARD_CLASS} group flex h-full gap-3.5 p-4 transition hover:border-compass-300 hover:shadow-sm`}
-    >
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-compass-50 text-compass-700" aria-hidden>
-        <Icon className="h-5 w-5" />
-      </span>
-      <span className="min-w-0">
-        <span className="block font-semibold text-slate-900 group-hover:text-compass-700">{type.title}</span>
-        {type.description && <span className="mt-0.5 block text-sm leading-snug text-slate-500">{type.description}</span>}
-        {type.eta_label && (
-          <span className="mt-2 inline-flex items-center gap-1.5 text-xs text-slate-500">
-            <Clock className="h-3 w-3" aria-hidden /> {type.eta_label}
-          </span>
-        )}
-      </span>
-    </Link>
   );
 }
 

@@ -39,7 +39,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 import { audit, actorFrom } from "../audit";
 import { hq, withTx, type HdQueryable } from "./db-core";
-import { DEFAULT_PORTAL_SETTINGS, cleanPortalSettings, prunePortalRefs, type PortalSettings } from "./portal-shared";
+import { DEFAULT_PORTAL_SETTINGS, cleanPortalSettings, prunePortalRefs, type PortalExposedType, type PortalSettings } from "./portal-shared";
 import { DEFAULT_HELP_CENTRE_SETTINGS, cleanHelpCentreSettings, helpCentreRefIds, pruneHelpCentreRefs, type HelpCentreSettings } from "./help-centre-shared";
 
 export const HD_PORTAL_SETTINGS_KEY = "helpdesk_portal";
@@ -110,6 +110,26 @@ export async function prunePortalSettingsTx(client: PoolClient): Promise<PortalP
   if (!portalChanged(r)) return null;
   await client.query("UPDATE settings SET value = $2 WHERE key = $1", [HD_PORTAL_SETTINGS_KEY, JSON.stringify(r.settings)]);
   return r;
+}
+
+/** 1.29.14: a request type's place in the portal, before it is deleted (lib/helpdesk/deleted-settings); null when it isn't offered. */
+export async function readPortalTypeTx(client: PoolClient, id: number): Promise<{ at: number; entry: PortalExposedType } | null> {
+  const raw = await readStored(HD_PORTAL_SETTINGS_KEY, client, true);
+  if (raw === undefined) return null;
+  const { types } = cleanPortalSettings(raw);
+  const at = types.findIndex((t) => t.id === id);
+  return at < 0 ? null : { at, entry: types[at] };
+}
+
+/** And back into it, in the same place. What else the settings say has been kept meanwhile. */
+export async function restorePortalTypeTx(client: PoolClient, id: number, was: { at: number; entry: unknown }): Promise<void> {
+  const raw = await readStored(HD_PORTAL_SETTINGS_KEY, client, true);
+  if (raw === undefined) return;
+  const s = cleanPortalSettings(raw);
+  if (s.types.some((t) => t.id === id)) return;
+  const team = Number((was.entry as PortalExposedType | null)?.team_id) || null;
+  s.types.splice(Math.min(was.at, s.types.length), 0, { id, team_id: team && (await liveIds("hd_teams", [team], client)).length ? team : null });
+  await client.query("UPDATE settings SET value = $2 WHERE key = $1", [HD_PORTAL_SETTINGS_KEY, JSON.stringify(s)]);
 }
 
 /** As prunePortalSettingsTx, for the help centre's chosen spaces and category keys. */

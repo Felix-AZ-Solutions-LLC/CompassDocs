@@ -27,7 +27,7 @@ let answer: (c: Call) => { status?: number; body: unknown } | undefined = () => 
 g.fetch = async (url: string, init?: RequestInit) => {
   const c = { method: init?.method ?? "GET", url, body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body };
   calls.push(c);
-  const a = answer(c) ?? { body: {} };
+  const a = answer(c) ?? { body: url.startsWith("/api/helpdesk/desk-departments") ? { departments: [], can_all: true, default_id: null, filter: false } : {} };
   return new Response(JSON.stringify(a.body), { status: a.status ?? 200 });
 };
 let pushed: string[] = [];
@@ -134,6 +134,95 @@ describe("the front page", () => {
     await arrive("/admin", home({ attention: [], askUpdate: true }));
     assert.deepEqual(calls.map((c) => c.url), ["/api/settings/attention?check=update"]);
     assert.match(text(all("[data-attention]")[0]), /9\.9\.9/);
+  });
+});
+
+describe("desk settings", () => {
+  const wait = () => settle(60);
+  const last = (method: string) => calls.filter((c) => c.method === method).at(-1);
+  const menu = async (name: string, item: string) => {
+    await click(all("button").find((b) => b.getAttribute("aria-label") === `More actions for ${name}` || b.getAttribute("aria-label") === `Move ${name}`));
+    await click(byText('[role="menuitem"]', item));
+  };
+  const deleted = (kind: string) => (c: Call) => c.method === "GET" && c.url === `/api/helpdesk/admin/deleted?kind=${kind}`;
+
+  test("macros: deleted without a question, with Undo; the copy is a new one that keeps whose it was", async () => {
+    let rows = [{ id: 5, title: "VPN steps", body: "Hello", actions: {}, owner_id: 9, team_id: null, can_edit: true }];
+    let bin: object[] = [];
+    answer = (c) => {
+      if (c.url === "/api/helpdesk/admin/macros") return c.method === "POST" ? { body: { macro: { id: 6 } } } : { body: { macros: rows } };
+      if (deleted("macro")(c)) return { body: { deleted: bin } };
+      if (c.url === "/api/helpdesk/admin/macros/5" && c.method === "DELETE") {
+        rows = [];
+        bin = [{ id: 40, kind: "macro", title: "VPN steps", deleted_at: "2026-12-01T10:00:00.000Z", deleted_by_name: "Tom", days_left: 30 }];
+        return { body: { ok: true, kept: 40 } };
+      }
+      return undefined;
+    };
+    const { MacrosSettings } = await import("../src/components/helpdesk/desk/settings/MacrosSettings");
+    await arrive("/desk/settings/macros", React.createElement(MacrosSettings, {} as never));
+    await wait();
+    await menu("VPN steps", "Duplicate");
+    const dialog = document.querySelector('[role="dialog"]')!;
+    assert.match(text(dialog), /Duplicate macro/);
+    assert.equal(dialog.querySelector<HTMLInputElement>("input")!.value, "Copy of VPN steps");
+    await click([...dialog.querySelectorAll("button")].find((b) => b.getAttribute("type") === "submit"));
+    assert.deepEqual([last("POST")!.url, last("POST")!.body.title, last("POST")!.body.personal], ["/api/helpdesk/admin/macros", "Copy of VPN steps", true]);
+
+    await menu("VPN steps", "Delete");
+    await wait();
+    assert.equal(last("DELETE")!.url, "/api/helpdesk/admin/macros/5");
+    assert.match(text(document.body), /Recently deleted \(1\)/);
+    await click(byText("button", "Undo"));
+    assert.deepEqual([last("POST")!.url, last("POST")!.body], ["/api/helpdesk/admin/deleted/40", { undo: true }]);
+  });
+
+  test("automations: Try it says how many it would have matched, and forgets it when a condition changes", async () => {
+    const rule = { id: 3, name: "VPN", event: "ticket_created", conditions: { keywords: ["vpn"] }, actions: { priority: "high" }, active: 1, published: true, draft: null, desk_department_id: null, can_edit: true };
+    answer = (c) => {
+      if (c.url === "/api/helpdesk/admin/automations") return { body: { automations: [rule], events: { ticket_created: "A ticket is created" }, people: [], macros: [], requesters: [], fields: [] } };
+      if (c.url === "/api/helpdesk/admin/automations/try") return { body: { checked: 200, matched: 14, tickets: [{ number: 12, subject: "VPN drops", status: "open", created_at: "2026-12-01T10:00:00.000Z", requester: "Pia" }] } };
+      return undefined;
+    };
+    const { AutomationsSettings } = await import("../src/components/helpdesk/desk/settings/AutomationsSettings");
+    await arrive("/desk/settings/automations", React.createElement(AutomationsSettings, {} as never));
+    await wait();
+    await menu("VPN", "Duplicate");
+    await click(byText('[role="dialog"] button', "Try it"));
+    assert.deepEqual(last("POST")!.body, { event: "ticket_created", conditions: { keywords: ["vpn"] }, desk_department_id: null });
+    assert.match(text(document.querySelector('[data-testid="rule-try"]')), /Would have matched 14 of your last 200 tickets\..*#12 VPN drops/);
+    await type(document.querySelector('[role="dialog"] input[placeholder="vpn, wifi, network"]')!, "printer");
+    assert.equal(document.querySelector('[data-testid="rule-try"]'), null);
+    await click(byText('[role="dialog"] button', "Create rule"));
+    assert.deepEqual([last("POST")!.body.name, last("POST")!.body.active], ["Copy of VPN", 0], "the copy is off");
+  });
+
+  test("request types: the preview follows what is typed, and a type is moved from its grip's menu", async () => {
+    const rt = (id: number, title: string, over: object = {}) => ({ id, slug: title.toLowerCase(), title, description: "", icon: "laptop", team_id: null, category: "", subcategory: "", form: [], workflow_id: null, sla_priority: "normal", visibility: "all", group_ids: [], active: 1, position: id, eta_label: "", calendar: null, desk_department_id: null, can_edit: true, ...over });
+    answer = (c) => {
+      if (c.url === "/api/helpdesk/admin/request-types") return { body: { request_types: [rt(1, "Laptop", { form: [{ key: "model", label: "Which model?", type: "text", required: true }] }), rt(2, "Phone")] } };
+      if (c.url === "/api/helpdesk/admin/request-types/reorder") return { body: { ok: true, moved: true, back: { before: 2 } } };
+      return undefined;
+    };
+    const { RequestTypesSettings } = await import("../src/components/helpdesk/desk/settings/RequestTypesSettings");
+    await arrive("/desk/settings/request-types", React.createElement(RequestTypesSettings, {} as never));
+    await wait();
+    const preview = () => document.querySelector('[data-testid="rt-preview"]')!;
+    assert.match(text(preview()), /Laptop.*Which model\?/);
+    await type(all("input").find((i) => (i as HTMLInputElement).value === "Laptop")!, "New laptop");
+    await type(all("input").find((i) => (i as HTMLInputElement).value === "Which model?")!, "");
+    assert.match(text(preview()), /New laptop.*Question 1/);
+    const sent = calls.length;
+    await click(byText("button", "Check the answers"));
+    assert.match(text(preview()), /This is needed/);
+    assert.equal(calls.length, sent, "nothing is sent");
+
+    const order = () => all('nav[aria-label="Request types"] li').map(text);
+    assert.deepEqual(order(), ["Laptop", "Phone"]);
+    await menu("Laptop", "Move down");
+    assert.deepEqual(last("POST")!.body, { id: 1, after: 2 });
+    await click(byText("button", "Undo"));
+    assert.deepEqual(last("POST")!.body, { id: 1, before: 2 });
   });
 });
 void address;

@@ -114,7 +114,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const cur = await load(ctx, gate, access);
   if (!cur) return NOT_FOUND();
   if (!(await mayManageCanned(gate, cur, access))) return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
-  const gone = await deleteCanned(cur.id);
+  const gone = await deleteCanned(cur.id, { id: gate.id, name: gate.name });
   if (!gone) return NOT_FOUND();
   await audit({
     actor: actorFrom(gate),
@@ -125,7 +125,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
     details: { scope: cannedScope(gone), team_id: gone.team_id },
     ip: ipFrom(req),
   });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, kept: gone.kept });
 }
 
 // 1.20.23 review L3: a save racing a desk department's deletion answers 409 with a sentence.

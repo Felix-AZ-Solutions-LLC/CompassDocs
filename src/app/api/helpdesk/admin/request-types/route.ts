@@ -15,7 +15,7 @@
 import { NextResponse } from "next/server";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { readJson } from "@/lib/helpdesk/access";
-import { createRequestType, listRequestTypes, validateRequestTypeInput } from "@/lib/helpdesk/request-types";
+import { createRequestType, lastRequestTypePosition, listRequestTypes, validateRequestTypeInput } from "@/lib/helpdesk/request-types";
 import {
   deskDepartmentFieldOr,
   deskDepartmentGate,
@@ -47,7 +47,7 @@ async function postHandler(req: Request) {
   if (!body) return NextResponse.json({ error: "Send the request type as JSON." }, { status: 400 });
   const dept = await deskDepartmentFieldOr(g.access, body.desk_department_id);
   if (dept instanceof NextResponse) return dept;
-  const input = await validateRequestTypeInput(body);
+  const input = await validateRequestTypeInput({ ...body, position: body.position ?? (await lastRequestTypePosition()) });
   if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
   const mismatch = await requestTypeWorkflowRefusal(dept.value, input.value.workflow_id);
   if (mismatch) return NextResponse.json({ error: mismatch, code: "desk_department" }, { status: 400 });

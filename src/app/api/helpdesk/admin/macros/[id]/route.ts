@@ -115,7 +115,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const cur = await load(ctx, gate, access);
   if (!cur) return NextResponse.json({ error: "Macro not found." }, { status: 404 });
   if (!(await macroManageable(gate, access, cur))) return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
-  const gone = await deleteMacro(cur.id);
+  const gone = await deleteMacro(cur.id, { id: gate.id, name: gate.name });
   if (!gone) return NextResponse.json({ error: "Macro not found." }, { status: 404 });
   await audit({
     actor: actorFrom(gate),
@@ -126,7 +126,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
     details: { scope: gone.owner_id ? "personal" : gone.team_id ? "team" : "everyone" },
     ip: ipFrom(req),
   });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, kept: gone.kept });
 }
 
 // 1.20.23 review L3: a save racing a desk department's deletion answers 409 with a sentence.

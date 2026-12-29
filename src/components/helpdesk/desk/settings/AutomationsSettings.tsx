@@ -28,12 +28,13 @@
 // custom field of the rule's desk department's teams, or a tag).
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Bot, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bot, Copy, FlaskConical, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Chip, chipClass } from "@/components/Chip";
 import { EmptyState, Field, FormError, SectionEmpty, Select, TextInput, Textarea } from "@/components/form";
 import { Modal } from "@/components/Modal";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
 import { LoadingRow } from "@/components/Spinner";
@@ -73,6 +74,9 @@ import {
   deskDepartmentsChanged,
   useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "./DeskDepartmentField";
+import { DeletedSettings, toastDeletedSetting } from "./DeletedSettings";
+import { TryRule, TryRuleDialog } from "./TryRule";
+import { copyName } from "@/lib/copy-name";
 import type { HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
 import {
   CopyValuesAction,
@@ -114,6 +118,8 @@ export function AutomationsSettings() {
   const [fields, setFields] = useState<RuleField[]>([]);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<RuleRow | "new" | null>(null);
+  const [copying, setCopying] = useState<RuleRow | null>(null);
+  const [trying, setTrying] = useState<RuleRow | null>(null);
   const [busy, setBusy] = useState(false);
   const asked = useRef(false);
   const { teams } = useTeams();
@@ -192,15 +198,18 @@ export function AutomationsSettings() {
   }
 
   async function remove(a: HdAutomation) {
-    const ok = await confirmDialog({ title: `Delete ${a.name}?`, body: "Tickets it already changed keep those changes. This cannot be undone.", confirmLabel: "Delete rule", danger: true });
-    if (ok !== true) return;
     try {
-      await sendJson(`/api/helpdesk/admin/automations/${a.id}`, "DELETE", undefined, "Couldn't delete the rule.");
-      toast("ok", "Rule deleted.");
+      const d = await sendJson<{ kept?: number }>(`/api/helpdesk/admin/automations/${a.id}`, "DELETE", undefined, "Couldn't delete the rule.");
+      toastDeletedSetting("automation", a.name, d.kept, () => void load());
       void load();
     } catch (e) {
       toast("error", (e as Error).message);
     }
+  }
+
+  /** 1.29.14: a new rule that starts as this one runs, switched off. Nothing is saved until it is, and changes waiting on it stay with it. */
+  function duplicate(a: RuleRow) {
+    setCopying({ ...a, name: copyName(a.name, (rows ?? []).map((r) => r.name)), draft: null, published: true });
   }
 
   function summary(a: HdAutomation): string {
@@ -302,17 +311,25 @@ export function AutomationsSettings() {
                   <button type="button" onClick={() => setEditing(a)} aria-label={`Edit ${a.name}`} data-tt="Edit" className={iconButtonClass("quiet", "sm")}>
                     <Pencil aria-hidden />
                   </button>
-                  <button type="button" onClick={() => remove(a)} aria-label={`Delete ${a.name}`} data-tt="Delete" className={iconButtonClass("quiet", "sm", "hover-danger")}>
-                    <Trash2 aria-hidden />
-                  </button>
                 </div>
+                <MoreMenu
+                  name={a.name}
+                  items={[
+                    { key: "try", label: "Try it on recent tickets", icon: <FlaskConical />, onClick: () => setTrying(a) },
+                    { key: "copy", label: "Duplicate", icon: <Copy />, onClick: () => duplicate(a) },
+                    a.can_edit !== false && { key: "delete", label: "Delete", icon: <Trash2 />, danger: true, onClick: () => remove(a) },
+                  ]}
+                />
               </li>
             ))}
           </ol>
         </Card>
       )}
+      <TryRuleDialog rule={trying} onClose={() => setTrying(null)} />
+      <DeletedSettings kind="automation" when={rows} onBack={() => void load()} />
       <RuleDialog
-        rule={editing}
+        rule={copying ? "new" : editing}
+        from={copying}
         events={events}
         teams={(teams ?? []).map((t) => ({ id: t.id, name: t.name }))}
         types={(types ?? []).map((t) => ({ id: t.id, name: t.title }))}
@@ -322,9 +339,13 @@ export function AutomationsSettings() {
         fields={fields}
         teamDepts={(teams ?? []).map((t) => ({ id: t.id, dept: t.desk_department_id ?? null }))}
         depts={depts}
-        onClose={() => setEditing(null)}
+        onClose={() => {
+          setEditing(null);
+          setCopying(null);
+        }}
         onSaved={(saved) => {
           setEditing(null);
+          setCopying(null);
           // 1.20.27: the saved rule goes into its row at once. Until the reload lands, a Review straight after
           // Save draft opened the draft as it was before the save, and its Publish was refused as stale.
           if (saved) setRows((cur) => cur && cur.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
@@ -340,6 +361,7 @@ const split = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
 function RuleDialog({
   rule,
+  from,
   events,
   teams,
   types,
@@ -353,6 +375,8 @@ function RuleDialog({
   onSaved,
 }: {
   rule: RuleRow | "new" | null;
+  /** A new rule that starts as a copy of this one, its name included. */
+  from: RuleRow | null;
   events: Record<string, string>;
   teams: { id: number; name: string }[];
   types: { id: number; name: string }[];
@@ -391,7 +415,7 @@ function RuleDialog({
 
   useEffect(() => {
     if (!rule) return;
-    const r = rule === "new" ? null : rule.published !== false && rule.draft ? { ...rule, ...rule.draft } : rule;
+    const r = rule === "new" ? from : rule.published !== false && rule.draft ? { ...rule, ...rule.draft } : rule;
     setName(r?.name ?? "");
     setEvent(r?.event ?? "ticket_created");
     setC(r?.conditions ?? {});
@@ -402,16 +426,16 @@ function RuleDialog({
     setBodyC(bodyConditionsDraft(r?.conditions));
     setReq(requesterDraft(r?.actions));
     setCopies(copyDrafts(r?.actions));
-    setDept(deptValue(rule === "new" ? (depts?.default_id ?? null) : rule.desk_department_id));
+    setDept(deptValue(r && !(rule === "new" && r.can_edit === false) ? r.desk_department_id : (depts?.default_id ?? null)));
     setTried(false);
     setError("");
     getJson("/api/helpdesk/admin/macros").then((d) => setMacros(listOf<HdMacro>(d, "macros"))).catch(() => setMacros([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when another rule opens, not when the choices load
-  }, [rule]);
+  }, [rule, from]);
   const startDept = depts?.default_id ?? null;
   useEffect(() => {
-    if (rule === "new") setDept(deptValue(startDept));
-  }, [rule, startDept]);
+    if (rule === "new" && !from) setDept(deptValue(startDept));
+  }, [rule, from, startDept]);
 
   // 1.20.33: the requester and copy actions come from their own parts of the form.
   const reqOut = requesterActionsOf(req, event);
@@ -443,6 +467,17 @@ function RuleDialog({
     if (f && !offered.some((o) => o.key === f.key)) offered.push({ ...f, label: `${f.label} (${f.archived ? "archived" : "not a field of this department's teams"})` });
   }
 
+  const conditions: HdAutomationConditions = {
+    ...bodyConditionsOf(bodyC),
+    ...(c.team_ids?.length ? { team_ids: c.team_ids } : {}),
+    ...(c.priorities?.length ? { priorities: c.priorities } : {}),
+    ...(c.sources?.length ? { sources: c.sources } : {}),
+    ...(c.request_type_ids?.length ? { request_type_ids: c.request_type_ids } : {}),
+    ...(split(keywords).length ? { keywords: split(keywords) } : {}),
+    ...(categories.categories.length ? { categories: categories.categories } : {}),
+    ...(categories.subcategories.length ? { subcategories: categories.subcategories } : {}),
+  };
+
   // Which submit button was used (a ref: the form's submit runs before a state update would show).
   const mode = useRef<"save" | "publish">("save");
   const form = useRef<HTMLFormElement>(null);
@@ -456,16 +491,6 @@ function RuleDialog({
     e.preventDefault();
     setTried(true);
     if (errs.name || errs.actions || errs.requester || errs.copies) return;
-    const conditions: HdAutomationConditions = {
-      ...bodyConditionsOf(bodyC),
-      ...(c.team_ids?.length ? { team_ids: c.team_ids } : {}),
-      ...(c.priorities?.length ? { priorities: c.priorities } : {}),
-      ...(c.sources?.length ? { sources: c.sources } : {}),
-      ...(c.request_type_ids?.length ? { request_type_ids: c.request_type_ids } : {}),
-      ...(split(keywords).length ? { keywords: split(keywords) } : {}),
-      ...(categories.categories.length ? { categories: categories.categories } : {}),
-      ...(categories.subcategories.length ? { subcategories: categories.subcategories } : {}),
-    };
     setBusy(true);
     setError("");
     try {
@@ -478,7 +503,7 @@ function RuleDialog({
         const r = await sendJson<{ automation?: HdAutomation; notices?: string[] }>(`/api/helpdesk/admin/automations/${existing.id}`, "PATCH", { ...payload, ...publishing }, "Couldn't save the rule.");
         saved = r.automation;
         notices = r.notices ?? [];
-      } else await sendJson("/api/helpdesk/admin/automations", "POST", { ...payload, active: 1 }, "Couldn't create the rule.");
+      } else await sendJson("/api/helpdesk/admin/automations", "POST", { ...payload, active: from ? 0 : 1 }, "Couldn't create the rule.");
       const done =
         claude
           ? mode.current === "publish"
@@ -488,7 +513,9 @@ function RuleDialog({
             : "Draft saved. It stays off."
           : existing
             ? "Rule saved."
-            : "Rule created.";
+            : from
+              ? "Rule created. It's off: turn it on when you're ready."
+              : "Rule created.";
       // 1.20.30: with what the save changed by itself (a deleted team the rule no longer moves tickets to).
       toast("ok", [done, ...notices].join(" "));
       onSaved(saved);
@@ -514,7 +541,7 @@ function RuleDialog({
         toast("ok", "Changes discarded. The rule runs as it did.");
       } else {
         await sendJson(`/api/helpdesk/admin/automations/${claude.id}`, "DELETE", undefined, "Couldn't discard the draft.");
-        toast("ok", "Draft discarded.");
+        toast("ok", "Draft discarded. It's under Recently deleted for 30 days.");
       }
       onSaved();
     } catch (err) {
@@ -531,7 +558,7 @@ function RuleDialog({
       <form ref={form} onSubmit={save} noValidate>
         <div className="flex items-start justify-between gap-3">
           <h2 id={titleId} className="text-base font-semibold text-slate-900">
-            {existing ? `${claude && !changesWaiting ? "Draft" : "Edit"} ${existing.name}` : "New rule"}
+            {existing ? `${claude && !changesWaiting ? "Draft" : "Edit"} ${existing.name}` : from ? "Duplicate rule" : "New rule"}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close" data-tt="Close" className={iconButtonClass("quiet", "sm", "-mr-1 -mt-1")}>
             <X aria-hidden />
@@ -597,6 +624,7 @@ function RuleDialog({
               <SubjectBodyConditions value={bodyC} onChange={setBodyC} />
             </div>
           </fieldset>
+          <TryRule rule={{ event, conditions, desk_department_id: deptPayload(dept) }} />
           <fieldset className="rounded-lg border border-slate-200 p-3">
             <legend className="px-1 text-sm font-semibold text-slate-800">Then</legend>
             <div className="grid gap-3 sm:grid-cols-2">

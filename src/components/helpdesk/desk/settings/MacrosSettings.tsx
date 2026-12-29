@@ -11,16 +11,16 @@
 // All departments' unless Admin) show no Edit or Delete.
 
 import { useEffect, useId, useState } from "react";
-import { Pencil, Plus, Trash2, X, Zap } from "lucide-react";
+import { Copy, Pencil, Plus, Trash2, X, Zap } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Chip } from "@/components/Chip";
 import { EmptyState, Field, FormError, SectionEmpty, Select, TextInput, Textarea } from "@/components/form";
 import { Modal } from "@/components/Modal";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
 import { LoadingRow } from "@/components/Spinner";
-import { confirmDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
 import {
   HD_PRIORITIES,
@@ -46,6 +46,8 @@ import {
   deskDepartmentsChanged,
   useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "./DeskDepartmentField";
+import { DeletedSettings, toastDeletedSetting } from "./DeletedSettings";
+import { copyName } from "@/lib/copy-name";
 import type { HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
 
 type MacroRow = HdMacro & { team_name?: string | null; can_edit?: boolean };
@@ -55,6 +57,8 @@ export function MacrosSettings() {
   const [placeholders, setPlaceholders] = useState<string[]>(MACRO_PLACEHOLDERS);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<MacroRow | "new" | null>(null);
+  /** 1.29.14 Duplicate: what the new macro starts from. Nothing is saved until it is. */
+  const [copying, setCopying] = useState<MacroRow | null>(null);
   const { teams } = useTeams();
   const depts = useDeskDepartmentChoices("macros");
   const [deptFilter, setDeptFilter] = useDeskDepartmentFilter(depts);
@@ -72,16 +76,9 @@ export function MacrosSettings() {
   useEffect(() => void load(), []);
 
   async function remove(m: MacroRow) {
-    const ok = await confirmDialog({
-      title: `Delete ${m.title}?`,
-      body: "Agents can no longer insert it, and a rule that sends it skips that step. This cannot be undone.",
-      confirmLabel: "Delete macro",
-      danger: true,
-    });
-    if (ok !== true) return;
     try {
-      await sendJson(`/api/helpdesk/admin/macros/${m.id}`, "DELETE", undefined, "Couldn't delete the macro.");
-      toast("ok", "Macro deleted.");
+      const d = await sendJson<{ kept?: number }>(`/api/helpdesk/admin/macros/${m.id}`, "DELETE", undefined, "Couldn't delete the macro.");
+      toastDeletedSetting("macro", m.title, d.kept, () => void load());
       void load();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -135,30 +132,45 @@ export function MacrosSettings() {
                     <button type="button" onClick={() => setEditing(m)} aria-label={`Edit ${m.title}`} data-tt="Edit" className={iconButtonClass("quiet", "sm")}>
                       <Pencil aria-hidden />
                     </button>
-                    <button type="button" onClick={() => remove(m)} aria-label={`Delete ${m.title}`} data-tt="Delete" className={iconButtonClass("quiet", "sm", "hover-danger")}>
-                      <Trash2 aria-hidden />
-                    </button>
                   </>
                 )}
+                <MoreMenu
+                  name={m.title}
+                  items={[
+                    { key: "copy", label: "Duplicate", icon: <Copy />, onClick: () => setCopying({ ...m, title: copyName(m.title, rows.map((r) => r.title)) }) },
+                    m.can_edit !== false && { key: "delete", label: "Delete", icon: <Trash2 />, danger: true, onClick: () => remove(m) },
+                  ]}
+                />
               </li>
             ))}
           </ul>
         </Card>
       )}
+      <DeletedSettings kind="macro" when={rows} onBack={() => void load()} />
       <MacroDialog
-        macro={editing}
+        macro={copying ? "new" : editing}
+        from={copying}
         teams={(teams ?? []).map((t) => ({ id: t.id, name: t.name }))}
         placeholders={placeholders}
         depts={depts}
-        onClose={() => setEditing(null)}
+        onClose={() => {
+          setEditing(null);
+          setCopying(null);
+        }}
         onSaved={() => {
           setEditing(null);
+          setCopying(null);
           deskDepartmentsChanged();
           void load();
         }}
       />
     </PageContainer>
   );
+}
+
+/** Where a copy goes: with the original when this person may write there, else where a new one of theirs would. */
+function copyDept(m: MacroRow | null, fresh: boolean, depts: HdDeskDepartmentChoices | null): string {
+  return deptValue(m && !(fresh && m.can_edit === false) ? m.desk_department_id : (depts?.default_id ?? null));
 }
 
 function actionSummary(a: HdMacroActions | undefined): string {
@@ -173,6 +185,7 @@ function actionSummary(a: HdMacroActions | undefined): string {
 
 function MacroDialog({
   macro,
+  from,
   teams,
   placeholders,
   depts,
@@ -180,6 +193,8 @@ function MacroDialog({
   onSaved,
 }: {
   macro: MacroRow | "new" | null;
+  /** A new macro that starts as a copy of this one, its name included. */
+  from: MacroRow | null;
   teams: { id: number; name: string }[];
   placeholders: string[];
   depts: HdDeskDepartmentChoices | null;
@@ -202,7 +217,7 @@ function MacroDialog({
 
   useEffect(() => {
     if (!macro) return;
-    const m = macro === "new" ? null : macro;
+    const m = macro === "new" ? from : macro;
     setTitle(m?.title ?? "");
     setBody(m?.body ?? "");
     setTeam(m?.team_id ? String(m.team_id) : "");
@@ -210,16 +225,16 @@ function MacroDialog({
     setPriority(m?.actions?.priority ?? "");
     setMoveTeam(m?.actions?.team_id ? String(m.actions.team_id) : "");
     setTags((m?.actions?.tags_add ?? []).join(", "));
-    setDept(deptValue(m ? m.desk_department_id : (depts?.default_id ?? null)));
+    setDept(copyDept(m, macro === "new", depts));
     setTried(false);
     setError("");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when another macro opens, not when the choices load
-  }, [macro]);
+  }, [macro, from]);
   // 1.20.23: a new macro starts in the person's starting desk department once the choices arrive.
   const startDept = depts?.default_id ?? null;
   useEffect(() => {
-    if (macro === "new") setDept(deptValue(startDept));
-  }, [macro, startDept]);
+    if (macro === "new" && !from) setDept(deptValue(startDept));
+  }, [macro, from, startDept]);
 
   const errs = { title: !title.trim() ? "Give the macro a name." : undefined, body: !body.trim() ? "Write the reply." : undefined };
 
@@ -236,7 +251,7 @@ function MacroDialog({
     setBusy(true);
     setError("");
     try {
-      const payload = { title: title.trim(), body: body.trim(), team_id: team ? Number(team) : null, actions, ...(team ? {} : { desk_department_id: deptPayload(dept) }) };
+      const payload = { title: title.trim(), body: body.trim(), team_id: team ? Number(team) : null, actions, ...(team ? {} : { desk_department_id: deptPayload(dept) }), ...((existing ?? from)?.owner_id ? { personal: !team } : {}) };
       if (existing) await sendJson(`/api/helpdesk/admin/macros/${existing.id}`, "PATCH", payload, "Couldn't save the macro.");
       else await sendJson("/api/helpdesk/admin/macros", "POST", payload, "Couldn't create the macro.");
       toast("ok", existing ? "Macro saved." : "Macro created.");
@@ -253,7 +268,7 @@ function MacroDialog({
       <form onSubmit={save} noValidate>
         <div className="flex items-start justify-between gap-3">
           <h2 id={titleId} className="text-base font-semibold text-slate-900">
-            {existing ? `Edit ${existing.title}` : "New macro"}
+            {existing ? `Edit ${existing.title}` : from ? "Duplicate macro" : "New macro"}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close" data-tt="Close" className={iconButtonClass("quiet", "sm", "-mr-1 -mt-1")}>
             <X aria-hidden />
@@ -268,7 +283,7 @@ function MacroDialog({
           </Field>
           <Field label="Who can use it">
             <Select value={team} onChange={(e) => setTeam(e.target.value)}>
-              <option value="">Every agent of the desk department</option>
+              <option value="">{(existing ?? from)?.owner_id ? "Only me" : "Every agent of the desk department"}</option>
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} only
@@ -276,7 +291,7 @@ function MacroDialog({
               ))}
             </Select>
           </Field>
-          {!team && <DeskDepartmentSelect choices={depts} value={dept} onChange={setDept} />}
+          {!team && !(existing ?? from)?.owner_id && <DeskDepartmentSelect choices={depts} value={dept} onChange={setDept} />}
           <fieldset className="rounded-lg border border-slate-200 p-3">
             <legend className="px-1 text-xs font-medium text-slate-500">When sent, also (optional)</legend>
             <div className="grid gap-3 sm:grid-cols-2">

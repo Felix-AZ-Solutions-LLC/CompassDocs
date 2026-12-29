@@ -15,15 +15,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { withParams } from "@/lib/list-params";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ListChecks, Plus, Trash2 } from "lucide-react";
+import { Copy, ListChecks, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/Button";
-import { Card, CARD_CLASS } from "@/components/Card";
-import { chipClass } from "@/components/Chip";
+import { Card } from "@/components/Card";
 import { EntityPicker } from "@/components/EntityPicker";
 import { EmptyState, Field, Select, TextInput, Textarea, Toggle } from "@/components/form";
+import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
-import { railRowClass } from "@/components/RailLink";
 import { SaveRow } from "@/components/SaveRow";
 import { LoadingRow } from "@/components/Spinner";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
@@ -35,12 +34,14 @@ import { useRequestTypes, useTeams } from "../admin-data";
 import { TeamIcon } from "../TeamIcon";
 import { TeamIconPicker } from "../TeamIconPicker";
 import { BackLink } from "@/components/BackLink";
+import { DeletedSettings, toastDeletedSetting } from "./DeletedSettings";
+import { RequestTypeList } from "./RequestTypeList";
+import { RequestTypePreview } from "./RequestTypePreview";
 import { FormBuilder } from "./FormBuilder";
 import { CategoryFields } from "../categories/CategoryFields";
 import { RequestTypeCalendarCard } from "../calendar/RequestTypeCalendarCard";
 import { checkRequestTypeCalendar } from "@/lib/helpdesk/desk-calendar-shared";
 import {
-  DeskDepartmentChip,
   DeskDepartmentFilter,
   DeskDepartmentSelect,
   byDeskDepartment,
@@ -94,6 +95,19 @@ export function RequestTypesSettings() {
     }
   }
 
+  /** 1.29.14: a copy, switched off, opened for editing. */
+  async function duplicate(t: { id: number; title: string }) {
+    try {
+      const d = await sendJson<{ note?: string }>(`/api/helpdesk/admin/request-types/${t.id}/duplicate`, "POST", {}, "Couldn't duplicate the request type.");
+      const rt = itemOf<HdRequestType>(d, "request_type");
+      toast("ok", [`${rt.title} is ready to edit. It's off until you switch it on.`, d.note ?? ""].filter(Boolean).join(" "));
+      reload();
+      router.replace(listHref({ type: String(rt.id) }));
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  }
+
   return (
     <PageContainer>
       <PageHeader
@@ -131,28 +145,15 @@ export function RequestTypesSettings() {
       )}
       {types && types.length > 0 && (
         <div className="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-          <nav aria-label="Request types" className={`${CARD_CLASS} overflow-hidden p-1.5 ${picked ? "max-lg:hidden" : ""}`}>
-            {types.map((t) => {
-              const on = t.id === chosenId;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-current={on ? "true" : undefined}
-                  onClick={() => router.replace(listHref({ type: String(t.id) }))}
-                  className={`${railRowClass(on, { dense: true })} w-full text-left`}
-                >
-                  <span className={on ? "text-compass-600" : "text-slate-400"}>
-                    <TeamIcon name={t.icon} />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                  {!t.active && <span className={chipClass("neutral", "sm")}>Off<span className="sr-only">,</span></span>}
-                  {t.visibility === "groups" && <span className={chipClass("info", "sm")}>Some groups</span>}
-                  {depts?.filter && <DeskDepartmentChip id={t.desk_department_id} choices={depts} />}
-                </button>
-              );
-            })}
-          </nav>
+          <RequestTypeList
+            types={types}
+            all={allTypes ?? types}
+            chosenId={chosenId}
+            depts={depts}
+            onChoose={(id) => router.replace(listHref({ type: String(id) }))}
+            reload={reload}
+            className={picked ? "max-lg:hidden" : ""}
+          />
           <div className={`@container min-w-0 ${picked ? "" : "max-lg:hidden"}`}>
             <BackLink href={listHref({})} label="Request types" className="mb-3 lg:hidden" />
             {chosen && (
@@ -167,15 +168,29 @@ export function RequestTypesSettings() {
                   deskDepartmentsChanged();
                   reload();
                 }}
-                onDeleted={() => {
+                onDeleted={(kept) => {
+                  const { id, title } = chosen;
+                  toastDeletedSetting("request_type", title, kept, () => {
+                    reload();
+                    router.replace(listHref({ type: String(id) }));
+                  });
                   reload();
                   router.replace(listHref({}));
                 }}
+                onDuplicate={() => duplicate(chosen)}
               />
             )}
           </div>
         </div>
       )}
+      <DeletedSettings
+        kind="request_type"
+        when={allTypes}
+        onBack={(id) => {
+          reload();
+          router.replace(listHref({ type: String(id) }));
+        }}
+      />
     </PageContainer>
   );
 }
@@ -188,6 +203,7 @@ function TypeEditor({
   depts,
   onSaved,
   onDeleted,
+  onDuplicate,
 }: {
   rt: HdRequestType & { can_edit?: boolean };
   teams: { id: number; name: string }[];
@@ -195,7 +211,8 @@ function TypeEditor({
   groups: { id: number; name: string }[] | null;
   depts: HdDeskDepartmentChoices | null;
   onSaved: () => void;
-  onDeleted: () => void;
+  onDeleted: (kept?: number) => void;
+  onDuplicate: () => void;
 }) {
   const [v, setV] = useState<HdRequestType>(rt);
   const readOnly = rt.can_edit === false;
@@ -270,16 +287,15 @@ function TypeEditor({
     }
     const ok = await confirmDialog({
       title: `Delete ${rt.title}?`,
-      body: `${open ? `${open} open ${open === 1 ? "request keeps" : "requests keep"} their answers. ` : ""}It disappears from Get help. This cannot be undone.`,
+      body: `${open ? `${open} open ${open === 1 ? "request keeps" : "requests keep"} their answers. ` : ""}It disappears from Get help. You can put it back for 30 days.`,
       confirmLabel: "Delete request type",
       danger: true,
     });
     if (ok !== true) return;
     try {
-      await sendJson(`/api/helpdesk/admin/request-types/${rt.id}`, "DELETE", undefined, "Couldn't delete the request type.");
+      const d = await sendJson<{ kept?: number }>(`/api/helpdesk/admin/request-types/${rt.id}`, "DELETE", undefined, "Couldn't delete the request type.");
       markClean();
-      toast("ok", "Request type deleted.");
-      onDeleted();
+      onDeleted(d.kept);
     } catch (e) {
       toast("error", (e as Error).message);
     }
@@ -296,11 +312,15 @@ function TypeEditor({
           </span>
           {v.title || "Untitled"}
         </h2>
-        {!readOnly && (
-          <Button variant="danger" size="sm" icon={<Trash2 />} onClick={remove}>
-            Delete
-          </Button>
-        )}
+        <MoreMenu
+          name={v.title || "this request type"}
+          variant="bordered"
+          size="md"
+          items={[
+            { key: "copy", label: "Duplicate", icon: <Copy />, onClick: onDuplicate },
+            !readOnly && { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: remove },
+          ]}
+        />
       </div>
       {readOnly && (
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700" role="note">
@@ -393,6 +413,7 @@ function TypeEditor({
             ))}
         </div>
       </Card>
+      <div className="grid items-start gap-4 @5xl:grid-cols-2">
       <Card title="Questions" description="Asked after the subject and description. Workflows can use the answers: wait for a start date, approve a cost.">
         <FormBuilder
           form={v.form}
@@ -404,6 +425,8 @@ function TypeEditor({
           </p>
         )}
       </Card>
+      <RequestTypePreview type={v} />
+      </div>
       {/* 1.20.6: requests of this type create a ticket with an event (calendar/RequestTypeCalendarCard). */}
       <RequestTypeCalendarCard
         form={v.form}

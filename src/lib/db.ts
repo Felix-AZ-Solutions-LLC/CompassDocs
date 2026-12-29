@@ -59,6 +59,7 @@ import { HD_AUTOMATION_BODY_SCHEMA } from "./helpdesk/automation-body-schema";
 import { HD_LIVE_SCHEMA } from "./helpdesk/live-schema";
 import { HD_REPLY_LOCK_SCHEMA } from "./helpdesk/reply-lock-schema";
 import { HD_UNDO_SEND_SCHEMA } from "./helpdesk/undo-send-schema";
+import { HD_DELETED_SETTINGS_SCHEMA } from "./helpdesk/deleted-settings-schema";
 import { HD_WORKFLOW_START_SCHEMA } from "./helpdesk/workflow-start-schema";
 import { HD_DESK_DEPARTMENTS_SCHEMA } from "./helpdesk/desk-departments-schema";
 import { createHash, randomBytes } from "node:crypto";
@@ -2800,6 +2801,8 @@ const SCHEMA_SQL = `
   ${HD_AUTOMATION_BODY_SCHEMA}
   -- Asking for help: a request marked as sorted by its requester, the portal's sign-in code, a customer's file on its way (1.29.7, lib/helpdesk/asking-schema; after hd_tickets, hd_portal_links, hd_attachments).
   ${HD_ASKING_SCHEMA}
+  -- Deleted desk settings, kept for 30 days (1.29.14, lib/helpdesk/deleted-settings-schema; after hd_tickets, hd_workflow_runs, users).
+  ${HD_DELETED_SETTINGS_SCHEMA}
   --- end Helpdesk 1.19.0 ---------------------------------------------------
   ${EMAIL_PARTS_SCHEMA}
   ${NOTIFY_POLICY_SCHEMA}
@@ -18007,7 +18010,7 @@ export async function markWebhookResult(id: number, status: string): Promise<voi
 
 // Sessions are stored by the SHA-256 of the cookie token, so a leaked database
 // can't be replayed as a login. The raw token exists only in the user's cookie.
-function sessionKey(token: string): string {
+export function sessionKey(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 

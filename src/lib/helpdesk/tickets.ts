@@ -13,6 +13,7 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import type { PoolClient } from "pg";
 import { hq, hqOne, normalizeRow, withTx } from "./db-core";
+import { RT_TITLE_SQL } from "./deleted-settings-schema";
 import type { HdQueryable } from "./db-core";
 import { mdInline } from "./md-inline";
 import { HD_CHANGE_EVENT } from "./conversation-shared";
@@ -128,7 +129,7 @@ export function newTicketReplyToken(): string {
 // --- Reads -----------------------------------------------------------------------
 
 const TICKET_SELECT = `
-  SELECT t.*, tm.name AS team_name, a.name AS assignee_name, rt.title AS request_type_title, r.state AS workflow_state,
+  SELECT t.*, tm.name AS team_name, a.name AS assignee_name, ${RT_TITLE_SQL} AS request_type_title, r.state AS workflow_state,
          mb.address AS mailbox_address, mb.name AS mailbox_name
     FROM hd_tickets t
     LEFT JOIN hd_teams tm ON tm.id = t.team_id

@@ -29,6 +29,7 @@
 
 import "server-only";
 import { hq, hqOne } from "./db-core";
+import { RT_FORM_SQL, RT_TITLE_SQL } from "./deleted-settings-schema";
 import type { HdQueryable } from "./db-core";
 import { answerRows } from "./request-types";
 import type { HdAttachment, HdFormField, HdFormAnswers } from "./types";
@@ -186,9 +187,9 @@ interface CardRow {
 const CARD_SELECT = (userCol: string) => `
   SELECT a.id, a.decision, a.approver_kind, a.approver_user_id, tm.name AS team_name,
          s.result->>'title' AS step_title,
-         t.id AS ticket_id, t.number AS ticket_number, t.subject, rt.title AS request_type_title,
+         t.id AS ticket_id, t.number AS ticket_number, t.subject, ${RT_TITLE_SQL} AS request_type_title,
          t.requester_id, t.requester_name, a.created_at, a.decided_at, a.decided_by_name, a.note,
-         rt.form, t.form_answers, a.decided_by, sp.name AS space_name,
+         ${RT_FORM_SQL} AS form, t.form_answers, a.decided_by, sp.name AS space_name,
          -- The opening message: the requester's own (or the ticket's very
          -- first message, for one raised on their behalf), never a reply
          -- held for review or returned (a Newbie's unsent draft).

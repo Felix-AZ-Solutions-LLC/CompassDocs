@@ -25,6 +25,7 @@ import type { HdWorkflowListRow } from "@/lib/helpdesk/workflows";
 import { getJson, itemOf, listOf, sendJson } from "../api";
 import { useRequestTypes } from "../admin-data";
 import { TeamIcon } from "../TeamIcon";
+import { DeletedSettings } from "../settings/DeletedSettings";
 import { DeskDepartmentFilter, byDeskDepartment, useDeskDepartmentChoices, useDeskDepartmentFilter } from "../settings/DeskDepartmentField";
 import { deskDepartmentLabel } from "@/lib/helpdesk/desk-departments-shared";
 
@@ -143,6 +144,7 @@ export function WorkflowsLayout({ children }: { children: ReactNode }) {
                 );
               })}
             </ul>
+            <DeletedSettings kind="workflow" when={workflows} onBack={() => reload()} className="mt-4 px-2" />
           </div>
         </aside>
         <div className={`min-h-0 min-w-0 flex-1 ${open ? "flex" : "hidden lg:flex"}`}>{children}</div>
