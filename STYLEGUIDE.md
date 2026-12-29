@@ -3901,7 +3901,7 @@ Rules:
 newsletters that are for this person, newest first, also the ones off their
 dashboard. The people who write them get two more tabs (`NewsTabs`, a
 `SubNav` over `/news`, `/announcements` and `/newsletter`); the sidebar has
-the one row, lit on all three (`also` on its `NAV_ITEMS` entry).
+the one row, lit on all three (`at` on its `NAV_ITEMS` entry).
 
 - **The feed** has a `Segmented` All / Notices / Newsletters, a `ListFilter`
   and a `Pager`, all in the address. A **warning** or **critical** notice is
