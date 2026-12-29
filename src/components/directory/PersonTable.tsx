@@ -92,7 +92,7 @@ export function PersonTable({
           {people.map((p) => (
             <tr key={p.id} className={`${TR} ${openId === p.id ? "bg-compass-50" : p.pin_order != null ? "bg-compass-50/30" : ""}`.trim()}>
               <Td fit><Star p={p} /></Td>
-              {columns.map((c) => <Td key={c} className="align-top">{cell(p, c)}</Td>)}
+              {columns.map((c) => <Td key={c}>{cell(p, c)}</Td>)}
             </tr>
           ))}
         </tbody>

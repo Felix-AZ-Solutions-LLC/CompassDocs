@@ -570,7 +570,7 @@ export function DirectoryClient({
               className="min-w-0 flex-1 basis-72"
             />
             {filterFields(fields).length > 0 && <FilterMenu found={found.map((x) => x.p)} filters={filters} fields={fields} onChange={setPicked} />}
-            <Segmented options={views} value={view} onChange={chooseView} label="Directory view" size="sm" className="flex-wrap" />
+            <Segmented options={views} value={view} onChange={chooseView} label="Directory view" size="sm" className="order-last flex-wrap sm:order-none" />
             <ViewMenu
               sections={view === "people" || view === "cards" ? {
                 value: sectionField?.key ?? "",
