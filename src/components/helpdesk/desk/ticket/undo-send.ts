@@ -62,6 +62,8 @@ export async function takeBack(uid: number, id: number, macro: HdMacro | null, g
       go(`/desk/tickets/${taken.ticket_number}`);
     }
   }
+  // Solved and moved on to the next ticket (./after-solve): back to this one.
+  if (taken.kind === "solve" && !new RegExp(`/desk/tickets/${taken.ticket_number}$`).test(window.location.pathname)) go(`/desk/tickets/${taken.ticket_number}`);
   settled(taken.ticket_number);
   return taken;
 }

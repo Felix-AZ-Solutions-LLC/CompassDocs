@@ -17,6 +17,9 @@ const KEYS: [string | string[], string][] = [
   ["n", "Internal note"],
   ["e", "Solve"],
   ["a", "Assign to me"],
+  // 1.29.8: with a ticket open, whatever has the focus.
+  ["[", "Previous ticket in the list"],
+  ["]", "Next ticket in the list"],
   // 1.20.18: the reply in a window of its own (desktop widths).
   [["Shift", "O"], "Pop out the reply"],
   ["/", "Search"],

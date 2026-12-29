@@ -12,11 +12,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDownUp, ArrowLeft, ChevronDown, CircleCheck, Inbox, PanelTop, ShieldOff, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDownUp, ArrowLeft, ChevronDown, ChevronUp, CircleCheck, Inbox, PanelTop, ShieldOff, Trash2, TriangleAlert } from "lucide-react";
 import { MenuItem, MenuSeparator } from "@/components/Popover";
 import { MoreMenu } from "@/components/MoreMenu";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/Button";
+import { Button, buttonClass, iconButtonClass } from "@/components/Button";
+import type { HdAfterSolve } from "@/lib/helpdesk/notify-prefs-shared";
 import { chipClass } from "@/components/Chip";
 import { EmptyState } from "@/components/form";
 import { LoadingRow } from "@/components/Spinner";
@@ -33,12 +34,13 @@ import {
   type HdTicketPatch,
 } from "@/lib/helpdesk/types";
 import { ApiError, getJson, itemOf, sendJson } from "../api";
-import { useDeskKeys } from "../hotkeys";
+import { useDeskKeys, useSingleKeyOn } from "../hotkeys";
 import { useCan, useDeskMe } from "../me";
 import { PickMenu } from "../PickMenu";
 import { useQueue } from "../queue/QueueLayout";
 import { STATUS_TONE, statusChip } from "../ui";
 import { Composer, type ComposerHandle } from "./Composer";
+import { chooseAfterSolve, useAfterSolve, usePlace } from "./after-solve";
 import { PendingSends } from "./PendingSends";
 import { SEND_SETTLED, announceWait, type Wait } from "./undo-send";
 import { TicketPresence } from "../presence/TicketPresence";
@@ -100,7 +102,7 @@ export function TicketPane({ number }: { number: number }) {
   const newest = order === "newest";
   const can$ = useCan();
   const router = useRouter();
-  const { refresh: refreshQueue, qs, title } = useQueue();
+  const { rows, total: listTotal, refresh: refreshQueue, qs, title } = useQueue();
   const [d, setD] = useState<HdTicketDetail | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -159,16 +161,27 @@ export function TicketPane({ number }: { number: number }) {
     return () => clearInterval(t);
   }, [load]);
 
+  // 1.29.8 (./after-solve): the ticket's place in the list it was opened from, and where a solve leaves the agent.
+  const place = usePlace(rows, number, qs);
+  const afterSolve = useAfterSolve();
+  /** Solved: on to the next ticket or the list, if that is their choice. Says whether it moved. */
+  const moveOn = useRef<() => boolean>(() => false);
+  moveOn.current = () => {
+    if (afterSolve === "stay") return false;
+    const next = afterSolve === "next" ? place?.next ?? place?.prev ?? null : null;
+    router.push(next ? `/desk/tickets/${next}${qs}` : `/desk${qs}`);
+    return true;
+  };
+
   // 1.29.8: a reply or a solve of this ticket went out, or was taken back (./undo-send).
   useEffect(() => {
     const on = (e: Event) => {
       if ((e as CustomEvent<{ number: number }>).detail.number !== number) return;
       void load(true);
-      refreshQueue();
     };
     window.addEventListener(SEND_SETTLED, on);
     return () => window.removeEventListener(SEND_SETTLED, on);
-  }, [number, load, refreshQueue]);
+  }, [number, load]);
 
   // Returns whether the change went through (1.20.0: Claude's Apply cards read it).
   const patch = useCallback(
@@ -211,8 +224,8 @@ export function TicketPane({ number }: { number: number }) {
         }
         const wait = (r as { pending?: Wait } | null)?.pending;
         if (wait) {
-          announceWait(wait, { uid: me.id, number, what: "solve", go: (href) => router.push(href) });
-          await load(true);
+          announceWait(wait, { uid: me.id, number, what: "solve", go: (href) => router.push(`${href}${qs}`) });
+          if (!moveOn.current()) await load(true);
           return true;
         }
         // The route may answer with the detail, the ticket, or nothing useful.
@@ -222,6 +235,7 @@ export function TicketPane({ number }: { number: number }) {
         if (ok) toast("ok", ok);
         if (maintenance) void logMaintenanceAfterSolve(number, maintenance);
         refreshQueue();
+        if (p.status === "solved" && !p.via) moveOn.current();
         return true;
       } catch (e) {
         // A workflow task with required hand-off fields is solved through Mark done (agent M).
@@ -236,7 +250,7 @@ export function TicketPane({ number }: { number: number }) {
         setBusy(false);
       }
     },
-    [number, load, refreshQueue, d?.parent, d?.ticket.subject, d?.before_solve, me.id, router]
+    [number, load, refreshQueue, d?.parent, d?.ticket.subject, d?.before_solve, me.id, router, qs]
   );
 
   // Claude in the desk (1.20.0): the panel works on this ticket while it is open here.
@@ -253,7 +267,7 @@ export function TicketPane({ number }: { number: number }) {
       : null
   );
 
-  async function afterSend({ macro }: { macro: HdMacro | null; status: HdStatus | null }) {
+  async function afterSend({ macro, status, review, warning }: { macro: HdMacro | null; status: HdStatus | null; review?: boolean; warning?: string }) {
     if (macro) {
       const p: HdTicketPatch = {};
       if (macro.actions.priority) p.priority = macro.actions.priority;
@@ -261,8 +275,9 @@ export function TicketPane({ number }: { number: number }) {
       if (macro.actions.tags_add?.length && d) p.tags = Array.from(new Set([...d.ticket.tags, ...macro.actions.tags_add]));
       if (Object.keys(p).length) await patch(p);
     }
-    await load(true);
     refreshQueue();
+    if (status === "solved" && !review && !warning && moveOn.current()) return;
+    await load(true);
   }
 
   const t = d?.ticket;
@@ -285,6 +300,8 @@ export function TicketPane({ number }: { number: number }) {
         else if (popoutAllowed()) composer.current?.popOut();
       },
       e: () => t && !closed && can$("tickets.change_status") && patch({ status: "solved" }, `#${t.number} solved.`),
+      "[": () => place?.prev && router.push(`/desk/tickets/${place.prev}${qs}`),
+      "]": () => place?.next && router.push(`/desk/tickets/${place.next}${qs}`),
       a: () => t && can$("tickets.assign_self") && t.assignee_id !== me.id && patch({ assignee_id: me.id }, "Assigned to you."),
     },
     can
@@ -408,6 +425,11 @@ export function TicketPane({ number }: { number: number }) {
           <div className="min-w-0 flex-1 basis-[min(100%,22rem)]">
             <p className="text-xs text-slate-500">
               #{t.number}
+              {place?.at && place.of > 1 && (
+                <span data-testid="ticket-place">
+                  {" "}· {place.at} of {Math.max(place.of, listTotal ?? 0)}
+                </span>
+              )}
               {t.import_ref && typeof t.source_ref?.import_label === "string" && <span data-testid="import-ref"> · {t.source_ref.import_label}</span>}
               {t.team_name && ` · ${t.team_name}`} ·{" "}
               <span className="whitespace-nowrap">
@@ -471,6 +493,16 @@ export function TicketPane({ number }: { number: number }) {
             />
           </div>
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+            {place && (place.of > 1 || !place.at) && (
+              <span className="inline-flex print:hidden" role="group" aria-label="Tickets in this list">
+                <StepLink to={place.prev} qs={qs} label="Previous ticket" hotkey="[">
+                  <ChevronUp aria-hidden />
+                </StepLink>
+                <StepLink to={place.next} qs={qs} label="Next ticket" hotkey="]">
+                  <ChevronDown aria-hidden />
+                </StepLink>
+              </span>
+            )}
             {can && can$("tickets.change_status") && !merged ? (
               <PickMenu
                 label="Status"
@@ -499,9 +531,23 @@ export function TicketPane({ number }: { number: number }) {
             )}
             {can && <FollowButton number={t.number} state={people} />}
             {can && !closed && can$("tickets.change_status") && (
-              <Button variant="secondary" icon={<CircleCheck />} busy={busy} onClick={() => patch({ status: "solved" }, `#${t.number} solved.`)}>
-                Solve
-              </Button>
+              <span className="inline-flex">
+                <Button icon={<CircleCheck />} busy={busy} onClick={() => patch({ status: "solved" }, `#${t.number} solved.`)} className="rounded-r-none">
+                  Solve
+                </Button>
+                <PickMenu
+                  label="After solving"
+                  value={afterSolve}
+                  options={AFTER_SOLVE}
+                  align="end"
+                  onPick={chooseAfterSolve}
+                  trigger={(p) => (
+                    <button {...p} type="button" aria-label="After solving" data-tt="After solving" data-tt-align="end" className={buttonClass("primary", "md", "rounded-l-none border-l border-white/30 px-1.5")}>
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  )}
+                />
+              </span>
             )}
             {/* 1.19.2: the menu also carries the major incident actions (agent W1), so it decides itself whether to show. */}
             {can && (
@@ -715,5 +761,29 @@ function TicketMoreMenu({
       )}
       {share.dialogs}
     </div>
+  );
+}
+
+const AFTER_SOLVE: { value: HdAfterSolve; label: string }[] = [
+  { value: "stay", label: "Stay on the ticket" },
+  { value: "next", label: "Open the next ticket" },
+  { value: "list", label: "Go back to the list" },
+];
+
+/** Previous or Next in the list the ticket was opened from (1.29.8); at an end it stays in place, off. */
+function StepLink({ to, qs, label, hotkey, children }: { to: number | null; qs: string; label: string; hotkey: string; children: React.ReactNode }) {
+  const keys = useSingleKeyOn();
+  const cls = iconButtonClass("quiet", "md");
+  if (to === null) {
+    return (
+      <button type="button" disabled aria-label={label} className={cls}>
+        {children}
+      </button>
+    );
+  }
+  return (
+    <Link href={`/desk/tickets/${to}${qs}`} aria-label={label} aria-keyshortcuts={keys ? hotkey : undefined} data-tt={keys ? `${label} (${hotkey})` : label} className={cls}>
+      {children}
+    </Link>
   );
 }

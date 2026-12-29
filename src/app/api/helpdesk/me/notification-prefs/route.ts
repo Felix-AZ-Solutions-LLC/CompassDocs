@@ -5,7 +5,8 @@
 //     { matrix?, teams?, quiet?, preview?, sound?, pause?: "1h"|"tomorrow"|"indefinite"|"off",
 //       auto_follow?, email_view?: "formatted"|"plain" (1.20.11: how emails read in the desk conversation),
 //       ticket_order?: "newest"|"oldest" (1.20.28: the ticket pane's Order),
-//       queue_sort?: "due"|"priority"|"updated"|"created"|null (1.20.36: the queue's Sort; null = the default) }
+//       queue_sort?: "due"|"priority"|"updated"|"created"|null (1.20.36: the queue's Sort; null = the default),
+//       after_solve?: "stay"|"next"|"list" (1.29.8: where Solve leaves the agent) }
 //     A matrix cell the workspace locks is refused.
 // Agents only, licence-gated, same-origin (Helpdesk 1.19.0).
 
