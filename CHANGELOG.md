@@ -4,6 +4,40 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.13] - 2026-12-29
+
+Review: read the change, then decide. Notifications you can sort, and analytics
+that start with what to fix.
+
+### Added
+- **The change is open beside the queue**, with its size, before the buttons. A
+  decision counts only for the version you were shown: if the document moved
+  meanwhile, nothing is decided and you see the new one.
+- **Send back asks for a reason**, and the author gets it.
+- **Answers to suggestions**: "Thanks, done." or a reply of your own.
+- **Documents due for review** are in the queue. "Still correct" takes one or
+  several, with Undo.
+- **Notifications**: All or Unread, keep one as unread, open one in a new tab.
+- **Analytics starts with what to fix**: searches that found nothing, pages hardly
+  anyone opens, and answers people said were wrong. "Write this" starts the
+  missing page. Pages and searches download as CSV.
+
+### Changed
+- **Authors get an email when their change is approved or sent back**, and people
+  who suggest an edit when it is answered. Each person can turn it off or put it
+  in the daily digest under their notification settings.
+- Reject is now called Send back.
+- Notification settings fold to one line per section.
+
+### Fixed
+- The Review badge and the dashboard counted work in spaces a person doesn't review.
+- Analytics listed the titles of drafts to people who can't see them.
+
+### Upgrade notes
+- Nothing to configure. One column is added by itself at start.
+- Two email templates are new and can be edited: a decision on a change, and an
+  answer to a suggestion.
+
 ## [1.29.12] - 2026-12-29
 
 Directory: the list and the person together, and search that forgives.
