@@ -18,7 +18,7 @@ export function InsertMenu({
   items: InsertItem[];
   onPick: (item: InsertItem) => void;
   hint?: string;
-  /** A phone's row: the word without the plus. */
+  /** A phone's row: the word alone, so the tools stay on one line. */
   tight?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -33,7 +33,7 @@ export function InsertMenu({
         onClick={() => setOpen((o) => !o)}
         className={buttonClass("secondary", "sm", tight ? "px-2!" : "")}
       >
-        {!tight && <Plus className="h-4 w-4" aria-hidden />} Insert <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+        {!tight && <Plus className="h-4 w-4" aria-hidden />} Insert {!tight && <ChevronDown className="h-3.5 w-3.5" aria-hidden />}
       </button>
       <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label="Insert" align="end" width="w-60" className="max-h-[70vh] overflow-y-auto">
         {grouped(items).map((g) => (
