@@ -93,12 +93,15 @@ async function subtreeHeight(docId: number): Promise<number> {
 
 /**
  * Set (or clear, with null) a document's parent. Returns an error string on
- * rejection, undefined on success.
+ * rejection, undefined on success. The parent it already has changes nothing:
+ * the editor and update_doc send it with every save, and taking a new place
+ * each time moved the page to the end of its siblings.
  */
 export async function setParent(docId: number, parentId: number | null): Promise<string | undefined> {
-  const doc = (await q("SELECT id, space_id, branch_of FROM documents WHERE id = $1 AND deleted_at IS NULL", [docId]))[0];
+  const doc = (await q("SELECT id, space_id, branch_of, parent_id FROM documents WHERE id = $1 AND deleted_at IS NULL", [docId]))[0];
   if (!doc) return "Document not found.";
   if (doc.branch_of !== null) return "Draft branches can't be nested.";
+  if ((doc.parent_id ?? null) === parentId) return undefined;
 
   if (parentId === null) {
     await q("UPDATE documents SET parent_id = NULL WHERE id = $1", [docId]);

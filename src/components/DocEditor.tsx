@@ -182,7 +182,8 @@ export function DocEditor({
   // 1.22.0: a CompassDocs Cloud workspace's monthly AI cap reached (lib/plan-usage): the AI items wait, nothing else does.
   const aiPlan = useAiPlan();
   const aiPaused = !!aiPlan?.pausedUntil;
-  const [spaceId, setSpaceId] = useState(initial.space_id ?? spaces[0]?.id);
+  const homeSpace = initial.space_id ?? spaces[0]?.id;
+  const [spaceId, setSpaceId] = useState(homeSpace);
   const [categoryId, setCategoryId] = useState<number | null>(initial.category_id ?? null);
   const [title, setTitle] = useState(initial.title);
   const [type, setType] = useState<DocType>(initial.type);
@@ -314,20 +315,20 @@ export function DocEditor({
       }).catch(() => {});
     };
   }, [initial.id]);
-  // Nested pages: optional parent within the selected space.
+  // Nested pages: optional parent within the selected space. It is cleared by
+  // choosing another space (the Space field), never by the list below: that
+  // holds 50 pages, and a parent that is not among them is still the parent.
   const [parentId, setParentId] = useState<number | null>(initial.parent_id ?? null);
   const [parentOptions, setParentOptions] = useState<{ id: number; title: string }[]>([]);
   useEffect(() => {
     if (!nestedEnabled || !spaceId) return;
     let cancelled = false;
-    fetch(`/api/documents/lookup?space=${spaceId}&limit=50`)
+    const current = parentId !== null ? `&include=${parentId}` : "";
+    fetch(`/api/documents/lookup?space=${spaceId}&limit=50${current}`)
       .then((r) => (r.ok ? r.json() : { docs: [] }))
       .then((d) => {
         if (cancelled) return;
-        const opts = (d.docs as { id: number; title: string }[]).filter((o) => o.id !== initial.id);
-        setParentOptions(opts);
-        // A stale parent from another space clears when the space changes.
-        setParentId((p) => (p !== null && !opts.some((o) => o.id === p) ? null : p));
+        setParentOptions((d.docs as { id: number; title: string }[]).filter((o) => o.id !== initial.id));
       })
       .catch(() => {});
     return () => {
@@ -1032,6 +1033,8 @@ export function DocEditor({
                 const next = Number(e.target.value);
                 markDirty();
                 setSpaceId(next);
+                // A parent belongs to its space; back in the first one, the page's own parent is still right.
+                setParentId(next === homeSpace ? (initial.parent_id ?? null) : null);
                 if (categoryId && !categories.some((c) => c.id === categoryId && c.space_id === next)) {
                   setCategoryId(null);
                 }
@@ -1044,12 +1047,12 @@ export function DocEditor({
               ))}
             </Select>
           </Field>
-          {nestedEnabled && parentOptions.length > 0 && (
+          {nestedEnabled && (parentOptions.length > 0 || parentId !== null) && (
             <Field label="Parent page">
               {parentId !== null && parentId !== undefined ? (
                 <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-compass-200 bg-compass-50 px-3 py-2 text-sm font-medium text-compass-ink-strong">
                   <span className="truncate">
-                    {parentOptions.find((o) => o.id === parentId)?.title ?? `#${parentId}`}
+                    {parentOptions.find((o) => o.id === parentId)?.title ?? "Its current parent page"}
                   </span>
                   <button
                     type="button"
