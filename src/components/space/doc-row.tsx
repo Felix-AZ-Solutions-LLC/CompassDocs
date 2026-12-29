@@ -32,9 +32,12 @@ export function DocRowLink({
   const meta = (
     <>
       {handbooks && <HandbookOnlyChip handbooks={handbooks} inLink />}
-      <TypeBadge type={d.type} />
+      {/* On one line on a phone the title needs the room: "Bac…" says nothing. */}
+      <span className={stacked ? "contents" : "hidden sm:contents"}>
+        <TypeBadge type={d.type} />
+      </span>
       {d.status === "draft" && <StatusBadge status="draft" />}
-      <RelativeTime value={d.updated_at} className="ml-auto shrink-0 text-xs text-slate-500" />
+      <RelativeTime value={d.updated_at} className={`ml-auto shrink-0 text-xs text-slate-500 ${stacked ? "" : "hidden sm:inline"}`} />
     </>
   );
   return (
