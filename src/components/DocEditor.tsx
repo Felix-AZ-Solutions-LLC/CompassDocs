@@ -1335,9 +1335,12 @@ export function DocEditor({
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <DraftKept draft={draft} className="mr-1 hidden sm:inline" />
-          <UnsavedHint dirty={dirty} saved={savedHere} className="mr-1 hidden sm:inline-flex" />
+        {/* On a phone the buttons share the width, so none is left crooked. */}
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>a]:grow max-sm:[&>button]:grow">
+          <span className="mr-1 hidden items-center gap-3 sm:inline-flex">
+            <DraftKept draft={draft} />
+            <UnsavedHint dirty={dirty} saved={savedHere} />
+          </span>
           <Link
             href={ownId ? `/doc/${ownId}` : "/"}
             onClick={(e) => {
