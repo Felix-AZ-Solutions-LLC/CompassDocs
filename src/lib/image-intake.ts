@@ -26,6 +26,10 @@ import { createAttachment, getAttachment } from "./db";
 import { getAppSettings } from "./settings-store";
 import { saveUpload, sniffImage, uploadReadStream } from "./uploads";
 import { readResponseCapped, safeFetch } from "./safe-fetch";
+import type { FileRequest } from "./file-requests";
+
+/** How long fetching a file by its address may take, start to finish (also lib/file-intake). */
+export const INTAKE_FETCH_MS = 20_000;
 
 /** Everything an intake needs to produce, or the reason it couldn't. */
 export type IntakeResult =
@@ -72,7 +76,8 @@ export async function intakeFromBase64(raw: string): Promise<IntakeResult> {
       error:
         "`data` must be the image bytes, base64-encoded. If you are working from a picture in the " +
         "conversation rather than a file you can read, you cannot produce those bytes — use " +
-        "`source_url` if it has an address, or `request_upload` to hand the person a drop link.",
+        "`source_url` if it has an address, or call `add_file` with how \"ask_person\" so their open " +
+        "CompassDocs tab asks for it (`request_upload` gives a drop link when they have none).",
     };
   }
   let buf: Buffer;
@@ -104,7 +109,7 @@ export async function intakeFromUrl(rawUrl: string): Promise<IntakeResult> {
   try {
     res = await safeFetch(url, {
       headers: { accept: "image/*" },
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(INTAKE_FETCH_MS),
     });
   } catch {
     // 1.20.27 (security review app L1): one sentence whatever went wrong. The
@@ -180,6 +185,8 @@ export async function storeImage(opts: {
     mime_type: opts.kind.mime,
     size: opts.buf.length,
     created_by: opts.userId,
+    // Both callers are the Claude connector's: add_image and its drop link (1.29.1).
+    added_via: "claude",
   });
 }
 
@@ -234,78 +241,40 @@ export function withImagePlaced(
 
 // --- Upload tickets: the handoff for a picture only a human can produce -----
 
-import { randomBytes } from "crypto";
-import { pool } from "./db";
-
-export interface ImageUploadTicket {
-  id: number;
-  token: string;
-  document_id: number;
-  created_by: number;
-  insert_mode: InsertMode;
-  alt: string;
-  created_at: string;
-  expires_at: string;
-  used_at: string | null;
-  attachment_id: number | null;
-}
-
-/** How long a drop link stays good. Long enough to walk away and come back. */
-const TICKET_TTL_MINUTES = 60;
-
-/** Mint a single-use drop link for one document. */
+/**
+ * Mint a single-use drop link for one picture on one document (request_upload).
+ * 1.29.1: a file request of kind 'link' (lib/file-requests), so the token is
+ * stored hashed; the link and what it does are as before.
+ */
 export async function createUploadTicket(opts: {
   documentId: number;
   userId: number;
   insert: InsertMode;
   alt?: string;
-}): Promise<ImageUploadTicket> {
-  const token = randomBytes(24).toString("base64url");
-  const { rows } = await pool().query<ImageUploadTicket>(
-    `INSERT INTO image_upload_tickets (token, document_id, created_by, insert_mode, alt, expires_at)
-     VALUES ($1, $2, $3, $4, $5, now() + make_interval(mins => $6::int))
-     RETURNING *`,
-    [token, opts.documentId, opts.userId, opts.insert, (opts.alt ?? "").slice(0, 300), TICKET_TTL_MINUTES]
-  );
-  return rows[0];
+}): Promise<{ id: number; token: string; document_id: number; expires_at: string }> {
+  const { createFileRequest } = await import("./file-requests");
+  const { request, token } = await createFileRequest({
+    kind: "link",
+    userId: opts.userId,
+    documentId: opts.documentId,
+    accept: "image",
+    bodyMode: opts.insert === "none" ? "none" : "show",
+    position: opts.insert === "top" ? "top" : "append",
+    alt: opts.alt,
+  });
+  return { id: request.id, token: token!, document_id: opts.documentId, expires_at: request.expires_at };
 }
 
-/** Read a ticket for display, without consuming it. */
-export async function getUploadTicket(token: string): Promise<ImageUploadTicket | undefined> {
-  const { rows } = await pool().query<ImageUploadTicket>(
-    "SELECT * FROM image_upload_tickets WHERE token = $1",
-    [String(token ?? "")]
-  );
-  return rows[0];
+/** The file request behind a drop link (/upload/<token>), without spending it. */
+export async function getUploadTicket(token: string): Promise<FileRequest | undefined> {
+  return (await import("./file-requests")).requestByToken("link", String(token ?? ""));
 }
 
 export type TicketState = "ok" | "unknown" | "expired" | "used";
 
-export function ticketState(t: ImageUploadTicket | undefined): TicketState {
+/** What a drop link's page and its route say about it: lib/file-requests' states in the link's own four words. */
+export function ticketState(t: FileRequest | undefined): TicketState {
   if (!t) return "unknown";
-  if (t.used_at) return "used";
-  if (new Date(t.expires_at).getTime() <= Date.now()) return "expired";
-  return "ok";
-}
-
-/**
- * Claim a ticket, atomically.
- *
- * The UPDATE is the lock: `used_at IS NULL` in the WHERE means two
- * simultaneous drops can't both win, and whoever loses gets `undefined` rather
- * than a second attachment. Expiry is checked in the same statement so a
- * ticket can't go stale between the check and the claim.
- */
-export async function claimUploadTicket(
-  token: string,
-  attachmentId: number
-): Promise<ImageUploadTicket | undefined> {
-  const { rows } = await pool().query<ImageUploadTicket>(
-    `UPDATE image_upload_tickets
-        SET used_at = now(), attachment_id = $2
-      WHERE token = $1 AND used_at IS NULL AND expires_at > now()
-      RETURNING *`,
-    [String(token ?? ""), attachmentId]
-  );
-  return rows[0];
+  if (t.used_at || t.closed_at || t.result) return "used";
+  return new Date(t.expires_at).getTime() <= Date.now() ? "expired" : "ok";
 }

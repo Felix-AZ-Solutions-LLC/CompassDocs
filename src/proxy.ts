@@ -157,7 +157,7 @@ export function proxy(req: NextRequest) {
 
 /** The routes that take a body over 10 MB (each has its own cap). */
 export const BIG_BODY_PATHS =
-  "api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests";
+  "api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|api/file-requests/|support/api/requests";
 
 export const config = {
   matcher: [
@@ -167,12 +167,12 @@ export const config = {
     // desk rule reads the header to know a page is a desk page (lib/auth
     // requireUser), so "/desk/tickets/42.0" must not arrive with a header
     // the client wrote itself (1.20.5).
-    "/((?!_next/|api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)",
+    "/((?!_next/|api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|api/file-requests/|support/api/requests).*)",
     "/desk/:path*",
-    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "cookie", value: '.*compass_session *= *(?:sup_|[^;]*[%"]).*' }] },
-    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "x-compass-path" }] },
-    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "x-compass-prefetch" }] },
-    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "x-compass-support-activity" }] },
-    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|support/api/requests).*)", has: [{ type: "header", key: "sec-fetch-dest", value: "([Ii]mage|[Aa]udio|[Vv]ideo|[Tt]rack|[Ff]ont|[Ss]tyle|[Ss]cript|[Oo]bject|[Ee]mbed)" }] },
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|api/file-requests/|support/api/requests).*)", has: [{ type: "header", key: "cookie", value: '.*compass_session *= *(?:sup_|[^;]*[%"]).*' }] },
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|api/file-requests/|support/api/requests).*)", has: [{ type: "header", key: "x-compass-path" }] },
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|api/file-requests/|support/api/requests).*)", has: [{ type: "header", key: "x-compass-prefetch" }] },
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|api/file-requests/|support/api/requests).*)", has: [{ type: "header", key: "x-compass-support-activity" }] },
+    { source: "/((?:api/helpdesk/inbound/|api/helpdesk/admin/import|api/admin/migrate|api/import(?:/|$)|api/documents/[^/]+/attachments|api/upload-tickets/|api/file-requests/|support/api/requests).*)", has: [{ type: "header", key: "sec-fetch-dest", value: "([Ii]mage|[Aa]udio|[Vv]ideo|[Tt]rack|[Ff]ont|[Ss]tyle|[Ss]cript|[Oo]bject|[Ee]mbed)" }] },
   ],
 };

@@ -47,6 +47,8 @@ export interface Files<T> {
   full: boolean;
   add: (files: Iterable<File> | ArrayLike<File> | null) => void;
   addFolders: () => void;
+  /** Files the server already has (sentItem), added to the ones here: a Claude draft's (1.29.1). */
+  place: (sent: FileItem<T>[]) => void;
   remove: (key: string) => void;
   retry: (key: string) => void;
   clear: () => void;
@@ -152,6 +154,16 @@ export function useFileList<T = File>({
     [commit, drop, pump]
   );
 
+  const place = useCallback(
+    (sent: FileItem<T>[]) => {
+      if (!sent.length) return;
+      const room = Math.max(0, live.current.max - now.current.filter((x) => x.state !== "error").length);
+      if (sent.length > room) setNotice(live.current.tooMany);
+      commit([...now.current, ...sent.slice(0, room)]);
+    },
+    [commit]
+  );
+
   const remove = useCallback(
     (key: string) => {
       drop(now.current.filter((x) => x.key === key));
@@ -209,6 +221,7 @@ export function useFileList<T = File>({
     full: items.filter((x) => x.state !== "error").length >= max,
     add,
     addFolders: useCallback(() => setNotice("A folder can't be attached. Add its files instead."), []),
+    place,
     remove,
     retry,
     clear,

@@ -63,6 +63,7 @@ import { ReviewSchedule } from "@/components/ReviewSchedule";
 import { REVIEW_INTERVALS } from "@/lib/reviews";
 import { ShareCard } from "@/components/ShareCard";
 import { shareLinksEnabled, getActiveShare } from "@/lib/shares";
+import { claudeAddedOn, type ClaudeAdded } from "@/lib/file-intake";
 import { Link2 } from "lucide-react";
 
 import type { Metadata } from "next";
@@ -136,6 +137,8 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
       canEditSpace(user, doc.space_id),
     ]);
   const fmtSettings = settingsForUser(settings, user);
+  // 1.29.1: which files the Claude connector added, for whom, and whether Undo still shows.
+  const claudeAdded: Record<number, ClaudeAdded> = attachments.some((a) => a.added_via === "claude") ? await claudeAddedOn(doc.id) : {};
   // "Report a problem with this page" (Helpdesk 1.19.0): the request type it
   // starts, or null when the helpdesk is off or the person may not use it.
   const helpdeskDoc = await helpTrigger(user, "doc");
@@ -616,6 +619,11 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
                 filename: a.filename,
                 mime_type: a.mime_type,
                 size: a.size,
+                claude: claudeAdded[a.id] && {
+                  name: claudeAdded[a.id].user_id === user.id ? "" : claudeAdded[a.id].name,
+                  at: claudeAdded[a.id].at,
+                  undo: claudeAdded[a.id].undo,
+                },
               }))}
               dmsLinks={dmsLinks.map((l) => ({
                 id: l.id,

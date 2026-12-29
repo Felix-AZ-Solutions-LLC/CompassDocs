@@ -79,6 +79,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "document.bulk_remove_tag": "Untagged documents",
   "document.change_undone": "Undid a change to documents",
   "attachment.upload": "Uploaded attachment",
+  // 1.29.1: files from the Claude connector (lib/file-intake).
+  "attachment.undo": "Undid a file Claude added",
+  "attachment.link_created": "Created an upload link",
   "document.import": "Imported documents",
   "comment.create": "Added comment",
   "comment.delete": "Deleted comment",
@@ -441,6 +444,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.api_token.revoked": "Revoked a helpdesk API token",
   "helpdesk.api.call": "Called the helpdesk API",
   "helpdesk.reply.added": "Replied to a requester",
+  "helpdesk.file.added": "Added a file to a ticket from Claude",
   "helpdesk.webhook.created": "Added a helpdesk webhook",
   "helpdesk.webhook.updated": "Edited a helpdesk webhook",
   "helpdesk.webhook.deleted": "Deleted a helpdesk webhook",

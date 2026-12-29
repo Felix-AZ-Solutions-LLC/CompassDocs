@@ -38,7 +38,7 @@ export function StatusPopups() {
   const asks = view.asks.slice(0, 2);
   const popups = view.popups.slice(0, Math.max(0, 3 - asks.length));
   return (
-    <section aria-label="Service status alerts" aria-live="polite" className="pointer-events-none fixed bottom-4 right-4 z-40 flex w-[min(25rem,calc(100vw-2rem))] flex-col gap-2 print:hidden">
+    <section aria-label="Service status alerts" aria-live="polite" className="pointer-events-none fixed bottom-[calc(1rem+var(--waiting-file-tray,0rem))] right-4 z-40 flex w-[min(25rem,calc(100vw-2rem))] flex-col gap-2 print:hidden">
       {asks.map((a) => (
         <AskCard key={`a${a.incident_id}`} ask={a} />
       ))}

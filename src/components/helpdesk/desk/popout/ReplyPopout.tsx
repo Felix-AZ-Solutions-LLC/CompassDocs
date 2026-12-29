@@ -254,7 +254,7 @@ export function ReplyPopout({ number }: { number: number }) {
                   </div>
                 </section>
               )}
-              <ClaudeDraftCard number={t.number} onUse={(text) => composer.current?.fill(text)} />
+              <ClaudeDraftCard number={t.number} onUse={(text, files) => composer.current?.fill(text, "public", null, files)} />
               <Composer
                 ref={composer}
                 number={t.number}

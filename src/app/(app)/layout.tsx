@@ -21,6 +21,8 @@ import { CommandPalette } from "@/components/palette/CommandPalette";
 import { navCapabilities } from "@/lib/nav-capabilities";
 import { spaceScopeFor } from "@/lib/access";
 import { listSpaces } from "@/lib/db";
+import { WaitingFileTray } from "@/components/WaitingFileTray";
+import { waitingFilesFor } from "@/lib/file-requests";
 import { SupportBanner } from "@/components/support/SupportBanner";
 import { AiPlanProvider } from "@/components/plan/AiPlan";
 import { PLAN_SECTION } from "@/lib/cloud";
@@ -39,7 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // than race them: no point counting a review queue the user cannot open.
   const caps = await navCapabilities(user);
   const reachable = await reachableSettingsSections(user);
-  const [reviewCount, trashCount, paletteSpaces, workspaceSettings] = await Promise.all([
+  const [reviewCount, trashCount, paletteSpaces, workspaceSettings, waitingFiles] = await Promise.all([
     caps.isApprover
       ? Promise.all([countOpenSuggestions(), countPendingChangeRequests()]).then(
           ([a, b]) => a + b
@@ -48,6 +50,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     caps.isEditor ? countTrashed() : Promise.resolve(0),
     spaceScopeFor(user).then((scope) => listSpaces(scope)),
     getAppSettings(),
+    // 1.29.1: files Claude is waiting for (none, in one indexed read, for almost everyone).
+    user.support ? [] : waitingFilesFor(user.id).catch(() => []),
   ]);
   // Workspace defaults with this user's own time zone (their choice, else
   // their browser's: lib/zone) and date format on top.
@@ -87,6 +91,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </DraftOwner>
         </SettingsProvider>
       </ScrollPane>
+      {!user.support && <WaitingFileTray initial={waitingFiles} />}
       <CommandPalette
         userId={user.id}
         caps={caps}

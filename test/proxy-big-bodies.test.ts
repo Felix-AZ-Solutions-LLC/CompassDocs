@@ -26,6 +26,8 @@ const BIG = [
   "/api/import",
   "/api/documents/12/attachments",
   "/api/upload-tickets/tok",
+  "/api/file-requests/upload",
+  "/api/file-requests/12",
   "/support/api/requests",
   "/support/api/requests/42/messages",
 ];
@@ -55,6 +57,6 @@ describe("large uploads", () => {
     const sources = config.matcher.map((m) => (typeof m === "string" ? m : m.source));
     assert.equal(sources[0], `/((?!_next/|${BIG_BODY_PATHS}).*)`);
     for (const s of sources.slice(2)) assert.equal(s, `/((?:${BIG_BODY_PATHS}).*)`);
-    for (const f of ["api/helpdesk/admin/import", "api/admin/migrate", "api/import", "api/documents/[id]/attachments", "api/upload-tickets/[token]", "(portal)/support/api/requests"]) assert.ok(existsSync(`src/app/${f}/route.ts`), f);
+    for (const f of ["api/helpdesk/admin/import", "api/admin/migrate", "api/import", "api/documents/[id]/attachments", "api/upload-tickets/[token]", "api/file-requests/upload", "api/file-requests/[id]", "(portal)/support/api/requests"]) assert.ok(existsSync(`src/app/${f}/route.ts`), f);
   });
 });

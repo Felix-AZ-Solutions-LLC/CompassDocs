@@ -2,6 +2,39 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.1",
+      "date": "2026-12-29",
+      "title": "Claude adds the file itself",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "No more upload links",
+          "text": "If you've connected Claude, ask it to put a script, a spreadsheet or a PDF on a page. It sends the file itself, and code can go right into the text."
+        },
+        {
+          "for": "everyone",
+          "title": "Drop a file from your chat",
+          "text": "When only you have the file, your open CompassDocs tab shows a small box asking for it. Drop it, paste it or choose it, and Claude carries on."
+        },
+        {
+          "for": "everyone",
+          "title": "See what Claude added, and undo it",
+          "text": "Files Claude put on a page say so under Attachments. For a day, Undo takes the file away again, along with what it added to the text."
+        },
+        {
+          "for": "agents",
+          "title": "Files on tickets",
+          "text": "Claude can add a file as an internal note or leave it with a reply draft for you to check. It never sends anything to the requester."
+        },
+        {
+          "for": "admins",
+          "title": "Your rules still apply",
+          "text": "There is nothing to set up. Changes to published pages still wait for approval where you ask for it, and the audit log shows every file and how it came in.",
+          "link": { "label": "Open the audit log", "href": "/admin/audit" }
+        }
+      ]
+    },
+    {
       "version": "1.29.0",
       "date": "2026-12-29",
       "title": "Nothing gets lost, and a way back",

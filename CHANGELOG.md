@@ -4,6 +4,39 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.1] - 2026-12-29
+
+Claude puts files into CompassDocs itself: no upload link to open first.
+
+### Added
+- **Claude adds files on its own.** Ask it to save a script, a spreadsheet,
+  a PDF or a page of code to a document or a ticket. It sends text and code
+  directly, fetches a file from a web address, or, where it can run commands
+  (Claude Code), uploads the file itself. The new tool is `add_file`.
+- **Your open tab asks for a file only you have.** When a file exists only in
+  the chat or on your computer, a small box appears in CompassDocs and in the
+  desk: drop it, paste it or choose it. No link, no extra page.
+- **Code goes into the page as a code block** in the right language, with or
+  without the file attached.
+- **Files on tickets.** An agent's file goes in as an internal note or waits
+  with the reply draft, where it moves into the reply with the text. Nothing
+  is sent to the requester. Requesters can add a file to their own request.
+- **"Added by Claude for…" with Undo** on the document's Attachments, for a
+  day. Undo removes the file and what it put in the page's text.
+- Claude can check whether a file arrived (`file_status`), and why one was
+  refused.
+
+### Changed
+- `request_upload` takes any kind of file, for documents and tickets, and is
+  now the last resort: for a device where you aren't signed in.
+
+### Upgrade notes
+- Nothing to configure. One small table is added by itself at start.
+- Approval applies as before: on a published page whose edits need review,
+  the file is attached and its place in the text waits for an approver. The
+  desk's Claude connector level still decides what Claude may do on tickets.
+- Every file is in the audit log with how it came in.
+
 ## [1.29.0] - 2026-12-29
 
 The first of a series: habits that work the same everywhere. What you type

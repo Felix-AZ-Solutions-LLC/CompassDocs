@@ -36,6 +36,7 @@ import { firstSettingsHref } from "@/components/helpdesk/desk/settings/settings-
 import { agentAvailability, agentReadingPrefs, deskAccess, deskRoleCaps } from "./desk-access";
 import { deskLookFor } from "@/lib/helpdesk/appearance";
 import { claudeDeskClientProps } from "@/lib/helpdesk/claude/desk-props";
+import { waitingFilesFor } from "@/lib/file-requests";
 import { SupportBanner } from "@/components/support/SupportBanner";
 import { AiPlanProvider } from "@/components/plan/AiPlan";
 
@@ -107,7 +108,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
   } else if (!access.any) {
     body = <DeskForbidden />;
   } else {
-    const [unread, availability, role, look, claude, reading] = await Promise.all([
+    const [unread, availability, role, look, claude, reading, waitingFiles] = await Promise.all([
       unreadNotificationCount(user.id),
       agentAvailability(user.id),
       deskRoleCaps(user),
@@ -118,6 +119,8 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
       // 1.20.11: emails formatted or as plain text in the conversation; 1.20.28: the conversation's order;
       // 1.20.36: the queue's sort (desk preferences).
       agentReadingPrefs(user.id),
+      // 1.29.1: files Claude is waiting for from this person (lib/file-requests); no tray in a support session.
+      user.support ? null : waitingFilesFor(user.id).catch(() => []),
     ]);
     const reports = access.reports || role.can("reports.own") || role.can("reports.team") || role.can("reports.all");
     // 1.20.27 (lib/workspace-origin): with no configured address desk mail has no working links and the
@@ -148,6 +151,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
         ticketOrder={reading.ticketOrder}
         queueSort={reading.queueSort}
         installSlot={<InstallDeskMenuItem />}
+        waitingFiles={waitingFiles}
         look={look.look}
         lookMenu={look.menu}
       >

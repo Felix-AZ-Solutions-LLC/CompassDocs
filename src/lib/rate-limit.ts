@@ -13,6 +13,11 @@ interface Window {
 const buckets = new Map<string, Window>();
 const MAX_KEYS = 20_000; // memory cap; evict oldest-reset entries when exceeded
 
+/** Tests: every window empty again. */
+export function resetRateLimitsForTests(): void {
+  buckets.clear();
+}
+
 function limited(key: string, max: number, windowMs: number): boolean {
   const now = Date.now();
   let w = buckets.get(key);
@@ -91,6 +96,15 @@ export function plantumlRateLimited(key: string): boolean {
  */
 export function uploadTicketRateLimited(key: string): boolean {
   return limited(`ticket:${key}`, 20, 60_000);
+}
+
+/**
+ * 1.29.1: files the Claude connector adds, and requests for one, per person:
+ * 30 a minute, the desk's own upload rate. Each can fetch an address or write
+ * a file, on top of the connector's 120 calls a minute.
+ */
+export function connectorFileRateLimited(key: string): boolean {
+  return limited(`mcp-file:${key}`, 30, 60_000);
 }
 
 /**
