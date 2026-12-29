@@ -364,32 +364,32 @@ export function TicketPane({ number }: { number: number }) {
         />
       ) : can ? (
         <>
-        {!t.requester_id && !t.requester_email && t.automated !== 1 && t.requester_name && (
-          <p className="notice-info mb-2 rounded-lg border px-3 py-2 text-sm" data-testid="no-address">
-            {t.requester_name} left no email address, so a reply isn&apos;t emailed to anyone.
-          </p>
-        )}
-        <Composer
-          // 1.20.18: one composer per ticket, so a reply handed back from a pop-out is picked up on arrival.
-          key={t.number}
-          ref={composer}
-          number={t.number}
-          subject={t.subject}
-          requesterName={t.requester_name}
-          ccCount={people.people?.ccs.length ?? 0}
-          agentName={me.name}
-          suggestions={d.suggested_articles}
-          onSent={afterSend}
-          forReview={!can$("tickets.reply_public")}
-          allowNotes={can$("tickets.internal_note")}
-          defaultMode={t.automated === 1 ? "internal" : "public"}
-          automated={t.automated === 1}
-          latestMessageId={latestMessageId(d.messages)}
-          onNewer={() => void load(true)}
-          beforeSolve={d.before_solve === true}
-          handoff={elsewhere.pendingAck ? "peek" : "take"}
-          onPopOut={elsewhere.popOut}
-        />
+          {!t.requester_id && !t.requester_email && t.automated !== 1 && t.requester_name && (
+            <p className="notice-info mb-2 rounded-lg border px-3 py-2 text-sm" data-testid="no-address">
+              {t.requester_name} left no email address, so a reply isn&apos;t emailed to anyone.
+            </p>
+          )}
+          <Composer
+            // 1.20.18: one composer per ticket, so a reply handed back from a pop-out is picked up on arrival.
+            key={t.number}
+            ref={composer}
+            number={t.number}
+            subject={t.subject}
+            requesterName={t.requester_name}
+            ccCount={people.people?.ccs.length ?? 0}
+            agentName={me.name}
+            suggestions={d.suggested_articles}
+            onSent={afterSend}
+            forReview={!can$("tickets.reply_public")}
+            allowNotes={can$("tickets.internal_note")}
+            defaultMode={t.automated === 1 ? "internal" : "public"}
+            automated={t.automated === 1}
+            latestMessageId={latestMessageId(d.messages)}
+            onNewer={() => void load(true)}
+            beforeSolve={d.before_solve === true}
+            handoff={elsewhere.pendingAck ? "peek" : "take"}
+            onPopOut={elsewhere.popOut}
+          />
         </>
       ) : (
         <p className="notice-warn rounded-lg border px-3 py-2 text-sm">You can read this ticket but not work it: it belongs to a team you're not in.</p>
