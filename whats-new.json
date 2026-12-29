@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.14",
+      "date": "2026-12-29",
+      "title": "Settings",
+      "items": [
+        {
+          "for": "agents",
+          "title": "Put back what was deleted",
+          "text": "Macros and canned responses can be put back for 30 days, and a macro can be duplicated."
+        },
+        {
+          "for": "admins",
+          "title": "Settings starts with what needs you",
+          "text": "One search, there and in Ctrl K, finds every workspace and desk setting."
+        },
+        {
+          "for": "admins",
+          "title": "Try it before you turn it on",
+          "text": "Run a rule against recent tickets, and preview the customer portal while it is off."
+        },
+        {
+          "for": "admins",
+          "title": "Several users at once",
+          "text": "Change role, add to a group or disable up to 200 people, with Undo."
+        }
+      ]
+    },
+    {
       "version": "1.29.13",
       "date": "2026-12-29",
       "title": "Review, notifications and analytics",
