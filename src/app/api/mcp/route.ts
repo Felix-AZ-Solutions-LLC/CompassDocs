@@ -855,8 +855,13 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
       // Same approval rule as the app: changes that touch live content (the
       // doc is published, or this edit would publish it) apply directly only
       // for approvers+ (or in open mode); otherwise they queue for review.
-      const affectsLive = existing.status === "published" || proposed.status === "published";
-      const canPublish = await canPublishDirectly(user, existing.space_id);
+      // As there, a draft with a publish date counts, and a move needs publish
+      // rights in the space it goes to as well (1.29.0).
+      const affectsLive =
+        existing.status === "published" || proposed.status === "published" || existing.publish_at != null;
+      const canPublish =
+        (await canPublishDirectly(user, existing.space_id)) &&
+        (!moving || (await canPublishDirectly(user, targetSpaceId)));
       if (affectsLive && !canPublish) {
         // The caller's ack_policy travels with the request as the submitter's
         // recommendation (A6); the approver decides at approval. Only 'keep'

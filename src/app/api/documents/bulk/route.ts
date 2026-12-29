@@ -100,7 +100,7 @@ export async function POST(req: Request) {
 
   for (const id of ids) {
     const doc = await getDocument(id);
-    const refused = await refusal(user, scope, doc, newStatus);
+    const refused = await refusal(user, scope, doc, newStatus, action === "move" ? targetSpaceId : undefined);
     if (refused || !doc) {
       skipped.push({ id, title: refused === NOT_FOUND ? `#${id}` : doc?.title ?? `#${id}`, reason: refused ?? NOT_FOUND });
       continue;
@@ -238,7 +238,8 @@ async function refusal(
   user: SessionUser,
   scope: Awaited<ReturnType<typeof spaceScopeFor>>,
   doc: DocumentWithSpace | undefined,
-  newStatus: DocStatus | undefined
+  newStatus: DocStatus | undefined,
+  toSpaceId?: number
 ): Promise<string | undefined> {
   // Invisible docs (missing, trashed, or in a space outside the caller's
   // scope) are reported as not found — same as the single-doc route.
@@ -250,6 +251,11 @@ async function refusal(
   // change requests — it skips instead, so nothing happens invisibly.
   if ((doc.status === "published" || newStatus === "published") && !(await canPublishDirectly(user, doc.space_id))) {
     return "needs publish rights";
+  }
+  // Moved live, or with a publish date set, it is live for the target space's readers.
+  const live = doc.status === "published" || newStatus === "published" || doc.publish_at != null;
+  if (toSpaceId !== undefined && toSpaceId !== doc.space_id && live && !(await canPublishDirectly(user, toSpaceId))) {
+    return "needs publish rights in the target space";
   }
   return undefined;
 }
@@ -271,7 +277,7 @@ async function undo(req: Request, user: SessionUser, token: unknown) {
 
   for (const was of before.docs) {
     const doc = await getDocument(was.id);
-    let reason = await refusal(user, scope, doc, was.status);
+    let reason = await refusal(user, scope, doc, was.status, was.space_id);
     if (!reason && was.space_id !== undefined) {
       if (!(await getSpaceById(was.space_id)) || !scopeAllows(scope, was.space_id)) reason = "its space isn't available";
       else if (!(await canEditSpace(user, was.space_id))) reason = "no edit access to its space";

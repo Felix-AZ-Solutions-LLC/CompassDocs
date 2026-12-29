@@ -147,7 +147,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     existing.status === "published" ||
     proposed.status === "published" ||
     (existing.status === "draft" && existing.publish_at != null);
-  const canPublish = await canPublishDirectly(user, existing.space_id);
+  // A move puts live text in front of the target space's readers, so it needs
+  // publish rights there as well (1.29.0); without them it waits for review.
+  const canPublish =
+    (await canPublishDirectly(user, existing.space_id)) &&
+    (!moving || (await canPublishDirectly(user, targetSpaceId)));
 
   // Scheduled publish / auto-unpublish. Validated and authorized BEFORE any
   // write, so a bad date or missing right rejects the request while the

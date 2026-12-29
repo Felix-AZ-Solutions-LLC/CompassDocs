@@ -59,6 +59,9 @@ CompassDocs at a time.
   loses the reply.
 - Two people editing one newsletter can no longer overwrite each other, and
   the author of one in review can save it.
+- Moving a published document, or one with a publish date, into a space where
+  you may not publish now waits for review there. A bulk move skips it and
+  says so. The same goes for moves and scheduled drafts changed by Claude.
 - The support access log lists only the pages CompassDocs support opened, and
   an article in the Help Center isn't counted as read before anyone opens it.
 
