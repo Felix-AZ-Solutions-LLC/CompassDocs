@@ -260,9 +260,13 @@ test.describe("live queue (licensed)", () => {
       await expect(li).toBeVisible({ timeout: N });
       // Nothing slides or grows: no animation on the row, and the highlight is a still background.
       expect(await li.evaluate((el) => el.getAnimations().length)).toBe(0);
-      expect(await li.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+      // (1.28.0: on the card, which has a background of its own; so it is compared below with the card once the highlight has gone.)
+      const lit = await li.locator("a[data-row]").evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(await li.locator("a[data-row]").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
       await expect(count(page, "All open")).toHaveText(String(all + 1), { timeout: N });
       expect(await count(page, "All open").evaluate((el) => el.getAnimations().length)).toBe(0);
+      await expect(page.locator(`li[data-number="${n}"].hd-live-new`)).toHaveCount(0, { timeout: N });
+      expect(await row(page, n).locator("a[data-row]").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(lit);
     } finally {
       await admin.close();
       await ctx.close();
