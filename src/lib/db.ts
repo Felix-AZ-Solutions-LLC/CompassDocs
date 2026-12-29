@@ -1717,6 +1717,26 @@ const SCHEMA_SQL = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_user_quick_links_pin
     ON user_quick_links(user_id, link_id) WHERE link_id IS NOT NULL;
 
+  -- 1.29.2: a person's favorites (lib/favorites): the spaces and documents
+  -- they starred, exactly one of the two per row, by position. Only a
+  -- pointer: whether they may still open it is asked every time the list is
+  -- read. They go with the account, the space and the document.
+  CREATE TABLE IF NOT EXISTS user_favorites (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    space_id integer REFERENCES spaces(id) ON DELETE CASCADE,
+    document_id integer REFERENCES documents(id) ON DELETE CASCADE,
+    position integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK ((space_id IS NULL) <> (document_id IS NULL))
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_user_favorites_space
+    ON user_favorites(user_id, space_id) WHERE space_id IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_user_favorites_doc
+    ON user_favorites(user_id, document_id) WHERE document_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_user_favorites_document ON user_favorites(document_id) WHERE document_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_user_favorites_in_space ON user_favorites(space_id) WHERE space_id IS NOT NULL;
+
   -- Organization announcements: admin-posted messages shown on every user's
   -- dashboard until they expire, are archived by an admin, or the user
   -- dismisses them for themselves. Email/webhook delivery happens at post

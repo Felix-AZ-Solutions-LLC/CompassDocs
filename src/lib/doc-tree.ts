@@ -19,16 +19,6 @@ async function q<T = any>(sql: string, params: any[] = []): Promise<T[]> {
   return (await pool().query(sql, params)).rows as T[];
 }
 
-export interface DocTreeNode {
-  id: number;
-  title: string;
-  slug: string;
-  status: string;
-  parent_id: number | null;
-  position: number;
-  children: DocTreeNode[];
-}
-
 /** Live (non-deleted, non-branch) children of a document, in manual order. */
 export async function childrenOf(
   docId: number,
@@ -162,34 +152,70 @@ export async function moveSibling(docId: number, dir: -1 | 1): Promise<boolean> 
   return true;
 }
 
+/** How many pages one level of the sidebar's tree lists; past it the space's own page has them all. */
+export const PAGES_PER_LEVEL = 100;
+
+/** One row of the sidebar's page tree (GET /api/spaces/[id]/tree). */
+export interface PageRow {
+  id: number;
+  title: string;
+  status: string;
+  /** Has sub-pages this viewer can see. */
+  children: boolean;
+}
+
 /**
- * The visible page tree for a space: top-level pages with children nested,
- * drafts included only for staff. Docs whose parent is trashed (or invisible
- * to the viewer) surface at the top level rather than vanishing.
+ * One level of a space's page tree as this viewer sees it (1.29.2: a level
+ * at a time, so a space with thousands of documents costs one short list).
+ * `parent` null is the top: pages with no parent, and pages whose parent
+ * this viewer can't see (in the Trash, a draft, handbook-only), which
+ * surface there rather than vanish. With `nested` off (the Settings switch)
+ * every page is at the top and none has children. `also` is a page to list
+ * even past the limit: the one being read, or the one it is under.
  *
  * Handbooks 1.18.0 (H6): `find` is the viewer's find scope (findScopeFor):
  * an effectively handbook-only page is left out for a viewer who does not
- * look after its space, as the space page leaves it out; its sub-pages
- * surface at the top level like any other page whose parent is invisible.
- * Omit for none hidden.
+ * look after its space, as the space page leaves it out. Omit for none
+ * hidden.
  */
-export async function treeForSpace(spaceId: number, includeDrafts: boolean, find?: FindScope): Promise<DocTreeNode[]> {
-  const params: unknown[] = [spaceId];
-  const hidden = handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
-  const rows = await q<DocTreeNode>(
-    `SELECT d.id, d.title, d.slug, d.status, d.parent_id, d.position FROM documents d
-     WHERE d.space_id = $1 AND d.deleted_at IS NULL AND d.branch_of IS NULL
-       ${includeDrafts ? "" : "AND d.status = 'published'"}${hidden}
-     ORDER BY d.position, LOWER(d.title)`,
-    params
-  );
-  const byId = new Map<number, DocTreeNode>();
-  for (const r of rows) byId.set(r.id, { ...r, children: [] });
-  const roots: DocTreeNode[] = [];
-  for (const node of byId.values()) {
-    const parent = node.parent_id !== null ? byId.get(node.parent_id) : undefined;
-    if (parent) parent.children.push(node);
-    else roots.push(node);
-  }
-  return roots;
+export async function pagesUnder(
+  spaceId: number,
+  parent: number | null,
+  opts: { includeDrafts: boolean; find?: FindScope; nested: boolean; also?: number | null; limit?: number }
+): Promise<{ pages: PageRow[]; more: boolean }> {
+  if (parent !== null && !opts.nested) return { pages: [], more: false };
+  const limit = opts.limit ?? PAGES_PER_LEVEL;
+  const seen = (alias: string, params: unknown[]) =>
+    `${alias}.space_id = $1 AND ${alias}.deleted_at IS NULL AND ${alias}.branch_of IS NULL${
+      opts.includeDrafts ? "" : ` AND ${alias}.status = 'published'`
+    }${handbookFilterSql(alias, opts.find, params)}`;
+  const level = async (only: number | null) => {
+    const params: unknown[] = [spaceId];
+    let where = seen("d", params);
+    if (opts.nested) {
+      const visibleParent = `SELECT 1 FROM documents p WHERE p.id = d.parent_id AND ${seen("p", params)}`;
+      if (parent === null) where += ` AND NOT EXISTS (${visibleParent})`;
+      else {
+        params.push(parent);
+        where += ` AND d.parent_id = $${params.length} AND EXISTS (${visibleParent})`;
+      }
+    }
+    const children = opts.nested ? `EXISTS (SELECT 1 FROM documents c WHERE c.parent_id = d.id AND ${seen("c", params)})` : "false";
+    if (only !== null) {
+      params.push(only);
+      where += ` AND d.id = $${params.length}`;
+    }
+    return q<PageRow>(
+      `SELECT d.id, d.title, d.status, ${children} AS children FROM documents d
+       WHERE ${where}
+       ORDER BY ${opts.nested ? "d.position, " : ""}LOWER(d.title), d.id
+       LIMIT ${Math.max(1, Math.trunc(limit)) + 1}`,
+      params
+    );
+  };
+  const rows = await level(null);
+  const more = rows.length > limit;
+  const pages = rows.slice(0, limit);
+  if (more && opts.also && !pages.some((p) => p.id === opts.also)) pages.push(...(await level(opts.also)));
+  return { pages, more };
 }

@@ -460,10 +460,12 @@ describe("A3 + A6: the sidebar tree and the [[ lookup leave handbook-only docume
     await pool().query("UPDATE documents SET find_mode = 'handbook_only' WHERE id = $1", [hidden]);
     await rawHandbook("Tree book", [hidden], { groups: [groups.gA] });
 
-    const ids = (nodes: { id: number; children: any[] }[]): number[] => nodes.flatMap((n) => [n.id, ...ids(n.children)]);
-    const all = ids(await tree.treeForSpace(spaces.A, false));
+    // 1.29.2: the tree is read a level at a time; both pages are at the top.
+    const top = async (find?: Awaited<ReturnType<typeof visibility.findScopeFor>>) =>
+      (await tree.pagesUnder(spaces.A, null, { includeDrafts: false, nested: true, find, limit: 10_000 })).pages.map((p) => p.id);
+    const all = await top();
     assert.ok(all.includes(hidden) && all.includes(shown), "no find scope: nothing hidden");
-    const forAlice = ids(await tree.treeForSpace(spaces.A, false, await visibility.findScopeFor(as("alice"))));
+    const forAlice = await top(await visibility.findScopeFor(as("alice")));
     assert.ok(forAlice.includes(shown));
     assert.ok(!forAlice.includes(hidden), "alice (a reader of A) does not come across it in the tree");
 
