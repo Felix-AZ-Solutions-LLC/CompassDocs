@@ -140,6 +140,8 @@ describe("this is sorted", () => {
     assert.deepEqual(mail.filter((m) => m.to === asker.email), [], "no “is solved” mail to the person who just solved it");
     const d = (await detail(t.number, asker)).body.request;
     assert.deepEqual([d.can_sort, d.sorted_undo, d.status], [false, true, "solved"]);
+    const { getHelpdeskSettings } = await import("../src/lib/helpdesk/settings");
+    assert.equal(d.can_rate, (await getHelpdeskSettings()).csat_enabled, "the page asks how it went there and then");
     const audited = (await pool().query("SELECT action FROM audit_log WHERE actor_id = $1 AND target_label = $2", [asker.id, `#${t.number}`])).rows;
     assert.deepEqual(audited.map((a) => a.action), ["helpdesk.request.sorted"]);
 
@@ -152,6 +154,7 @@ describe("this is sorted", () => {
     assert.match(said, /^The requester took that back/);
     assert.ok(!/changed the status from Solved/.test(said), "reports don't count it as a reopened ticket");
     assert.equal(told.at(-1)!.event, "reopened");
+    assert.equal((await detail(t.number, asker)).body.request.can_rate, false, "nothing to rate yet");
     assert.equal((await press(t.number, asker, true)).status, 409, "once");
   });
 
