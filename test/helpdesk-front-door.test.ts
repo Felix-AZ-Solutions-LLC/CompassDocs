@@ -932,6 +932,12 @@ describe("pure rules", () => {
       draft.saveRequestDraft({ subject: "x", body: "y" }, { now: t0 });
       assert.equal(draft.takeRequestDraft({ now: t0 + 31 * 60_000 }), null, "older than 30 minutes: gone");
       assert.equal(store.size, 0, "an expired draft is removed too");
+      // 1.29.7: on a shared device it is only for the customer who wrote it.
+      draft.saveRequestDraft({ subject: "Mine", body: "Private." }, { now: t0, owner: "c7" });
+      assert.equal(draft.takeRequestDraft({ now: t0, owner: "c8" }), null, "never shown to another customer");
+      assert.equal(store.size, 0, "and gone");
+      draft.saveRequestDraft({ subject: "Mine", body: "Private." }, { now: t0, owner: "c7" });
+      assert.deepEqual(draft.takeRequestDraft({ now: t0, owner: "c7" }), { subject: "Mine", body: "Private." });
       assert.equal(draft.signInAgainHref(), "/support?next=%2Fsupport%2Fnew%3Ffrom%3Ddraft");
       assert.equal(portal.cleanNextPath("/support/new?from=answer"), "/support/new?from=answer", "the sign-in next keeps from=answer");
       assert.equal(portal.cleanNextPath("/support/new?from=draft"), "/support/new?from=draft");

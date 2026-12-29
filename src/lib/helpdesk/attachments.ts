@@ -137,20 +137,22 @@ export async function saveHelpdeskAttachment(input: {
   mime?: string;
   ticketId?: number | null;
   userId?: number | null;
+  /** 1.29.7: the customer who sent it from the portal. */
+  contactId?: number | null;
 }): Promise<HdAttachment> {
   const filename = cleanFilename(input.filename);
   const { mime, ext } = classifyUpload(input.buf, filename);
   const stored = await saveUpload(input.buf, ext);
-  return recordAttachment({ stored, filename, mime, size: input.buf.length, ticketId: input.ticketId, userId: input.userId });
+  return recordAttachment({ stored, filename, mime, size: input.buf.length, ticketId: input.ticketId, userId: input.userId, contactId: input.contactId });
 }
 
 /** The row of a file already stored (removed again when the row can't be written). */
-export async function recordAttachment(input: { stored: string; filename: string; mime: string; size: number; ticketId?: number | null; userId?: number | null }): Promise<HdAttachment> {
+export async function recordAttachment(input: { stored: string; filename: string; mime: string; size: number; ticketId?: number | null; userId?: number | null; contactId?: number | null }): Promise<HdAttachment> {
   try {
     const row = await hqOne<Row>(
-      `INSERT INTO hd_attachments (stored_name, filename, mime_type, size, ticket_id, uploaded_by)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${COLS}`,
-      [input.stored, input.filename, input.mime, input.size, input.ticketId ?? null, input.userId ?? null]
+      `INSERT INTO hd_attachments (stored_name, filename, mime_type, size, ticket_id, uploaded_by, portal_contact_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${COLS}`,
+      [input.stored, input.filename, input.mime, input.size, input.ticketId ?? null, input.userId ?? null, input.contactId ?? null]
     );
     return toAttachment(row!);
   } catch (e) {

@@ -58,6 +58,8 @@ interface Loaded {
   /** The configured workspace address mail links use (1.20.27); null: none, so no sign-in links are sent. */
   workspace_address?: string | null;
   path: string;
+  /** The desk's own largest file, MB (Desk settings, Attachments): customers never get more. */
+  desk_max_mb?: number;
 }
 
 interface ContactRow {
@@ -115,6 +117,7 @@ export function PortalSettings() {
   };
   const setLimits = (p: Partial<Settings["limits"]>) => set({ limits: { ...s.limits, ...p } });
   // 1.20.27: the full address ("https://help.example.com/support"), not a bare host and path.
+  const deskMb = data.desk_max_mb ?? 0;
   const origin = data.workspace_address || (data.custom_domain ? `https://${data.custom_domain}` : typeof window === "undefined" ? "" : window.location.origin);
   const portalUrl = `${origin}${data.path}`;
   const teamName = (id: number | null) => data.teams.find((t) => t.id === id)?.name ?? null;
@@ -339,6 +342,15 @@ export function PortalSettings() {
                   value={s.limits.requests_per_email_hour}
                   onChange={(e) => setLimits({ requests_per_email_hour: Number(e.target.value) })}
                 />
+              </Field>
+              <Field label="Files on one message">
+                <TextInput type="number" min={PORTAL_LIMIT_BOUNDS.max_files.min} max={PORTAL_LIMIT_BOUNDS.max_files.max} value={s.limits.max_files} onChange={(e) => setLimits({ max_files: Number(e.target.value) })} />
+              </Field>
+              <Field
+                label="Largest file, MB"
+                help={deskMb && s.limits.max_file_mb > deskMb ? `Attachments allows the desk ${deskMb} MB, so that is what customers get.` : `Up to ${PORTAL_LIMIT_BOUNDS.max_file_mb.max}. One customer can send about two full messages a day.`}
+              >
+                <TextInput type="number" min={PORTAL_LIMIT_BOUNDS.max_file_mb.min} max={PORTAL_LIMIT_BOUNDS.max_file_mb.max} value={s.limits.max_file_mb} onChange={(e) => setLimits({ max_file_mb: Number(e.target.value) })} />
               </Field>
               <Field label="Blocked words" help="A request or reply holding one is refused. One per line.">
                 <Textarea

@@ -247,7 +247,7 @@ export const DESK_SETTINGS_GROUPS: DeskSettingsGroup[] = [
     label: "Requesters",
     sections: [
       { key: "portal", label: "Customer portal", icon: Globe, tabs: true, description: "Let people outside your organization raise and follow requests, without a CompassDocs account.", keywords: "customer portal support site external customers public help center centre knowledge base", pages: [
-          { href: `${S}/portal`, label: "Settings", icon: SlidersHorizontal, caps: ADMIN_CAPS, keywords: "portal on off brand protection captcha who can use", topics: [
+          { href: `${S}/portal`, label: "Settings", icon: SlidersHorizontal, caps: ADMIN_CAPS, keywords: "portal on off brand protection captcha who can use files size upload limit attachments", topics: [
               { anchor: "portal-requests", label: "What customers can ask for", keywords: "portal request types teams" },
               { anchor: "portal-access", label: "Who can use the portal", keywords: "portal domains sign in verification captcha" },
             ] },

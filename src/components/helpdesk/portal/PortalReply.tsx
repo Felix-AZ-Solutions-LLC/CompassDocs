@@ -19,10 +19,10 @@ import { useDraft } from "@/components/drafts/use-draft";
 import { DraftNotice } from "@/components/drafts/DraftNotice";
 import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
 import { useFileIntake } from "@/components/files/use-file-intake";
-import { portalUpload } from "./client";
-import { usePortalFiles } from "./portal-files";
+import { portalSend } from "./client";
+import { portalFilesHint, usePortalFiles, type PortalFileLimits } from "./portal-files";
 
-export function PortalReply({ number, solved = false }: { number: number; solved?: boolean }) {
+export function PortalReply({ number, limits, solved = false }: { number: number; limits: PortalFileLimits; solved?: boolean }) {
   const router = useRouter();
   const [body, setBody] = useState("");
   const [error, setError] = useState("");
@@ -30,7 +30,7 @@ export function PortalReply({ number, solved = false }: { number: number; solved
   const [sent, setSent] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const files = usePortalFiles();
+  const files = usePortalFiles(limits);
   const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: busy });
   const draft = useDraft<{ body: string }>({
     thing: `reply:${number}`,
@@ -58,8 +58,7 @@ export function PortalReply({ number, solved = false }: { number: number; solved
     setBusy(true);
     const form = new FormData();
     form.append("body", body);
-    for (const f of files.done) form.append("files", f);
-    const r = await portalUpload(`/support/api/requests/${number}/messages`, form, "Couldn't send your reply. Try again.", files.progress);
+    const r = await portalSend(`/support/api/requests/${number}/messages`, form, files.done, "Couldn't send your reply. Try again.", files.progress);
     files.progress(null);
     setBusy(false);
     if (!r.ok) {
@@ -124,6 +123,7 @@ export function PortalReply({ number, solved = false }: { number: number; solved
         )}
         <div className="flex items-center gap-2">
           <AttachFilesButton onFiles={files.add} disabled={files.full || busy} />
+          <span className="hidden text-xs text-slate-500 sm:inline">{portalFilesHint(limits)}</span>
           <Button type="submit" busy={busy} icon={<Send />} className="ml-auto">
             Send
           </Button>

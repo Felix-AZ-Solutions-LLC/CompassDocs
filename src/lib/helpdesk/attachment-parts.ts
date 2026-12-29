@@ -6,7 +6,8 @@
 // whatever the size; the last one moves it to the file store and makes the
 // attachment. An upload belongs to the person who started it, and one left
 // for an hour is dropped (so is every one at a restart: the browser then says
-// to try again). Also each person's upload quota. Server-only.
+// to try again). Also each person's upload quota. 1.29.7: a customer's files go
+// the same way, with their own limits (lib/helpdesk/portal-uploads). Server-only.
 
 import "server-only";
 import { randomBytes } from "node:crypto";
@@ -85,8 +86,30 @@ export async function quotaRefusal(userId: number, incoming: number): Promise<st
   return why;
 }
 
+/** Who an upload belongs to, and what they may send. */
+export interface UploadOwner {
+  /** Unique over everyone: nobody else can add to it or take it. */
+  key: string;
+  /** Uploads under way at a time. */
+  atOnce: number;
+  maxBytes: () => Promise<number>;
+  /** Null when `incoming` more bytes, with what is on its way already, are allowed; otherwise the sentence. */
+  refusal: (incoming: number, onTheirWay: { files: number; bytes: number }) => Promise<string | null>;
+  row: { userId?: number; contactId?: number };
+}
+
+const staff = (userId: number): UploadOwner => ({
+  key: `u${userId}`,
+  atOnce: 10,
+  maxBytes: attachmentMaxBytes,
+  refusal: (incoming, going) => quotaRefusal(userId, incoming + going.bytes),
+  row: { userId },
+});
+const ownerOf = (who: number | UploadOwner) => (typeof who === "number" ? staff(who) : who);
+
 interface Pending {
-  userId: number;
+  owner: string;
+  row: UploadOwner["row"];
   filename: string;
   size: number;
   got: number;
@@ -96,7 +119,6 @@ interface Pending {
 }
 
 const IDLE_MS = 3_600_000;
-const PER_PERSON = 10;
 const HEAD_BYTES = 4096;
 
 // One map per process, whichever bundle asks (a route and a test load this module apart).
@@ -118,21 +140,22 @@ async function drop(id: string): Promise<void> {
 }
 
 /** Start a large file: refused at once when it is too big, a kind that can't be attached, or over the person's quota. */
-export async function startUpload(userId: number, name: unknown, size: unknown): Promise<{ upload: string; part_bytes: number }> {
+export async function startUpload(who: number | UploadOwner, name: unknown, size: unknown): Promise<{ upload: string; part_bytes: number }> {
+  const owner = ownerOf(who);
   for (const [id, p] of state.pending) if (!p.busy && Date.now() - p.at > IDLE_MS) await drop(id);
   if (typeof name !== "string" || !name || !Number.isInteger(size) || (size as number) <= 0) throw new UploadPartError("Say the file's name and size.", 400);
   const bytes = size as number;
-  const max = await attachmentMaxBytes();
+  const max = await owner.maxBytes();
   if (bytes > max) throw new UploadPartError(tooLargeSentence(max), 413);
-  const mine = [...state.pending.values()].filter((p) => p.userId === userId);
-  if (mine.length >= PER_PERSON) throw new UploadPartError("You have too many files on their way. Wait for one to finish.", 429);
-  const why = await quotaRefusal(userId, bytes + mine.reduce((n, p) => n + p.size, 0));
+  const mine = [...state.pending.values()].filter((p) => p.owner === owner.key);
+  if (mine.length >= owner.atOnce) throw new UploadPartError("You have too many files on their way. Wait for one to finish.", 429);
+  const why = await owner.refusal(bytes, { files: mine.length, bytes: mine.reduce((n, p) => n + p.size, 0) });
   if (why) throw new UploadPartError(why, 429);
   state.dir ??= mkdtemp(join(/*turbopackIgnore: true*/ tmpdir(), "hd-uploads-"));
   const id = randomBytes(16).toString("hex");
   const path = join(/*turbopackIgnore: true*/ await state.dir, id);
   await (await open(/*turbopackIgnore: true*/ path, "wx", 0o600)).close();
-  state.pending.set(id, { userId, filename: cleanFilename(name), size: bytes, got: 0, path, busy: false, at: Date.now() });
+  state.pending.set(id, { owner: owner.key, row: owner.row, filename: cleanFilename(name), size: bytes, got: 0, path, busy: false, at: Date.now() });
   return { upload: id, part_bytes: HD_PART_BYTES };
 }
 
@@ -141,9 +164,9 @@ export async function startUpload(userId: number, name: unknown, size: unknown):
  * answer was lost is sent again and answered as before. The last part
  * answers the attachment, unbound like any upload.
  */
-export async function addPart(userId: number, id: string, offset: number, body: ReadableStream<Uint8Array> | null): Promise<{ got: number; attachment?: HdAttachment }> {
+export async function addPart(who: number | UploadOwner, id: string, offset: number, body: ReadableStream<Uint8Array> | null): Promise<{ got: number; attachment?: HdAttachment }> {
   const p = state.pending.get(id);
-  if (!p || p.userId !== userId) throw new UploadPartError(GONE, 404);
+  if (!p || p.owner !== ownerOf(who).key) throw new UploadPartError(GONE, 404);
   if (p.busy || !Number.isInteger(offset) || offset !== p.got) throw new UploadPartError("Send the parts in order.", 409, p.got);
   p.busy = true;
   p.at = Date.now();
@@ -182,8 +205,8 @@ export async function addPart(userId: number, id: string, offset: number, body: 
 }
 
 /** Forget one the person gave up on. */
-export async function cancelUpload(userId: number, id: string): Promise<void> {
-  if (state.pending.get(id)?.userId === userId) await drop(id);
+export async function cancelUpload(who: number | UploadOwner, id: string): Promise<void> {
+  if (state.pending.get(id)?.owner === ownerOf(who).key) await drop(id);
 }
 
 async function finish(p: Pending): Promise<HdAttachment> {
@@ -202,7 +225,13 @@ async function finish(p: Pending): Promise<HdAttachment> {
     throw e;
   }
   const stored = await saveUploadFile(p.path, kind.ext);
-  return recordAttachment({ stored, filename: p.filename, mime: kind.mime, size: p.size, userId: p.userId });
+  return recordAttachment({ stored, filename: p.filename, mime: kind.mime, size: p.size, ...p.row });
+}
+
+/** What everyone whose key starts with `prefix` has on its way. */
+export function onTheirWay(prefix: string): { files: number; bytes: number } {
+  const all = [...state.pending.values()].filter((p) => p.owner.startsWith(prefix));
+  return { files: all.length, bytes: all.reduce((n, p) => n + p.size, 0) };
 }
 
 /** For tests: forget everything on its way. */

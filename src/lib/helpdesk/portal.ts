@@ -908,14 +908,6 @@ export async function contactAttachment(contactId: number, attachmentId: number)
 
 // --- Files from the portal ---------------------------------------------------------
 
-export const PORTAL_FILE_LIMITS = {
-  perMessage: 5,
-  maxBytes: 10 * 1024 * 1024,
-  /** A contact's files in 24 hours. */
-  dayFiles: 30,
-  dayBytes: 100 * 1024 * 1024,
-} as const;
-
 export class PortalRefusal extends Error {
   constructor(message: string, readonly status = 400) {
     super(message);
@@ -927,69 +919,6 @@ export interface PortalFile {
   buf: Buffer;
 }
 
-/** Check files before anything is stored: count, size, type and the contact's daily quota. */
-export async function checkPortalFiles(contactId: number, files: PortalFile[]): Promise<void> {
-  if (!files.length) return;
-  if (files.length > PORTAL_FILE_LIMITS.perMessage) throw new PortalRefusal(`Attach up to ${PORTAL_FILE_LIMITS.perMessage} files at a time.`);
-  const { attachmentMaxBytes, classifyUpload, AttachmentRejectedError } = await import("./attachments");
-  // The desk's own limit (Desk settings → Attachments) when it is the smaller.
-  const maxBytes = Math.min(PORTAL_FILE_LIMITS.maxBytes, await attachmentMaxBytes());
-  let total = 0;
-  for (const f of files) {
-    if (f.buf.length > maxBytes) throw new PortalRefusal(`“${f.name}” is too big. Files can be up to ${maxBytes / 1024 / 1024} MB.`, 413);
-    try {
-      classifyUpload(f.buf, f.name);
-    } catch (e) {
-      if (e instanceof AttachmentRejectedError) throw new PortalRefusal(`“${f.name}”: ${e.message}`, 415);
-      throw e;
-    }
-    total += f.buf.length;
-  }
-  const used = await hqOne<{ n: number; bytes: string | number }>(
-    `SELECT count(*)::int AS n, coalesce(sum(a.size), 0) AS bytes
-       FROM hd_attachments a JOIN hd_messages m ON m.id = a.message_id
-      WHERE a.ticket_id IN ${contactReachSql("$1::int")} AND m.author_id IS NULL
-        AND lower(m.author_email) = (SELECT lower(c.email) FROM hd_portal_contacts c WHERE c.id = $1)
-        AND a.created_at > now() - interval '1 day'`,
-    [contactId]
-  );
-  if ((used?.n ?? 0) + files.length > PORTAL_FILE_LIMITS.dayFiles || Number(used?.bytes ?? 0) + total > PORTAL_FILE_LIMITS.dayBytes) {
-    throw new PortalRefusal("You've sent as many files as we can take today. Try again tomorrow, or describe it in words.", 413);
-  }
-}
-
-/** Store checked files, unbound and owned by nobody until bindPortalFiles puts them on the message. */
-async function storePortalFiles(files: PortalFile[]): Promise<HdAttachment[]> {
-  const { saveHelpdeskAttachment } = await import("./attachments");
-  const out: HdAttachment[] = [];
-  try {
-    for (const f of files) out.push(await saveHelpdeskAttachment({ buf: f.buf, filename: f.name }));
-  } catch (e) {
-    await dropPortalFiles(out);
-    throw e;
-  }
-  return out;
-}
-
-async function dropPortalFiles(atts: HdAttachment[]): Promise<void> {
-  if (!atts.length) return;
-  const rows = await hq<{ stored_name: string }>(
-    "DELETE FROM hd_attachments WHERE id = ANY($1::bigint[]) AND message_id IS NULL RETURNING stored_name",
-    [atts.map((a) => a.id)]
-  );
-  for (const r of rows) await deleteUpload(r.stored_name);
-}
-
-async function bindPortalFiles(atts: HdAttachment[], ticketId: number, messageId: number, client?: Parameters<typeof hq>[2]): Promise<void> {
-  if (!atts.length) return;
-  await hq(
-    `UPDATE hd_attachments SET ticket_id = $2, message_id = $3
-      WHERE id = ANY($1::bigint[]) AND message_id IS NULL AND ticket_id IS NULL AND uploaded_by IS NULL`,
-    [atts.map((a) => a.id), ticketId, messageId],
-    client
-  );
-}
-
 // --- Raising a request and replying ------------------------------------------------
 
 export interface PortalRequestInput {
@@ -999,6 +928,8 @@ export interface PortalRequestInput {
   answers: unknown;
   name?: string;
   files: PortalFile[];
+  /** 1.29.7: files sent ahead, by id (lib/helpdesk/portal-uploads). */
+  file_ids?: unknown;
 }
 
 const SUBJECT_MAX = 300;
@@ -1046,11 +977,12 @@ export async function createPortalRequest(
   if ((recent?.n ?? 0) >= settings.limits.requests_per_email_hour || hdRateLimited(`portal-new:${mailbox}`, settings.limits.requests_per_email_hour, 3_600_000)) {
     throw new PortalRefusal("You've sent several requests in the last hour. Try again a little later.", 429);
   }
-  await checkPortalFiles(contact.id, input.files);
+  const uploads = await import("./portal-uploads");
+  const taken = await uploads.takePortalFiles(contact.id, settings, input, ctx.ip);
   if (name && name !== contact.name) await hq("UPDATE hd_portal_contacts SET name = $2 WHERE id = $1", [contact.id, name]);
   const displayName = name || contact.name || contact.email;
 
-  const atts = await storePortalFiles(input.files);
+  const atts = taken.files;
   let row: { id: number; number: number; request_type_id: number | null; source: string; parent_ticket_id: number | null };
   try {
     const { insertTicketTx } = await import("./tickets");
@@ -1071,12 +1003,12 @@ export async function createPortalRequest(
       await client.query("UPDATE hd_tickets SET portal_contact_id = $2 WHERE id = $1", [r.id, contact.id]);
       if (atts.length) {
         const first = (await client.query<{ id: number }>("SELECT id FROM hd_messages WHERE ticket_id = $1 ORDER BY id LIMIT 1", [r.id])).rows[0];
-        if (first) await bindPortalFiles(atts, r.id, first.id, client);
+        if (first) await uploads.bindPortalFiles(contact.id, atts, r.id, first.id, client);
       }
       return r;
     });
   } catch (e) {
-    await dropPortalFiles(atts);
+    await taken.giveUp();
     throw e;
   }
   const { afterTicketCreated } = await import("./events");
@@ -1089,8 +1021,8 @@ export async function createPortalRequest(
 export async function addPortalReply(
   contact: PortalContact,
   number: number,
-  input: { body: string; files: PortalFile[] },
-  ctx: { settings?: PortalSettings; /** Not used for links (portalHookOrigin). */ origin?: string } = {}
+  input: { body: string; files: PortalFile[]; file_ids?: unknown },
+  ctx: { settings?: PortalSettings; /** Not used for links (portalHookOrigin). */ origin?: string; ip?: string | null } = {}
 ): Promise<{ status: HdStatus }> {
   const settings = ctx.settings ?? (await getPortalSettings());
   const t = await contactTicket(contact.id, number);
@@ -1099,10 +1031,12 @@ export async function addPortalReply(
   if (t.status === "closed") throw new PortalRefusal("This request is closed. Send a new one.", 409);
   const body = (input.body ?? "").trim();
   if (body.length > BODY_MAX) throw new PortalRefusal("The reply is too long.");
-  if (!body && !input.files.length) throw new PortalRefusal("Write a reply.");
+  const ahead = Array.isArray(input.file_ids) && input.file_ids.length > 0;
+  if (!body && !input.files.length && !ahead) throw new PortalRefusal("Write a reply.");
   if (blockedWordIn(body, settings.blocked_words)) throw new PortalRefusal("This reply can't be sent as written. Please rephrase it.");
-  await checkPortalFiles(contact.id, input.files);
-  const atts = await storePortalFiles(input.files);
+  const uploads = await import("./portal-uploads");
+  const taken = await uploads.takePortalFiles(contact.id, settings, input, ctx.ip, t.id);
+  const atts = taken.files;
   const { addMessage } = await import("./messages");
   let res;
   try {
@@ -1120,14 +1054,14 @@ export async function addPortalReply(
       { origin: await portalHookOrigin(), actorId: null, actorName: contact.name || contact.email }
     );
   } catch (e) {
-    await dropPortalFiles(atts);
+    await taken.giveUp();
     throw e;
   }
   if (!res) {
-    await dropPortalFiles(atts);
+    await taken.giveUp();
     throw new PortalRefusal("Not found.", 404);
   }
-  await bindPortalFiles(atts, t.id, res.message.id);
+  await uploads.bindPortalFiles(contact.id, atts, t.id, res.message.id);
   return { status: res.status };
 }
 

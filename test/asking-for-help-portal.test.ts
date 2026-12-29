@@ -10,6 +10,9 @@
 import { call, customer, people, settle, stamp, until, word, type Person } from "./support/help-harness";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { PoolClient } from "pg";
 import { getSetting, pool, setSetting } from "../src/lib/db";
 import { fixtureQuery } from "./support/retry";
@@ -27,6 +30,7 @@ const OTHER = `${STAMP}.elsewhere.test`;
 const W = word();
 const P = people(STAMP);
 let lock: PoolClient;
+let uploads = "";
 let mailLock: WorkspaceMailLock | null = null;
 const saved: Record<string, string | undefined> = {};
 const KEYS = [portal.HD_PORTAL_SETTINGS_KEY, hc.HD_HELP_CENTRE_SETTINGS_KEY, "search_words"];
@@ -54,6 +58,8 @@ const say = async (id: number, kind: string, body: string, review: string | null
   (await pool().query("INSERT INTO hd_messages (ticket_id, author_id, author_name, kind, body, via, review_state) VALUES ($1, $2, 'Priya Shah', $3, $4, 'desk', $5) RETURNING id", [id, agent.id, kind, body, review])).rows[0].id as number;
 
 before(async () => {
+  uploads = await mkdtemp(path.join(tmpdir(), "askport-"));
+  process.env.COMPASSDOCS_UPLOAD_DIR = uploads;
   mailLock = await lockWorkspaceMail("shared");
   await getSetting("__schema_bootstrap__");
   lock = await pool().connect();
@@ -88,8 +94,10 @@ after(async () => {
     if (saved[k] === undefined) await pool().query("DELETE FROM settings WHERE key = $1", [k]);
     else await setSetting(k, saved[k]!);
   }
+  await pool().query("DELETE FROM hd_attachments WHERE portal_contact_id IN (SELECT id FROM hd_portal_contacts WHERE email LIKE $1)", [`%${STAMP}%`]);
   await pool().query("DELETE FROM hd_tickets WHERE requester_email LIKE $1", [`%${STAMP}%`]);
   await P.cleanUp();
+  await rm(uploads, { recursive: true, force: true });
   await lock.query("SELECT pg_advisory_unlock($1)", [LOCK]);
   lock.release();
   await mailLock?.release(email);
@@ -372,3 +380,150 @@ describe("a 6-digit code as well as a link", () => {
   });
 });
 
+
+describe("files", () => {
+  const MB = 1024 * 1024;
+  const PART = 8 * MB;
+  const pdf = (n: number) => Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(n - 9, 7)]);
+  const partsRoute = () => import("../src/app/(portal)/support/api/files/parts/route");
+  const partRoute = () => import("../src/app/(portal)/support/api/files/parts/[id]/route");
+  const start = async (who: { cookie?: string }, name: string, size: number, o: { ip?: string; origin?: string } = {}) => call((await partsRoute()).POST, "/support/api/files/parts", { json: { name, size }, cookie: who.cookie, ...o });
+  const put = async (who: { cookie?: string }, id: string, offset: number, body: Buffer) => call((await partRoute()).PUT, `/support/api/files/parts/${id}?offset=${offset}`, { method: "PUT", cookie: who.cookie, body }, { id });
+  async function upload(who: { cookie?: string }, name: string, buf: Buffer): Promise<{ id: number; name: string; size: number }> {
+    const s = await start(who, name, buf.length);
+    assert.equal(s.status, 201, JSON.stringify(s.body));
+    for (let at = 0; ; ) {
+      const r = await put(who, s.body.upload, at, buf.subarray(at, at + PART));
+      if (r.body.attachment) return r.body.attachment;
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      at = r.body.got;
+    }
+  }
+  const reply = async (who: { cookie?: string }, n: number, fields: Record<string, string>, files: { name: string; data: Buffer }[] = []) => {
+    const { POST } = await import("../src/app/(portal)/support/api/requests/[number]/messages/route");
+    const f = new FormData();
+    for (const [k, v] of Object.entries(fields)) f.append(k, v);
+    for (const x of files) f.append("files", new Blob([new Uint8Array(x.data)]), x.name);
+    return call(POST, `/support/api/requests/${n}/messages`, { form: f, cookie: who.cookie }, { number: String(n) });
+  };
+  const file = async (id: number) => (await pool().query("SELECT * FROM hd_attachments WHERE id = $1", [id])).rows[0];
+  const limits = (l: Record<string, unknown>) => useSettings({ limits: { links_per_email_hour: 5, requests_per_email_hour: 50, ...l } });
+
+  test("as before without a setting: five files of 10 MB; the admin's number, never above the desk's", async () => {
+    const { portalFormLimits } = await import("../src/lib/helpdesk/portal-uploads");
+    const { getHelpdeskSettings } = await import("../src/lib/helpdesk/settings");
+    const desk = (await getHelpdeskSettings()).attachment_max_mb;
+    const of = (max: Record<string, unknown>) => portalFormLimits(portal.cleanPortalSettings({ limits: max }));
+    assert.deepEqual(await of({}), { files: 5, mb: Math.min(10, desk) });
+    assert.deepEqual(await of({ max_files: 3, max_file_mb: 500 }), { files: 3, mb: desk });
+    assert.deepEqual(portal.cleanPortalSettings({ limits: { max_files: 99, max_file_mb: 0 } }).limits.max_files, 10);
+  });
+
+  test("a large file goes ahead in parts and onto the reply; it downloads for its customer and nobody else's", async () => {
+    await limits({ max_file_mb: 20 });
+    const t = await ticket(kim, "Here is the log", "pending");
+    const buf = pdf(9 * MB);
+    const a = await upload(kim, "Scan.pdf", buf);
+    assert.deepEqual({ name: a.name, size: a.size }, { name: "Scan.pdf", size: buf.length });
+    const waiting = await file(a.id);
+    assert.deepEqual([waiting.portal_contact_id, waiting.ticket_id, waiting.message_id, waiting.uploaded_by], [kim.id, null, null, null]);
+    const { GET } = await import("../src/app/(portal)/support/api/files/[id]/route");
+    const get = (cookie?: string) => call(GET, `/support/api/files/${a.id}`, { cookie }, { id: String(a.id) });
+    assert.equal((await get(kim.cookie)).status, 404, "not on a message yet");
+
+    const theirs = await ticket(lee, "Mine");
+    const stolen = await reply(lee, theirs.number, { body: "Hi", file_ids: JSON.stringify([a.id]) });
+    assert.equal(stolen.status, 410, "another customer can't put it on theirs");
+    assert.equal((await pool().query("SELECT count(*)::int AS n FROM hd_messages WHERE ticket_id = $1", [theirs.id])).rows[0].n, 1, "and nothing was posted");
+
+    const r = await reply(kim, t.number, { body: "Attached.", file_ids: JSON.stringify([a.id]) }, [{ name: "note.txt", data: Buffer.from("small") }]);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const on = await file(a.id);
+    assert.equal(on.ticket_id, t.id);
+    const m = (await pool().query("SELECT attachments, kind FROM hd_messages WHERE id = $1", [on.message_id])).rows[0];
+    assert.deepEqual(m.attachments.map((x: any) => x.name), ["Scan.pdf", "note.txt"]);
+    assert.equal((await reply(kim, t.number, { body: "Again", file_ids: JSON.stringify([a.id]) })).status, 410, "once");
+    assert.equal((await get(kim.cookie)).status, 200);
+    assert.deepEqual([(await get(lee.cookie)).status, (await get()).status], [404, 401]);
+  });
+
+  test("an upload is its customer's alone, same-origin, and never the desk's", async () => {
+    await limits({ max_file_mb: 20 });
+    assert.equal((await start({}, "a.pdf", 100)).status, 401);
+    assert.equal((await start(agent, "a.pdf", 100)).status, 401, "an app session is no portal session");
+    assert.equal((await start(kim, "a.pdf", 100, { origin: "https://evil.example" })).status, 403);
+    const s = await start(kim, "a.pdf", 100);
+    assert.equal((await put(lee, s.body.upload, 0, pdf(100))).status, 404);
+    const { PUT } = await import("../src/app/api/helpdesk/attachments/parts/[id]/route");
+    const staff = await call(PUT, `/api/helpdesk/attachments/parts/${s.body.upload}?offset=0`, { method: "PUT", cookie: agent.cookie, body: pdf(100) }, { id: s.body.upload });
+    assert.equal(staff.status, 404);
+    const { DELETE } = await partRoute();
+    await call(DELETE, "/x", { method: "DELETE", cookie: lee.cookie }, { id: s.body.upload });
+    const done = await put(kim, s.body.upload, 0, pdf(100));
+    assert.equal(done.status, 201, "nobody else could end it either");
+    // An agent can't download it before it is on a ticket.
+    const { GET } = await import("../src/app/api/helpdesk/attachments/[id]/route");
+    assert.equal((await call(GET, `/api/helpdesk/attachments/${done.body.attachment.id}`, { cookie: agent.cookie }, { id: String(done.body.attachment.id) })).status, 404);
+  });
+
+  test("too large, not a kind the desk takes, too many: refused with the reason", async () => {
+    await limits({ max_file_mb: 1, max_files: 2 });
+    const big = await start(kim, "a.pdf", MB + 1);
+    assert.deepEqual([big.status, big.body.error], [413, "Files can be up to 1 MB."]);
+    const html = Buffer.from("<html><script>alert(1)</script></html>");
+    const s = await start(kim, "page.html", html.length);
+    assert.equal((await put(kim, s.body.upload, 0, html)).status, 415);
+    const hidden = await start(kim, "page.pdf", html.length);
+    assert.equal((await put(kim, hidden.body.upload, 0, html)).status, 415, "whatever it is called");
+    const t = await ticket(kim, "Three files");
+    const txt = (n: string) => ({ name: n, data: Buffer.from(n) });
+    const three = await reply(kim, t.number, { body: "x" }, [txt("1.txt"), txt("2.txt"), txt("3.txt")]);
+    assert.deepEqual([three.status, three.body.error], [400, "Attach up to 2 files at a time."]);
+    const ids = [(await upload(kim, "a.txt", Buffer.from("a"))).id, (await upload(kim, "b.txt", Buffer.from("b"))).id];
+    const mixed = await reply(kim, t.number, { body: "x", file_ids: JSON.stringify(ids) }, [txt("3.txt")]);
+    assert.equal(mixed.status, 400, "together, too");
+    for (const bad of ["{", "[\"1\"]", "[-1]", "{\"a\":1}"]) assert.equal((await reply(kim, t.number, { body: "x", file_ids: bad })).status, 400, bad);
+  });
+
+  test("a day's worth per customer and per network address, whatever the admin allows", async () => {
+    await limits({ max_file_mb: 40, max_files: 1 });
+    const { resetPortalBytesForTests, portalFileRules } = await import("../src/lib/helpdesk/portal-uploads");
+    resetPortalBytesForTests();
+    const rules = await portalFileRules(await portal.getPortalSettings());
+    assert.equal(rules.dayBytes, 100 * MB);
+    const max = await customer(`max@${CUST}`);
+    await pool().query("INSERT INTO hd_attachments (stored_name, filename, mime_type, size, portal_contact_id) VALUES ($1, 'x.pdf', 'application/pdf', $2, $3)", [`${STAMP}.pdf`, 70 * MB, max.id]);
+    const over = await start(max, "a.pdf", 40 * MB);
+    assert.equal(over.status, 429);
+    assert.match(over.body.error, /as many files as we can take today/);
+    assert.equal((await start(max, "a.pdf", 10 * MB)).status, 201);
+    // Eight new customers behind one address: the address runs out first.
+    const ip = "198.51.100.200";
+    const answers: number[] = [];
+    for (let i = 0; i < 8; i++) answers.push((await start(await customer(`many${i}@${CUST}`), "a.pdf", 40 * MB, { ip })).status);
+    assert.deepEqual(answers, [201, 201, 201, 201, 201, 201, 201, 429]);
+    const { resetUploadsForTests } = await import("../src/lib/helpdesk/attachment-parts");
+    await resetUploadsForTests();
+    resetPortalBytesForTests();
+  });
+
+  test("a new request takes them too, and one that fails leaves them for the next try", async () => {
+    await limits({ max_file_mb: 20 });
+    const a = await upload(kim, "Quote.pdf", pdf(MB));
+    const { POST } = await import("../src/app/(portal)/support/api/requests/route");
+    const send = (over: Record<string, string>) => {
+      const f = new FormData();
+      for (const [k, v] of Object.entries({ request_type_id: String(type.laptop), subject: "One laptop", body: "Please.", answers: "{}", file_ids: JSON.stringify([a.id]), ...over })) f.append(k, v);
+      return call(POST, "/support/api/requests", { form: f, cookie: kim.cookie });
+    };
+    assert.equal((await send({ request_type_id: String(type.hidden) })).status, 400, "a form the portal doesn't offer");
+    assert.equal((await send({ body: "" })).status, 400);
+    assert.equal((await file(a.id)).message_id, null);
+    const r = await send({});
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const d = await portal.contactRequestDetail(kim, r.body.number);
+    assert.deepEqual(d!.messages[0].attachments.map((x) => x.name), ["Quote.pdf"]);
+    assert.equal((await send({})).status, 410);
+    await useSettings();
+  });
+});

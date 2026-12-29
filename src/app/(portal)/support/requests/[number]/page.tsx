@@ -21,6 +21,7 @@ import { PortalJoinedNotice } from "@/components/helpdesk/portal/PortalJoinedNot
 import { RequestMessage } from "@/components/helpdesk/help/RequestMessage";
 import { PortalReply } from "@/components/helpdesk/portal/PortalReply";
 import { PortalLive, PortalSorted } from "@/components/helpdesk/portal/PortalLive";
+import { portalFormLimits } from "@/lib/helpdesk/portal-uploads";
 import { KeepReplyPlace, messageAnchor } from "@/components/helpdesk/help/live-request";
 import { PortalTime } from "@/components/helpdesk/portal/PortalTime";
 import { PortalScheduledChip } from "@/components/helpdesk/help/ScheduledChip";
@@ -43,6 +44,7 @@ export default async function PortalRequest({
   const n = /^\d{1,10}$/.test(raw) ? Number(raw) : 0;
   const r = n ? await contactRequestDetail(contact, n) : null;
   if (!r) notFound();
+  const limits = await portalFormLimits(settings);
   const ticket = await contactTicket(contact.id, n);
   const survey = ticket ? await portalSurveyState(contact, ticket.id) : { can_rate: false, rated: null };
   const joined = ticket ? await portalJoinedNotices(contact.id, ticket.id) : [];
@@ -151,7 +153,7 @@ export default async function PortalRequest({
 
       <KeepReplyPlace watch={r.version} className="mt-5 print:hidden">
         {r.joined_into ? null : r.can_reply ? (
-          <PortalReply number={r.number} solved={r.status === "solved"} />
+          <PortalReply number={r.number} limits={limits} solved={r.status === "solved"} />
         ) : (
           <p className="rounded-xl border border-slate-200 bg-surface px-4 py-3 text-sm text-slate-500">
             This request is closed. <Link href="/support/new" className="link font-medium">Raise a new one</Link> if you still need help.

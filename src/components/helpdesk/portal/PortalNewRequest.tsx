@@ -35,8 +35,9 @@ import { DraftNotice } from "@/components/drafts/DraftNotice";
 import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
 import { useFileIntake } from "@/components/files/use-file-intake";
 import { keepableAnswers } from "@/lib/drafts";
-import { portalUpload } from "./client";
-import { usePortalFiles } from "./portal-files";
+import { portalSend } from "./client";
+import { portalFilesHint, usePortalFiles, type PortalFileLimits } from "./portal-files";
+import type { Files } from "@/components/files/use-file-list";
 import { RequestSuggestions } from "./help/RequestSuggestions";
 import { endJourney, journeyId } from "./help/journey";
 import { saveRequestDraft, signInAgainHref, takeRequestDraft } from "./help/draft";
@@ -85,6 +86,8 @@ export function PortalNewRequest({
   suggestions = true,
   aboutArticle = null,
   initialDraft = null,
+  limits,
+  files: given,
 }: {
   types: PortalTypeForForm[];
   askName: boolean;
@@ -106,6 +109,9 @@ export function PortalNewRequest({
   aboutArticle?: { title: string; href: string } | null;
   /** 1.29.0: a kept draft restored on "Tell us what's going on". */
   initialDraft?: PortalRequestDraft | null;
+  limits: PortalFileLimits;
+  /** 1.29.7: the files added on "Tell us what's going on", which go on with the text. */
+  files?: Files<File>;
 }) {
   const { owner } = useDraftOwner();
   const startType = initialDraft?.type_id ?? initialType;
@@ -144,7 +150,8 @@ export function PortalNewRequest({
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const needsBody = !!type && !type.form.some((f) => f.type === "textarea");
-  const files = usePortalFiles();
+  const own = usePortalFiles(limits);
+  const files = given ?? own;
   const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: busy });
 
   const written: PortalRequestDraft = { type_id: typeId, subject, body, name, answers: keepableAnswers(type?.form ?? [], answers) };
@@ -223,10 +230,9 @@ export function PortalNewRequest({
       clean[f.key] = f.type === "number" && typeof a === "string" ? Number(a) : a;
     }
     form.append("answers", JSON.stringify(clean));
-    for (const f of files.done) form.append("files", f);
     // The help centre journey this request ends (the server records it).
     if (helpCentre && journeyId()) form.append("j", journeyId());
-    const r = await portalUpload<{ number: number }>("/support/api/requests", form, "Couldn't send your request. Try again.", files.progress);
+    const r = await portalSend<{ number: number }>("/support/api/requests", form, files.done, "Couldn't send your request. Try again.", files.progress);
     files.progress(null);
     if (r.ok) {
       draft.clear();
@@ -334,6 +340,7 @@ export function PortalNewRequest({
           <FormError>{formError}</FormError>
           <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
             <AttachFilesButton onFiles={files.add} disabled={files.full || busy} />
+            <span className="hidden text-xs text-slate-500 sm:inline">{portalFilesHint(limits)}</span>
             <Button href="/support/requests" variant="ghost" className="ml-auto">
               Cancel
             </Button>

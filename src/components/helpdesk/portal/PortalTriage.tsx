@@ -23,6 +23,9 @@ import { PORTAL_REQUEST_THING, PortalNewRequest, parsePortalRequestDraft, type P
 import { useDraftOwner } from "@/components/drafts/DraftOwner";
 import { useDraft } from "@/components/drafts/use-draft";
 import { DraftNotice } from "@/components/drafts/DraftNotice";
+import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
+import { useFileIntake } from "@/components/files/use-file-intake";
+import { portalFilesHint, usePortalFiles, type PortalFileLimits } from "./portal-files";
 import { ArticleLink } from "./help/HelpBits";
 import { saveRequestDraft, signInAgainHref } from "./help/draft";
 
@@ -33,7 +36,7 @@ interface Triage {
   assisted: boolean;
 }
 
-export function PortalTriage({ types, askName, helpCentre }: { types: PortalTypeForForm[]; askName: boolean; helpCentre: boolean }) {
+export function PortalTriage({ types, askName, helpCentre, limits }: { types: PortalTypeForForm[]; askName: boolean; helpCentre: boolean; limits: PortalFileLimits }) {
   const { owner } = useDraftOwner();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,6 +44,9 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
   const [result, setResult] = useState<Triage | null>(null);
   const [skipped, setSkipped] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  // A screenshot pasted here goes on to the form with the text (1.29.7).
+  const files = usePortalFiles(limits);
+  const intake = useFileIntake({ onFiles: files.add, onFolders: files.addFolders, disabled: busy });
   // A kept draft that had got as far as the form opens the form.
   const [resumed, setResumed] = useState<PortalRequestDraft | null>(null);
   const onForm = skipped || !!result || !!resumed;
@@ -48,6 +54,7 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
     thing: PORTAL_REQUEST_THING,
     value: { type_id: null, subject: "", body: text, name: "", answers: {} },
     dirty: !onForm && !!text.trim(),
+    files: files.done.length,
     separate: true,
     parse: parsePortalRequestDraft,
     onRestore: (d) => {
@@ -90,9 +97,9 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
     else toForm(() => setResult({ type_id: null, subject: "", article: null, assisted: false }));
   }
 
-  if (resumed) return <PortalNewRequest types={types} askName={askName} initialType={null} helpCentre={helpCentre} initialDraft={resumed} />;
+  if (resumed) return <PortalNewRequest types={types} limits={limits} files={files} askName={askName} initialType={null} helpCentre={helpCentre} initialDraft={resumed} />;
 
-  if (skipped) return <PortalNewRequest types={types} askName={askName} initialType={null} helpCentre={helpCentre} initialBody={text.trim()} />;
+  if (skipped) return <PortalNewRequest types={types} limits={limits} files={files} askName={askName} initialType={null} helpCentre={helpCentre} initialBody={text.trim()} />;
 
   if (result) {
     const suggested = result.type_id !== null && types.some((t) => t.id === result.type_id);
@@ -108,6 +115,8 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
           )}
           <PortalNewRequest
             types={types}
+            limits={limits}
+            files={files}
             askName={askName}
             initialType={suggested ? result.type_id : null}
             suggested={suggested}
@@ -123,11 +132,19 @@ export function PortalTriage({ types, askName, helpCentre }: { types: PortalType
   }
 
   return (
-    <form onSubmit={go} noValidate className="space-y-4 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs sm:p-5" data-testid="triage-start">
+    <form onSubmit={go} noValidate className="relative space-y-4 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs sm:p-5" data-testid="triage-start" {...intake.zone}>
+      <DropVeil over={intake.over} />
       <DraftNotice draft={draft} focusRef={box} />
       <Field label="What's going on?" help="A sentence or two is plenty: what happened, and what you expected.">
         <Textarea ref={box} rows={5} value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} className="text-base sm:text-sm" />
       </Field>
+      <div className="space-y-2">
+        <FileChips files={files} label="Files to send" locked={busy} />
+        <div className="flex items-center gap-2">
+          <AttachFilesButton onFiles={files.add} disabled={files.full || busy} />
+          <span className="text-xs text-slate-500">{portalFilesHint(limits)}</span>
+        </div>
+      </div>
       <FormError>{error}</FormError>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
         <button type="button" className="text-sm font-medium text-compass-700 hover:underline" onClick={() => toForm(() => setSkipped(true))}>

@@ -38,6 +38,9 @@ export interface PortalLimits {
   links_per_email_hour: number;
   /** New requests one contact may raise in an hour. */
   requests_per_email_hour: number;
+  /** 1.29.7: files on one request or reply, and the largest, MB (never more than Desk settings, Attachments). */
+  max_files: number;
+  max_file_mb: number;
 }
 
 export interface PortalSettings {
@@ -59,6 +62,8 @@ export interface PortalSettings {
 export const PORTAL_LIMIT_BOUNDS = {
   links_per_email_hour: { min: 1, max: 20, default: 5 },
   requests_per_email_hour: { min: 1, max: 50, default: 5 },
+  max_files: { min: 1, max: 10, default: 5 },
+  max_file_mb: { min: 1, max: 500, default: 10 },
 } as const;
 
 export const PORTAL_TEXT_LIMITS = {
@@ -81,6 +86,8 @@ export const DEFAULT_PORTAL_SETTINGS: PortalSettings = {
   limits: {
     links_per_email_hour: PORTAL_LIMIT_BOUNDS.links_per_email_hour.default,
     requests_per_email_hour: PORTAL_LIMIT_BOUNDS.requests_per_email_hour.default,
+    max_files: PORTAL_LIMIT_BOUNDS.max_files.default,
+    max_file_mb: PORTAL_LIMIT_BOUNDS.max_file_mb.default,
   },
   blocked_words: [],
   blocked_domains: [],
@@ -203,6 +210,8 @@ export function cleanPortalSettings(raw: unknown): PortalSettings {
     limits: {
       links_per_email_hour: clampInt(lim.links_per_email_hour, PORTAL_LIMIT_BOUNDS.links_per_email_hour),
       requests_per_email_hour: clampInt(lim.requests_per_email_hour, PORTAL_LIMIT_BOUNDS.requests_per_email_hour),
+      max_files: clampInt(lim.max_files, PORTAL_LIMIT_BOUNDS.max_files),
+      max_file_mb: clampInt(lim.max_file_mb, PORTAL_LIMIT_BOUNDS.max_file_mb),
     },
     blocked_words: cleanList(v.blocked_words, PORTAL_TEXT_LIMITS.words, (x) =>
       typeof x === "string" ? x.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, PORTAL_TEXT_LIMITS.word) || null : null

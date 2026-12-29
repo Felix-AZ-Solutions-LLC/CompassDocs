@@ -1,4 +1,4 @@
-// GET /api/helpdesk/admin/portal → { settings, types, teams, custom_domain, path }
+// GET /api/helpdesk/admin/portal → { settings, types, teams, custom_domain, path, desk_max_mb }
 // PUT /api/helpdesk/admin/portal  PortalSettings (brand_logo excepted: the
 //     logo route sets it) → { settings, types }
 //
@@ -44,7 +44,9 @@ async function extras() {
   ]);
   // 1.20.27 (security review app H1): the address mail links use; null: the portal sends no sign-in links.
   const { workspaceOrigin } = await import("@/lib/workspace-origin");
-  return { teams, custom_domain: app.custom_domain || "", workspace_address: await workspaceOrigin(), path: PORTAL_PATH };
+  // 1.29.7: customers never get more than the desk's own largest file.
+  const { getHelpdeskSettings } = await import("@/lib/helpdesk/settings");
+  return { desk_max_mb: (await getHelpdeskSettings()).attachment_max_mb, teams, custom_domain: app.custom_domain || "", workspace_address: await workspaceOrigin(), path: PORTAL_PATH };
 }
 
 export async function GET(req: Request) {

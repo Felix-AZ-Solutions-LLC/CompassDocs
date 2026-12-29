@@ -742,7 +742,7 @@ describe("who can use it", () => {
 
 describe("rate limits", () => {
   test("links per address per hour, quietly", async () => {
-    await useSettings(settings({ limits: { links_per_email_hour: 2, requests_per_email_hour: 5 } }));
+    await useSettings(settings({ limits: { ...portal.DEFAULT_PORTAL_SETTINGS.limits, links_per_email_hour: 2, requests_per_email_hour: 5 } }));
     try {
       const addr = `limit-${Date.now()}@${CUST}`;
       assert.equal(await portal.deliverSignInLink(addr, { origin: ORIGIN }), "sent");
@@ -770,7 +770,7 @@ describe("rate limits", () => {
   });
 
   test("new requests per contact per hour", async () => {
-    await useSettings(settings({ limits: { links_per_email_hour: 5, requests_per_email_hour: 2 } }));
+    await useSettings(settings({ limits: { ...portal.DEFAULT_PORTAL_SETTINGS.limits, links_per_email_hour: 5, requests_per_email_hour: 2 } }));
     try {
       const cookie = await signIn(`busy@${CUST}`);
       assert.equal((await raise(cookie, typeIds.bug, "one")).status, 201);
@@ -1094,7 +1094,7 @@ describe("review fixes", () => {
   });
 
   test("plus-addressing shares the mailbox's link limit and its block", async () => {
-    await useSettings(settings({ limits: { links_per_email_hour: 2, requests_per_email_hour: 5 } }));
+    await useSettings(settings({ limits: { ...portal.DEFAULT_PORTAL_SETTINGS.limits, links_per_email_hour: 2, requests_per_email_hour: 5 } }));
     try {
       const base = `plus-${Date.now()}`;
       assert.equal(await portal.deliverSignInLink(`${base}@${CUST}`, { origin: ORIGIN }), "sent");
