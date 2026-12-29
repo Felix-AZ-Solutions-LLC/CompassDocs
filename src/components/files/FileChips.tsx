@@ -114,9 +114,22 @@ export function FileChips<T>({ files, label = "Attachments", locked = false, cla
   );
 }
 
-/** Over the zone (which is `relative`) while files are dragged across it. The pointer passes through. */
-export function DropVeil({ over, label = "Drop to attach" }: { over: boolean; label?: string }) {
+/**
+ * Over the zone (which is `relative`) while files are dragged across it. The pointer passes through.
+ * `outline` leaves what is under it readable, where the place of the drop matters (a text): the dashed
+ * edge and a small label at the top.
+ */
+export function DropVeil({ over, label = "Drop to attach", outline = false }: { over: boolean; label?: string; outline?: boolean }) {
   if (!over) return null;
+  if (outline) {
+    return (
+      <div aria-hidden data-testid="drop-veil" className="pointer-events-none absolute inset-0 z-20 rounded-xl border-2 border-dashed border-compass-500">
+        <span className="sticky top-24 mx-auto mt-2 flex w-fit items-center gap-2 rounded-full border border-compass-200 bg-compass-50 px-3 py-1 text-sm font-medium text-compass-700">
+          <Upload className="h-4 w-4" /> {label}
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       aria-hidden
