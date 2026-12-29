@@ -1423,6 +1423,46 @@ One field recipe, one input recipe, one width scale. Everything lives in
   the page's toggles save through the `SaveRow` below the cards, never a
   Save inside an unrelated card (Retention, 1.20.27).
 
+### Kept drafts
+
+"Nothing gets lost" (1.29.0). Wherever people write more than a line, what
+they typed is kept in their browser until it is saved, sent or discarded:
+`useDraft` (`components/drafts/use-draft`) over `lib/drafts`. Never a
+screen's own `localStorage` draft.
+
+- **On return, one quiet line** where the writing starts: `DraftNotice`,
+  `text-sm text-slate-500` with `History`, "We kept what you wrote at
+  10:42." and the links **Restore** and **Discard** (`role="status"`,
+  never a dialog, never a toast). Neither asks again. Focus goes to the
+  field afterwards (`focusRef`). Restoring over typed text swaps the two,
+  so no choice loses anything.
+- **Something newer was saved since**: the same choice in a `notice-warn`,
+  which says that saving replaces the newer version and links to it
+  (`latest`). Pass `base`: the saved version the text started from, as
+  `updated_at`, or `versionMark(what is saved)` where other changes (a
+  status) move `updated_at` too. The server still has the last word: a
+  save sends its base and a 409 is shown, never overwritten.
+- **Beside a Save button**: `DraftKept`, "Kept on this device 10 s ago",
+  `text-xs text-slate-500` after "Unsaved changes". When storage is full or
+  blocked it says so in `ink-warn`. The screen works the same.
+- **It comes back by itself** (`auto`) only where the person never left the
+  task: a dialog closed and opened again, the way back from signing in.
+  Then the line is "We put back what you wrote at 10:42." with **Start
+  over**.
+- **Files are not kept.** Pass how many there were (`files`) and the line
+  says to attach them again.
+- **`draft.clear()` once the server has accepted it**, never before. When a
+  session ended, `draft.flush()` first, then go to sign-in; if it answers
+  false, stay and say to copy the text.
+- **Whose, and for how long.** Per signed-in account and per thing
+  (`doc:12`, `help:reply:1042`), 30 days. Signing out removes them all
+  (`forgetOnSignOut`; every sign-out control calls it), and so does someone
+  else signing in on the same browser. A session that ended by itself keeps
+  them. A new shell wraps its page in `DraftOwner`.
+- **Never a secret.** No password, key or one-time code goes into `value`;
+  a form's answers pass through `keepableAnswers`. Settings pages with
+  credentials keep no drafts.
+
 ## Wayfinding: back links and breadcrumbs
 
 - **Sub-pages get one back link**, `<BackLink href label>` from

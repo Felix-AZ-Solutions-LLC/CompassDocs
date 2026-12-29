@@ -15,6 +15,9 @@ import { confirmDialog } from "./Dialog";
 import { ReconfirmHost, assessChange, reconfirmDialog, sameText, NOTE_MIN, NOTE_MAX, NOTE_TOO_SHORT } from "./ReconfirmModal";
 import type { ReconfirmResult, ReconfirmText } from "./ReconfirmModal";
 import { toast } from "./Toasts";
+import { useDraft } from "./drafts/use-draft";
+import { versionMark } from "@/lib/drafts";
+import { DraftKept, DraftNotice, keptLeavePrompt } from "./drafts/DraftNotice";
 import { Popover } from "./Popover";
 import { EntityPicker } from "./EntityPicker";
 import { MarkdownView } from "./MarkdownView";
@@ -148,6 +151,30 @@ interface AckOutcome {
   source?: string;
 }
 
+/** What the draft keeper keeps of the editor (1.29.0): every field a writer can change. */
+interface EditorDraft {
+  space_id: number | undefined;
+  category_id: number | null;
+  title: string;
+  type: DocType;
+  publish_at: string;
+  archive_at: string;
+  summary: string;
+  tags: string;
+  content: string;
+  parent_id: number | null;
+  change_note: string;
+  points: string[];
+  applies_to: string;
+  /** A new document an image upload already saved as a draft: a restored text goes on in it, not in a second one. */
+  saved_as?: { id: number; updated_at: string | null };
+}
+
+function parseEditorDraft(raw: unknown): EditorDraft | null {
+  const d = raw as EditorDraft | null;
+  return d && typeof d === "object" && typeof d.title === "string" && typeof d.content === "string" ? d : null;
+}
+
 /**
  * The server's own test, character for character (updateDocument, A2): the
  * two sides must agree on what "the text changed" means, or a save the
@@ -233,6 +260,8 @@ export function DocEditor({
   // first image upload triggers (images need a document row to belong to).
   const [docId, setDocId] = useState<number | undefined>(initial.id);
   const [autoDrafted, setAutoDrafted] = useState(false);
+  /** The version this editor saves over: the loaded one, or the draft an image upload created. */
+  const [savedVersion, setSavedVersion] = useState<string | null>(initial.updated_at ?? null);
   const [conflict, setConflict] = useState(false);
   const [otherEditors, setOtherEditors] = useState<string[]>([]);
 
@@ -370,6 +399,60 @@ export function DocEditor({
   const rootRef = useRef<HTMLDivElement>(null);
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(snapshot);
 
+  // 1.29.0: what is typed is kept in this browser and offered back on return
+  // (components/drafts). A new document's draft is not tied to a document
+  // yet, so saving one leaves another unfinished one on offer.
+  const titleRef = useRef<HTMLInputElement>(null);
+  const [loadedMark] = useState(() =>
+    versionMark([initial.space_id, initial.category_id, initial.title, initial.type, initial.summary, initial.tags, initial.content, initial.parent_id, initial.publish_at, initial.archive_at, initial.summary_points, initial.applies_to])
+  );
+  const draft = useDraft<EditorDraft>({
+    thing: mode === "edit" && initial.id ? `doc:${initial.id}` : "doc:new",
+    value: {
+      space_id: spaceId,
+      category_id: categoryId,
+      title,
+      type,
+      publish_at: publishAt,
+      archive_at: archiveAt,
+      summary,
+      tags,
+      content,
+      parent_id: parentId,
+      change_note: changeNote,
+      points,
+      applies_to: appliesTo,
+      ...(mode === "create" && docId ? { saved_as: { id: docId, updated_at: savedVersion } } : {}),
+    },
+    dirty,
+    base: mode === "edit" ? loadedMark : null,
+    separate: mode === "create",
+    parse: parseEditorDraft,
+    onRestore: (d) => {
+      markDirty();
+      const space = d.space_id !== undefined && spaces.some((s) => s.id === d.space_id) ? d.space_id : spaceId;
+      setSpaceId(space);
+      setCategoryId(categories.some((c) => c.id === d.category_id && c.space_id === space) ? d.category_id : null);
+      setParentId(space === d.space_id ? d.parent_id : null);
+      setTitle(d.title);
+      if (DOC_TYPES.some((t) => t.value === d.type)) setType(d.type);
+      setPublishAt(d.publish_at ?? "");
+      setArchiveAt(d.archive_at ?? "");
+      setSummary(d.summary ?? "");
+      setTags(d.tags ?? "");
+      setContent(d.content);
+      setChangeNote(d.change_note ?? "");
+      if (Array.isArray(d.points)) setPoints(d.points);
+      setAppliesTo(d.applies_to ?? "");
+      if (mode === "create" && d.saved_as?.id) {
+        setDocId(d.saved_as.id);
+        setSavedVersion(d.saved_as.updated_at);
+        setSavedStatus("draft");
+        setAutoDrafted(true);
+      }
+    },
+  });
+
   // Handbooks 1.18.0 (H6): In short and Applies to are reader-facing text a
   // change request cannot carry, so on live content (published, or a draft
   // armed to publish) they need publish rights, as the server enforces.
@@ -389,7 +472,7 @@ export function DocEditor({
   // the document page's rail), and above it otherwise (1.9.1).
   const { width: pageWidth } = usePageWidth();
   const beside = pageWidth !== "normal";
-  const LEAVE_PROMPT = "You have unsaved changes. Discard them and leave the editor?";
+  const LEAVE_PROMPT = keptLeavePrompt(draft);
   useLeaveGuard(dirty, hasUnsavedChanges, { message: LEAVE_PROMPT, ignoreWithin: rootRef });
 
   // The Cancel/Save row is sticky, and so is the formatting toolbar inside the
@@ -532,6 +615,7 @@ export function DocEditor({
         if (!res.ok) throw new Error(data?.error || "Could not save a draft for the image.");
         id = data.doc.id as number;
         setDocId(id);
+        setSavedVersion(typeof data.doc.updated_at === "string" ? data.doc.updated_at : null);
         setSavedStatus("draft");
         setAutoDrafted(true);
       }
@@ -773,7 +857,7 @@ export function DocEditor({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               ...payload,
-              base_updated_at: initial.updated_at,
+              base_updated_at: savedVersion ?? undefined,
               versionNote:
                 decision?.note ||
                 changeNote.trim() ||
@@ -792,6 +876,7 @@ export function DocEditor({
       // Persisted — the fields as they were when this save started are now the
       // clean baseline, so nothing warns on the way out.
       markClean(snapshot);
+      draft.clear();
       if (data.pending) {
         // Editor's change to live content went to the review queue.
         setSubmittedDocId(data.docId);
@@ -929,6 +1014,7 @@ export function DocEditor({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <DraftKept draft={draft} className="mr-1 hidden sm:inline" />
           <UnsavedHint dirty={dirty} className="mr-1 hidden sm:inline-flex" />
           <Link
             href={mode === "edit" && initial.id ? `/doc/${initial.id}` : "/"}
@@ -991,6 +1077,8 @@ export function DocEditor({
         </div>
       )}
 
+      <DraftNotice draft={draft} latest={mode === "edit" && initial.id ? `/doc/${initial.id}` : undefined} focusRef={titleRef} className="mb-4" />
+
       {/* Title across the top; then the editor with the properties beside
           it (sticky, under the Cancel/Save row) or above it. One DOM for
           both: the grid places the pieces, so no field is rendered twice. */}
@@ -1002,6 +1090,7 @@ export function DocEditor({
       >
         <div className={beside ? "lg:col-span-2" : ""}>
           <TextInput
+            ref={titleRef}
             value={title}
             onChange={(e) => {
               markDirty();

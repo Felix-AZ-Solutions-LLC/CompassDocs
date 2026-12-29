@@ -15,6 +15,8 @@ import { getAppSettings } from "@/lib/settings-store";
 import { settingsForUser } from "@/lib/format";
 import { unreadNotificationCount } from "@/lib/db";
 import { SettingsProvider } from "@/components/SettingsProvider";
+import { DraftOwner } from "@/components/drafts/DraftOwner";
+import { accountDrafts } from "@/lib/drafts";
 import { WidthProvider } from "@/components/PageWidth";
 import { ToastHost } from "@/components/Toasts";
 import { DialogHost } from "@/components/Dialog";
@@ -156,6 +158,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
 
   return (
     <SettingsProvider value={settings}>
+      <DraftOwner owner={accountDrafts(user.id)}>
       <AiPlanProvider value={aiPlan}>
       <WidthProvider initial={user.page_width}>
         <DeskKeysProvider singleKey={user.single_key_shortcuts}>
@@ -173,6 +176,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
         </DeskKeysProvider>
       </WidthProvider>
       </AiPlanProvider>
+      </DraftOwner>
     </SettingsProvider>
   );
 }

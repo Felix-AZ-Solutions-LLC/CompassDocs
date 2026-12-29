@@ -38,7 +38,7 @@ import { DeskBackgroundMenuItem, MyDeskBackgroundPanel } from "./appearance/MyDe
 // Claude in the desk (1.20.0): the top bar's button, Ctrl/⌘+J and the docked panel.
 import { ClaudeButton, ClaudeDeskProvider, type ClaudeDeskProps } from "./claude/ClaudeDesk";
 // 1.20.18: the reply pop-out (/desk/tickets/[number]/reply) is a desk page with no top bar or rail.
-import { adoptLegacyDrafts, isReplyPopoutPath, pruneDeskStorage } from "./popout/reply-popout";
+import { adoptLegacyDrafts, expireDeskDrafts, isReplyPopoutPath, pruneDeskStorage } from "./popout/reply-popout";
 import { useReplyPopoutToasts } from "./popout/useReplyPopout";
 // 1.20.24: upcoming events in the top bar and today's count on the Calendar rail icon.
 import { useUpcomingEvents } from "./calendar/upcoming";
@@ -181,6 +181,7 @@ export function DeskShell({
   useEffect(() => {
     adoptLegacyDrafts(user.id);
     pruneDeskStorage(user.id);
+    expireDeskDrafts(user.id);
   }, [user.id]);
   const dests = destinations(caps, counts, upcoming.left, upcoming.leftMore);
   const [menuOpen, setMenuOpen] = useState(false);
