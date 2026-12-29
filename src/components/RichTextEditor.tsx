@@ -23,6 +23,7 @@ import { Popover } from "@/components/Popover";
 import { TextInput } from "@/components/form";
 import { buttonClass } from "@/components/Button";
 import { videoEmbedUrl } from "@/lib/doc-blocks";
+import { dropLocalPictures, firstPicture, pastedPicture } from "@/lib/clipboard-picture";
 import {
   Bold as BoldIcon,
   Italic as ItalicIcon,
@@ -613,13 +614,6 @@ export function RichTextEditor({
     });
   }
 
-  function firstImage(items: DataTransferItemList | null): File | null {
-    if (!items) return null;
-    for (const item of Array.from(items)) {
-      if (item.kind === "file" && item.type.startsWith("image/")) return item.getAsFile();
-    }
-    return null;
-  }
   const editor = useEditor({
     // Next.js renders this on the server first; defer creation to the client to
     // avoid a hydration mismatch.
@@ -635,8 +629,11 @@ export function RichTextEditor({
         class: "doc-prose min-h-[26.25rem] px-5 py-4 focus:outline-hidden",
       },
       // Pasted or dropped screenshots upload as attachments and insert inline.
+      // Cells from Excel and text from Word come with a picture of themselves:
+      // there the text is pasted (lib/clipboard-picture).
+      transformPastedHTML: dropLocalPictures,
       handlePaste: (view, event) => {
-        const file = firstImage(event.clipboardData?.items ?? null);
+        const file = pastedPicture(event.clipboardData);
         if (file && uploadRef.current && editor) {
           event.preventDefault();
           insertUploaded(editor, file);
@@ -645,7 +642,7 @@ export function RichTextEditor({
         return false;
       },
       handleDrop: (view, event) => {
-        const file = firstImage(event.dataTransfer?.items ?? null);
+        const file = firstPicture(event.dataTransfer?.items);
         if (file && uploadRef.current && editor) {
           event.preventDefault();
           insertUploaded(editor, file);
