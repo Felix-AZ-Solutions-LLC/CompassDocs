@@ -373,18 +373,22 @@ describe("setDeskAgent at the limit", () => {
   test("two adds at once can't both take the last place", async () => {
     const racers = [P.race0.id, P.race1.id, P.race2.id, P.race3.id];
     let proved = false;
-    for (let attempt = 0; attempt < 5 && !proved; attempt++) {
-      const base = await agentsLib.countDeskAgents();
+    for (let attempt = 0; attempt < 12 && !proved; attempt++) {
+      const before = await counted();
+      const base = before.size;
       allowance = base + 1;
       const results = await Promise.allSettled(racers.map((id) => agentsLib.setDeskAgent(by(), { user_id: id, role: "agent" })));
       const won = results.filter((r) => r.status === "fulfilled").length;
       const refused = results.filter((r) => r.status === "rejected" && r.reason instanceof agentsLib.AgentLimitError);
       const ids = await counted();
       const ours = racers.filter((id) => ids.has(id)).length;
-      const after = (await agentsLib.countDeskAgents()) - ours;
+      // Who else is on the desk, not how many: two of another file's people
+      // leaving mid-race and two more arriving is the same number.
+      const others = [...ids].filter((id) => !racers.includes(id));
+      const same = others.length === base && others.every((id) => before.has(id));
       allowance = null;
       await pool().query("DELETE FROM hd_agent_roles WHERE user_id = ANY($1)", [racers]);
-      if (after !== base) continue; // another file changed the desk meanwhile: run it again
+      if (!same) continue; // another file changed the desk meanwhile: run it again
       // Another file added an agent mid-race and took it away again: every
       // refusal counted more than the base, none of them ours. Run it again.
       // (Without the lock the racers all see the base and more than one wins,
