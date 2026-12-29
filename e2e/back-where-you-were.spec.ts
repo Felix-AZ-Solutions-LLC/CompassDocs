@@ -155,11 +155,17 @@ test("the audit log is filtered from its address, and an old page number shows t
 
 test("the Directory opens a shared view and search", async ({ page }) => {
   await login(page, ADMIN);
-  await page.goto("/directory?view=list&q=zzz-nobody");
-  await see(page.getByRole("radio", { name: "Table", exact: true })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByLabel("Search people")).toHaveValue("zzz-nobody");
-  await page.goto("/directory?view=upside-down");
-  await see(page.getByLabel("Search people")).toHaveValue("");
+  // A directory with nobody in it has no toolbar.
+  const made = await api(page, "/api/admin/directory/people", { method: "POST", body: { name: "E2E Somebody" } });
+  try {
+    await page.goto("/directory?view=list&q=zzz-nobody");
+    await see(page.getByRole("radio", { name: "Table", exact: true })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByLabel("Search people")).toHaveValue("zzz-nobody");
+    await page.goto("/directory?view=upside-down");
+    await see(page.getByLabel("Search people")).toHaveValue("");
+  } finally {
+    await api(page, `/api/admin/directory/people/${made.body.person.id}`, { method: "DELETE" });
+  }
 });
 
 test.describe("the desk (licensed)", () => {

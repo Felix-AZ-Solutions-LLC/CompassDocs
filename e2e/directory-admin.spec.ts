@@ -653,21 +653,23 @@ test("section heads: a head in another section leads it on the files and in the 
     // The Groups view: Engineering leads with Jane and her Head chip, the
     // heading names her; Executive lists her as an ordinary tile.
     await page.goto("/directory");
-    await page.getByRole("button", { name: "Groups" }).click();
-    await page.getByLabel("Group by").selectOption(key);
+    await page.getByRole("radio", { name: "Groups", exact: true }).click();
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByRole("dialog", { name: "View" }).getByLabel("Group by").selectOption(key);
+    await page.keyboard.press("Escape");
     await page.fill('input[aria-label="Search people"]', `E2E Head`);
     const eng = page.locator("h2", { hasText: /Engineering/ });
     await expect(eng).toBeVisible();
     await expect(eng).toContainText(`Head: ${jane.name}`);
     await expect(eng).toContainText("(2)");
-    const engTiles = eng.locator("xpath=following-sibling::div[1]").getByRole("link");
+    const engTiles = page.locator("section", { has: eng }).getByRole("link");
     await expect(engTiles).toHaveCount(2);
     await expect(engTiles.first()).toContainText(jane.name);
     await expect(engTiles.first().getByText("Head", { exact: true })).toBeVisible();
     await expect(engTiles.nth(1).getByText("Head", { exact: true })).toHaveCount(0);
     const exec = page.locator("h2", { hasText: /Executive/ });
     await expect(exec).not.toContainText("Head:");
-    const execTiles = exec.locator("xpath=following-sibling::div[1]").getByRole("link");
+    const execTiles = page.locator("section", { has: exec }).getByRole("link");
     await expect(execTiles).toHaveCount(1);
     await expect(execTiles.first().getByText("Head", { exact: true })).toHaveCount(0);
 
