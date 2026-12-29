@@ -4612,6 +4612,39 @@ export async function allTags(
     .sort((a, b) => b.count - a.count);
 }
 
+/** How many tags the editor's suggestions hold at most: the most used. */
+export const TAG_SUGGESTIONS_MAX = 500;
+
+/**
+ * 1.29.4: the tags in use on documents this person can open, most used first,
+ * for the editor's suggestions. Every filter a listing applies applies here
+ * (space, drafts, handbook-only, Trash, branches): a tag used only where they
+ * cannot look is a thing they must not learn. Spellings that differ only in
+ * capitals count as one, under the most used spelling.
+ */
+export async function suggestedTags(
+  scope: SpaceScope,
+  drafts: DraftScope,
+  find: FindScope | undefined
+): Promise<{ tag: string; count: number }[]> {
+  const params: unknown[] = [];
+  const space = Array.isArray(scope) ? ` AND d.space_id = ANY($${params.push([...scope])}::int[])` : "";
+  const hidden = handbookFilterSql("d", find, params);
+  const limit = `$${params.push(TAG_SUGGESTIONS_MAX)}`;
+  return q<{ tag: string; count: number }>(
+    `SELECT (array_agg(t.tag ORDER BY t.n DESC, t.tag))[1] AS tag, SUM(t.n)::int AS count
+       FROM (SELECT btrim(x.tag) AS tag, COUNT(DISTINCT d.id) AS n
+               FROM documents d CROSS JOIN LATERAL unnest(string_to_array(d.tags, ',')) AS x(tag)
+              WHERE d.tags <> '' AND d.deleted_at IS NULL AND d.branch_of IS NULL${draftFilterSql(drafts)}${space}${hidden}
+              GROUP BY btrim(x.tag)) t
+      WHERE t.tag <> '' AND length(t.tag) <= 100
+      GROUP BY lower(t.tag)
+      ORDER BY count DESC, lower(t.tag)
+      LIMIT ${limit}`,
+    params
+  );
+}
+
 // --- Space categories ---------------------------------------------------------
 
 export interface SpaceCategory {
@@ -4917,7 +4950,64 @@ export type UpdateDocumentInput = Partial<DocInput> & {
    * import).
    */
   ackOrigin?: string;
+  /**
+   * 1.29.4: this save continues the same person's editing run (Ctrl S again,
+   * or Save soon after it), so it may go into their last version instead of
+   * adding one: see lastOfRun.
+   */
+  continueEdit?: boolean;
 };
+
+/** How long after a version the same person's next save may still go into it. */
+export const EDIT_RUN_MINUTES = 10;
+
+/** The version note of a save from the editor that came without one. */
+const EDITOR_NOTE = "Edited via editor";
+
+/**
+ * 1.29.4, "Ctrl S saves and stays". Saving often must not bury the version
+ * history, and the history must not lose text that mattered. So a save that
+ * continues an editing run goes into the last version, instead of adding one,
+ * only when that version
+ *   - is the newest, by the same person, and under ten minutes old;
+ *   - is an ordinary edit (not a restore, not an approved change);
+ *   - is cited by nothing: no confirmation, no confirmation decision, no
+ *     marker of a required confirmation, no restore made from it;
+ *   - has been opened by nobody else since it was saved.
+ * Otherwise a version is written as always. A note the person wrote is never
+ * replaced by another: a second note starts a version of its own.
+ *
+ * `continued` is the first line alone, their own fresh version: the space's
+ * followers have been told about this run already.
+ */
+async function lastOfRun(
+  client: import("pg").PoolClient,
+  docId: number,
+  actorId: number,
+  note: string
+): Promise<{ continued: boolean; fold: { id: number; note: string } | null }> {
+  const row = (
+    await client.query<{ id: number; note: string; cited: boolean }>(
+      `SELECT v.id, v.note,
+              (v.restored_from IS NOT NULL OR v.approved_by IS NOT NULL OR v.change_request_id IS NOT NULL
+               OR EXISTS (SELECT 1 FROM documents d WHERE d.id = v.document_id AND d.ack_required = 1 AND d.ack_version_id = v.id)
+               OR EXISTS (SELECT 1 FROM acknowledgements a WHERE a.version_id = v.id)
+               OR EXISTS (SELECT 1 FROM ack_decisions x WHERE x.version_id = v.id)
+               OR EXISTS (SELECT 1 FROM doc_versions r WHERE r.document_id = v.document_id AND r.restored_from = v.id)
+               OR EXISTS (SELECT 1 FROM doc_views w WHERE w.document_id = v.document_id
+                            AND w.viewed_at >= v.created_at AND w.user_id IS DISTINCT FROM $2::int)) AS cited
+         FROM doc_versions v
+        WHERE v.id = (SELECT MAX(id) FROM doc_versions WHERE document_id = $1)
+          AND v.published_by = $2
+          AND v.created_at > now() - make_interval(mins => $3::int)`,
+      [docId, actorId, EDIT_RUN_MINUTES]
+    )
+  ).rows[0];
+  if (!row) return { continued: false, fold: null };
+  const plain = (n: string) => !n || n === "Edited" || n === EDITOR_NOTE;
+  if (row.cited || (!plain(note) && !plain(row.note) && note !== row.note)) return { continued: true, fold: null };
+  return { continued: true, fold: { id: row.id, note: plain(note) ? row.note : note } };
+}
 
 /**
  * Update a document. The five rules for confirmations (A2, 1.10.0), in order,
@@ -4952,7 +5042,7 @@ export type UpdateDocumentInput = Partial<DocInput> & {
 export async function updateDocument(
   id: number,
   input: UpdateDocumentInput
-): Promise<(DocumentWithSpace & { ack_outcome?: AckOutcomeWithDecision }) | undefined> {
+): Promise<(DocumentWithSpace & { ack_outcome?: AckOutcomeWithDecision; continued?: boolean }) | undefined> {
   const existing = await getDocument(id);
   if (!existing) return undefined;
 
@@ -5030,6 +5120,7 @@ export async function updateDocument(
   await ready();
   const client = await pool().connect();
   let ack = outcomeOf({ changed: true, substantive });
+  let continued = false;
   try {
     await client.query("BEGIN");
 
@@ -5080,7 +5171,20 @@ export async function updateDocument(
     // The version the decision is about: the row written now, or (publish
     // transition without a text change) the newest row already there.
     let versionId: number | null = null;
-    if (versionWorthy) {
+    // 1.29.4: the UPDATE above holds the documents row, so the newest version
+    // cannot change between this look and the write.
+    const run =
+      input.continueEdit && input.ackActor?.id != null
+        ? await lastOfRun(client, id, input.ackActor.id, (input.versionNote ?? "").trim())
+        : { continued: false, fold: null };
+    continued = run.continued;
+    if (versionWorthy && run.fold && !decides) {
+      versionId = run.fold.id;
+      await client.query(
+        "UPDATE doc_versions SET title = $2, content = $3, author = $4, note = $5, published_by_name = $6, created_at = now() WHERE id = $1",
+        [versionId, next.title, next.content, next.author, run.fold.note, input.ackActor?.name || next.author]
+      );
+    } else if (versionWorthy) {
       // Provenance (C6): the signed-in person when the route passed one,
       // otherwise the author byline (an import, the API with no actor).
       const v = await client.query<{ id: number }>(
@@ -5171,7 +5275,7 @@ export async function updateDocument(
     void import("./backlinks").then((m) => m.syncDocLinks(id)).catch(() => {});
   }
   const doc = await getDocument(id);
-  return doc ? { ...doc, ack_outcome: ack } : undefined;
+  return doc ? { ...doc, ack_outcome: ack, ...(continued ? { continued } : {}) } : undefined;
 }
 
 /** Soft-delete: move a document to the Trash (recoverable). */

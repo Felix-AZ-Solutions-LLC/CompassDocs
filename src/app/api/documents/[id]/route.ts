@@ -234,6 +234,13 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const ackReason =
     typeof body?.ack_reason === "string" ? body.ack_reason.trim().slice(0, ACK_REASON_MAX) : "";
 
+  // 1.29.4: Ctrl S saves and stays. Text still being written is never sent to
+  // the reviewers by it: the editor is told that this save goes to review and
+  // nothing is written. "Submit for review" sends it.
+  if (affectsLive && !canPublish && body?.stay === true) {
+    return NextResponse.json({ needs_review: true });
+  }
+
   if (affectsLive && !canPublish) {
     // Handbooks 1.18.0 (H6): only reachable for a plain draft (see above):
     // its facts are written now and published with it on approval.
@@ -315,6 +322,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       ackSource: "edit",
       ackKeepReasonRequired,
       ackOrigin: await mailOrigin(),
+      continueEdit: body?.continue_edit === true,
     });
   } catch (e) {
     if (e instanceof AckReasonRequiredError) {
@@ -323,6 +331,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     throw e;
   }
   const ackOutcome = doc?.ack_outcome;
+  // For an editor that stays open (1.29.4): in another space the rights may be others.
+  const mayPublish = moving ? await canPublishDirectly(user, targetSpaceId) : canPublish;
   // A save that changed nothing in the document is answered with the
   // unchanged document: no subscriber notice, no webhook, no audit row
   // claiming an edit that did not happen. The schedule and parent writes
@@ -345,6 +355,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       schedule.archive_at = schedulePatch.archiveAt;
     }
     if (Object.keys(schedule).length > 0) sideChanges.schedule = schedule;
+    // The answer is what is saved now: the editor may stay open on it (1.29.4).
+    if (doc) {
+      if (schedulePatch.publishAt !== undefined) doc.publish_at = schedulePatch.publishAt;
+      if (schedulePatch.archiveAt !== undefined) doc.archive_at = schedulePatch.archiveAt;
+    }
   }
 
   // Nested pages: parent changes are organizational metadata and apply
@@ -358,6 +373,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       parentWarning = await setParent(existing.id, nextParent);
       if (parentWarning === undefined && (existing.parent_id ?? null) !== nextParent) {
         sideChanges.parent_id = nextParent;
+        if (doc) doc.parent_id = nextParent;
       }
     }
   }
@@ -381,7 +397,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         ip: ipFrom(req),
       });
     }
-    return NextResponse.json({ doc, parentWarning, ack_outcome: ackOutcome });
+    return NextResponse.json({ doc, parentWarning, ack_outcome: ackOutcome, can_publish: mayPublish });
   }
 
   const published = existing.status !== "published" && proposed.status === "published";
@@ -394,7 +410,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       spaceName: doc?.space_name ?? existing.space_name,
     });
   }
-  if (doc && doc.status === "published") {
+  // One editing run, one notice (1.29.4): the followers were told a few
+  // minutes ago, and their link opens the text as it is now.
+  if (doc && doc.status === "published" && (published || !doc.continued)) {
     void notifySpaceSubscribers({
       spaceId: doc.space_id,
       spaceName: doc.space_name,
@@ -454,7 +472,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     };
     undo = sealUndo("documents", user.id, before);
   }
-  return NextResponse.json({ doc, parentWarning, ack_outcome: ackOutcome, ...(undo ? { undo } : {}) });
+  return NextResponse.json({ doc, parentWarning, ack_outcome: ackOutcome, can_publish: mayPublish, ...(undo ? { undo } : {}) });
 }
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
