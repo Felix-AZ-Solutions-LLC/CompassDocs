@@ -180,7 +180,7 @@ describe("what waits for whom", () => {
 
   test("an administrator sees both spaces, and a filter finds by name, title and space", async () => {
     const mine = await keys("admin");
-    for (const k of [`changes-${ids.crA}`, `changes-${ids.crB}`, `suggestions-${ids.sgB}`, `due-${ids.docB}`]) assert.ok(mine.includes(k), k);
+    for (const k of [`changes-${ids.crA}`, `changes-${ids.crB}`, `suggestions-${ids.sgB}`, `due-${ids.docB}`]) assert.ok((mine as string[]).includes(k), k);
     const byName = await reviewQueue(await user("admin"), { limit: 50, q: `author ${S}` });
     assert.deepEqual(byName.changes.rows.map((r) => r.id).sort(), [ids.crA, ids.crB].sort());
     const one = await reviewQueue(await user("admin"), { limit: 1, q: S, show: "changes" });
