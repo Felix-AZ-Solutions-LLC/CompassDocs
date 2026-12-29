@@ -268,7 +268,7 @@ const TYPEAHEAD_MAX_TOKENS = 4;
  */
 function foldSql(col: string, from: string, to: string): string {
   const long = FOLD_LONG.reduce((x, [a, b]) => `replace(${x}, '${a}', '${b}')`, `translate(${col}, ${from}, ${to})`);
-  return `translate(lower(CASE WHEN octet_length(${col}) = char_length(${col}) THEN ${col} ELSE ${long} END), '${PUNCT_FROM.replace("'", "''")}', '${PUNCT_TO}')`;
+  return `translate(lower(CASE WHEN octet_length(${col}) = char_length(${col}) THEN ${col} ELSE ${long} END), '${PUNCT_FROM.replaceAll("'", "''")}', '${PUNCT_TO}')`;
 }
 
 /**
