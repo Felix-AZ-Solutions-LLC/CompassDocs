@@ -18,7 +18,7 @@ export default async function ComplianceTeamPage() {
   if (!(await featureEnabled("policy_ack"))) {
     return (
       <LicenseGate
-        feature="Your team's policies"
+        feature="Read confirmation"
         entitlement="policy_ack"
         canManage={await userHolds(user, "workspace.settings_read", { legacyMin: "admin" })}
       />

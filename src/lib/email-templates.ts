@@ -244,7 +244,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     tags: [
       T("count", "How many policies"),
       T("policy_list", "The policies, one per line, with their due dates and, for one read through a handbook, \"(in {handbook})\""),
-      T("portal_url", "Link to My policies"),
+      T("portal_url", "Link to My to-dos"),
       T("org_name", "Workspace name"),
     ],
     text: ["policy_list"],
@@ -252,7 +252,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     body:
       "You have **{{count}}** policies to read and confirm:\n\n" +
       "{{policy_list}}\n\n" +
-      "[Open My policies]({{portal_url}}) to see where you stand and confirm each one at the end of the document.",
+      "[Open My to-dos]({{portal_url}}) to see where you stand and confirm each one at the end of the document.",
   },
   {
     key: "ack_escalation",
@@ -283,7 +283,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     tags: [
       T("count", "How many policies"),
       T("policy_list", "The policies, one per line, with their due dates and, for one read through a handbook, \"(in {handbook})\""),
-      T("portal_url", "Link to My policies"),
+      T("portal_url", "Link to My to-dos"),
       T("org_name", "Workspace name"),
     ],
     text: ["policy_list"],
@@ -291,7 +291,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     body:
       "Welcome. You have **{{count}}** policies to read and confirm:\n\n" +
       "{{policy_list}}\n\n" +
-      "[Open My policies]({{portal_url}}) to read each one and confirm at the end that you have read and understood it.",
+      "[Open My to-dos]({{portal_url}}) to read each one and confirm at the end that you have read and understood it.",
   },
   {
     key: "ack_program_report",

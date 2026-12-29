@@ -5,7 +5,7 @@ import { featureEnabled } from "@/lib/ee";
 import { LicenseGate } from "@/components/LicenseGate";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "My policies" };
+export const metadata = { title: "Compliance" };
 
 // My policies' old address (B4, 1.12.0), in the reminders people have: what
 // they are asked to confirm is in My to-dos since 1.29.10. Without the
@@ -18,7 +18,7 @@ export default async function MyPoliciesPage() {
   // that page, resolved the same way as on the portal (STYLEGUIDE §Notices).
   return (
     <LicenseGate
-      feature="My policies"
+      feature="Read confirmation"
       entitlement="policy_ack"
       canManage={await userHolds(user, "workspace.settings_read", { legacyMin: "admin" })}
     />

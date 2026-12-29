@@ -3493,7 +3493,8 @@ identifiers (`docs`, `doc_count`) keep their names.
     the document page it is always "this document".
   - What waits on one person is a **to-do**, and the list is **My to-dos**
     with **To do** and **Done** (1.29.10): never "My policies", "My
-    training", "To confirm", "Open" or "Assigned to me" as a heading. The
+    training", "To confirm", "Open" or "Assigned to me" as a page or its
+    heading (the dashboard's tile keeps **My training**). The
     people someone leads are **My team**.
   - A setting that is on says what happens while it is on, beside a
     `Switch` ("Everyone who joins gets every deck in it"): never a button

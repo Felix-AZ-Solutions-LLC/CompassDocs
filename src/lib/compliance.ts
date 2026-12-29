@@ -362,7 +362,7 @@ function noticeCopyBase(input: Parameters<typeof noticeCopy>[0]): NoticeCopy {
         label: "Action required",
         requestType: "requested",
         title: `Welcome: ${n} ${n === 1 ? "policy" : "policies"} to read`,
-        body: `Please read and confirm ${named ? `${named}${more}` : "your policies"}. Each one shows its due date on My policies.`,
+        body: `Please read and confirm ${named ? `${named}${more}` : "your policies"}. Each one shows its due date in My to-dos.`,
         changeNote: "",
         reason: "",
       };
