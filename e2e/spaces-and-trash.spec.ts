@@ -24,6 +24,8 @@ async function newDoc(page: Page, space: number, title: string, extra: Record<st
   return r.body.doc.id as number;
 }
 
+const nested = async (page: Page, on: boolean) => expect((await api(page, "/api/admin/settings", { method: "PATCH", body: { nested_pages_enabled: on } })).status).toBe(200);
+
 test.describe("a space", () => {
   let space: { id: number; slug: string };
   let docs: Record<string, number>;
@@ -38,6 +40,7 @@ test.describe("a space", () => {
     docs.Draft = await newDoc(page, space.id, `Draft ${s}`, { status: "draft", type: "sop" });
   });
   test.afterEach(async ({ page }) => {
+    await nested(page, false);
     for (const id of Object.values(docs)) {
       await api(page, `/api/documents/${id}`, { method: "DELETE" });
       await api(page, `/api/trash/${id}`, { method: "DELETE" });
@@ -96,6 +99,8 @@ test.describe("a space", () => {
   });
 
   test("pages in order: from the menu with the keyboard, by dragging, and after a reload", async ({ page }) => {
+    // The Tree layout comes with nested pages, which a workspace switches on.
+    await nested(page, true);
     await page.goto(`/spaces/${space.slug}?view=tree`);
     await see.poll(() => order(page)).toBe("Apple Banana Cherry Draft");
     const grip = page.getByRole("button", { name: `Move Apple ${s}`, exact: true });

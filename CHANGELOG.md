@@ -15,8 +15,9 @@ you want, and the Trash shows what it holds before you restore or delete.
   eight documents, or choose the people, to make it yours.
 - **One-click filters** in a space: Drafts, Mine, Review overdue and each type,
   with counts, in every layout. They stay when you come back.
-- **Put pages in order** in the Tree layout: drag them, or press the handle for
-  Move up, Move down, Move under and Move to the top level. With Undo.
+- **Put pages in order** in the Tree layout, where nested pages are switched
+  on: drag them, or press the handle for Move up, Move down, Move under and
+  Move to the top level. With Undo.
 - **Several documents at once**: move to the Trash, set a category or a review
   schedule, with Undo.
 - **Trash**: preview a document, see who deleted it and when, select all, and
