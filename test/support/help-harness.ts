@@ -5,7 +5,7 @@
 import "./route-harness";
 import { edition } from "./ee-stub";
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { withRequest } from "./route-harness";
 
 edition.features = ["helpdesk"];
@@ -71,7 +71,7 @@ export async function asRequest<T>(url: string, o: CallOpts, run: () => Promise<
 export const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 export const stamp = (tag: string) => `${tag}-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
 /** Letters only, so a search index keeps it whole. */
-export const word = () => "qz" + [...randomBytes(6)].map((b) => "abcdefghijklmnopqrstuvwxyz"[b % 26]).join("");
+export const word = () => "qz" + Array.from({ length: 6 }, () => "abcdefghijklmnopqrstuvwxyz"[randomInt(26)]).join("");
 export const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function until(what: string, ok: () => Promise<boolean> | boolean, ms = 5000): Promise<void> {
