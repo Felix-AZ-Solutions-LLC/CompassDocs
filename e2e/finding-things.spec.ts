@@ -55,6 +55,12 @@ test.describe("finding things", () => {
     await expect(row).toContainText("“vacation” also means “");
     await expect(page.getByText("Ask “vacation”")).toBeVisible();
     expect(asked).toEqual([]);
+    // The × is inside the box, at its end.
+    const b = (await box(page).boundingBox())!;
+    const x = (await page.getByRole("button", { name: "Clear the search" }).boundingBox())!;
+    expect(x.y).toBeGreaterThanOrEqual(b.y);
+    expect(x.y + x.height).toBeLessThanOrEqual(b.y + b.height + 1);
+    expect(x.x).toBeGreaterThan(b.x + b.width / 2);
 
     await box(page).press("Enter");
     await expect(answer(page)).toContainText("Answer number 1.");

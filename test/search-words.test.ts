@@ -5,6 +5,7 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { safeSnippet } from "../src/lib/snippet";
 import { conceptsIn, conceptsOf, EVERYDAY_WORDS, lonelyLines, ownMeanings, parseOwnWords, WORDS_LIMITS } from "../src/lib/everyday-words";
 import { filtersOf, parseSearchQuery, SEARCH_QUERY_MAX, searchHref, tagSearchHref, updatedSince, withFilter } from "../src/lib/search-query";
 import { starterQuestions } from "../src/lib/starter-questions";
@@ -126,4 +127,21 @@ test("Copy: the words without their markers, and the documents they came from", 
   const sources = [{ id: 4, title: "Time Off" }, { id: 9, title: "Pay" }] as never;
   assert.equal(answerToCopy({ answer: "You get 20 days [Doc 1]. Ask Ann [Doc 1, Directory].", sources }, "https://docs.test"), "You get 20 days. Ask Ann.\n\nFrom:\nTime Off: https://docs.test/doc/4");
   assert.equal(answerToCopy({ answer: "20 days.", sources: [] }, "https://docs.test"), "20 days.");
+});
+
+describe("a snippet as it is read", () => {
+  test("without the Markdown around it, with the matches still marked", () => {
+    assert.equal(safeSnippet("help** 2. Pick *<mark>Time</mark> off* | Type | Days | | --- | --- | | <mark>Vacation</mark> | 25 | :::note Ask"), "help 2. Pick <mark>Time</mark> off · Type · Days · <mark>Vacation</mark> · 25 · Ask");
+    assert.equal(safeSnippet("# Policy ## Accrual read [the FAQ](/doc/11)"), "Policy Accrual read the FAQ");
+    assert.equal(safeSnippet("C# and 5 - 3 = 2, a_b"), "C# and 5 - 3 = 2, a_b");
+  });
+  test("still never markup of the document's, also not once the marks are gone", () => {
+    assert.equal(safeSnippet("<img src=x onerror=alert(1)>"), "&lt;img src=x onerror=alert(1)&gt;");
+    assert.equal(safeSnippet("<`img src=x>"), "&lt;img src=x&gt;");
+  });
+  test("a long run of marks takes no time", () => {
+    const t = Date.now();
+    for (const x of ["|".repeat(2000), "[".repeat(2000), "| --- ".repeat(330), "|".repeat(200_000)]) safeSnippet(x);
+    assert.ok(Date.now() - t < 1000);
+  });
 });

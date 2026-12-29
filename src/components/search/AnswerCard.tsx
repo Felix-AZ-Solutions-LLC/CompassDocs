@@ -149,7 +149,7 @@ export function AnswerCard({ user, thread }: { user: number; thread: Thread }) {
   }
 
   return (
-    <section aria-label="Answer" className="mb-6 rounded-xl border border-compass-200 bg-linear-to-br from-compass-50/70 to-surface p-4 shadow-xs sm:p-5">
+    <section aria-label="Answer" className="mb-6 rounded-xl border border-compass-200 dark:border-compass-500/40 bg-linear-to-br from-compass-50/70 to-surface p-4 shadow-xs sm:p-5">
       <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-compass-700">
         <Sparkles className="h-4 w-4" aria-hidden /> Answer
         {last.answer?.mode === "fallback" && <span className={chipClass("neutral")}>keyword mode</span>}
