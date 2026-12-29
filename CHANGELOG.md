@@ -4,6 +4,40 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.10] - 2026-12-29
+
+Policies and training: one list of what waits on you, and reminders for
+everyone overdue in one go.
+
+### Added
+- **My to-dos**: policies to confirm, training to take and requests to decide in
+  one list, with **To do** and **Done**. People who lead a group also have
+  **My team**.
+- **The next one is offered** right after you confirm a policy or finish a
+  training: "3 left. Next: Remote work".
+- **Remind everyone overdue**, for policies and for training. It shows who gets a
+  reminder, and who is left out and why, before anything is sent.
+- **A due date and a note** when you assign training.
+- Group leads can remind one of their people about a training.
+
+### Changed
+- **Quizzes keep your answers** when you leave, on any device. You are told about
+  questions left blank, and a wrong answer links to its slide.
+- **Compliance** and **Training** are now only for the people who run them, with
+  the same tabs. The numbers at the top open the list behind them.
+- Decks come first in Training, and programs have their own tab. New members is
+  a switch that says what happens while it is on.
+- A policy's row has one button, Remind; the rest is under More, each with a line
+  that explains it.
+- g then t opens My to-dos.
+
+### Upgrade notes
+- Nothing to configure. One column and one small table are added by themselves at
+  start. The old addresses of My policies, Training and the team pages lead to
+  the new ones.
+- If you wrote your own "Training assigned" email, add {{note}} to it to show the
+  note.
+
 ## [1.29.9] - 2026-12-29
 
 Handbooks: your documents beside the contents, and readers who are told.
