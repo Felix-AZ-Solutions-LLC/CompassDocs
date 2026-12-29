@@ -285,7 +285,7 @@ export function AnnouncementForm({
           </div>
           <div>
             <span className="mb-1 block text-xs font-medium text-slate-500">Kind</span>
-            <Segmented label="Kind" options={[...LEVELS]} value={v.level} onChange={(level) => set({ level })} />
+            <Segmented label="Kind" options={[...LEVELS]} value={v.level} onChange={(level) => set({ level })} className="flex-wrap" />
           </div>
           <div>
             <span className="mb-1 block text-xs font-medium text-slate-500">For</span>

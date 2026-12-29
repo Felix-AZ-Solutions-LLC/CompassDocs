@@ -62,7 +62,7 @@ export function remarkLight() {
   return (tree: unknown) => flow(tree as Node);
 }
 
-/** The first words of a text in Markdown, as plain words: a newsletter's line in the feed. */
+/** The first words of a text in Markdown, as plain words: a newsletter's line in the feed, an announcement's in its writers' list. */
 export function newsExcerpt(markdown: string, max = 180): string {
   const words: string[] = [];
   let length = 0;

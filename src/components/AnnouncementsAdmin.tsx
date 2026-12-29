@@ -22,6 +22,7 @@ import { useFormatDate } from "@/components/SettingsProvider";
 import { toast } from "@/components/Toasts";
 import { toastUndo } from "@/components/toast-undo";
 import { peopleWord, standingOf, type AnnouncementRow, type AnnouncementStanding } from "@/lib/announcements-shared";
+import { newsExcerpt } from "@/lib/light-markdown";
 import { useAction } from "@/lib/use-action";
 import { flag, oneOf, openRow, useListParam } from "@/lib/use-list-state";
 
@@ -260,7 +261,7 @@ function Row({ r }: { r: AnnouncementRow }) {
         {where === "scheduled" && <Chip tone="accent">{fmt.dateTimeZone(r.publish_at)}</Chip>}
         {where === "past" && <Chip tone="neutral">{r.state === "scheduled" ? "Canceled" : r.archived_at ? "Taken down" : "Off the dashboards"}</Chip>}
       </p>
-      <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-xs text-slate-500">{r.body}</p>
+      <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">{newsExcerpt(r.body, 240)}</p>
       <p className="mt-1 text-xs text-slate-500">{facts.join(" · ")}</p>
       {m.failed > 0 && (
         <p className="ink-warn mt-1 text-xs">
