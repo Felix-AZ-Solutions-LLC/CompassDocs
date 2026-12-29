@@ -11,7 +11,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { DropVeil, FileChips } from "../src/components/files/FileChips";
 import { useFileIntake } from "../src/components/files/use-file-intake";
-import { useFileList, type Files, type SendResult } from "../src/components/files/use-file-list";
+import { sentItem, useFileList, type Files, type SendResult } from "../src/components/files/use-file-list";
 
 (globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -68,6 +68,21 @@ describe("useFileList", () => {
     act(() => (document.querySelector('[aria-label="Try b.txt again"]') as HTMLButtonElement).click());
     await settle();
     assert.equal(files.done.length, 3);
+  });
+
+  test("files the server already has join the ones here, up to the limit (1.29.1)", async () => {
+    mount({ send: async () => ({ ok: true, value: 1 }), max: 2 });
+    act(() => files.add([file("a.txt")]));
+    await settle();
+    const sent = (name: string, value: number) => sentItem(value, { name, size: 3, type: "text/plain" });
+    act(() => files.place([sent("draft.txt", 7), sent("more.txt", 8)]));
+    assert.deepEqual([files.done, files.busy, files.full], [[1, 7], false, true]);
+    assert.equal(files.notice, "Up to 2 files on one message.");
+    act(() => {
+      files.clear();
+      files.place([sent("draft.txt", 7)]);
+    });
+    assert.deepEqual(files.done, [7]);
   });
 
   test("three at a time; a removed file is stopped and never comes back", async () => {

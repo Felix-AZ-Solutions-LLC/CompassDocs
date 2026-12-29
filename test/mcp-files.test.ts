@@ -10,7 +10,8 @@
 // read-only token, no desk role, no edit access, the connector level); an
 // SVG or HTML file is never served as something a browser would run; upload
 // tokens are stored hashed and never audited; nothing is sent to a requester;
-// a page whose edits need approval gets the text change in the queue.
+// a page whose edits need approval gets the text change in the queue
+// (test/sec-file-approval.test.ts has every way in for that rule).
 //
 // Parallel-safe: every space, account, role, team and ticket is this file's
 // own (STAMP) and removed in after(). The desk matrix, the connector level
@@ -611,7 +612,7 @@ describe("CompassDocs asks the person", () => {
 
     const d = await drop("author", r.request_id, PDF, "Quote (final).pdf");
     assert.equal(d.status, 200, JSON.stringify(d.body));
-    assert.equal(d.body.message, "Quote (final).pdf is on the page.");
+    assert.equal(d.body.message, `Quote (final).pdf is on “${STAMP} Supplier quote”.`);
     assert.deepEqual(await waitingOf("author"), []);
     const s = await ok("author", "file_status", { request_id: r.request_id });
     assert.deepEqual([s.state, s.added, s.document_id], ["arrived", "Quote (final).pdf", id]);

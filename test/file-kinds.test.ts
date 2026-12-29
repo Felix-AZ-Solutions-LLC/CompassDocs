@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { asText, codeLanguage, extOf, fenced, isBinaryName, isVideoName, recordedType, uploadCommand } from "../src/lib/file-kinds";
+import { askedName } from "../src/lib/file-requests-shared";
 import { withoutBlock } from "../src/lib/file-intake";
 
 test("names: endings, whole names, and names that look like object keys", () => {
@@ -41,4 +42,12 @@ test("Undo cuts exactly the block, the last one that stands on its own lines", (
   assert.equal(withoutBlock("see [f](/x) here", "[f](/x)"), null);
   assert.equal(withoutBlock("```\na\n```\n\nmid\n\n```\na\n```\n\nend", "```\na\n```"), "```\na\n```\n\nmid\n\nend");
   assert.equal(withoutBlock("", "x"), null);
+});
+
+test("a pasted screenshot takes the name that was asked for, when it is that kind of picture", () => {
+  const shot = new File(["x"], "Screenshot 2026-12-29 at 10.42.07.png", { type: "image/png" });
+  assert.equal(askedName(shot, "error-screen.PNG").name, "error-screen.PNG");
+  for (const wanted of ["quote.pdf", "photo.jpg", "", "noext"]) assert.equal(askedName(shot, wanted), shot, wanted);
+  const own = new File(["x"], "mine.png", { type: "image/png" });
+  assert.equal(askedName(own, "error-screen.png"), own, "a file with a name of its own keeps it");
 });

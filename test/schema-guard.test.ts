@@ -26,6 +26,7 @@ import { HD_SAVED_VIEWS_SCHEMA } from "../src/lib/helpdesk/saved-views-schema";
 import { HD_IMPORT_SCHEMA } from "../src/lib/helpdesk/import-schema";
 import { HD_PORTAL_SCHEMA } from "../src/lib/helpdesk/portal-schema";
 import { HD_DRAFTS_SCHEMA } from "../src/lib/helpdesk/drafts-schema";
+import { FILE_REQUESTS_SCHEMA } from "../src/lib/file-requests-schema";
 import { HD_SLA_PAUSE_SCHEMA } from "../src/lib/helpdesk/sla-pause-schema";
 import { HD_RETENTION_SCHEMA } from "../src/lib/helpdesk/retention-schema";
 import { HD_CC_SCHEMA } from "../src/lib/helpdesk/cc-schema";
@@ -78,6 +79,7 @@ const INTERPOLATED: Record<string, string> = {
   HD_IMPORT_SCHEMA,
   HD_PORTAL_SCHEMA,
   HD_DRAFTS_SCHEMA,
+  FILE_REQUESTS_SCHEMA,
   HD_SLA_PAUSE_SCHEMA,
   HD_RETENTION_SCHEMA,
   HD_CC_SCHEMA,

@@ -4,7 +4,8 @@ import { ADMIN, EDITOR, login, api, ensureUser } from "./helpers";
 // 1.29.1, files from Claude without an upload link (add_file over POST
 // /api/mcp). In a browser: the waiting file tray, in the app and the desk
 // (it appears when the person comes back to the tab, without a reload; drop,
-// paste, Choose a file, Dismiss; a refusal can be tried again; phone width);
+// paste, Choose a file, Dismiss; a refusal can be tried again; the notice with
+// Undo; phone width);
 // "Added by Claude for you" with Undo in the Attachments panel; and the file
 // waiting with a reply draft, which goes into the reply box and is never
 // sent. The routes' own refusals are test/mcp-files.test.ts.
@@ -54,7 +55,7 @@ async function give(page: Page, how: "drop" | "paste", file: { name: string; typ
         document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
         return;
       }
-      const zone = document.querySelector('[data-testid="waiting-file-zone"]')!;
+      const zone = document.querySelector('[data-testid="waiting-file"]')!;
       for (const type of ["dragenter", "dragover", "drop"]) zone.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
     },
     { how, file }
@@ -84,11 +85,14 @@ test("a file Claude asks for: drop, paste, choose, dismiss; and Undo on the page
 
     // Dropped: it lands on the page, and the assistant sees it.
     await give(page, "drop", { name: "quote.pdf", type: "application/pdf", base64: Buffer.from(PDF).toString("base64") });
-    await look(tray(page)).toContainText("quote.pdf is on the page.");
+    // The box goes, and a notice says where it is, with Undo.
+    const notice = page.getByRole("region", { name: "Notices" });
+    await look(notice).toContainText(`quote.pdf is on “${title}”.`);
+    await expect(notice.getByRole("button", { name: /^Undo/ })).toBeVisible();
+    await expect(tray(page)).toHaveCount(0);
     const status = await mcp(request, token, "file_status", { request_id: asked.request_id });
     expect(status.state).toBe("arrived");
-    await tray(page).getByRole("link", { name: `Open ${title}` }).click();
-    await page.waitForURL(`**/doc/${doc.id}`);
+    await page.goto(`/doc/${doc.id}`);
 
     // The Attachments panel says who added it, and Undo takes the file and its link out.
     const row = page.locator("li").filter({ hasText: "Added by Claude for you" });
@@ -116,7 +120,7 @@ test("a file Claude asks for: drop, paste, choose, dismiss; and Undo on the page
     const chooser = page.waitForEvent("filechooser");
     await tray(page).getByRole("button", { name: "Choose a file" }).click();
     await (await chooser).setFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("From the call.") });
-    await look(tray(page)).toContainText("notes.txt is in the page's attachments.");
+    await look(notice).toContainText(`notes.txt is in the attachments of “${title}”.`);
     expect((await mcp(request, token, "file_status", { request_id: notes.request_id })).state).toBe("arrived");
 
     // Dismissed: gone here, and the assistant is told. Nobody else ever sees it.
@@ -187,9 +191,9 @@ test("in the desk: the tray adds an internal note; a file with a draft goes into
     await mcp(request, token, "add_file", { ticket: number, ticket_as: "internal_note", how: "ask_person", filename: "quote.pdf", note: `From the supplier ${s}.` });
     await comeBack(page);
     await look(tray(page)).toContainText(`quote.pdf, for ticket #${number}`);
-    await expect(tray(page)).toContainText("Only agents see it.");
+    await expect(tray(page)).toContainText("The requester doesn't see it.");
     await give(page, "drop", { name: "quote.pdf", type: "application/pdf", base64: Buffer.from(PDF).toString("base64") });
-    await look(tray(page)).toContainText(`quote.pdf is on ticket #${number} as an internal note.`);
+    await look(page.getByText(`quote.pdf is on ticket #${number} as an internal note.`).first()).toBeVisible();
     const seen = (await api(page, `/api/helpdesk/tickets/${number}`)).body.messages as { kind: string; body: string }[];
     expect(seen.find((m) => m.body.includes(s) && m.body.includes("supplier"))?.kind).toBe("internal");
 
