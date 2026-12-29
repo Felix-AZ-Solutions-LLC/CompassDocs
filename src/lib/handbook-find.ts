@@ -128,6 +128,8 @@ function around(text: string, re: RegExp): { parts: FoundPlace["parts"]; words: 
   const parts: FoundPlace["parts"] = [];
   const words = new Set<string>();
   let last = 0;
+  // matchAll starts where the last exec left off.
+  re.lastIndex = 0;
   for (const m of cut.matchAll(re)) {
     if (m.index > last) parts.push({ text: cut.slice(last, m.index), hit: false });
     parts.push({ text: m[0], hit: true });
