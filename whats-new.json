@@ -2,6 +2,38 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.6",
+      "date": "2026-12-29",
+      "title": "Search that understands you",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Pages appear as you type",
+          "text": "Type in Ask or in the dashboard's search and documents and files show up right away. Press Ask when you want an answer written from them."
+        },
+        {
+          "for": "everyone",
+          "title": "Everyday words work",
+          "text": "Search for vacation and you find the time off policy, even if it never says vacation."
+        },
+        {
+          "for": "everyone",
+          "title": "Ask a follow-up",
+          "text": "Ask \"and for part-timers?\" under an answer, copy it with its sources, or say if it was right. Going back keeps the answer."
+        },
+        {
+          "for": "agents",
+          "title": "Answers ready for a reply",
+          "text": "Copy an answer with the documents it came from, and paste it into your reply."
+        },
+        {
+          "for": "admins",
+          "title": "Teach search your words",
+          "text": "Add names and abbreviations your people use under Settings, Workspace, Content. Analytics shows which answers weren't right."
+        }
+      ]
+    },
+    {
       "version": "1.29.5",
       "date": "2026-12-29",
       "title": "Every space has a front page",

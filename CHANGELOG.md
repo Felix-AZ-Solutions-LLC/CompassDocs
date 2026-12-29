@@ -4,6 +4,38 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.6] - 2026-12-29
+
+Finding things: one box where pages appear as you type, and the AI answers
+when you ask it to.
+
+### Added
+- **Everyday words find the right page.** "Vacation" finds the time off policy
+  and "wifi" the wireless guide. Add your own words under Settings, Workspace,
+  Content.
+- **Results as you type**, documents and attached files by name.
+- **Filters you can click**: space, type, tag, author and when it was updated.
+- **Follow-up questions**, a button that copies the answer with its sources,
+  and "Was this right?".
+- **When nothing is found**: create the document, report it as missing, or send
+  a request.
+- Analytics lists the questions whose answers people said were not right.
+
+### Changed
+- **The AI answers when you press Ask or Enter**, not on every search. Typing
+  never uses it.
+- Going back to an answer shows it again instead of asking again.
+- Starter questions come from your own documents.
+- Search results read as plain text, without Markdown marks.
+
+### Fixed
+- An unusual character in a search address could cause an error.
+
+### Upgrade notes
+- Nothing to configure. One column is added by itself at start.
+- The public site's search gets the common everyday words, never your
+  workspace's own. The customer portal's help search follows in 1.29.7.
+
 ## [1.29.5] - 2026-12-29
 
 Spaces and Trash: a space opens with where to start, pages go in the order
