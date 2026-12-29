@@ -9,7 +9,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Bell, CheckCheck } from "lucide-react";
 import { Popover } from "./Popover";
 import { LoadingRow } from "./Spinner";
@@ -21,7 +20,6 @@ export function NotificationsBell({ initialUnread, tip = "bottom" }: { initialUn
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[] | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
-  const router = useRouter();
 
   const refresh = useCallback(async () => {
     try {
@@ -80,15 +78,14 @@ export function NotificationsBell({ initialUnread, tip = "bottom" }: { initialUn
     }
   }
 
-  function openItem(item: NotificationItem) {
-    setOpen(false);
+  function openItem(item: NotificationItem, elsewhere: boolean) {
+    if (!elsewhere) setOpen(false);
     setItems((prev) =>
       prev
         ? prev.map((i) => (i.id === item.id ? { ...i, read_at: i.read_at || "now" } : i))
         : prev
     );
     if (!item.read_at) void markRead(item.id);
-    if (item.link) router.push(item.link);
   }
 
   return (

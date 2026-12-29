@@ -3,15 +3,17 @@
 // The Notifications page: the same rows as the bell, with history. "Load
 // older" pages through /api/notifications?before=<id>; "Mark all read"
 // clears the badge for the bell too (it polls, and the router refresh
-// re-renders the layout's count).
+// re-renders the layout's count). 1.29.13: All or Unread (in the address, the
+// server draws it), and each row's own button to read it or keep it unread.
 
-import { useEffect, useState } from "react";
-import { useListParam, whole } from "@/lib/use-list-state";
+import { useCallback, useEffect, useState } from "react";
+import { oneOf, useListParam, whole } from "@/lib/use-list-state";
 import { Spinner } from "@/components/Spinner";
 import { buttonClass } from "@/components/Button";
 import { useRouter } from "next/navigation";
 import { BellOff, CheckCheck } from "lucide-react";
-import { EmptyState } from "./form";
+import { EmptyState, SectionEmpty } from "./form";
+import { Segmented } from "./Segmented";
 import { NotificationRow, type NotificationItem } from "./NotificationRow";
 
 const PAGE = 50;
@@ -22,16 +24,29 @@ export function NotificationsInbox({
   initial,
   initialMore,
   initialUnread,
+  view,
 }: {
   initial: NotificationItem[];
   initialMore: boolean;
   initialUnread: number;
+  /** What `initial` holds. */
+  view: "all" | "unread";
 }) {
   const [items, setItems] = useState(initial);
   const [more, setMore] = useState(initialMore);
   const [unread, setUnread] = useState(initialUnread);
   const [busy, setBusy] = useState<"older" | "all" | null>(null);
   const router = useRouter();
+  const go = useCallback((href: string) => router.replace(href, { scroll: false }), [router]);
+  const [show, setShow] = useListParam("show", oneOf(["all", "unread"], "all"), { go, clears: ["rows"] });
+  // The other view arrived: its rows in place of these. (A refresh of the same one keeps what Load older brought.)
+  const [drawn, setDrawn] = useState(view);
+  if (drawn !== view) {
+    setDrawn(view);
+    setItems(initial);
+    setMore(initialMore);
+    setUnread(initialUnread);
+  }
   // How many rows Load older had brought (1.29.0): Back loads as many again, a page at a time.
   const [rows, setRows] = useListParam("rows", whole(PAGE, MAX_BACK));
   useEffect(() => {
@@ -44,7 +59,7 @@ export function NotificationsInbox({
     if (!last || busy) return;
     setBusy("older");
     try {
-      const res = await fetch(`/api/notifications?before=${last.id}&limit=${PAGE}`);
+      const res = await fetch(`/api/notifications?before=${last.id}&limit=${PAGE}${view === "unread" ? "&unread=1" : ""}`);
       if (res.ok) {
         const data = await res.json();
         setItems((prev) => [...prev, ...data.items]);
@@ -80,38 +95,50 @@ export function NotificationsInbox({
     }
   }
 
-  async function openItem(item: NotificationItem) {
-    if (!item.read_at) {
-      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, read_at: "now" } : i)));
-      try {
-        const res = await fetch("/api/notifications", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "read", id: item.id }),
-        });
-        if (res.ok) setUnread((await res.json()).unread);
-      } catch {
-        // Non-fatal.
-      }
+  /** Read, or kept as unread. A row stays where it is in either view, so a slip can be taken back. */
+  async function mark(item: NotificationItem, read: boolean) {
+    if (read === !!item.read_at) return;
+    const set = (read_at: string | null) => setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, read_at } : i)));
+    set(read ? new Date().toISOString() : null);
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: read ? "read" : "unread", id: item.id }),
+        keepalive: true,
+      });
+      if (!res.ok) throw new Error();
+      setUnread((await res.json()).unread);
+    } catch {
+      set(item.read_at);
     }
-    if (item.link) router.push(item.link);
   }
 
-  if (items.length === 0) {
+  if (items.length === 0 && view === "all" && show === "all") {
     return (
       <EmptyState
         icon={<BellOff />}
         title="Nothing here yet"
         body="Mentions, comments on your documents, review requests and reminders land here. Choose what reaches you under Account › Notifications."
-        action={{ href: "/account/notifications", label: "Notification preferences" }}
+        
       />
     );
   }
 
   return (
     <div className="rounded-xl border border-slate-200 bg-surface shadow-xs">
-      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
-        <span className="text-sm text-slate-500">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 px-4 py-2.5">
+        <Segmented
+          size="sm"
+          label="Show"
+          value={show}
+          onChange={setShow}
+          options={[
+            { value: "all", label: "All" },
+            { value: "unread", label: "Unread" },
+          ]}
+        />
+        <span className="mr-auto text-sm text-slate-500" aria-live="polite">
           {unread > 0 ? `${unread} unread` : "All read"}
         </span>
         {unread > 0 && (
@@ -124,10 +151,11 @@ export function NotificationsInbox({
           </button>
         )}
       </div>
+      {items.length === 0 && <SectionEmpty className="px-4 py-8 text-center">Nothing unread.</SectionEmpty>}
       <ul className="divide-y divide-slate-100">
         {items.map((item) => (
           <li key={item.id}>
-            <NotificationRow item={item} onOpen={openItem} />
+            <NotificationRow item={item} onOpen={(i) => void mark(i, true)} onRead={(i, read) => void mark(i, read)} />
           </li>
         ))}
       </ul>
