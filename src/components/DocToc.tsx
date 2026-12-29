@@ -16,6 +16,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { chipClass } from "@/components/Chip";
 import { ChevronRight, TableOfContents } from "lucide-react";
+import { headingIds } from "@/lib/heading-slug";
 import { usePanelCollapse } from "@/lib/use-panel-collapse";
 
 interface Item {
@@ -26,17 +27,6 @@ interface Item {
 
 export type TocPlacement = "card" | "rail";
 export const TocPlacementContext = createContext<TocPlacement>("card");
-
-function slugify(text: string): string {
-  return (
-    text
-      .toLowerCase()
-      .trim()
-      .replace(/[^\p{L}\p{N}\s-]/gu, "")
-      .replace(/\s+/g, "-")
-      .slice(0, 80) || "section"
-  );
-}
 
 /** Loose match so "Production Deployment SOP" == "# Production Deployment SOP". */
 function sameHeading(a: string, b: string): boolean {
@@ -56,17 +46,12 @@ function useHeadings(title?: string): { items: Item[]; active: string } {
   useEffect(() => {
     const article = document.querySelector("article");
     if (!article) return;
-    const seen = new Map<string, number>();
+    const idFor = headingIds();
     const found: Item[] = [];
     article.querySelectorAll<HTMLElement>("h1, h2, h3").forEach((h) => {
       const text = (h.textContent || "").trim();
       if (!text) return;
-      if (!h.id) {
-        const base = slugify(text);
-        const n = seen.get(base) ?? 0;
-        seen.set(base, n + 1);
-        h.id = n === 0 ? base : `${base}-${n + 1}`;
-      }
+      if (!h.id) h.id = idFor(text);
       // Keep jumps clear of the sticky doc bar.
       h.style.scrollMarginTop = "5rem";
       found.push({ id: h.id, text, level: Number(h.tagName[1]) as 1 | 2 | 3 });

@@ -256,6 +256,8 @@ export const NOTIFY_EVENTS: readonly NotifyEventDef[] = [
   { id: "mention", section: "documents", label: "Mentions", hint: "Someone @mentions you in a comment", channels: BWE, digest: true, templates: ["mention"] },
   { id: "comment", section: "documents", label: "Comment replies", hint: "New comments on threads you're in", channels: BW, digest: false },
   { id: "doc_update", section: "documents", label: "Subscribed spaces", hint: "A document in a space you follow is published or updated", channels: BWE, digest: true, templates: ["doc_update"] },
+  // 1.29.9 (lib/handbook-notice): sent only when the handbook's editor chooses to tell its readers.
+  { id: "handbook_published", section: "documents", label: "Handbooks", hint: "A handbook you can read is published or changed", channels: BWE, digest: true, templates: ["handbook_published"] },
   { id: "cr_submitted", section: "documents", label: "Change requests", hint: "A change request arrives for your review", channels: BW, digest: false, audience: "Approvers" },
   { id: "cr_resolved", section: "documents", label: "Review decisions", hint: "Your change request is approved or rejected", channels: BW, digest: false },
   { id: "review_due", section: "documents", label: "Review reminders", hint: "A document you steward is due for review", channels: BWE, digest: true, audience: "Approvers", templates: ["review_due"] },
@@ -347,8 +349,13 @@ export const LEGACY_KINDS = [
   "service_status",
 ] as const;
 const EMAIL_FROM_PREFS = new Set(["review_due", "ack_requested", "ack_due", "ack_escalation", "training_assigned", "training_due"]);
-/** Emails that followed the master switch "Email me about my subscriptions" (users.email_notifications). */
-const EMAIL_FROM_MASTER = new Set(["mention", "doc_update"]);
+/**
+ * Emails that followed the master switch "Email me about my subscriptions"
+ * (users.email_notifications). handbook_published (1.29.9) never did, but
+ * somebody who turned that switch off and has chosen nothing since asked for
+ * no such mail.
+ */
+const EMAIL_FROM_MASTER = new Set(["mention", "doc_update", "handbook_published"]);
 
 // --- Stored shapes -----------------------------------------------------------------
 

@@ -6,6 +6,7 @@
 
 import {
   Bell,
+  BookOpen,
   MessageSquareText,
   MessageCircle,
   FileText,
@@ -34,6 +35,7 @@ const KIND_ICON: Record<string, React.ReactNode> = {
   mention: <MessageSquareText className="h-4 w-4" aria-hidden />,
   comment: <MessageCircle className="h-4 w-4" aria-hidden />,
   doc_update: <FileText className="h-4 w-4" aria-hidden />,
+  handbook_published: <BookOpen className="h-4 w-4" aria-hidden />,
   cr_submitted: <GitPullRequest className="h-4 w-4" aria-hidden />,
   cr_resolved: <CheckCircle2 className="h-4 w-4" aria-hidden />,
   review_due: <CalendarClock className="h-4 w-4" aria-hidden />,

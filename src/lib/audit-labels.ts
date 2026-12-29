@@ -158,6 +158,10 @@ export const AUDIT_LABELS: Record<string, string> = {
   "handbook.deleted": "Deleted handbook",
   "handbook.printed": "Printed handbook",
   "handbook.confirmed": "Confirmed handbook",
+  "handbook.duplicated": "Duplicated handbook",
+  "handbook.readers_told": "Told a handbook's readers",
+  "handbook.people_reminded": "Reminded people to confirm a handbook",
+  "handbook.people_exported": "Exported who confirmed a handbook",
   // Helpdesk (1.19.0, Enterprise): configuration changes. Ticket activity
   // is the ticket's own timeline (hd_messages), not the audit log.
   "helpdesk.team.created": "Created helpdesk team",

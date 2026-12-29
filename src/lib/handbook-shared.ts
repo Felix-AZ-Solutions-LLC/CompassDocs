@@ -166,3 +166,26 @@ export const HANDBOOK_FOREIGN_CONTENTS =
   "This handbook holds documents from spaces you can't add from, so you can't publish it or change who reads it or who owns it. Ask someone who can add from those spaces.";
 /** The placeholder title of an item from a space the editor can't add from (the editor's view; never its real title). */
 export const HANDBOOK_RESTRICTED_ITEM = "A document you can't open";
+
+// --- 1.29.9 -----------------------------------------------------------------------
+
+/**
+ * What a copy is called until someone says otherwise: next year's edition
+ * for "Employee Handbook 2026", else "Copy of …". Only a year standing on its
+ * own counts, and the last one.
+ */
+export function copyTitle(title: string): string {
+  const years = [...title.matchAll(/(?<!\d)20\d{2}(?!\d)/g)];
+  const at = years.at(-1);
+  const next = at ? `${title.slice(0, at.index)}${Number(at[0]) + 1}${title.slice(at.index + 4)}` : `Copy of ${title}`;
+  return next.slice(0, HANDBOOK_TITLE_MAX);
+}
+
+/** "412 people", "1 person". */
+export function peopleLabel(n: number): string {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? "person" : "people"}`;
+}
+
+export const HANDBOOK_NOT_PUBLISHED = "Publish the handbook before telling its readers.";
+export const HANDBOOK_NOT_ASKED = "This handbook doesn't ask for a confirmation.";
+export const HANDBOOK_PEOPLE_DENIED = "You don't have permission for that.";

@@ -16,6 +16,7 @@ export interface NotificationEvent {
     | "mention"
     | "comment"
     | "doc_update"
+    | "handbook_published"
     | "cr_submitted"
     | "cr_resolved"
     | "review_due"
