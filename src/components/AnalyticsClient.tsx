@@ -1,15 +1,18 @@
 "use client";
 
-// Knowledge-base analytics dashboard: KPI strip with period-over-period
-// deltas, a views-over-time chart, trending / most / least viewed documents
-// with per-document drill-down, search analytics, reader engagement, author
-// stats, and a live activity feed. Filterable by date range, space, category,
-// author, and tag. Charts are hand-rolled SVG so the design stays native.
+// Knowledge-base analytics dashboard. 1.29.13: what to fix comes first (the
+// searches that found nothing, each with "Write this" for people who may
+// write, and the pages nobody opens), then the KPI strip with
+// period-over-period deltas, a views-over-time chart, trending and most
+// viewed documents with per-document drill-down, searches, reader
+// engagement, author stats, and a live activity feed. Filterable by date range, space, category,
+// author, and tag; the CSVs (/api/analytics/csv) carry the same filters. Charts are hand-rolled SVG so the design stays native.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { matching, oneOf, openRow, text, useListParam } from "@/lib/use-list-state";
 import { LoadingRow, Spinner } from "@/components/Spinner";
-import { buttonClass } from "@/components/Button";
+import { Button, buttonClass } from "@/components/Button";
+import { Segmented } from "@/components/Segmented";
 import Link from "next/link";
 import {
   ChartColumn,
@@ -31,6 +34,7 @@ import {
   UserPen,
   Activity,
   MousePointerClick,
+  FilePlus2,
   FilterX,
   ThumbsDown,
 } from "lucide-react";
@@ -61,9 +65,10 @@ interface Payload {
   authors: any[];
   activity: any[];
   options: {
-    spaces: { id: number; name: string; icon: string }[];
+    spaces: { id: number; name: string; icon: string; slug: string }[];
     categories: { id: number; name: string }[];
     authors: string[];
+    tags: string[];
   };
 }
 
@@ -357,9 +362,9 @@ function DocDrilldown({ docId, days, onClose }: { docId: number; days: number; o
           <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
             {[
               ["Views", data.totals.views],
-              ["Unique", data.totals.unique_viewers],
+              ["People", data.totals.unique_viewers],
               ["Public", data.totals.public_views],
-              ["Avg time", fmtDuration(data.totals.avg_seconds)],
+              ["Average time", fmtDuration(data.totals.avg_seconds)],
               ["Downloads", data.totals.downloads],
             ].map(([label, v]) => (
               <div key={label as string} className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-center">
@@ -397,7 +402,20 @@ function DocDrilldown({ docId, days, onClose }: { docId: number; days: number; o
 
 // --- Dashboard ----------------------------------------------------------------
 
-export function AnalyticsClient() {
+const PERIODS = [
+  { value: "7", label: "7 days" },
+  { value: "30", label: "30 days" },
+  { value: "90", label: "90 days" },
+  { value: "365", label: "1 year" },
+] as const;
+
+/** "wifi guest" → a new document named "Wifi guest", in the space being looked at. Nothing is made until they save. */
+function writeHref(query: string, space?: string): string {
+  const title = query.trim();
+  return `/doc/new?${new URLSearchParams({ title: title.charAt(0).toUpperCase() + title.slice(1), ...(space ? { space } : {}) })}`;
+}
+
+export function AnalyticsClient({ canWrite }: { /** This person writes documents somewhere. */ canWrite: boolean }) {
   const fmt = useFormatDate();
   const [period, setPeriod] = useListParam("days", oneOf(["7", "30", "90", "365"], "30"));
   const days = Number(period);
@@ -412,15 +430,11 @@ export function AnalyticsClient() {
 
   const filtered = Boolean(space || category || author || tag);
 
+  const qs = new URLSearchParams({ days: String(days), ...(space ? { space } : {}), ...(category ? { category } : {}), ...(author ? { author } : {}), ...(tag ? { tag } : {}) }).toString();
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const qs = new URLSearchParams({ days: String(days) });
-      if (space) qs.set("space", space);
-      if (category) qs.set("category", category);
-      if (author) qs.set("author", author);
-      if (tag) qs.set("tag", tag);
       const res = await fetch(`/api/analytics?${qs}`);
       const d = await res.json();
       if (!res.ok) throw new Error(d?.error || "Failed to load analytics.");
@@ -430,7 +444,7 @@ export function AnalyticsClient() {
     } finally {
       setLoading(false);
     }
-  }, [days, space, category, author, tag]);
+  }, [qs]);
 
   useEffect(() => {
     void load();
@@ -453,26 +467,23 @@ export function AnalyticsClient() {
       <PageHeader
         icon={<ChartColumn />}
         title="Analytics"
-        subtitle="How your knowledge base is read, searched, and used."
+        subtitle="What people look for and don't find, what nobody opens, and how the rest is read."
+        actions={
+          <>
+            {(["pages", "searches"] as const).map((what) => (
+              <a key={what} href={`/api/analytics/csv?what=${what}&${qs}`} download className={buttonClass("secondary")}>
+                <Download className="h-4 w-4" aria-hidden /> {what === "pages" ? "Pages CSV" : "Searches CSV"}
+              </a>
+            ))}
+          </>
+        }
         className="mb-5"
       />
 
       {/* Filters */}
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        <div className="flex overflow-hidden rounded-lg border border-slate-200">
-          {(["7", "30", "90", "365"] as const).map((d) => (
-            <button
-              key={d}
-              onClick={() => setPeriod(d)}
-              className={`px-3 py-1.5 text-sm font-medium ${
-                period === d ? "bg-compass-600 text-white" : "bg-surface text-slate-500 hover:bg-slate-50"
-              }`}
-            >
-              {d === "365" ? "1y" : `${d}d`}
-            </button>
-          ))}
-        </div>
-        <select value={space} onChange={(e) => { setSpace(e.target.value); setCategory(""); }} className={`${select} ${SELECT_EXTRA}`}>
+        <Segmented label="Period" options={[...PERIODS]} value={period} onChange={setPeriod} className="flex-wrap" />
+        <select aria-label="Space" value={space} onChange={(e) => { setSpace(e.target.value); setCategory(""); }} className={`${select} ${SELECT_EXTRA}`}>
           <option value="">All spaces</option>
           {data?.options.spaces.map((s) => (
             <option key={s.id} value={s.id}>
@@ -481,7 +492,7 @@ export function AnalyticsClient() {
           ))}
         </select>
         {space && (data?.options.categories.length ?? 0) > 0 && (
-          <select value={category} onChange={(e) => setCategory(e.target.value)} className={`${select} ${SELECT_EXTRA}`}>
+          <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className={`${select} ${SELECT_EXTRA}`}>
             <option value="">All categories</option>
             {data?.options.categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -490,7 +501,7 @@ export function AnalyticsClient() {
             ))}
           </select>
         )}
-        <select value={author} onChange={(e) => setAuthor(e.target.value)} className={`${select} ${SELECT_EXTRA}`}>
+        <select aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)} className={`${select} ${SELECT_EXTRA}`}>
           <option value="">All authors</option>
           {data?.options.authors.map((a) => (
             <option key={a} value={a}>
@@ -498,12 +509,15 @@ export function AnalyticsClient() {
             </option>
           ))}
         </select>
-        <input
-          value={tag}
-          onChange={(e) => setTag(e.target.value)}
-          placeholder="Filter by tag…"
-          className={controlClass(false, "w-36", true)}
-        />
+        <select aria-label="Tag" value={tag} onChange={(e) => setTag(e.target.value)} className={`${select} ${SELECT_EXTRA}`}>
+          <option value="">All tags</option>
+          {/* A tag from an old address that isn't in use any more is still what the page is filtered by. */}
+          {[...(data?.options.tags ?? []), ...(tag && !data?.options.tags.includes(tag) ? [tag] : [])].map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
         {filtered && (
           <button
             onClick={() => {
@@ -528,11 +542,99 @@ export function AnalyticsClient() {
 
       {data && (
         <div className="space-y-5">
+          {/* What to fix, before the numbers (1.29.13) */}
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Card
+              icon={<SearchX className="h-4 w-4" />}
+              title="Searches with no results"
+              sub="What people looked for and didn't find"
+            >
+              {data.zeroSearches.length === 0 ? (
+                <SectionEmpty className="py-6 text-center">Every search found something. Nice.</SectionEmpty>
+              ) : (
+                <ul className="divide-y divide-slate-100 text-sm">
+                  {data.zeroSearches.map((s: any) => (
+                    <li key={s.query} className="flex items-center gap-3 py-2">
+                      <span className="min-w-0 flex-1">
+                        <Link href={searchHref(s.query)} className="block truncate text-slate-700 hover:text-compass-700 hover:underline">
+                          {s.query}
+                        </Link>
+                        <span className="block text-xs text-slate-500">
+                          {s.count === 1 ? "Once" : `${s.count} times`}, last on {fmt.date(s.last)}
+                        </span>
+                      </span>
+                      {canWrite && (
+                        <Button variant="secondary" size="sm" icon={<FilePlus2 />} href={writeHref(s.query, data.options.spaces.find((x) => String(x.id) === space)?.slug)} prefetch={false} aria-label={`Write this: ${s.query}`}>
+                          Write this
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+            <Card
+              icon={<Moon className="h-4 w-4" />}
+              title="Least opened pages"
+              sub="Published pages with the fewest views in this period: refresh them, link to them, or retire them"
+            >
+              {data.least.length === 0 ? (
+                <SectionEmpty className="py-6 text-center">No published documents match these filters.</SectionEmpty>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="w-full pb-2 font-medium">Document</th>
+                      <th className="pb-2 text-right font-medium">Views</th>
+                      <th className="pb-2 pl-3 text-right font-medium">Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.least.map((d: any) => (
+                      <tr key={d.id} className="hover:bg-slate-50/60">
+                        <td className="max-w-0 py-2 pr-2">
+                          <button type="button" onClick={() => setDrill(d.id)} className="block w-full truncate text-left font-medium text-slate-700 hover:text-compass-700">
+                            {d.space_icon} {d.title}
+                          </button>
+                        </td>
+                        <td className={`py-2 text-right ${d.views === 0 ? "font-semibold ink-warn" : "text-slate-600"}`}>
+                          {d.views}
+                        </td>
+                        <td className="whitespace-nowrap py-2 pl-3 text-right text-slate-500">{fmt.date(d.updated)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Card>
+            {/* 1.29.6: only once somebody said so. */}
+            {(data.wrongAnswers?.length ?? 0) > 0 && (
+              <Card
+                icon={<ThumbsDown className="h-4 w-4" />}
+                title="Answers that weren't right"
+                sub="Questions whose AI answer someone marked as not right: check what your documents say"
+              >
+                <ul className="divide-y divide-slate-100 text-sm">
+                  {data.wrongAnswers.map((s: any) => (
+                    <li key={s.query} className="flex items-center justify-between gap-2 py-2">
+                      <Link href={searchHref(s.query)} className="truncate text-slate-700 hover:text-compass-700 hover:underline">
+                        {s.query}
+                      </Link>
+                      <span className="shrink-0 text-xs text-slate-500">
+                        ×{s.count} · last {fmt.date(s.last)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+          </div>
+
           {/* KPI strip */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Kpi icon={<Eye className="h-4 w-4" />} label="Total views" value={String(k.views ?? 0)} delta={<Delta now={k.views} prev={k.views_prev} />} />
-            <Kpi icon={<Users className="h-4 w-4" />} label="Unique viewers" value={String(k.unique_viewers ?? 0)} delta={<Delta now={k.unique_viewers} prev={k.unique_viewers_prev} />} />
-            <Kpi icon={<Clock className="h-4 w-4" />} label="Avg time on doc" value={fmtDuration(k.avg_seconds ?? 0)} delta={<Delta now={k.avg_seconds} prev={k.avg_seconds_prev} />} />
+            <Kpi icon={<Eye className="h-4 w-4" />} label="Views" value={String(k.views ?? 0)} delta={<Delta now={k.views} prev={k.views_prev} />} />
+            <Kpi icon={<Users className="h-4 w-4" />} label="People reading" value={String(k.unique_viewers ?? 0)} delta={<Delta now={k.unique_viewers} prev={k.unique_viewers_prev} />} />
+            <Kpi icon={<Clock className="h-4 w-4" />} label="Average time on a document" value={fmtDuration(k.avg_seconds ?? 0)} delta={<Delta now={k.avg_seconds} prev={k.avg_seconds_prev} />} />
             <Kpi icon={<FileText className="h-4 w-4" />} label="Documents viewed" value={String(k.docs_viewed ?? 0)} />
             <Kpi icon={<Search className="h-4 w-4" />} label="Searches" value={String(k.searches ?? 0)} delta={<Delta now={k.searches} prev={k.searches_prev} />} />
             <Kpi icon={<SearchX className="h-4 w-4" />} label="Searches with no results" value={String(k.zero_searches ?? 0)} />
@@ -559,7 +661,7 @@ export function AnalyticsClient() {
             <Card
               icon={<Flame className="h-4 w-4" />}
               title="Trending"
-              sub="Biggest gains vs the previous period"
+              sub="Read more than in the period before"
             >
               {trendRows.length === 0 ? (
                 <SectionEmpty className="py-6 text-center">No views recorded yet in this period.</SectionEmpty>
@@ -590,12 +692,12 @@ export function AnalyticsClient() {
             </Card>
           </div>
 
-          {/* Most / least viewed */}
+          {/* What is read, what is looked for */}
           <div className="grid gap-5 lg:grid-cols-2">
             <Card
               icon={<Eye className="h-4 w-4" />}
               title="Most viewed documents"
-              sub="Click a row for the full breakdown"
+              sub="Open one for the full breakdown"
             >
               {data.top.length === 0 ? (
                 <SectionEmpty className="py-6 text-center">No document views in this period.</SectionEmpty>
@@ -607,63 +709,29 @@ export function AnalyticsClient() {
                           losing it to columns holding single digits. */}
                       <th className="w-full pb-2 font-medium">Document</th>
                       <th className="pb-2 text-right font-medium">Views</th>
-                      <th className="pb-2 pl-3 text-right font-medium">Unique</th>
-                      <th className="pb-2 pl-3 text-right font-medium">Avg time</th>
-                      <th className="pb-2 pl-3 text-right font-medium">DLs</th>
+                      <th className="hidden pb-2 pl-3 text-right font-medium sm:table-cell">People</th>
+                      <th className="hidden pb-2 pl-3 text-right font-medium sm:table-cell">Average time</th>
+                      <th className="hidden pb-2 pl-3 text-right font-medium sm:table-cell">Downloads</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {data.top.map((d: any) => (
-                      <tr key={d.id} onClick={() => setDrill(d.id)} className="cursor-pointer hover:bg-slate-50/60">
-                        <td className="max-w-0 truncate py-2 pr-2 font-medium text-slate-700" title={d.title}>
-                          {d.space_icon} {d.title}
+                      <tr key={d.id} className="hover:bg-slate-50/60">
+                        <td className="max-w-0 py-2 pr-2">
+                          <button type="button" onClick={() => setDrill(d.id)} className="block w-full truncate text-left font-medium text-slate-700 hover:text-compass-700">
+                            {d.space_icon} {d.title}
+                          </button>
                         </td>
                         <td className="py-2 text-right text-slate-600">{d.views}</td>
-                        <td className="py-2 pl-3 text-right text-slate-500">{d.unique_viewers}</td>
-                        <td className="py-2 pl-3 text-right text-slate-500">{fmtDuration(d.avg_seconds)}</td>
-                        <td className="py-2 pl-3 text-right text-slate-500">{d.downloads || "—"}</td>
+                        <td className="hidden py-2 pl-3 text-right text-slate-500 sm:table-cell">{d.unique_viewers}</td>
+                        <td className="hidden py-2 pl-3 text-right text-slate-500 sm:table-cell">{fmtDuration(d.avg_seconds)}</td>
+                        <td className="hidden py-2 pl-3 text-right text-slate-500 sm:table-cell">{d.downloads || "—"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
             </Card>
-            <Card
-              icon={<Moon className="h-4 w-4" />}
-              title="Least viewed documents"
-              sub="Published documents nobody is finding — candidates to refresh, promote, or retire"
-            >
-              {data.least.length === 0 ? (
-                <SectionEmpty className="py-6 text-center">No published documents match these filters.</SectionEmpty>
-              ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      <th className="w-full pb-2 font-medium">Document</th>
-                      <th className="pb-2 text-right font-medium">Views</th>
-                      <th className="pb-2 pl-3 text-right font-medium">Updated</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {data.least.map((d: any) => (
-                      <tr key={d.id} onClick={() => setDrill(d.id)} className="cursor-pointer hover:bg-slate-50/60">
-                        <td className="max-w-0 truncate py-2 pr-2 font-medium text-slate-700" title={d.title}>
-                          {d.space_icon} {d.title}
-                        </td>
-                        <td className={`py-2 text-right ${d.views === 0 ? "font-semibold ink-warn" : "text-slate-600"}`}>
-                          {d.views}
-                        </td>
-                        <td className="whitespace-nowrap py-2 pl-3 text-right text-slate-500">{fmt.date(d.updated)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </Card>
-          </div>
-
-          {/* Search analytics */}
-          <div className="grid gap-5 lg:grid-cols-2">
             <Card icon={<Search className="h-4 w-4" />} title="Top searches" sub="Includes Ask AI questions">
               {data.searches.length === 0 ? (
                 <SectionEmpty className="py-6 text-center">No searches recorded in this period.</SectionEmpty>
@@ -672,57 +740,11 @@ export function AnalyticsClient() {
                   rows={data.searches.map((s: any) => ({
                     label: s.query,
                     value: s.count,
-                    hint: `${s.avg_results} results avg`,
+                    hint: `${s.avg_results} results on average`,
                   }))}
                 />
               )}
             </Card>
-            <Card
-              icon={<SearchX className="h-4 w-4" />}
-              title="Searches with no results"
-              sub="Content gaps — what people looked for and didn't find"
-            >
-              {data.zeroSearches.length === 0 ? (
-                <SectionEmpty className="py-6 text-center">Every search found something. Nice.</SectionEmpty>
-              ) : (
-                <ul className="divide-y divide-slate-100 text-sm">
-                  {data.zeroSearches.map((s: any) => (
-                    <li key={s.query} className="flex items-center justify-between py-2">
-                      <Link
-                        href={searchHref(s.query)}
-                        className="truncate text-slate-700 hover:text-compass-700 hover:underline"
-                      >
-                        {s.query}
-                      </Link>
-                      <span className="shrink-0 text-xs text-slate-500">
-                        ×{s.count} · last {fmt.date(s.last)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-            {/* 1.29.6: only once somebody said so. */}
-            {(data.wrongAnswers?.length ?? 0) > 0 && (
-              <Card
-                icon={<ThumbsDown className="h-4 w-4" />}
-                title="Answers that weren't right"
-                sub="Questions whose AI answer someone marked as not right: check what your documents say"
-              >
-                <ul className="divide-y divide-slate-100 text-sm">
-                  {data.wrongAnswers.map((s: any) => (
-                    <li key={s.query} className="flex items-center justify-between gap-2 py-2">
-                      <Link href={searchHref(s.query)} className="truncate text-slate-700 hover:text-compass-700 hover:underline">
-                        {s.query}
-                      </Link>
-                      <span className="shrink-0 text-xs text-slate-500">
-                        ×{s.count} · last {fmt.date(s.last)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
-            )}
           </div>
 
           {/* Engagement + authors */}
@@ -736,8 +758,8 @@ export function AnalyticsClient() {
                     <tr className="text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                       <th className="pb-2 font-medium">Reader</th>
                       <th className="pb-2 text-right font-medium">Views</th>
-                      <th className="pb-2 text-right font-medium">Docs</th>
-                      <th className="pb-2 text-right font-medium">Time</th>
+                      <th className="pb-2 text-right font-medium">Documents</th>
+                      <th className="hidden pb-2 text-right font-medium sm:table-cell">Time</th>
                       <th className="pb-2 text-right font-medium">Last active</th>
                     </tr>
                   </thead>
@@ -747,7 +769,7 @@ export function AnalyticsClient() {
                         <td className="py-2 pr-2 font-medium text-slate-700">{r.name || r.username}</td>
                         <td className="py-2 text-right text-slate-600">{r.views}</td>
                         <td className="py-2 text-right text-slate-500">{r.docs}</td>
-                        <td className="py-2 text-right text-slate-500">{fmtDuration(r.seconds)}</td>
+                        <td className="hidden py-2 text-right text-slate-500 sm:table-cell">{fmtDuration(r.seconds)}</td>
                         <td className="py-2 text-right text-slate-500">{fmt.date(r.last_active)}</td>
                       </tr>
                     ))}
@@ -767,10 +789,10 @@ export function AnalyticsClient() {
                   <thead>
                     <tr className="text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
                       <th className="pb-2 font-medium">Author</th>
-                      <th className="pb-2 text-right font-medium">Docs</th>
+                      <th className="pb-2 text-right font-medium">Documents</th>
                       <th className="pb-2 text-right font-medium">Views</th>
-                      <th className="pb-2 text-right font-medium">Views/doc</th>
-                      <th className="pb-2 text-right font-medium">Avg time</th>
+                      <th className="pb-2 text-right font-medium">Views per document</th>
+                      <th className="hidden pb-2 text-right font-medium sm:table-cell">Average time</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -780,7 +802,7 @@ export function AnalyticsClient() {
                         <td className="py-2 text-right text-slate-500">{a.docs}</td>
                         <td className="py-2 text-right text-slate-600">{a.views}</td>
                         <td className="py-2 text-right text-slate-500">{a.views_per_doc}</td>
-                        <td className="py-2 text-right text-slate-500">{fmtDuration(a.avg_seconds)}</td>
+                        <td className="hidden py-2 text-right text-slate-500 sm:table-cell">{fmtDuration(a.avg_seconds)}</td>
                       </tr>
                     ))}
                   </tbody>

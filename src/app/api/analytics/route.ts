@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
-import { spaceScopeFor } from "@/lib/access";
-import { listSpaces, listSpaceCategories, listAuthors } from "@/lib/db";
+import { scopeAllows } from "@/lib/access";
+import { listSpaces, listSpaceCategories, listAuthors, suggestedTags } from "@/lib/db";
+import { findScopeFor } from "@/lib/handbook-visibility";
 import {
   overview,
   viewsOverTime,
@@ -14,13 +15,11 @@ import {
   topReaders,
   authorStats,
   recentActivity,
-  type AnalyticsFilters,
+  analyticsFilters,
 } from "@/lib/analytics";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
-const RANGES = new Set([7, 30, 90, 365]);
 
 // The whole dashboard in one round trip. Approvers and admins only; results
 // honor the caller's space scope on top of any explicit filters.
@@ -30,18 +29,8 @@ export async function GET(req: Request) {
   if (gate instanceof NextResponse) return gate;
   const user = gate as SessionUser;
 
-  const url = new URL(req.url);
-  const days = RANGES.has(Number(url.searchParams.get("days")))
-    ? Number(url.searchParams.get("days"))
-    : 30;
-  const f: AnalyticsFilters = {
-    days,
-    scope: await spaceScopeFor(user),
-    spaceId: Number(url.searchParams.get("space")) || undefined,
-    categoryId: Number(url.searchParams.get("category")) || undefined,
-    author: url.searchParams.get("author")?.trim() || undefined,
-    tag: url.searchParams.get("tag")?.trim() || undefined,
-  };
+  const f = await analyticsFilters(new URL(req.url).searchParams, user);
+  const { days } = f;
 
   const [
     kpis,
@@ -57,6 +46,7 @@ export async function GET(req: Request) {
     activity,
     spaces,
     authorOptions,
+    tagOptions,
   ] = await Promise.all([
     overview(f),
     viewsOverTime(f),
@@ -70,10 +60,11 @@ export async function GET(req: Request) {
     authorStats(f),
     recentActivity(f),
     listSpaces(f.scope),
-    listAuthors(),
+    listAuthors(f.scope, f.drafts),
+    findScopeFor(user).then((find) => suggestedTags(f.scope, f.drafts, find)),
   ]);
 
-  const categories = f.spaceId ? await listSpaceCategories(f.spaceId) : [];
+  const categories = f.spaceId && scopeAllows(f.scope, f.spaceId) ? await listSpaceCategories(f.spaceId) : [];
 
   return NextResponse.json({
     days,
@@ -89,9 +80,10 @@ export async function GET(req: Request) {
     authors,
     activity,
     options: {
-      spaces: spaces.map((s: any) => ({ id: s.id, name: s.name, icon: s.icon })),
+      spaces: spaces.map((s: any) => ({ id: s.id, name: s.name, icon: s.icon, slug: s.slug })),
       categories: categories.map((c: any) => ({ id: c.id, name: c.name })),
       authors: authorOptions,
+      tags: tagOptions.map((t) => t.tag),
     },
   });
 }

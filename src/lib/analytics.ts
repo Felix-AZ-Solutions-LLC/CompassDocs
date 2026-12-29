@@ -1,6 +1,7 @@
 import "server-only";
 import { pool } from "./db";
-import type { SpaceScope } from "./space-scope";
+import type { SessionUser } from "./types";
+import { draftFilterSql, type DraftScope, type SpaceScope } from "./space-scope";
 
 // Knowledge-base analytics: event recording (views with duration heartbeats,
 // searches, downloads) and the aggregations behind the /analytics dashboard.
@@ -147,6 +148,23 @@ export interface AnalyticsFilters {
   tag?: string;
   /** Space ids visible to the caller ("all" = unrestricted). */
   scope: SpaceScope;
+  /** Where the caller reads drafts (1.29.13): elsewhere a draft's title, author and readers are left out. */
+  drafts: DraftScope;
+}
+
+const RANGES = [7, 30, 90, 365];
+
+/** The dashboard's filters as its address and its CSV carry them, within what this person may see. */
+export async function analyticsFilters(params: URLSearchParams, user: SessionUser): Promise<AnalyticsFilters> {
+  const { draftScopeFor, spaceScopeFor } = await import("./access");
+  const [scope, drafts] = await Promise.all([spaceScopeFor(user), draftScopeFor(user)]);
+  const days = Number(params.get("days"));
+  const id = (name: string) => {
+    const n = Number(params.get(name));
+    return Number.isInteger(n) && n > 0 && n <= 2_147_483_647 ? n : undefined;
+  };
+  const words = (name: string) => params.get(name)?.trim().slice(0, 200) || undefined;
+  return { days: RANGES.includes(days) ? days : 30, scope, drafts, spaceId: id("space"), categoryId: id("category"), author: words("author"), tag: words("tag") };
 }
 
 /** WHERE fragment + params for doc-scoped filters. Every condition references
@@ -171,10 +189,10 @@ function docFilter(f: AnalyticsFilters, params: unknown[]): string {
     conds.push(`lower(d.author) = $${params.length}`);
   }
   if (f.tag) {
-    params.push(`%${f.tag.toLowerCase()}%`);
-    conds.push(`lower(d.tags) LIKE $${params.length}`);
+    params.push(f.tag.toLowerCase());
+    conds.push(`EXISTS (SELECT 1 FROM unnest(string_to_array(d.tags, ',')) AS x(tag) WHERE lower(btrim(x.tag)) = $${params.length})`);
   }
-  return conds.join(" AND ");
+  return conds.join(" AND ") + draftFilterSql(f.drafts);
 }
 
 const DOC_JOIN = "JOIN documents d ON d.id = v.document_id";
@@ -345,6 +363,41 @@ export async function zeroResultSearches(days: number, limit = 10) {
      WHERE searched_at > now() - ($1 * interval '1 day') AND results = 0
      GROUP BY lower(query) ORDER BY count DESC, MAX(searched_at) DESC LIMIT $2`,
     [days, limit]
+  );
+}
+
+/** The most rows one CSV holds. */
+export const ANALYTICS_CSV_MAX = 20_000;
+
+/** Every document these filters show, with its numbers: the "Pages" CSV (1.29.13). */
+export async function pagesForCsv(f: AnalyticsFilters) {
+  const params: unknown[] = [f.days];
+  const filter = docFilter(f, params);
+  return q<{ id: number; title: string; space_name: string; author: string; status: string; updated: string; views: number; people: number; public_views: number; avg_seconds: number; downloads: number }>(
+    `SELECT d.id, d.title, s.name AS space_name, d.author, d.status, d.updated_at AS updated,
+            COALESCE(x.views, 0)::int AS views, COALESCE(x.people, 0)::int AS people,
+            COALESCE(x.public_views, 0)::int AS public_views, COALESCE(x.avg_seconds, 0)::int AS avg_seconds,
+            COALESCE(y.downloads, 0)::int AS downloads
+     FROM documents d JOIN spaces s ON s.id = d.space_id
+     LEFT JOIN (SELECT v.document_id, COUNT(*) AS views, COUNT(DISTINCT v.user_id) AS people,
+                       COUNT(*) FILTER (WHERE v.source = 'public') AS public_views, ROUND(AVG(NULLIF(v.duration_seconds, 0))) AS avg_seconds
+                  FROM doc_views v WHERE v.viewed_at > now() - ($1 * interval '1 day') GROUP BY v.document_id) x ON x.document_id = d.id
+     LEFT JOIN (SELECT e.document_id, COUNT(*) AS downloads FROM download_events e
+                 WHERE e.downloaded_at > now() - ($1 * interval '1 day') GROUP BY e.document_id) y ON y.document_id = d.id
+     WHERE ${filter}
+     ORDER BY views, d.updated_at, d.id LIMIT ${ANALYTICS_CSV_MAX}`,
+    params
+  );
+}
+
+/** Everything people searched for: the "Searches" CSV (1.29.13). */
+export async function searchesForCsv(days: number) {
+  return q<{ query: string; count: number; zero_hits: number; avg_results: number; not_right: number; last: string }>(
+    `SELECT lower(query) AS query, COUNT(*)::int AS count, COUNT(*) FILTER (WHERE results = 0)::int AS zero_hits,
+            COALESCE(ROUND(AVG(results)), 0)::int AS avg_results, COUNT(*) FILTER (WHERE helpful = 0)::int AS not_right, MAX(searched_at) AS last
+     FROM search_events WHERE searched_at > now() - ($1 * interval '1 day')
+     GROUP BY lower(query) ORDER BY zero_hits DESC, count DESC, query LIMIT ${ANALYTICS_CSV_MAX}`,
+    [days]
   );
 }
 
