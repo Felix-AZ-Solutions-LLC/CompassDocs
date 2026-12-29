@@ -467,6 +467,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.workflow_run.step_skipped": "Skipped a workflow step",
   // Claude connector helpdesk tools (1.19.1, agent V1): rows carry details.via "mcp".
   "helpdesk.request.created": "Raised a request",
+  // "This is sorted" (1.29.7): the person who asked, in Get help or the portal.
+  "helpdesk.request.sorted": "Marked their request as sorted",
+  "helpdesk.request.sorted_undone": "Took back that their request was sorted",
   "helpdesk.request.replied": "Replied on own request",
   "helpdesk.note.added": "Added an internal note",
   "helpdesk.ticket.updated": "Changed a ticket",
