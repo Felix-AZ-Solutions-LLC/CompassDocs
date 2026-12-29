@@ -2187,11 +2187,13 @@ attachment's picture on a page where it can be replaced adds `?v=` from
 
 ### Favorites
 
-A person's starred spaces and documents (1.29.2, `components/nav/Favorites`,
+A person's starred spaces and documents, and people (1.29.2; people since
+1.29.12, one list on the account) (`components/nav/Favorites`,
 `lib/favorites`): first in the sidebar's panel and in Ctrl K. The star is
 `FavoriteButton`, an icon button beside a page's other actions
 (`aria-pressed`, named "Favorite", `data-tt` "Add to favorites" / "Remove
-from favorites", filled amber when on). Removing one is `toastUndo`, which puts
+from favorites", filled amber when on; `name` where several are on screen:
+"Favorite: Ann Lee"). Removing one is `toastUndo`, which puts
 it back in its place. With none, the panel says how to get one ("Star a page
 or a space to keep it here."). The list is asked for again whenever it is
 shown: a title someone can no longer open never appears. **Pin** is the other
@@ -2895,6 +2897,41 @@ place the *field's name* belongs next to its chips is a card, where the
 chips would otherwise be a bare word: render `label` in `text-xs
 text-slate-500` before them ("Notary · Phoenix").
 
+## The Directory: a list and the one that is open
+
+`components/DirectoryClient` and `components/directory/*` (1.29.12). The
+search, one **Filter** button, the view switch (a `Segmented`) and one
+**View** menu on top; the people on the left; the person on the right.
+
+- **The open one is beside the list, never instead of it.** From `lg` it is
+  an `aside` (`PersonPane`: sticky, its own scroll), named after what is in
+  it. Under `lg` the same content is a `Modal layout="fill"` over the list
+  (`lib/use-wide` says which). What the row already knows is there at once,
+  the rest follows.
+- **Rows stay links** to the page (`/directory/[id]`). A plain click opens
+  the pane; a click with Ctrl, ⌘ or Shift, and "Open the full page"
+  (`data-open-page`), is the page. The open row carries `aria-current`.
+- **The address holds who is open** (`person`). Beside the list it replaces
+  the entry like a filter; over the list on a phone it is an entry of its
+  own, so Back closes it. Close and Back are the same step.
+- **Keyboard**: Enter in the search opens the first row, once more goes on to
+  the pane; ↓ goes to the rows, ↑ and ↓ walk them. Closing puts focus back on
+  the row.
+- **Several filters are one button and chips** (`FilterMenu`, `FilterChips`,
+  `lib/directory-filters`): checkboxes by field, each with how many it would
+  show. Two values of one field widen, two fields narrow. A chip is a button
+  "Remove filter Office: Chicago"; **Clear all** from two.
+- **What only a view needs is in the View menu**: sections, the grouping, the
+  name order, the columns. Never another select in the toolbar.
+- **A long list is drawn in parts** (`rows` in the address, 200 at a time,
+  "Show more (250 left)", and by itself near the end).
+- **Copy beside an address or a number** (`CopyButton iconOnly`, "Copy
+  phone"); **Copy 12 emails** copies the list on screen, once each.
+- **Suggest a correction** is for whoever can't edit, **Edit** for whoever
+  can. The editor's list (`Corrections`) has one main button, **Put it in**;
+  a detail that a sync writes says where to correct it and offers **Done**;
+  a no carries a reason.
+
 ## Lists keep their place
 
 Back brings you where you were (1.29.0). A tab, a filter, a sort, a page and
@@ -3070,7 +3107,9 @@ it is typed in; the AI answers when somebody asks.
   12rem under `sm` and 14rem from `sm`, so it fits a 375px phone's card
   (about 213px wide with the rail and the gutters) and never shrinks to
   nothing beside the count. Lookups that fetch keep "Search …"
-  (EntityPicker, people search, settings search).
+  (EntityPicker, people search, settings search). `narrowed` shows the count
+  as "3 of 89" when something besides the words narrows the list; `onKeyDown`
+  is for keys the list answers from the box (the Directory's Enter and ↓).
 - **Paging is `<Pager page limit total onPage busy>`** (`components/Pager`):
   "Showing 1–50 of 4,333" with Previous / Next, rendered above and below a
   long table. A list that can grow without bound (the Trash, the audit
@@ -4297,8 +4336,9 @@ are `@media screen` blocks, so whatever style is on screen, paper is light.
 **Exports are files, not print dialogs.** When something needs to leave the
 app as a document — the directory, a report — render it on the server
 (`@react-pdf/renderer` for PDF, plain text for CSV) from an admin-defined
-preset, behind an **Export ▾** menu that lists the presets, "What I see"
-(the current filter/columns/grouping), and "Print…" as the fallback. The
+preset, behind an **Export ▾** menu: this list first (as PDF, for Excel, as
+contacts: the people, columns and sections on screen, with how many), then
+the saved layouts (the whole directory), and "Print…" as the fallback. The
 browser print path can't honor paper size, logos or footers reliably across
 machines; a server-rendered file can. Route the values through the same
 display helpers the screen uses so a code that shows as a label on screen is

@@ -610,8 +610,9 @@ export function DirectoryClient({
             )}
           </div>
 
-          {milestones && view !== "list" && view !== "org" && (
-            <div className={`card-grid mb-5 gap-3 [--card-min:18rem] ${view === "people" ? "lg:hidden" : ""}`}>{milestones}</div>
+          {/* Beside the list where there is room beside it, above the people everywhere else. */}
+          {milestones && (view === "cards" || view === "groups" || (view === "people" && wide === false)) && (
+            <div className="card-grid mb-5 gap-3 [--card-min:18rem]">{milestones}</div>
           )}
 
           <div className={beside ? `lg:grid lg:items-start lg:gap-5 ${view === "people" ? "lg:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_24rem]"}` : undefined}>
@@ -629,7 +630,7 @@ export function DirectoryClient({
             {shownId !== null ? (
               <PersonPane id={shownId} row={openRowData} fields={fields} wide={wide} onClose={closePerson} onChanged={() => router.refresh()} />
             ) : (
-              view === "people" && <NobodyOpen>{milestones && <div className="card-grid gap-3 [--card-min:18rem]">{milestones}</div>}</NobodyOpen>
+              view === "people" && <NobodyOpen>{milestones && wide !== false && <div className="card-grid gap-3 [--card-min:18rem]">{milestones}</div>}</NobodyOpen>
             )}
           </div>
           <p role="status" className="sr-only">{openRowData ? `${openRowData.name} is open.` : ""}</p>

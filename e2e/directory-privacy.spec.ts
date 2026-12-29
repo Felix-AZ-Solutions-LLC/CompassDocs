@@ -59,10 +59,10 @@ test("an admin-only field and a restricted contact column are stripped for every
     expect(csv).not.toContain("Tucson");
     expect(csv.split("\r\n")[0]).not.toMatch(/Mobile/);
 
-    // The list's Columns menu does not offer the hidden column either.
+    // The table's columns (in the View menu) do not offer the hidden column either.
     await vp.goto("/directory");
-    await vp.getByRole("button", { name: "List" }).click();
-    await vp.getByRole("button", { name: /Columns/ }).click();
+    await vp.getByRole("radiogroup", { name: "Directory view" }).getByRole("radio", { name: "Table" }).click();
+    await vp.getByRole("button", { name: "View", exact: true }).click();
     await expect(vp.getByRole("checkbox", { name: /^Mobile\b/ })).toHaveCount(0);
     await expect(vp.getByRole("checkbox", { name: /^Phone\b/ })).toHaveCount(1);
     await viewer.close();

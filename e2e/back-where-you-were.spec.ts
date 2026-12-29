@@ -156,7 +156,7 @@ test("the audit log is filtered from its address, and an old page number shows t
 test("the Directory opens a shared view and search", async ({ page }) => {
   await login(page, ADMIN);
   await page.goto("/directory?view=list&q=zzz-nobody");
-  await see(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await see(page.getByRole("radio", { name: "Table", exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByLabel("Search people")).toHaveValue("zzz-nobody");
   await page.goto("/directory?view=upside-down");
   await see(page.getByLabel("Search people")).toHaveValue("");

@@ -327,6 +327,8 @@ test("a preset keeps column limits, assistant details, custom margins and a firs
       // The visible list only: the print table is in the DOM too, hidden.
       const rows = fresh.getByRole("table").locator("tbody tr");
       await expect(rows).toHaveCount(2);
+      // 1.29.12: in the View menu, which stays open while it is used.
+      await fresh.getByRole("button", { name: "View", exact: true }).click();
       const control = fresh.getByRole("combobox", { name: "Sort names by" });
       await expect(control).toHaveValue("last");
       await expect(rows.first()).toContainText(`Zed Aardvark${stamp}`);
@@ -336,17 +338,19 @@ test("a preset keeps column limits, assistant details, custom margins and a firs
       await expect(rows.first()).toContainText(`Zed Aardvark${stamp}`);
       await control.selectOption("first");
       await expect(rows.first()).toContainText(`Amy Zebra${stamp}`);
-      // "What I see" sends the effective sort key, not the column name.
+      await fresh.keyboard.press("Escape");
+      // The export of this list sends the effective sort key, not the column name.
       const [req] = await Promise.all([
         fresh.waitForRequest((r) => r.url().includes("/api/directory/export") && r.method() === "POST"),
         (async () => {
           await fresh.getByRole("button", { name: /Export/ }).click();
-          await fresh.getByRole("menuitem", { name: /What I see/ }).first().click();
+          await fresh.getByRole("menuitem", { name: /^This list as PDF/ }).click();
         })(),
       ]);
       expect(req.postDataJSON().sort).toBe("name:first");
       await fresh.reload();
       await fresh.getByRole("textbox", { name: "Search people" }).fill(String(stamp));
+      await fresh.getByRole("button", { name: "View", exact: true }).click();
       await expect(fresh.getByRole("combobox", { name: "Sort names by" })).toHaveValue("first");
       await expect(fresh.getByRole("table").locator("tbody tr").first()).toContainText(`Amy Zebra${stamp}`);
     } finally {

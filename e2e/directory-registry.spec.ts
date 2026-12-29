@@ -86,8 +86,11 @@ test("fields carry options in the admin's order; grouped views and exports follo
     // The grouped view orders sections by the options, aliases folded in.
     await api(page, "/api/admin/directory/list-columns", { method: "PUT", body: { columns: ["name", "department", "phone", KEY], group_by: KEY } });
     await page.goto("/directory");
-    await page.getByRole("button", { name: "Groups" }).click();
-    await page.getByLabel("Group by").selectOption(KEY);
+    await page.getByRole("radiogroup", { name: "Directory view" }).getByRole("radio", { name: "Groups" }).click();
+    // 1.29.12: the grouping, the name order and the columns are in the View menu.
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByRole("dialog", { name: "View" }).getByLabel("Group by").selectOption(KEY);
+    await page.keyboard.press("Escape");
     await page.fill('input[aria-label="Search people"]', "E2E Reg");
     // Section headers are keyed by the option, so "Partner" files under
     // Attorney. textContent, not innerText: the header is CSS-uppercased.
@@ -98,9 +101,9 @@ test("fields carry options in the admin's order; grouped views and exports follo
     // The attorney tile carries her assistants; "Partner" resolved to Attorney.
     await expect(page.getByText("Assistant: E2E Reg Dana, E2E Reg Sam")).toBeVisible();
 
-    // The list opens on the admin's default columns — no Title — and shows
+    // The table opens on the admin's default columns — no Title — and shows
     // the option label, not the raw alias.
-    await page.getByRole("button", { name: "List" }).click();
+    await page.getByRole("radiogroup", { name: "Directory view" }).getByRole("radio", { name: "Table" }).click();
     const ths = (await page.locator("thead th button").allTextContents()).map((t) => t.replace(/[↑↓]/g, "").trim());
     expect(ths).toEqual(["Name", "Department", "Phone", `E2E Position ${STAMP}`]);
     const danaRow = page.locator("tbody tr", { hasText: "E2E Reg Dana" });
@@ -111,9 +114,11 @@ test("fields carry options in the admin's order; grouped views and exports follo
     await api(page, "/api/admin/directory/pins", { method: "PUT", body: { ids: [zed.id] } });
     // The page loads its people once; pins set through the API show after a reload.
     await page.goto("/directory");
-    await page.getByRole("button", { name: "Cards" }).click();
-    await page.fill('input[aria-label="Search people"]', "E2E Reg");
+    await page.getByRole("radiogroup", { name: "Directory view" }).getByRole("radio", { name: "Cards" }).click();
     await expect(page.getByRole("heading", { name: /Pinned/ })).toBeVisible();
+    // A search puts the closest first instead, with no sections above it (1.29.12).
+    await page.fill('input[aria-label="Search people"]', "E2E Reg");
+    await expect(page.getByRole("heading", { name: /Pinned/ })).toHaveCount(0);
 
     // Exports: the default preset as PDF, and "what I see" as CSV with the
     // option label and both assistant columns.
