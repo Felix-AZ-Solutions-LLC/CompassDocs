@@ -5,6 +5,7 @@ export interface Stat {
   icon: ReactNode;
   label: string;
   value: string | number;
+  /** One more line under the label. */
   sub?: string;
   /** Above zero this one needs someone: the error ink. */
   alert?: boolean;
@@ -17,11 +18,12 @@ export interface Stat {
  * description list, so each number is the definition of its label. A tile
  * whose number has a list behind it is one link to that list, the whole tile
  * wide; the label is the link's name. In the markup the label comes first
- * and the column reverses it, so the tile still reads icon, number, label.
+ * and the column's order puts it back, so the tile still reads icon, number,
+ * label. Two to a row at least, on a phone too.
  */
 export function StatTiles({ stats, min = "9rem" }: { stats: Stat[]; min?: string }) {
   return (
-    <dl className="card-grid gap-3" style={{ "--card-min": min } as React.CSSProperties}>
+    <dl className="card-grid gap-3" style={{ "--card-min": `min(${min}, calc(50% - 0.375rem))` } as React.CSSProperties}>
       {stats.map((c) => (
         <div
           key={c.label}
@@ -29,7 +31,7 @@ export function StatTiles({ stats, min = "9rem" }: { stats: Stat[]; min?: string
             c.href ? "transition hover:border-compass-300 hover:bg-slate-50 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-compass-500" : ""
           }`}
         >
-          <dt className="order-last text-xs text-slate-500">
+          <dt className="order-2 text-xs text-slate-500">
             {c.href ? (
               <Link href={c.href} className="outline-none after:absolute after:inset-0">
                 {c.label}
@@ -43,8 +45,8 @@ export function StatTiles({ stats, min = "9rem" }: { stats: Stat[]; min?: string
               {c.icon}
             </span>
             <span className={`mt-2 block text-2xl font-bold tracking-tight ${c.alert ? "text-red-600" : "text-slate-900"}`}>{c.value}</span>
-            {c.sub && <span className="block text-xs text-slate-500">{c.sub}</span>}
           </dd>
+          {c.sub && <dd className="order-3 text-xs text-slate-500">{c.sub}</dd>}
         </div>
       ))}
     </dl>

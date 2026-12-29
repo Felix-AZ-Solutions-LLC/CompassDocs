@@ -102,8 +102,8 @@ export function PortalOverview({ licensed, canManageLicense = false }: PortalPag
     { icon: <FileCheck />, label: "Policies", value: k.policies, href: "/compliance/policies" },
     { icon: <Percent />, label: "Compliance", value: `${k.pct}%`, href: "/compliance/policies?sort=compliance" },
     // Overdue reads in the error ink above zero, with the people behind the
-    // number under it (one person can owe several overdue confirmations).
-    { icon: <CalendarX2 />, label: "Overdue", value: overdue, sub: people(k.overdue_people ?? 0), alert: overdue > 0, href: only("overdue") },
+    // number under its label (one person can owe several overdue confirmations).
+    { icon: <CalendarX2 />, label: "Overdue", value: overdue, sub: overdue > 0 ? people(k.overdue_people ?? 0) : undefined, alert: overdue > 0, href: only("overdue") },
     { icon: <Hourglass />, label: "Due in 7 days", value: k.due_7d ?? 0, href: only("week") },
     { icon: <CircleAlert />, label: "Pending", value: k.pending ?? k.outstanding, href: only("pending") },
     { icon: <UserMinus />, label: "Exempt", value: k.exempt ?? 0, href: only("exempt") },

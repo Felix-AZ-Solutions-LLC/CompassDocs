@@ -135,7 +135,8 @@ export function TrainingDecks() {
                     ) : (
                       <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                     )}
-                    <span className="min-w-0 flex-1 truncate font-medium text-slate-800">
+                    {/* On a phone the name has the first line to itself, the numbers the second. */}
+                    <span className="min-w-0 flex-1 truncate font-medium text-slate-800 max-sm:basis-[calc(100%-2rem)]">
                       {d.title}
                       {d.active === 0 && (
                         <span className={chipClass("neutral", "sm", "ml-2")}>
@@ -153,10 +154,10 @@ export function TrainingDecks() {
                         <span className="block h-full rounded-full bg-compass-500" style={{ width: `${p}%` }} />
                       </span>
                     </span>
-                    <span className="w-28 shrink-0 text-right text-xs text-slate-500">
+                    <span className="shrink-0 text-xs text-slate-500 max-sm:pl-7 sm:w-28 sm:text-right">
                       {done}/{d.assigned} done
                     </span>
-                    <span className={`w-20 shrink-0 text-right text-xs font-medium ${d.overdue ? "text-red-600" : "text-slate-300"}`}>
+                    <span className={`shrink-0 text-right text-xs font-medium max-sm:ml-auto sm:w-20 ${d.overdue ? "text-red-600" : "text-slate-300"}`}>
                       {d.overdue ? `${d.overdue} overdue` : "—"}
                     </span>
                   </button>

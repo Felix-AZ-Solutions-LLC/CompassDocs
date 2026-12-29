@@ -315,7 +315,9 @@ what changed for the person reading it. Its words are `whats-new.json`
 ### Number tiles
 
 A section's numbers above its work are `<StatTiles stats>`
-(`components/StatTiles`, 1.29.10): a description list, icon, number, label.
+(`components/StatTiles`, 1.29.10): a description list, icon, number, label,
+and under the label one more line (`sub`) when the number needs it ("5
+people"). At least two to a row, on a phone too.
 
 - **A number opens the list behind it.** `href` is the list's page with its
   filter in the address (`/compliance/policies?only=overdue`,

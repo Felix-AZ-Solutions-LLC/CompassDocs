@@ -367,7 +367,7 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
           padding="p-4"
         >
           <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-72 flex-1 sm:max-w-md">
+            <div className="min-w-0 basis-full sm:min-w-72 sm:max-w-md sm:flex-1 sm:basis-0">
               {candidate != null ? (
                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-compass-200 bg-compass-50 px-3 py-1.5 text-sm font-medium text-compass-ink-strong">
                   {data.candidates.find((c) => c.id === candidate)?.title ?? `#${candidate}`}
@@ -459,9 +459,9 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
                   ))}
                 </Select>
               </span>
-              <span className="flex items-center gap-1.5 text-xs text-slate-500">
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
                 <span id={onlyId}>Show</span>
-                <Select dense className="w-auto" aria-labelledby={onlyId} value={only} onChange={(e) => setOnly(e.target.value as Only)}>
+                <Select dense className="w-auto min-w-0" aria-labelledby={onlyId} value={only} onChange={(e) => setOnly(e.target.value as Only)}>
                   {ONLY.map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label}

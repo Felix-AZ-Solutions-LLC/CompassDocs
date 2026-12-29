@@ -1095,7 +1095,7 @@ test("a live row links to the policy's Settings tab, counts the people enrolled 
     await page.goto("/compliance/overview");
     await expect(subnav(page).getByRole("link", { name: "Overview", exact: true })).toHaveAttribute("aria-current", "page");
     const tile = page.getByRole("term").filter({ hasText: /^Overdue$/ }).locator("..");
-    await expect(tile.getByRole("definition")).toContainText(String((await portal()).kpis.overdue));
+    await expect(tile.getByRole("definition").first()).toHaveText(String((await portal()).kpis.overdue));
     await page.goto("/compliance/people");
     await expect(page.getByRole("columnheader", { name: "Overdue" })).toBeVisible();
     const adminRow = page.getByRole("row").filter({ hasText: me?.name || ADMIN.username }).first();
