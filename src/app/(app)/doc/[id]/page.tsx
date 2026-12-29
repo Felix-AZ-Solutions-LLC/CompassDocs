@@ -178,7 +178,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           replacedBy:
             replacement &&
             scopeAllows(scope, replacement.space_id) &&
-            (replacement.status === "published" || seeDraftsAnywhere)
+            (replacement.status === "published" || (await canSeeDrafts(user, replacement.space_id)))
               ? { id: replacement.id, title: replacement.title }
               : null,
         }

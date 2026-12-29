@@ -18,8 +18,22 @@ const PLANTUML_FETCHES: [RegExp, string][] = [
   [/<img\b(?![: ]\s*(?:src\s*=\s*)?["']?data:)/i, "an <img> that is not embedded data"],
 ];
 
+/** The text without PlantUML's block comments (/' … '/), which may stand before a directive on its line. */
+function withoutComments(code: string): string {
+  let out = "";
+  let at = 0;
+  for (;;) {
+    const open = code.indexOf("/'", at);
+    const close = open === -1 ? -1 : code.indexOf("'/", open + 2);
+    if (close === -1) return out + code.slice(at);
+    out += code.slice(at, open);
+    at = close + 2;
+  }
+}
+
 /** Why this diagram text is not sent to the diagram server, or null. */
 export function plantumlRefusal(code: string): string | null {
-  for (const [re, what] of PLANTUML_FETCHES) if (re.test(code)) return what;
+  const bare = withoutComments(code);
+  for (const [re, what] of PLANTUML_FETCHES) if (re.test(code) || (bare !== code && re.test(bare))) return what;
   return null;
 }

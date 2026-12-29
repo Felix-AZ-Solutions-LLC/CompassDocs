@@ -2113,6 +2113,10 @@ like this, and nothing else in the app invents its own way:
   `COMPASSDOCS_BASE_URL` and links **Settings → Domain & HTTPS** only for
   someone who can open it; anyone else reads "A CompassDocs administrator
   sets it…".
+- **SAML without an address** (1.28.1, Settings → Single sign-on): the same
+  rule on the SAML card. A `notice-warn` note stands where the entity ID
+  and ACS URL would be (and the Google steps, which copy them, are left
+  out): never made-up URLs to paste into an identity provider.
 - **A change that waits for a check** (1.20.29, Settings → Domain &
   HTTPS: a custom domain whose DNS doesn't reach the server yet). The save
   succeeds but nothing switches, so the field keeps what the admin typed
@@ -2626,6 +2630,7 @@ text-slate-500` before them ("Notary · Phoenix").
   word as §Tooltips asks of a control at a card's right edge) opening a `Popover role="menu"` of `MenuItem`s, each with its
   `data-tt` where it needs explaining, Delete… last after a separator
   (Users, 1.19.1: Email…, Reset password and Disable inline; Reset 2FA,
+  Unlink from single sign-on (only on an account that is linked),
   Compliance record, Anonymize, Download personal data and Delete… in the
   menu).
 - **A measurement in a cell is ink, never a chip** (1.11.0, the Record

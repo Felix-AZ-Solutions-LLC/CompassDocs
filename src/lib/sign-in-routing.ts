@@ -163,7 +163,9 @@ export function routeByConfig(identifier: string, setup: SignInSetup): SignInRou
 /** Rules 4 and 5: the account the identifier names, if it signs in with SSO; the password step otherwise. */
 export async function routeByAccount(identifier: string, setup: SignInSetup): Promise<SignInRoute> {
   const flags = await signInAccountFlags(identifier);
-  if (!flags || flags.auth_provider === "local") return { step: "password" };
+  // A local account with no password (one an administrator unlinked) signs in
+  // through a provider, which links it again.
+  if (!flags || (flags.auth_provider === "local" && flags.has_password)) return { step: "password" };
   // A SAML account goes to SAML; any other SSO account (OIDC, and SCIM rows,
   // which are written as "oidc") to OIDC, else to SAML when that is the one
   // configured.

@@ -13,7 +13,10 @@ import {
   revokeUserBearerCredentials,
   clearAccountChecks,
   deleteOtherSessions,
+  getUserByUsername,
+  unlinkSsoIdentity,
 } from "@/lib/db";
+import { isSecurityAdmin } from "@/lib/sign-in-security";
 import { currentSession } from "@/lib/auth";
 import { clearIdentifierThrottle } from "@/lib/login-guard";
 import { countGlobalUserAdmins, LastAdminError } from "@/lib/authz";
@@ -96,6 +99,34 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       targetId: target.id,
       targetLabel: target.username,
       details: { sessions_ended: signedOut },
+      ip: ipFrom(req),
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  // Unlink from single sign-on (after 1.28.0): single sign-on refuses to move
+  // an account from the identity it is linked to to another one, so when that
+  // identity is gone (a new directory account, a new name ID) an administrator
+  // lets go of the old one here, and the next sign-in with the email links again.
+  if (body?.unlinkSso === true) {
+    if (target.auth_provider !== "oidc" && target.auth_provider !== "saml") {
+      return NextResponse.json({ error: "This account isn't linked to single sign-on." }, { status: 409 });
+    }
+    // Single sign-on never links an administrator by email: without a password there would be no way back in.
+    if ((await isSecurityAdmin(target)) && !(await getUserByUsername(target.username))?.password_hash) {
+      return NextResponse.json(
+        { error: "This administrator has no password, and single sign-on never links administrators by email. Use Reset password first, then unlink." },
+        { status: 409 }
+      );
+    }
+    await unlinkSsoIdentity(target.id);
+    await audit({
+      actor: actorFrom(admin),
+      action: "user.unlink_sso",
+      targetType: "user",
+      targetId: target.id,
+      targetLabel: target.username,
+      details: { provider: target.auth_provider },
       ip: ipFrom(req),
     });
     return NextResponse.json({ ok: true });

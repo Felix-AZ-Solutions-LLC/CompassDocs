@@ -9,9 +9,8 @@ import {
 } from "@/lib/saml-config";
 import { featureEnabled, eePresent } from "@/lib/ee";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
-import { getAppSettings } from "@/lib/settings-store";
 import type { Role } from "@/lib/types";
-import { originForDomain } from "@/lib/workspace-origin";
+import { workspaceOrigin } from "@/lib/workspace-origin";
 import { signInSetup } from "@/lib/sign-in-routing";
 import { endPasswordSessionsIfSsoOnlyBegan } from "@/lib/sign-in-security";
 import { isProvisionRole, PROVISION_ROLE_ERROR } from "@/lib/sso-vendor";
@@ -21,16 +20,14 @@ export const dynamic = "force-dynamic";
 
 // The IdP certificate is public-key material, so unlike the OIDC client
 // secret it is returned to the (admin-only) client for display/editing.
-async function view(req: Request) {
-  const [cfg, enabled, app] = await Promise.all([
+async function view() {
+  const [cfg, enabled, origin] = await Promise.all([
     getSamlConfig(),
     featureEnabled("sso"),
-    getAppSettings(),
+    // The configured address only, as the sign-in itself reads it: never the request's Host.
+    workspaceOrigin(),
   ]);
-  const proto = req.headers.get("x-forwarded-proto") || "https";
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
-  const origin = originForDomain(app.custom_domain) ?? (host ? `${proto}://${host}` : "");
-  const sp = samlSpUrls(origin || "https://your-domain");
+  const sp = origin ? samlSpUrls(origin) : { entityId: "", acs: "", metadata: "" };
   return {
     enabled, // bundled AND licensed ("sso" entitlement, shared with OIDC)
     bundled: eePresent(),
@@ -43,16 +40,18 @@ async function view(req: Request) {
     allowed_domains: cfg.allowedDomains.join(", "),
     button_label: cfg.buttonLabel,
     configured: samlConfigured(cfg),
+    /** False when the workspace has no address of its own: SAML sign-in is refused until it has one. */
+    has_address: Boolean(origin),
     sp_entity_id: sp.entityId,
     sp_acs_url: sp.acs,
     sp_metadata_url: sp.metadata,
   };
 }
 
-export async function GET(req: Request) {
+export async function GET() {
   const gate = await apiGuard("admin", "identity.saml_read");
   if (gate instanceof NextResponse) return gate;
-  return NextResponse.json(await view(req));
+  return NextResponse.json(await view());
 }
 
 export async function PATCH(req: Request) {
@@ -93,7 +92,7 @@ export async function PATCH(req: Request) {
       details: { via: "metadata_import", issuer: parsed.idpIssuer, ...(ended !== undefined ? { password_sessions_ended: ended } : {}) },
       ip: ipFrom(req),
     });
-    return NextResponse.json({ ok: true, state: await view(req) });
+    return NextResponse.json({ ok: true, state: await view() });
   }
 
   await updateSamlConfig({
@@ -114,5 +113,5 @@ export async function PATCH(req: Request) {
     details: { enabled: Boolean(body?.saml_enabled), ...(ended !== undefined ? { password_sessions_ended: ended } : {}) },
     ip: ipFrom(req),
   });
-  return NextResponse.json({ ok: true, state: await view(req) });
+  return NextResponse.json({ ok: true, state: await view() });
 }

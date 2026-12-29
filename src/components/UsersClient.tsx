@@ -6,7 +6,7 @@ import { PASSWORD_HELP, passwordProblem } from "@/lib/password-policy";
 import { buttonClass, iconButtonClass } from "@/components/Button";
 import { Chip, labelCase } from "@/components/Chip";
 import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
-import { Download, FileCheck, MoreHorizontal, Plus, ShieldOff, Trash2, UserX } from "lucide-react";
+import { Download, FileCheck, MoreHorizontal, Plus, ShieldOff, Trash2, Unlink, UserX } from "lucide-react";
 import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
 import { useRouter } from "next/navigation";
 import { ROLE_ORDER, ROLE_LABEL, ROLE_BLURB } from "@/lib/types";
@@ -380,7 +380,7 @@ function UserTable({
                     {u.status === "active" ? "Disable" : "Enable"}
                   </button>
                   {/* The rest folds into one ⋯ menu so the row fits at 1440 and on a
-                      phone (STYLEGUIDE §Row actions): Reset 2FA, Compliance
+                      phone (STYLEGUIDE §Row actions): Reset 2FA, Unlink, Compliance
                       record, Anonymise, Personal data, then Delete. */}
                   <RowMenu
                     label={u.name || u.username}
@@ -405,6 +405,29 @@ function UserTable({
                           await patch(u.id, { reset2fa: true }, {
                             fallback: "Couldn't reset two-factor auth.",
                             ok: "Two-factor auth cleared.",
+                          });
+                        },
+                      },
+                      (u.auth_provider === "oidc" || u.auth_provider === "saml") && {
+                        key: "unlink-sso",
+                        label: "Unlink from single sign-on…",
+                        icon: <Unlink />,
+                        tt: "For someone whose sign-in at your identity provider was replaced: their next sign-in links this account again, by email",
+                        onClick: async () => {
+                          if (
+                            !(await confirmDialog({
+                              title: `Unlink ${u.username} from single sign-on?`,
+                              body: u.email
+                                ? `They're signed out everywhere. The next person to sign in through your identity provider with ${u.email} gets this account.`
+                                : "They're signed out everywhere. This account has no email address, so add one before they sign in again.",
+                              confirmLabel: "Unlink",
+                              danger: true,
+                            }))
+                          )
+                            return;
+                          await patch(u.id, { unlinkSso: true }, {
+                            fallback: "Couldn't unlink the account.",
+                            ok: "Unlinked. Their next sign-in links it again.",
                           });
                         },
                       },

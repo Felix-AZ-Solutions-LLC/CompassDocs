@@ -105,7 +105,7 @@ export async function twoStepRequiredFor(user: { id: number; role: Role }): Prom
  * creates and changes accounts: all three are admin-grade, like
  * "identity.sso_manage".
  */
-const ADMIN_KEYS: PermissionKey[] = [
+export const ADMIN_KEYS: PermissionKey[] = [
   "user.update_role",
   "user.reset_password",
   "workspace.settings_manage",

@@ -90,6 +90,9 @@ let userRoute: typeof import("../src/app/api/scim/v2/Users/[id]/route");
 let adminScimRoute: typeof import("../src/app/api/admin/scim/route");
 let ssoRoute: typeof import("../src/app/api/admin/sso/route");
 let samlRoute: typeof import("../src/app/api/admin/saml/route");
+let adminUserRoute: typeof import("../src/app/api/admin/users/[id]/route");
+let unlinkRoute: typeof import("../src/app/api/admin/sso/unlink/route");
+let routing: typeof import("../src/lib/sign-in-routing");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const SHARED = process.env.DATABASE_URL;
@@ -127,6 +130,9 @@ before(async () => {
   adminScimRoute = require("../src/app/api/admin/scim/route");
   ssoRoute = require("../src/app/api/admin/sso/route");
   samlRoute = require("../src/app/api/admin/saml/route");
+  adminUserRoute = require("../src/app/api/admin/users/[id]/route");
+  unlinkRoute = require("../src/app/api/admin/sso/unlink/route");
+  routing = require("../src/lib/sign-in-routing");
   /* eslint-enable @typescript-eslint/no-require-imports */
   await db.getSetting("__schema_bootstrap__");
   await scim.storeScimToken(TOKEN);
@@ -196,6 +202,84 @@ async function grant(userId: number, permissions: string[]): Promise<void> {
   assert.ok("id" in role, JSON.stringify(role));
   assert.deepEqual(await db.assignRole({ roleId: role.id, userId }), { ok: true });
 }
+
+describe("Letting an account link to single sign-on again (1.28.1)", () => {
+  const call = async (token: string, id: number, body: unknown) =>
+    adminUserRoute.PATCH(as(token, `${ORIGIN}/api/admin/users/${id}`, "PATCH", body), params(id));
+
+  test("an administrator unlinks one account: it is local, signed out, audited, and routed back to single sign-on", async () => {
+    const admin = await user("unlinker", { role: "admin" });
+    const token = await session(admin.id);
+    const person = await user("linked", { provider: "oidc", externalId: "old-identity" });
+    await session(person.id);
+    const res = await call(token, person.id, { unlinkSso: true });
+    assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+    const after = await row(person.id);
+    assert.equal(after.auth_provider, "local");
+    assert.equal(after.external_id, null);
+    assert.equal((await q("SELECT 1 FROM sessions WHERE user_id = $1", [person.id])).length, 0);
+    assert.equal((await q("SELECT 1 FROM audit_log WHERE action = 'user.unlink_sso' AND target_id = $1", [person.id])).length, 1);
+    // No password, so the sign-in page sends them to the provider, not to a password box.
+    const setup = { ssoOnly: false, oidc: { id: "oidc", domains: [] }, saml: null } as never;
+    assert.deepEqual(await routing.routeByAccount(person.email, setup), { step: "sso", providers: ["oidc"] });
+    // A local account with a password still gets the password step.
+    const local = await user("has-password");
+    assert.deepEqual(await routing.routeByAccount(local.email, setup), { step: "password" });
+    // Nothing left to unlink.
+    assert.equal((await call(token, person.id, { unlinkSso: true })).status, 409);
+  });
+
+  test("an administrator with no password is not unlinked: single sign-on would never link them again", async () => {
+    const admin = await user("unlinker2", { role: "admin" });
+    const token = await session(admin.id);
+    const other = await user("sso-admin", { role: "admin", provider: "saml", externalId: "a@spr.test" });
+    const res = await call(token, other.id, { unlinkSso: true });
+    assert.equal(res.status, 409);
+    assert.match((await res.json()).error, /has no password/);
+    assert.equal((await row(other.id)).external_id, "a@spr.test");
+    const both = await user("sso-admin-pw", { role: "admin", provider: "saml", externalId: "b@spr.test", withPassword: true });
+    assert.equal((await call(token, both.id, { unlinkSso: true })).status, 200);
+  });
+
+  test("everyone at once, but administrators by role or by permission; a viewer may not", async () => {
+    const admin = await user("mover", { role: "admin" });
+    const a = await user("mv-a", { provider: "oidc", externalId: "mv-a" });
+    const b = await user("mv-b", { provider: "saml", externalId: "mv-b" });
+    const boss = await user("mv-boss", { role: "admin", provider: "oidc", externalId: "mv-boss" });
+    const delegate = await user("mv-delegate", { provider: "oidc", externalId: "mv-delegate" });
+    await grant(delegate.id, ["user.reset_password"]);
+    const viewer = await user("mv-viewer");
+    const denied = await unlinkRoute.POST(as(await session(viewer.id), `${ORIGIN}/api/admin/sso/unlink`, "POST"));
+    assert.equal(denied.status, 403);
+    assert.equal((await row(a.id)).external_id, "mv-a");
+    const res = await unlinkRoute.POST(as(await session(admin.id), `${ORIGIN}/api/admin/sso/unlink`, "POST"));
+    assert.equal(res.status, 200);
+    assert.ok((await res.json()).unlinked >= 2);
+    assert.equal((await row(a.id)).external_id, null);
+    assert.equal((await row(b.id)).auth_provider, "local");
+    assert.equal((await row(boss.id)).external_id, "mv-boss");
+    assert.equal((await row(delegate.id)).external_id, "mv-delegate");
+  });
+
+  test("SAML's URLs come from the configured address alone; with none the panel is told so", async () => {
+    const admin = await user("saml-viewer", { role: "admin" });
+    const read = async () => {
+      as(await session(admin.id), `${ORIGIN}/api/admin/saml`, "GET");
+      return (await samlRoute.GET()).json();
+    };
+    const none = await read();
+    assert.equal(none.has_address, false);
+    assert.equal(none.sp_acs_url, "");
+    process.env.COMPASSDOCS_BASE_URL = "https://wiki.example.test";
+    try {
+      const some = await read();
+      assert.equal(some.has_address, true);
+      assert.ok(some.sp_acs_url.startsWith("https://wiki.example.test/"));
+    } finally {
+      delete process.env.COMPASSDOCS_BASE_URL;
+    }
+  });
+});
 
 describe("F1: what the SCIM token may change", () => {
   test("a provisioned ordinary user is updated, deactivated, re-activated and deleted as before", async () => {

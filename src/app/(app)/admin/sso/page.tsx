@@ -2,20 +2,20 @@ import { cookies, headers } from "next/headers";
 import { requireSettingsSection, SESSION_COOKIE } from "@/lib/auth";
 import { getSsoConfig, ssoAuthority } from "@/lib/sso-config";
 import { getSamlConfig, samlConfigured, samlSpUrls } from "@/lib/saml-config";
-import { adminsOutsideBreakGlass, countLocalPasswords, getSetting, listUsers, sessionSid } from "@/lib/db";
-import { breakGlassIds } from "@/lib/sign-in-security";
+import { adminsOutsideBreakGlass, countLocalPasswords, getSetting, listUsers, sessionSid, ssoLinkedAccounts } from "@/lib/db";
+import { ADMIN_KEYS, breakGlassIds } from "@/lib/sign-in-security";
 import { duoView } from "@/lib/duo-view";
-import { getAppSettings } from "@/lib/settings-store";
 import { eePresent, featureEnabled, featureEnforced } from "@/lib/ee";
 import { SsoSettings } from "@/components/SsoSettings";
 import { SamlPanel } from "@/components/SamlPanel";
+import { SsoRelink } from "@/components/SsoRelink";
 import { ScimPanel } from "@/components/ScimPanel";
 import { scimAdminStatus } from "@/lib/scim";
 import { DuoSettings } from "@/components/DuoSettings";
 import { SettingsPage } from "@/components/SettingsPage";
 
 import { settingsMetadata } from "@/lib/settings-sections";
-import { originForDomain } from "@/lib/workspace-origin";
+import { workspaceOrigin } from "@/lib/workspace-origin";
 export const dynamic = "force-dynamic";
 export const metadata = settingsMetadata("/admin/sso");
 
@@ -30,11 +30,12 @@ export default async function SsoAdminPage() {
   const h = await headers();
   const proto = h.get("x-forwarded-proto") || "http";
   const host = h.get("x-forwarded-host") || h.get("host") || "localhost";
-  const [cfg, samlCfg, app, bundled, enabled, secretExpires, scim] =
+  const [cfg, samlCfg, samlOrigin, bundled, enabled, secretExpires, scim] =
     await Promise.all([
       getSsoConfig(),
       getSamlConfig(),
-      getAppSettings(),
+      // SAML's URLs come from the configured address only (null: none set, and the panel says so).
+      workspaceOrigin(),
       Promise.resolve(eePresent()),
       featureEnabled("sso"),
       getSetting("sso_secret_expires"),
@@ -51,8 +52,9 @@ export default async function SsoAdminPage() {
   const breakGlassUsers = people
     .filter((u) => u.status === "active" || breakGlass.includes(u.id))
     .map((u) => ({ id: u.id, label: u.name || u.username, sublabel: `${u.username} · ${u.role}${u.status === "active" ? "" : " · disabled"}` }));
-  const origin = originForDomain(app.custom_domain) ?? `${proto}://${host}`;
-  const sp = samlSpUrls(origin);
+  const sp = samlOrigin ? samlSpUrls(samlOrigin) : { entityId: "", acs: "", metadata: "" };
+  // "Let everyone link again": the accounts a move to another identity provider would leave linked to the old one.
+  const linked = bundled ? (await ssoLinkedAccounts(ADMIN_KEYS)).length : 0;
 
   return (
     <SettingsPage href="/admin/sso">
@@ -95,11 +97,13 @@ export default async function SsoAdminPage() {
           allowed_domains: samlCfg.allowedDomains.join(", "),
           button_label: samlCfg.buttonLabel,
           configured: samlConfigured(samlCfg),
+          has_address: Boolean(samlOrigin),
           sp_entity_id: sp.entityId,
           sp_acs_url: sp.acs,
           sp_metadata_url: sp.metadata,
         }}
       />
+      {linked > 0 && <SsoRelink count={linked} />}
       {bundled && <ScimPanel initial={scim} />}
       <DuoSettings initial={duo} users={duoUsers} />
     </>

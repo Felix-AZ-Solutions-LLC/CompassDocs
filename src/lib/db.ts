@@ -5854,6 +5854,46 @@ export async function linkSsoIdentity(
 }
 
 /**
+ * Take an account's single sign-on identity off it: it is a local account
+ * until the next single sign-on with its email links it again (the overlay
+ * refuses to move an account from one identity to another by itself). Its
+ * sessions end with the link. False when it had none.
+ */
+export async function unlinkSsoIdentity(userId: number): Promise<boolean> {
+  const rows = await q(
+    `UPDATE users SET auth_provider = 'local', external_id = NULL
+      WHERE id = $1 AND status <> 'service' AND auth_provider IN ('oidc', 'saml')
+      RETURNING id`,
+    [userId]
+  );
+  if (rows.length === 0) return false;
+  await deleteUserSessions(userId);
+  return true;
+}
+
+/**
+ * The accounts "Let everyone link again" unlinks after a move to another
+ * identity provider: every single sign-on account but the administrators
+ * (by role, or by one of `adminKeys` through a role held for the whole
+ * workspace), which single sign-on never links again by email.
+ */
+export async function ssoLinkedAccounts(adminKeys: readonly string[]): Promise<number[]> {
+  const rows = await q<{ id: number }>(
+    `SELECT u.id FROM users u
+      WHERE u.auth_provider IN ('oidc', 'saml') AND u.status <> 'service' AND u.role <> 'admin'
+        AND NOT EXISTS (
+          SELECT 1 FROM role_assignments ra
+            JOIN role_permissions rp ON rp.role_id = ra.role_id
+           WHERE ra.scope_type = 'global' AND rp.permission = ANY($1)
+             AND (ra.user_id = u.id
+                  OR ra.group_id IN (SELECT group_id FROM group_members WHERE user_id = u.id)))
+      ORDER BY u.id`,
+    [adminKeys]
+  );
+  return rows.map((r) => r.id);
+}
+
+/**
  * An SSO sign-in to an account already linked to that identity, whose
  * provider asserts the account's own email in any case (1.16.0): the
  * provider vouches for it, so it is no longer self-set. True when the mark

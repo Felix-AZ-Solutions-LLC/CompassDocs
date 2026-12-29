@@ -2,6 +2,40 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.28.1",
+      "date": "2026-12-29",
+      "title": "Safer sign-in",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Two-step sign-in asks for your password",
+          "text": "Setting up two-step sign-in now starts with your password, and turning it on or off signs out your other devices. After ten wrong codes in a row, use a recovery code or ask your administrator."
+        },
+        {
+          "for": "everyone",
+          "title": "Drafts stay in their space",
+          "text": "Search, Ask and your dashboard show a draft only if you may read drafts in the space it's in. If a draft you used to find is gone, ask that space's owner."
+        },
+        {
+          "for": "agents",
+          "title": "Replies with a delivery report arrive",
+          "text": "When someone answers a ticket and attaches the \"could not be delivered\" message they got, their reply now reaches the ticket instead of being taken for a bounce."
+        },
+        {
+          "for": "admins",
+          "title": "Check these if you use single sign-on",
+          "text": "SAML on your own server now needs your domain saved in Settings. The one-click Microsoft setup lets in only your own email domains, so add a partner's domain if guests should sign in.",
+          "link": { "label": "Open Domain & HTTPS", "href": "/admin/domain" }
+        },
+        {
+          "for": "admins",
+          "title": "Reconnect an account to single sign-on",
+          "text": "If someone got a new account at your identity provider, open Users, choose the three dots on their row, then Unlink from single sign-on. Their next sign-in connects it again.",
+          "link": { "label": "Open Users", "href": "/admin/users" }
+        }
+      ]
+    },
+    {
       "version": "1.28.0",
       "date": "2026-12-29",
       "title": "A clearer queue, and what changed after each update",
