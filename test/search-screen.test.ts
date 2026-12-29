@@ -254,7 +254,9 @@ describe("what was found", () => {
     files = [{ id: 5, filename: "holiday-calendar.pdf", mime_type: "", size: 1, document_id: 1, document_title: "Paid Time Off Policy", space_name: "People" }];
     await open("/search?q=holiday");
     assert.match(page(), /1 matching document and 1 file/);
-    assert.equal(named("holiday-calendar.pdf")[0].getAttribute("href"), "/api/attachments/5");
+    // Its name opens it in a new tab (1.29.8); Download is beside it.
+    assert.equal(named("holiday-calendar.pdf (opens in a new tab)")[0].getAttribute("href"), "/api/attachments/5?preview=1");
+    assert.equal(named("Download holiday-calendar.pdf")[0].getAttribute("href"), "/api/attachments/5");
     assert.ok(named("Paid Time Off Policy").some((a) => a.getAttribute("href") === "/doc/1"));
   });
 
