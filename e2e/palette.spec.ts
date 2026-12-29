@@ -128,9 +128,12 @@ test("search returns documents and Enter opens the selection", async ({ page }) 
   await page.keyboard.press("Control+k");
   await expect(palette(page)).toBeVisible();
   await page.keyboard.type("incident");
-  await expect(page.locator('[role="option"]').first()).toBeVisible({ timeout: 8000 });
+  // Not just any row: "Search everything" is there from the first letter.
+  const found = palette(page).getByRole("group", { name: /^(Go to|Documents)$/ }).getByRole("option");
+  await expect(found.first()).toBeVisible({ timeout: 8000 });
   await page.keyboard.press("Enter");
   await expect(palette(page)).toBeHidden();
+  expect(new URL(page.url()).pathname, "a match, not the way on").not.toBe("/search");
 });
 
 test("the background is inert while the palette is open, and restored after", async ({ page }) => {

@@ -63,7 +63,7 @@ test.describe("the document editor", () => {
       const listed = page.waitForResponse((r) => r.url().includes("/api/documents/lookup?space="));
       await page.goto(`/doc/${child}/edit`);
       await listed;
-      await expect(page.getByText(title("Zebra handbook"))).toBeVisible();
+      await expect(page.locator("#main").getByText(title("Zebra handbook"))).toBeVisible();
       await page.getByLabel("Document title").fill(title("Zebra feeding times"));
       await save(page);
       expect((await parentOf(child)).parent_id).toBe(parent);
@@ -76,7 +76,7 @@ test.describe("the document editor", () => {
       await space.selectOption(String(ids.other));
       await expect(clear).toHaveCount(0);
       await space.selectOption(String(ids.space));
-      await expect(page.getByText(title("Zebra handbook"))).toBeVisible();
+      await expect(page.locator("#main").getByText(title("Zebra handbook"))).toBeVisible();
       await space.selectOption(String(ids.other));
       await save(page);
       expect(await parentOf(child)).toEqual({ parent_id: null, space_id: ids.other });

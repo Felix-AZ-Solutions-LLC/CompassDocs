@@ -102,7 +102,8 @@ test("space cards show the author, not the space, under one segmented layout con
     await expect(layout).toBeVisible();
     await layout.getByRole("radio", { name: "Cards" }).click();
     await expect(layout.getByRole("radio", { name: "Cards" })).toHaveAttribute("aria-checked", "true");
-    const card = page.getByRole("link", { name: new RegExp(`E2E space card ${s}`) });
+    // In the page: the sidebar lists the space's pages too.
+    const card = page.locator("#main").getByRole("link", { name: new RegExp(`E2E space card ${s}`) });
     await expect(card).toBeVisible();
     await expect(card).toContainText(doc.author);
     await expect(card).not.toContainText(doc.space_name);

@@ -39,7 +39,9 @@ test("toggles and icon buttons are at least 24px tall", async ({ page }) => {
   expect(box).not.toBeNull();
   expect(box!.height).toBeGreaterThanOrEqual(24);
   expect(box!.width).toBeGreaterThanOrEqual(40);
-  const manage = page.getByRole("link", { name: "Manage spaces" }).first();
+  // The sidebar's Spaces panel has the small + (Settings pages open without a panel).
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Spaces" }).click();
+  const manage = page.getByRole("navigation", { name: "Spaces" }).getByRole("link", { name: "Manage spaces" });
   const mb = await manage.boundingBox();
   expect(mb!.height).toBeGreaterThanOrEqual(24);
   expect(mb!.width).toBeGreaterThanOrEqual(24);

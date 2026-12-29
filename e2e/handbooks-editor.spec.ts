@@ -200,9 +200,9 @@ test.describe("handbook editor", () => {
     made.handbooks.push(id);
     await page.goto(`/handbooks/${id}/edit`);
     await expect(page.getByRole("heading", { name: /^Contents/ })).toBeVisible();
-    // Hydrated: on a phone the shell has folded the sidebar to its rail.
+    // On a phone the shell is the sidebar's rail alone…
     await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
-    // …and its width transition has finished.
+    // …and nothing of its panel takes room.
     await expect.poll(() => page.locator("aside[data-app-sidebar]").evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(80);
     const spill = await page.evaluate(() => {
       const w = document.documentElement.clientWidth;

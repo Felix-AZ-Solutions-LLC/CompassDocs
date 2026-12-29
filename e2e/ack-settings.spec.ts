@@ -296,7 +296,8 @@ test("the Settings tab: the three cards save through one Save row; a past next d
     );
     await page.goto(`/doc/${docId}`);
     await expect(page.getByText(/^Retired \S.* · replaced by /)).toBeVisible();
-    await expect(page.getByRole("link", { name: replacementTitle })).toHaveAttribute("href", `/doc/${replacementId}`);
+    // In the page: the sidebar lists the space's documents too.
+    await expect(page.locator("#main").getByRole("link", { name: replacementTitle })).toHaveAttribute("href", `/doc/${replacementId}`);
     await expect(page.locator("#confirm-reading")).toHaveCount(0);
 
     // Un-retire: the question, then the toast with the standing; the card

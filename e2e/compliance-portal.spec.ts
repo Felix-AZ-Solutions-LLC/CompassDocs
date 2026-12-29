@@ -153,8 +153,8 @@ async function confirmThrough(page: Page, docId: number, as: Page = page): Promi
 /** The section's tab row: the one <nav aria-label="Compliance"> under the header. Tab names are exact: "Policies" is inside "My policies". */
 const subnav = (page: Page) => page.getByRole("navigation", { name: "Compliance" });
 
-/** The sidebar's Compliance row (expanded sidebar: the label plus the badge's sr-only sentence). */
-const sidebarRow = (page: Page) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Compliance/ });
+/** The Compliance row of the sidebar's panel (the label plus the badge's sr-only sentence). */
+const sidebarRow = (page: Page) => page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: /^Compliance/ });
 
 test("request asks with the audience count and Cancel sends nothing; Require and notify switches the policy on", async ({ page }) => {
   test.setTimeout(90_000);

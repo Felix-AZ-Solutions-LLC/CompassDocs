@@ -120,7 +120,7 @@ test("a policy asked only through a handbook: My policies and the dashboard poin
       // The sidebar shows Compliance with a badge for someone whose policy
       // comes only through a handbook.
       await vpage.goto("/compliance");
-      await expect(vpage.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Compliance/ }).first()).toBeVisible();
+      await expect(vpage.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: /Compliance/ }).first()).toBeVisible();
 
       // My policies: BookOpen in the icon slot, "In {handbook}" in the
       // subtitle, the title links to the reader's confirm bar.
