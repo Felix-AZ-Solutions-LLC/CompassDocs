@@ -2194,8 +2194,10 @@ A person's starred spaces and documents, and people (1.29.2; people since
 (`aria-pressed`, named "Favorite", `data-tt` "Add to favorites" / "Remove
 from favorites", filled amber when on; `name` where several are on screen:
 "Favorite: Ann Lee"). Removing one is `toastUndo`, which puts
-it back in its place. With none, the panel says how to get one ("Star a page
-or a space to keep it here."). The list is asked for again whenever it is
+it back in its place. With none, the panel says how to get one ("Star a page,
+a space or a person to keep it here."). People come after the pages, five of
+them and "All 12 people"; a person can carry a name of one's own (Rename on
+their profile). The list is asked for again whenever it is
 shown: a title someone can no longer open never appears. **Pin** is the other
 word, for what everyone sees first: a link on the dashboard (`/links`, Quick
 links) or a document on its space's page (§A space's page). A favorite is
