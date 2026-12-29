@@ -28,11 +28,12 @@ import { Segmented } from "@/components/Segmented";
 import { Spinner } from "@/components/Spinner";
 import { controlClass } from "@/components/form";
 import { toast } from "@/components/Toasts";
-import type { HdMacro, HdStatus, HdSuggestedArticle } from "@/lib/helpdesk/types";
+import type { HdAttachment, HdMacro, HdStatus, HdSuggestedArticle } from "@/lib/helpdesk/types";
 import { sendJson } from "../api";
 import { AttachFilesButton, DropVeil, FileChips } from "@/components/files/FileChips";
 import { useFileIntake } from "@/components/files/use-file-intake";
-import { useHelpdeskFiles } from "../../help/attachments";
+import type { FileItem } from "@/components/files/use-file-list";
+import { sentHelpdeskFile, useHelpdeskFiles } from "../../help/attachments";
 import { firstName } from "../ui";
 import { MacroPicker, fillMacro } from "./MacroPicker";
 import { ArticlePicker } from "./ArticlePicker";
@@ -68,7 +69,8 @@ export interface ComposerHandle {
    * 1.20.0: or in the internal note box (a Claude in the desk note draft). With `replace`, the earlier
    * Claude draft still in that box unchanged is swapped for this one (a refined draft never stacks).
    */
-  fill: (text: string, target?: ComposerMode, replace?: string | null) => void;
+  /** 1.29.1: `files` are the caller's own uploads (a Claude draft's), added to the reply with the text. */
+  fill: (text: string, target?: ComposerMode, replace?: string | null, files?: HdAttachment[]) => void;
   /** 1.20.18: Pop out (the pane's Shift+O); nothing happens without `onPopOut` or while sending or uploading. */
   popOut: () => void;
   /** 1.20.18: write the hand-off record now (the pop-out, on its way out). */
@@ -180,6 +182,7 @@ export const Composer = forwardRef<
   const canned = useCannedPicker({ area, number, requesterName, agentName, disabled, setText: change });
   /** Text handed over by fill() across a switch to the public box (1.19.1). */
   const filled = useRef<string | null>(null);
+  const filledFiles = useRef<FileItem<HdAttachment>[]>([]);
   // 1.19.1 send guard (lib/helpdesk/presence): the newest message id when
   // this text was started; Send asks the server whether anyone else has
   // written since. A collision opens the dialog instead of sending.
@@ -204,6 +207,8 @@ export const Composer = forwardRef<
     if (draftKeyNow.current === k) return;
     draftKeyNow.current = k;
     files.clear();
+    files.place(filledFiles.current);
+    filledFiles.current = [];
     setMacro(null);
   }, [number, mode]);
 
@@ -253,7 +258,7 @@ export const Composer = forwardRef<
     insertLink(title, url) {
       insertAtCursor(`[${title}](${absolute(url)})`);
     },
-    fill(draft, target = "public", replace = null) {
+    fill(draft, target = "public", replace = null, withFiles = []) {
       // A note needs the note capability; without it a note draft is not put anywhere.
       if (target === "internal" && !allowNotes) return;
       // What the agent already wrote in that box stays, above the draft; an earlier Claude draft is replaced.
@@ -261,9 +266,12 @@ export const Composer = forwardRef<
       const next = mergeDraft(had, draft, replace);
       writeDraft(uid, number, target, next);
       if (target === "public") lock.touch(!!next.trim());
-      if (mode === target) setText(next);
-      else {
+      if (mode === target) {
+        setText(next);
+        files.place(withFiles.map(sentHelpdeskFile));
+      } else {
         filled.current = next;
+        filledFiles.current = withFiles.map(sentHelpdeskFile);
         setMode(target);
       }
       requestAnimationFrame(() => area.current?.focus());

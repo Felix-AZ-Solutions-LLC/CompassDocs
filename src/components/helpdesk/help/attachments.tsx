@@ -11,7 +11,7 @@
 // Shared by Get help, the desk's composer and its New ticket window.
 
 import { Paperclip } from "lucide-react";
-import { useFileList, sentItem, type Files } from "@/components/files/use-file-list";
+import { useFileList, sentItem, type FileItem, type Files } from "@/components/files/use-file-list";
 import { isPicture, sizeLabel } from "@/lib/incoming-files";
 import type { HdAttachment } from "@/lib/helpdesk/types";
 import { uploadHelpdeskFile } from "../upload-file";
@@ -26,11 +26,15 @@ function uploadError(status: number, serverError: string, name: string): string 
   return serverError || `Couldn't attach “${name}”.`;
 }
 
+/** A file the desk already has, as a chip: a reply handed over from another window, or (1.29.1) a Claude draft's. */
+export const sentHelpdeskFile = (f: HdAttachment): FileItem<HdAttachment> =>
+  sentItem(f, { name: f.name, size: f.size, type: f.type, preview: isPicture(f.type) ? `/api/helpdesk/attachments/${f.id}` : undefined });
+
 /** `initial`: files already uploaded, for a reply handed over from another window. */
 export function useHelpdeskFiles(initial: HdAttachment[] = []): Files<HdAttachment> {
   return useFileList<HdAttachment>({
     max: MAX_FILES,
-    initial: () => initial.map((f) => sentItem(f, { name: f.name, size: f.size, type: f.type, preview: isPicture(f.type) ? `/api/helpdesk/attachments/${f.id}` : undefined })),
+    initial: () => initial.map(sentHelpdeskFile),
     send: async (file, onPercent, signal) => {
       const r = await uploadHelpdeskFile(file, onPercent, signal);
       if (r.ok) return { ok: true, value: r.attachment };

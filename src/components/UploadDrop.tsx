@@ -6,9 +6,11 @@
 // from the clipboard — which is the case this whole feature exists for.
 
 import { useEffect, useRef, useState } from "react";
+import { askedName } from "@/lib/file-requests-shared";
+import { filesFromDrop, filesFromPaste } from "@/lib/incoming-files";
 import { Spinner } from "@/components/Spinner";
 import { buttonClass } from "@/components/Button";
-import { CheckCircle2, ImageUp, Loader2, TriangleAlert } from "lucide-react";
+import { CheckCircle2, FileUp, ImageUp, TriangleAlert } from "lucide-react";
 
 type State =
   | { phase: "idle" }
@@ -21,10 +23,16 @@ export function UploadDrop({
   token,
   docTitle,
   maxMb,
+  picture = true,
+  filename = "",
 }: {
   token: string;
   docTitle: string;
   maxMb: number;
+  /** A picture link (the usual one), or one for any kind of file (1.29.1). */
+  picture?: boolean;
+  /** The file the assistant asked for, when it named one. */
+  filename?: string;
 }) {
   const [state, setState] = useState<State>({ phase: "idle" });
   const [dragging, setDragging] = useState(false);
@@ -38,12 +46,12 @@ export function UploadDrop({
   const sendRef = useRef<(f: File) => void>(() => {});
   useEffect(() => {
     function onPaste(e: ClipboardEvent) {
-      const file = imageFrom(e.clipboardData?.items ?? null);
-      if (file) sendRef.current(file);
+      const file = filesFromPaste(e.clipboardData).find((f) => !picture || f.type.startsWith("image/"));
+      if (file) sendRef.current(askedName(file, filename));
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, []);
+  }, [picture, filename]);
 
   // Revoke the object URL when it is replaced or the page goes away; without
   // this every retry leaks the previous image for the life of the tab.
@@ -52,14 +60,6 @@ export function UploadDrop({
       if (preview) URL.revokeObjectURL(preview);
     };
   }, [preview]);
-
-  function imageFrom(items: DataTransferItemList | null): File | null {
-    if (!items) return null;
-    for (const item of Array.from(items)) {
-      if (item.kind === "file" && item.type.startsWith("image/")) return item.getAsFile();
-    }
-    return null;
-  }
 
   async function send(file: File) {
     if (state.phase === "sending" || state.phase === "done") return;
@@ -74,7 +74,7 @@ export function UploadDrop({
     }
     setPreview((old) => {
       if (old) URL.revokeObjectURL(old);
-      return URL.createObjectURL(file);
+      return file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
     });
     setState({ phase: "sending" });
     const body = new FormData();
@@ -100,7 +100,9 @@ export function UploadDrop({
     return (
       <div className="rounded-xl border border-slate-200 bg-surface p-8 text-center shadow-xs">
         <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-500" aria-hidden />
-        <h1 className="mt-3 text-lg font-semibold text-slate-900">{state.review ? "Image sent for review" : "Image added"}</h1>
+        <h1 className="mt-3 text-lg font-semibold text-slate-900">
+          {picture ? "Image" : "File"} {state.review ? "sent for review" : "added"}
+        </h1>
         <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
           {state.review ? (
             <>
@@ -133,10 +135,12 @@ export function UploadDrop({
   return (
     <div>
       <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-        Add an image to {docTitle}
+        {picture ? "Add an image to" : filename ? `Add ${filename} to` : "Add a file to"} {docTitle}
       </h1>
       <p className="mt-1 text-sm text-slate-500">
-        Drop the file below, paste a screenshot, or choose one. It goes straight into the document.
+        {picture
+          ? "Drop the file below, paste a screenshot, or choose one. It goes straight into the document."
+          : "Drop the file below, paste it, or choose it. It goes straight where it belongs."}
       </p>
 
       <div
@@ -148,9 +152,9 @@ export function UploadDrop({
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          const file = imageFrom(e.dataTransfer?.items ?? null);
+          const file = filesFromDrop(e.dataTransfer).files.find((f) => !picture || f.type.startsWith("image/"));
           if (file) void send(file);
-          else setState({ phase: "error", message: "That wasn't an image file." });
+          else setState({ phase: "error", message: picture ? "That wasn't an image file." : "That wasn't a file." });
         }}
         className={`mt-5 rounded-xl border-2 border-dashed p-10 text-center transition-colors ${
           dragging ? "border-compass-500 bg-compass-50" : "border-slate-300 bg-surface"
@@ -163,12 +167,16 @@ export function UploadDrop({
           </>
         ) : (
           <>
-            <ImageUp className="mx-auto h-8 w-8 text-slate-300" aria-hidden />
+            {picture ? (
+              <ImageUp className="mx-auto h-8 w-8 text-slate-300" aria-hidden />
+            ) : (
+              <FileUp className="mx-auto h-8 w-8 text-slate-300" aria-hidden />
+            )}
             <p className="mt-3 text-sm font-medium text-slate-600">
-              Drag an image here, or paste it
+              {picture ? "Drag an image here, or paste it" : "Drag the file here, or paste it"}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              PNG, JPEG, GIF or WebP · up to {maxMb} MB
+              {picture ? `PNG, JPEG, GIF or WebP · up to ${maxMb} MB` : `One file, up to ${maxMb} MB`}
             </p>
             <button
               type="button"
@@ -182,7 +190,7 @@ export function UploadDrop({
         <input
           ref={fileRef}
           type="file"
-          accept="image/png,image/jpeg,image/gif,image/webp"
+          accept={picture ? "image/png,image/jpeg,image/gif,image/webp" : undefined}
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];

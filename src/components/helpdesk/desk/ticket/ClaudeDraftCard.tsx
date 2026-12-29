@@ -7,18 +7,21 @@
 // sends it, under the normal rules, newbie review included) and "Discard"
 // throws it away. Drafts are agent-only; requesters never see them.
 // Loads GET /api/helpdesk/tickets/[number]/drafts; closes one with PATCH
-// (used) or DELETE (discarded) on …/drafts/[id].
+// (used) or DELETE (discarded) on …/drafts/[id]. 1.29.1: files the
+// connector added to it (add_file) are listed under the text and go into the
+// reply box with it.
 
 import { useCallback, useEffect, useState } from "react";
-import { Bot, Pencil } from "lucide-react";
+import { Bot, Paperclip, Pencil } from "lucide-react";
 import { Button } from "@/components/Button";
 import { MarkdownView } from "@/components/MarkdownView";
 import { RelativeTime } from "@/components/RelativeTime";
 import { toast } from "@/components/Toasts";
 import type { HdReplyDraft } from "@/lib/helpdesk/drafts";
+import type { HdAttachment } from "@/lib/helpdesk/types";
 import { getJson, sendJson } from "../api";
 
-export function ClaudeDraftCard({ number, onUse }: { number: number; onUse: (body: string) => void }) {
+export function ClaudeDraftCard({ number, onUse }: { number: number; onUse: (body: string, files: HdAttachment[]) => void }) {
   const [drafts, setDrafts] = useState<HdReplyDraft[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
 
@@ -47,7 +50,7 @@ export function ClaudeDraftCard({ number, onUse }: { number: number; onUse: (bod
     try {
       if (how === "used") {
         await sendJson(`/api/helpdesk/tickets/${number}/drafts/${d.id}`, "PATCH", { state: "used" }, "Couldn't use the draft.");
-        onUse(d.body);
+        onUse(d.body, d.files);
         toast("ok", "The draft is in the reply box. Check it, then send.");
       } else {
         await sendJson(`/api/helpdesk/tickets/${number}/drafts/${d.id}`, "DELETE", undefined, "Couldn't discard the draft.");
@@ -84,6 +87,18 @@ export function ClaudeDraftCard({ number, onUse }: { number: number; onUse: (bod
       <div className="mt-1.5 min-w-0 pl-9 [&_.doc-prose]:text-sm! [&_.doc-prose]:leading-relaxed! [&_.doc-prose_p]:my-1.5">
         <MarkdownView content={d.body} headingOffset={2} modelOutput />
       </div>
+      {d.files.length > 0 && (
+        <ul aria-label="Files with this draft" className="mt-2 flex flex-wrap gap-1.5 pl-9">
+          {d.files.map((f) => (
+            <li key={f.id}>
+              <a href={`/api/helpdesk/attachments/${f.id}`} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-slate-200 bg-surface px-2 py-1 text-xs font-medium text-slate-700 hover:text-compass-600">
+                <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+                <span className="truncate">{f.name}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2 pl-9">
         <Button icon={<Pencil />} busy={busy === d.id} onClick={() => close("used")}>
           Use as reply

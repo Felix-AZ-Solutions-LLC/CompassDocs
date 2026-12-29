@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { Bell, CheckCheck } from "lucide-react";
 import { Popover } from "./Popover";
 import { LoadingRow } from "./Spinner";
+import { announceWaitingFiles } from "@/lib/file-requests-shared";
 import { NotificationRow, type NotificationItem } from "./NotificationRow";
 
 export function NotificationsBell({ initialUnread }: { initialUnread: number }) {
@@ -29,6 +30,7 @@ export function NotificationsBell({ initialUnread }: { initialUnread: number }) 
       const data = await res.json();
       setItems(data.items);
       setUnread(data.unread);
+      announceWaitingFiles(data.file_requests);
     } catch {
       // Network hiccup — the next poll will catch up.
     }

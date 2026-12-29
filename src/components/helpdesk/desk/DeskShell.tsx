@@ -30,6 +30,8 @@ import { DeskMeContext } from "./me";
 // Status page services per team (1.19.2, agent W6): the pill, the pop-ups, the queue banner's data.
 import { StatusPill } from "./team-status/StatusPill";
 import { StatusPopups } from "./team-status/StatusPopups";
+import { WaitingFileTray } from "@/components/WaitingFileTray";
+import type { WaitingFile } from "@/lib/file-requests-shared";
 import { TeamStatusProvider } from "./team-status/data";
 // Desk background artwork (1.19.4 C5, ./appearance): the root that paints it, and "My desk background".
 import type { HdDeskLook } from "@/lib/helpdesk/appearance-shared";
@@ -135,6 +137,7 @@ export function DeskShell({
   claude = null,
   addressWarning = null,
   mailHold = null,
+  waitingFiles = null,
   children,
 }: {
   user: { id: number; name: string };
@@ -162,6 +165,8 @@ export function DeskShell({
   addressWarning?: { canSet: boolean } | null;
   /** 1.25.0: replies held for the desk's Microsoft 365 (lib/mail-outbox deskHold), for agents; null when nothing is held. */
   mailHold?: DeskMailHoldView | null;
+  /** 1.29.1: files Claude is waiting for from this person (components/WaitingFileTray); null shows no tray. */
+  waitingFiles?: WaitingFile[] | null;
   children: ReactNode;
 }) {
   const pathname = usePathname() || "/desk";
@@ -348,6 +353,7 @@ export function DeskShell({
         </div>
       </DeskLookRoot>
       {caps.agent && <StatusPopups />}
+      {waitingFiles && <WaitingFileTray initial={waitingFiles} />}
     </ClaudeHost>
     </TeamStatusProvider>
     </DeskCountsContext.Provider>

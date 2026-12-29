@@ -229,9 +229,12 @@ export async function waitingFilesFor(userId: number): Promise<WaitingFile[]> {
     document_id: number | null;
     title: string | null;
     trashed: boolean;
+    status: string;
+    publish_at: string | null;
+    space_id: number;
     number: number | null;
   }>(
-    `SELECT r.id, r.filename, r.note, r.ticket_as, r.body_mode, r.expires_at, r.document_id, d.title, d.deleted_at IS NOT NULL AS trashed, t.number
+    `SELECT r.id, r.filename, r.note, r.ticket_as, r.body_mode, r.expires_at, r.document_id, d.title, d.deleted_at IS NOT NULL AS trashed, d.status, d.publish_at, d.space_id, t.number
        FROM file_requests r
        LEFT JOIN documents d ON d.id = r.document_id
        LEFT JOIN hd_tickets t ON t.id = r.ticket_id
@@ -239,8 +242,17 @@ export async function waitingFilesFor(userId: number): Promise<WaitingFile[]> {
       ORDER BY r.id`,
     [userId]
   );
-  const open = rows.filter((r) => !r.trashed);
+  if (!rows.length) return [];
+  // The titles are shown and the outcome promised under the person's rights as they are now: a page in a space they
+  // lost is not named here, and one whose edits they send to review says so.
+  const [{ getUserById }, { scopeAllows, spaceScopeFor }, { textNeedsReview }] = await Promise.all([import("./db"), import("./access"), import("./image-place")]);
+  const user = await getUserById(userId);
+  if (!user) return [];
+  const scope = await spaceScopeFor(user);
+  const open = rows.filter((r) => r.document_id === null || (!r.trashed && scopeAllows(scope, r.space_id)));
   if (!open.length) return [];
+  const review = new Set<number>();
+  for (const r of open) if (r.document_id !== null && r.body_mode !== "none" && (await textNeedsReview(user, r))) review.add(r.id);
   const { getAppSettings } = await import("./settings-store");
   const docMb = (await getAppSettings()).max_attachment_mb;
   const deskMb = open.some((r) => r.document_id === null) ? (await (await import("./helpdesk/attachments")).attachmentMaxBytes()) / 1024 / 1024 : 0;
@@ -251,7 +263,7 @@ export async function waitingFilesFor(userId: number): Promise<WaitingFile[]> {
     expires_at: r.expires_at,
     max_mb: r.document_id === null ? deskMb : docMb,
     ...(r.document_id !== null
-      ? { target: r.title ?? "a document", target_url: `/doc/${r.document_id}`, outcome: r.body_mode === "none" ? "It is added to the page's attachments." : "It is added to the page's attachments and its text." }
+      ? { target: r.title ?? "a document", target_url: `/doc/${r.document_id}`, outcome: r.body_mode === "none" ? "It is added to the page's attachments." : review.has(r.id) ? "It is added to the page's attachments. Showing it in the text waits for an approver." : "It is added to the page's attachments and its text." }
       : r.ticket_as === "request"
         ? { target: `your request #${r.number}`, target_url: `/help/requests/${r.number}`, outcome: "It goes on your request, as your message." }
         : {

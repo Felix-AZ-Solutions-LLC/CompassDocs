@@ -24,6 +24,8 @@
 //
 //   attachments.added_via        'claude' when the connector added the file
 //   attachments.placed_markdown  the exact text it put in the page, for Undo
+//   attachments.placed_request_id  the change request that text waits in, when
+//                                an approver decides first
 //   hd_attachments.draft_id      a file waiting on a reply draft from Claude
 
 export const FILE_REQUESTS_SCHEMA = `

@@ -306,7 +306,7 @@ export function TicketPane({ number }: { number: number }) {
   // The reply area: Claude's draft, then the composer (or what stands in its place). On paper it is left out.
   const reply = (
     <div className={`flex min-w-0 flex-col gap-3 print:hidden ${newest ? "" : "order-last"}`} data-testid="ticket-reply-area">
-      {can && !merged && !elsewhere.away && <ClaudeDraftCard number={t.number} onUse={(body) => composer.current?.fill(body)} />}
+      {can && !merged && !elsewhere.away && <ClaudeDraftCard number={t.number} onUse={(body, files) => composer.current?.fill(body, "public", null, files)} />}
       {can && merged ? (
         <MergedComposerLock d={d} />
       ) : can && elsewhere.away ? (

@@ -30,3 +30,14 @@ export const FILE_REQUEST_MINUTES = { ask: 60, link: 60, command: 10 } as const;
 
 /** How long the Undo on a file Claude added stays, hours; Delete is always there. */
 export const CLAUDE_UNDO_HOURS = 24;
+
+/**
+ * A pasted screenshot has no name of its own (lib/incoming-files gives it the
+ * time): it takes the one that was asked for, when that is the same kind of
+ * picture. Any other file keeps its name.
+ */
+export function askedName(file: File, wanted: string): File {
+  if (!wanted || !/^Screenshot \d{4}-\d\d-\d\d at /.test(file.name)) return file;
+  const ending = (n: string) => (/\.([a-z0-9]+)$/i.exec(n)?.[1] ?? "").toLowerCase().replace("jpeg", "jpg");
+  return ending(wanted) && ending(wanted) === ending(file.name) ? new File([file], wanted, { type: file.type, lastModified: file.lastModified }) : file;
+}

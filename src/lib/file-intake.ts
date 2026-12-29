@@ -26,7 +26,7 @@ import "server-only";
 // host only (a signed address is a credential), and upload tokens never.
 
 import { audit, auditAckDecision, actorFrom } from "./audit";
-import { canEditSpace, canPublishDirectly, scopeAllows, spaceScopeFor, userHolds } from "./access";
+import { canEditSpace, scopeAllows, spaceScopeFor, userHolds } from "./access";
 import { createAttachment, getAttachment, deleteAttachmentRow, getChangeRequest, getDocument, pool, rejectChangeRequest, updateDocument } from "./db";
 import { asText, codeLanguage, extOf, fenced, isPictureName, isVideoName, recordedType } from "./file-kinds";
 import { CLAUDE_UNDO_HOURS } from "./file-requests-shared";
@@ -599,7 +599,7 @@ export async function undoClaudeFile(user: Placer, attachmentId: number, ctx: { 
   const next = placed ? withoutBlock(doc.content, placed) : null;
   const waiting = att.placed_request_id ? await getChangeRequest(att.placed_request_id) : undefined;
   const withdraw = waiting?.status === "pending" ? waiting : null;
-  if (withdraw && withdraw.created_by !== user.id && !(await canPublishDirectly(user, doc.space_id))) {
+  if (withdraw && withdraw.created_by !== user.id && !(await userHolds(user, "change_request.decide", { spaceId: doc.space_id }))) {
     throw new FileRefused("This file waits for review with someone else's change. An approver decides about it.", 409);
   }
   if (next !== null) {

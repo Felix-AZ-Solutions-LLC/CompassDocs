@@ -18,6 +18,7 @@ import { SectionEmpty } from "@/components/form";
 import { Button, iconButtonClass } from "@/components/Button";
 import { toast } from "@/components/Toasts";
 import { NotificationRow, type NotificationItem } from "@/components/NotificationRow";
+import { announceWaitingFiles } from "@/lib/file-requests-shared";
 import { useDeskMe } from "./me";
 import { restorePush, subscribeHere, type PushHere } from "./pwa/push";
 
@@ -67,6 +68,7 @@ export function DeskBell({ initialUnread }: { initialUnread: number }) {
       const data = await res.json();
       setItems(data.items);
       setUnread(data.unread);
+      announceWaitingFiles(data.file_requests);
     } catch {
       // A network hiccup: the next poll catches up.
     }

@@ -21,12 +21,15 @@ import { DropVeil, FileChips } from "@/components/files/FileChips";
 import { useFileIntake } from "@/components/files/use-file-intake";
 import { useFileList } from "@/components/files/use-file-list";
 import { postForm } from "@/lib/post-form";
+import { ClaudeAddedLine, type ClaudeAddedInfo } from "@/components/ClaudeAddedLine";
 
 interface Att {
   id: number;
   filename: string;
   mime_type: string;
   size: number;
+  /** 1.29.1: set when the Claude connector added it. */
+  claude?: ClaudeAddedInfo;
 }
 
 interface DmsLinkItem {
@@ -360,6 +363,7 @@ export function Attachments({
                 {a.filename}
               </a>
               <div className="text-xs text-slate-500">{bytes(a.size)}</div>
+              {a.claude && <ClaudeAddedLine id={a.id} filename={a.filename} info={a.claude} canUndo={canEdit} />}
             </div>
             <div className="flex shrink-0 items-center gap-0.5">
               {/* A plain URL — paste it anywhere. (Embedding an image in the

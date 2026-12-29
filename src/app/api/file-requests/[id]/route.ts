@@ -1,13 +1,15 @@
 // The tray's two answers to "Claude is waiting for a file" (1.29.1), each for
 // the signed-in person's own requests only (anyone else's is a 404):
 // POST   /api/file-requests/[id]   multipart/form-data, field "file"
-//          → { ok, added, message, url }: checked and placed by
+//          → { ok, added, message, undo_attachment? }: checked and placed by
 //          lib/file-intake as the app's own upload would be.
 // DELETE /api/file-requests/[id]   Dismiss → { ok }. The assistant is told.
 
 import { NextResponse } from "next/server";
 import { apiGuard, mfaRequired } from "@/lib/api-auth";
 import { ipFrom } from "@/lib/audit";
+import { userHolds } from "@/lib/access";
+import { getDocument } from "@/lib/db";
 import { FileRefused, type Placed } from "@/lib/file-intake";
 import { fileFromForm, receiveFile } from "@/lib/file-receive";
 import { dismissRequest, requestOf, type FileRequest } from "@/lib/file-requests";
@@ -43,10 +45,17 @@ export async function POST(req: Request, { params }: Ctx) {
     if (e instanceof FileRefused) return NextResponse.json({ error: e.message }, { status: e.status });
     throw e;
   }
-  return NextResponse.json({ ok: true, added: placed.added, message: forThePerson(placed) });
+  return NextResponse.json({ ok: true, added: placed.added, message: forThePerson(placed), ...(await undoOffer(gate, placed)) });
 }
 
-/** What the tray says once the file is in; the assistant reads its own, longer words from file_status. */
+/** The notice offers Undo to someone who may take the file off the page again (POST /api/attachments/[id]/undo asks again). */
+async function undoOffer(user: SessionUser, p: Placed): Promise<{ undo_attachment?: number }> {
+  if (typeof p.document_id !== "number" || typeof p.attachment_id !== "number") return {};
+  const doc = await getDocument(p.document_id);
+  return doc && (await userHolds(user, "attachment.delete", { spaceId: doc.space_id })) ? { undo_attachment: p.attachment_id } : {};
+}
+
+/** What the notice says once the file is in; the assistant reads its own, longer words from file_status. */
 function forThePerson(p: Placed): string {
   const where =
     p.ticket_as === "internal_note"
@@ -56,10 +65,10 @@ function forThePerson(p: Placed): string {
         : p.ticket_as === "my_request"
           ? `is on your request ${p.target}`
           : p.pending_review
-            ? "is attached. Showing it in the page's text waits for an approver"
+            ? `is attached to “${p.target}”. Showing it in the page's text waits for an approver`
             : p.in_text
-              ? "is on the page"
-              : "is in the page's attachments";
+              ? `is on “${p.target}”`
+              : `is in the attachments of “${p.target}”`;
   return `${p.added} ${where}.`;
 }
 

@@ -161,7 +161,7 @@ none of those pages writes an `<h1>` of its own.
 ### Standalone link pages (the one exception)
 
 Pages reached by an unauthenticated tokenized link — the share page
-(`/share/<token>`) and the image drop page (`/upload/<token>`) — sit outside
+(`/share/<token>`) and the file drop page (`/upload/<token>`) — sit outside
 the app shell and **do** hard-code a column — `mx-auto max-w-standalone` (a
 `clamp(56rem, 52vw, 76rem)` token, so it grows with the screen) for a document
 column, `max-w-2xl` for a form — with a `<Brand>` header instead of the
@@ -169,7 +169,7 @@ sidebar. The public site (`/public`) uses the same column. That is not a violati
 rule above: the rule protects a *preference*, and the person opening one of
 these links may have no account at all, so there is nothing to honor. They also
 skip the lucide page-title icon — the h1 is the thing itself (a document title,
-"Add an image to X"), not a navigation label.
+"Add an image to X", "Add quote.pdf to ticket #4127"), not a navigation label.
 
 Keep this list closed. A page that a signed-in user reaches from the product is
 a top-level page and uses `PageContainer`, however standalone it feels. The
@@ -2915,6 +2915,18 @@ on a private copy.
   `EmptyState` with a way on, never a failed download. Its route has its
   own `loading.tsx` (`DownloadSkeleton`) so a parent's skeleton does not
   flash the wrong shape.
+- **Something Claude added on a person's behalf says so and can be undone**
+  (1.29.1, `components/ClaudeAddedLine`, the Attachments panel): a `text-xs
+  text-slate-500` line under the item's own meta line, "Added by Claude for
+  {person}, {RelativeTime}" ("for you" to that person), with an Undo as
+  `link font-medium` (its sr-only tail names the file) for a day to whoever
+  may delete the item. Undo does it at once and toasts; the row's ordinary
+  Delete stays, with its question. This is the one Undo that is not on a
+  notice (§Undo on the notice): the change was made in a chat, so there was
+  no notice to put it on. What it takes back is the server's own record,
+  never something the browser names. It follows the approval rule: text on
+  a live page is not taken out by someone whose edits go to review, and a
+  placement still waiting for an approver is withdrawn with the file.
 - Action results use **toasts** (bottom-right, auto-dismiss, ok/error
   styling) — not top-of-page notices that scroll out of view.
 - **A search or a question that failed says so where its answer would be**
@@ -3189,6 +3201,37 @@ per-route variants:
   "(current)". The Popover opens on the checked row (a plain menu opens on
   its first item), and its arrows, Home and End walk `menuitem`,
   `menuitemradio` and `menuitemcheckbox` rows alike.
+- **The waiting file tray** (1.29.1, `components/WaitingFileTray`): the one
+  thing that may ask a person for something on a page they did not open for
+  it, because they just asked for it themselves in a chat. A `section`
+  (`aria-label` "Claude is waiting for a file", never a dialog: no scrim, no
+  focus taken, Escape does nothing) fixed at the bottom right (`right-4
+  bottom-4 sm:w-96`), the full width less `inset-x-3` under `sm`, on
+  `z-40 shadow-modal` with a `border-compass-300 dark:border-compass-500`
+  edge; toasts pass over it. Inside, in order: a 16px `Sparkles` and the
+  heading, a quiet `X` (Dismiss, which tells the assistant no); the file name
+  and where it goes as a `link`; the words that go with it, when there are
+  any; a dashed `bg-compass-50` box with `FileUp`, "Drop it here, or paste
+  it" (on a touch screen the size limit instead: there is nothing to drop)
+  and a secondary `sm` **Choose a file**; the file's chip while it goes up
+  or was refused; one `text-xs` line with what happens to the file and
+  "Closes by itself in 52 minutes." It takes files as every box does
+  (§Attaching files): `useFileIntake` on the whole card with `DropVeil`,
+  `useFileList` for one file, `FileChips`. The one addition: a paste counts
+  anywhere on the page but in a field, an editor or another box that took
+  it, because the person has just come from the chat. A pasted screenshot
+  takes the name that was asked for (`askedName`). One file at a time,
+  oldest first, with "2 more after this one." How it ended is a notice:
+  `toastUndo` when the file went to a document and the person may take it
+  off again, a plain toast on a ticket (a note that was posted has no exact
+  reverse). An always-mounted `role="status"` line announces the request.
+  In the desk the service status alerts stand above it
+  (`--waiting-file-tray`, its height). It is mounted once by the app layout
+  and once by the desk shell (never the reply pop-out), and **adds no
+  poll**: the first list comes with the page, the bell's minute carries the
+  next, a tab that comes back into view asks once, and only while something
+  waits does it ask every 15 seconds. A new thing that needs a person's
+  attention uses the bell, not this.
 - **A popover holds a handful of controls, never a settings page**
   (1.10.0). The Read confirmation popover on the document shield
   (`AckSettings`, A5) holds **four controls** under its heading — the
@@ -5994,7 +6037,10 @@ reply: `hd_draft_reply` saves a draft, and a person sends it.
   then the fixed line "Claude can only draft. A person sends." Use as
   reply puts the text into the public reply box after anything already
   typed there (`ComposerHandle.fill`), never sends; Discard has no
-  confirm (the draft can be asked for again). `print:hidden`.
+  confirm (the draft can be asked for again). `print:hidden`. Files that
+  wait with the draft (1.29.1, `add_file`) are a wrapping row of small
+  `bg-surface` file links (`Paperclip`, the name) between the text and the
+  actions; Use as reply puts them in the composer with the text.
 - **Messages and timeline lines written through the connector** say "via
   Claude": a message's meta line (`Conversation` VIA map, via `mcp`) and
   the end of each ticket-change line ("… changed the priority from Normal
