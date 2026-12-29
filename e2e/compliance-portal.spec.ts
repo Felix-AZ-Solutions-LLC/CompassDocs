@@ -378,6 +378,7 @@ test("the row's re-ask opens the question, refuses a short reason, resets the ro
     expect((await api(page, `/api/documents/${docId}/ack`)).body?.current).toBe(1);
 
     // A real reason: the toast counts, the roster resets, the record keeps the old row.
+    await openMore(page, row, title);
     await reask.click();
     await expect(dialog).toBeVisible();
     await field.fill(reason);
@@ -587,9 +588,10 @@ test("the matrix and the per-policy record download as CSV", async ({ page }) =>
     expect(adminLine![approvedAt], "no change request, no approver").toBe("");
 
     // The per-policy record from the row.
+    const menu = await openMore(page, row, title);
     const [record] = await Promise.all([
       page.waitForEvent("download"),
-      row.getByRole("link", { name: "Download this policy's compliance record" }).click(),
+      menu.getByRole("menuitem", { name: "Download the record" }).click(),
     ]);
     expect(record.suggestedFilename()).toBe(`acknowledgements-doc-${docId}.csv`);
   } finally {
@@ -657,7 +659,8 @@ test("My to-dos: a policy under To do with its link to the confirmation card, th
     await todoTabs(page).getByRole("link", { name: /^Done/ }).click();
     const done = page.getByRole("list", { name: "Done" }).locator("li", { hasText: title });
     await expect(done).toBeVisible();
-    await expect(done.getByText(/Confirmed /).first()).toBeVisible();
+    // Said once for the width: a chip here, in the line under the title on a phone.
+    await expect(done.getByText(/Confirmed /).filter({ visible: true })).toHaveCount(1);
     const after = (await api(page, "/api/compliance/mine")).body?.rows?.find((r: { id: number }) => r.id === docId);
     expect(after?.state).toBe("confirmed");
     expect(after?.rev).toBe(1);
@@ -745,7 +748,7 @@ test("a viewer with a policy in scope sees My to-dos with its badge and no Compl
       await confirmThrough(page, docId, vpage);
       await vpage.goto("/todo");
       await expect(vpage.locator("#main li", { hasText: title })).toHaveCount(0);
-      if (await vpage.getByText("You're up to date").count()) await expect(sidebarRow(vpage)).toHaveAccessibleName("My to-dos");
+      if (await vpage.getByText("You're up to date", { exact: true }).count()) await expect(sidebarRow(vpage)).toHaveAccessibleName("My to-dos");
       await vpage.goto("/todo/done");
       await expect(vpage.getByRole("list", { name: "Done" }).locator("li", { hasText: title })).toBeVisible();
     } finally {
@@ -848,7 +851,7 @@ test("a retired policy sits in the collapsed Retired group with its chip, count 
     await expect(back.getByRole("button", { name: `More actions for ${title}` })).toBeVisible();
     // Un-retire unmounted the button that was used; focus lands on the
     // resumed row's disclosure button, never on <body>.
-    await expect(back.locator("button[aria-expanded]"), "focus after the un-retire toast").toBeFocused();
+    await expect(back.locator("button[aria-expanded]:not([aria-haspopup])"), "focus after the un-retire toast").toBeFocused();
     const after = (await api(page, "/api/admin/compliance")).body?.docs?.find((d: { id: number }) => d.id === docId);
     expect(after?.ack_retired_at).toBeNull();
     expect(after?.acked, "the prior confirmation is current again").toBe(1);
@@ -1030,14 +1033,11 @@ test("a live row links to the policy's Settings tab, counts the people enrolled 
     const me = first.users.find((u: { username: string }) => u.username === ADMIN.username);
     expect(typeof me?.overdue, "every person carries an overdue count").toBe("number");
 
-    // The row: the icon button to the Settings tab, the audience line with
+    // The row: the way to the Settings tab in its More menu, the audience line with
     // the deadline rule (no overdue suffix), the cadence line.
     await page.goto("/compliance/policies");
     const row = page.locator("li", { hasText: title });
     await expect(row).toBeVisible();
-    const settings = row.getByRole("link", { name: "Read confirmation settings" });
-    await expect(settings).toHaveAttribute("href", `/doc/${docId}/acknowledgements/settings`);
-    await expect(row.locator('[data-tt="Read confirmation settings"]')).toHaveCount(1);
     // 1.14.0 appends "· owner {name}" to this line when the server names one.
     await expect(row.getByText(/· Due \d+ days after assignment( · owner .+)?$/)).toBeVisible();
     // No overdue suffix on the deadline rule; the 1.14.0 bar legend (F1)
@@ -1045,6 +1045,8 @@ test("a live row links to the policy's Settings tab, counts the people enrolled 
     await expect(row.getByText(/after assignment · \d+ overdue/)).toHaveCount(0);
     await expect(row.getByText(/^\d+ confirmed · \d+ pending · 0 overdue · 0 exempt$/)).toBeVisible();
     await expect(row.getByText(/^never reminded · next automatic reminder \S/)).toBeVisible();
+    const settings = (await openMore(page, row, title)).getByRole("menuitem", { name: "Read confirmation settings" });
+    await expect(settings).toHaveAttribute("href", `/doc/${docId}/acknowledgements/settings`);
     await settings.click();
     await page.waitForURL(`**/doc/${docId}/acknowledgements/settings`);
     await expect(page.getByRole("heading", { name: "Confirmation statement" })).toBeVisible();
@@ -1127,7 +1129,7 @@ test("at 375px the expanded policy row's roster toolbar fits without sideways sc
     await page.goto("/compliance/policies");
     const row = page.locator("li", { hasText: title });
     await expect(row).toBeVisible();
-    await row.locator("button[aria-expanded]").click();
+    await row.locator("button[aria-expanded]:not([aria-haspopup])").click();
     const roster = page.locator(`[data-roster="${docId}"]`);
     await expect(roster).toBeVisible();
     const show = roster.getByRole("radiogroup", { name: "Show" });
