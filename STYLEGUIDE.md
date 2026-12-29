@@ -2758,6 +2758,67 @@ text-slate-500` before them ("Notary · Phoenix").
   a `SectionEmpty` in one `Td` spanning the rest, so the member is still
   counted and found.
 
+## Lists keep their place
+
+Back brings you where you were (1.29.0). A tab, a filter, a sort, a page and
+the row someone opened live in the **address**; how far they had scrolled is
+kept per history entry. So Back, a reload and a shared link all show the same
+list. Every list with one of these does it, with the shared pieces; never
+with a `useState`, a hand-written `replaceState` or `localStorage` alone.
+
+- **`useListParam(key, param, { clears, go })`** (`lib/use-list-state`) in
+  place of `useState`:
+
+  ```tsx
+  const [tab, setTab] = useListParam("tab", oneOf(["queue", "sent"], "queue"), { clears: ["q", "page"] });
+  const [q, setQ] = useListParam("q", text());
+  const [page, setPage] = useListParam("page", whole());
+  ```
+
+  The parameters are `text()`, `oneOf(values, fallback)`, `matching(shape)`
+  for a key the page can't list ahead, `day()`, `whole()`, `openRow()`,
+  `flag()`, `ids()`, `someOf()` and `sortBy(keys, fallback)`
+  (`lib/list-params`, pure: a server page reads its `searchParams` with the
+  same ones). A value nobody knows reads as the default, never an error: an
+  old bookmark still opens the page. A tag, a team or a set that is gone
+  filters nothing, and never shows an empty list with no filter to clear.
+- **The default stays out of the address**, so a plain list has a plain
+  address.
+- **Replace, never push.** A tab, a filter and a sort replace the history
+  entry: Back leaves the list, it doesn't undo a filter. Only opening another
+  page adds an entry. (The desk's queue is the one exception: its views are
+  links.)
+- **Typing never waits and never fetches the page.** The box is the
+  component's own state; the address follows 300 ms after the last letter,
+  or at the next click. A list the *server* filters (the Trash, the audit
+  log) passes `go` (`router.replace(href, { scroll: false })`) and draws its
+  rows from the page's props.
+- **A tab starts its own filters over** (`clears`), and so does a filter the
+  page number. A list inside another (the roster in an open policy) names its
+  parameters its own (`who`, `person`, `people`), never a second `q`.
+- **A remembered view** (the Directory's Cards or List, a space's layout) is
+  still this browser's usual one on a plain address; picking one also writes
+  it, and the address wins. The picked value's parameter starts at `""`, "not
+  said".
+- **Load older** keeps how many rows were on screen (`rows`), and loads as
+  many again, up to 500 (`NotificationsInbox`, `MailOutbox`).
+- **Scrolling**: a pane a whole page scrolls in is `<ScrollPane>`
+  (`components/ScrollPane`; the app's `<main>`, the desk's pages), never a
+  bare `overflow-y-auto` div; a pane with a ref of its own calls
+  `useScrollMemory(ref, name, list?)` (`lib/scroll-memory`). Back and a
+  reload return to the same place and hold it while the rows load; the first
+  scroll, tap or key ends that. A link to a new page still starts at its top,
+  and a `#heading` where it is. Pages the window scrolls (the public site,
+  the customer portal) need nothing.
+- **What stays out of the address**: the text of a message, a note, a
+  comment or a private view; a question typed in a box that starts a request
+  ("Describe what you need"); a selection of rows; an open dialog and the
+  filters inside it; a half-filled form (§Kept drafts). A filter someone
+  typed is fine.
+- `test/style-lists-keep-place.test.ts` fails on a `ListFilter`, a `Pager` or
+  a desk page's scroll box that forgets this; a dialog's own filter goes in
+  its list with the reason.
+
 ## Loading
 
 - **One spinner**: `<Spinner size label>` from `components/Spinner`
