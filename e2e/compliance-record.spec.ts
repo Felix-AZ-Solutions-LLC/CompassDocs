@@ -347,7 +347,7 @@ test("a group lead with the setting on opens a member's record scoped to their o
       await expect(lpage.getByText("1 policy you can't view")).toBeVisible();
       await expect(section(lpage, "Current requirements").locator("tr", { hasText: publicTitle })).toBeVisible();
       await expect(lpage.getByText(privateTitle)).toHaveCount(0);
-      await expect(main(lpage).getByRole("link", { name: "My team" })).toHaveAttribute("href", "/todo/team");
+      await expect(main(lpage).getByRole("link", { name: "My team" })).toHaveAttribute("href", "/todo/team?kind=policies");
       await expect(lpage.getByRole("heading", { name: "Actions" })).toHaveCount(0);
 
       // The lead's CSV carries the same scope and its own audit row.
