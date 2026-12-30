@@ -2,7 +2,7 @@
 // CompassDocs from the command line (1.31.0), for when it won't start or
 // nobody can sign in:
 //
-//   docker compose run --rm app node diagnose.cjs            when it won't start
+//   docker compose run --rm --no-deps app node diagnose.cjs            when it won't start
 //   docker compose exec app node diagnose.cjs                when it runs
 //   … --json > diagnostics.json                              the same as a file to send
 //

@@ -108,7 +108,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       // 1.29.14: System and its checks moved here from /admin, which is the front page of Settings (lib/settings-home).
       { href: "/admin/system", label: "System", icon: Monitor, description: "Version, updates, health, and diagnostics for this deployment.", keywords: "version update health status docker diagnostics metrics prometheus probes healthz readyz observability", permission: "system.diagnostics_read", docs: "https://docs.compassdocs.io/self-hosting/monitoring/", pages: [
           { href: "/admin/system", label: "Version and server", icon: Monitor, keywords: "version update upgrade release server database storage memory uptime" },
-          { href: "/admin/system/diagnostics", label: "Diagnostics", icon: Stethoscope, keywords: "diagnostics checks run health failing attention database uploads email ai license outbound https metrics" },
+          { href: "/admin/system/diagnostics", label: "Diagnostics", icon: Stethoscope, keywords: "diagnostics checks run full check troubleshoot troubleshooting support report send download errors log problem broken slow health failing attention database uploads email ai license outbound https metrics" },
         ], topics: [
           { href: "/admin/system#version", label: "Version & updates", keywords: "update upgrade new version release notes changelog" },
           { href: "/admin/system#application", label: "Application", keywords: "version image node uptime" },

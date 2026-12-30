@@ -14,5 +14,5 @@ export const metadata = settingsMetadata("/admin/system", "Diagnostics");
 export default async function DiagnosticsPage() {
   const user = await requireSettingsSection("/admin/system");
   const [initial, errors, reports] = await Promise.all([runDiagnostics(), recentEvents(25, 7), listReports()]);
-  return <DiagnosticsPanel initial={initial} errors={errors} reports={reports} supportEmail={SUPPORT_EMAIL} myEmail={user.email ?? ""} command={isCloud() ? null : "docker compose run --rm app node diagnose.cjs"} />;
+  return <DiagnosticsPanel initial={initial} errors={errors} reports={reports} supportEmail={SUPPORT_EMAIL} myEmail={user.email ?? ""} command={isCloud() ? null : "docker compose run --rm --no-deps app node diagnose.cjs"} />;
 }

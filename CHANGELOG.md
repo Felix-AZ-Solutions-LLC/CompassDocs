@@ -4,6 +4,36 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.31.0] - 2026-12-30
+
+Diagnostics: one check of everything, a record of what went wrong, and a report you can
+send to support.
+
+### Added
+- **Run full check** (Settings, System, Diagnostics): over 40 checks of the server,
+  database, files and backups, email, sign-in, background work, search and AI, helpdesk,
+  integrations, license and the browser you use. Problems come first, each with a way to
+  fix it.
+- **A report file.** Every full check is kept as a report (the last ten): the check
+  results, server and database figures, recent errors, which features are used, how many
+  of everything is stored, 30 days of activity and which settings are on. It holds no
+  document or ticket text, no names of people and no passwords.
+- **Send to support**: say what is going wrong, read the file first if you like, and
+  send it. Download is there for when this workspace can't send email.
+- **Recent errors**: what the server and people's browsers ran into, counted, kept 30
+  days without names.
+- **`node diagnose.cjs`** on the server, for when CompassDocs won't start: it checks the
+  settings, database, encryption key, folders, memory, disk and network, and says what
+  is wrong in plain words.
+
+### Changed
+- An error page's reference number can be found in Recent errors.
+
+### Upgrade notes
+- Nothing to configure. Four small tables are added by themselves at start.
+- The report names your site's address and license number, so support knows whose it is.
+  Nothing is sent unless you send it.
+
 ## [1.30.0] - 2026-12-30
 
 Log contact: tell a ticket that you called, visited or wrote from somewhere else, and
