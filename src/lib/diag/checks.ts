@@ -119,8 +119,14 @@ export const CHECKS: Check[] = [
     label: "Encryption key",
     group: "Server",
     run: async () => {
-      const { getMasterKey, isSealed, openSecret } = await import("../secretbox");
-      getMasterKey();
+      const { getMasterKey, isSealed, MasterKeyError, openSecret } = await import("../secretbox");
+      try {
+        getMasterKey();
+      } catch (e) {
+        // Its message says what to do.
+        if (e instanceof MasterKeyError) return bad(e.message);
+        throw e;
+      }
       const { rows } = await pool().query<{ value: string }>("SELECT value FROM settings WHERE value LIKE 'enc:v1:%'");
       const lost = rows.filter((r) => isSealed(r.value) && openSecret(r.value) === "").length;
       return lost ? bad(`${N(lost, "saved password")} of ${rows.length} can't be opened with this server's key. The key file or COMPASSDOCS_SECRET_KEY was changed: put the old one back, or enter those passwords again.`) : ok(rows.length ? `Opens all ${N(rows.length, "saved password")}.` : "Readable.");

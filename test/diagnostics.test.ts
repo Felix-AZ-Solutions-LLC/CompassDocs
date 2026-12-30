@@ -5,6 +5,7 @@
 // Run: DATABASE_URL=… npx tsx --tsconfig ./tsconfig.test.json --test test/diagnostics.test.ts
 
 import { call, fixtures, request } from "./support/route-harness";
+import { lockWorkspaceMail } from "./support/mail-lock";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -12,7 +13,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pool } from "../src/lib/db";
+import { dbReady, pool } from "../src/lib/db";
 import { runFullCheck } from "../src/lib/diag/checks";
 import { browserOf } from "../src/lib/diag/browser-name";
 import { flushJournal, note, noteBrowserError, noteJob, noteRequestError, noteText, pageKind, recentEvents, resetJournalForTests, sweepDiagnostics } from "../src/lib/diag/journal";
@@ -35,6 +36,11 @@ const saved = new Map<string, string | null>();
 async function setting(key: string, value: string) {
   if (!saved.has(key)) saved.set(key, (await pool().query("SELECT value FROM settings WHERE key = $1", [key])).rows[0]?.value ?? null);
   await pool().query("INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [key, value]);
+}
+
+async function putBack() {
+  for (const [k, v] of saved) await (v === null ? pool().query("DELETE FROM settings WHERE key = $1", [k]) : pool().query("UPDATE settings SET value = $2 WHERE key = $1", [k, v]));
+  saved.clear();
 }
 
 /** A mail server that takes everything and keeps what it was given. */
@@ -70,6 +76,7 @@ function mailServer(): Promise<{ port: number; got: string[]; close: () => void 
 }
 
 before(async () => {
+  await dbReady();
   const a = await F.user("admin", "admin", { email: `${SECRET}-admin@example.test` });
   await pool().query("INSERT INTO role_assignments (role_id, user_id, scope_type, space_id) SELECT id, $1, 'global', NULL FROM roles WHERE key = 'admin' ON CONFLICT DO NOTHING", [a]);
   const r = await F.user("reader");
@@ -80,14 +87,15 @@ before(async () => {
   const space = await F.space(`${SECRET} space`);
   const doc = await F.doc(space, `${SECRET} title`, "published", `${SECRET} body`);
   await pool().query("INSERT INTO attachments (document_id, filename, stored_name, mime_type, size) VALUES ($1, $2, $3, 'application/pdf', 3)", [doc, `${SECRET}.pdf`, `${S}-gone.pdf`]);
-  await setting("company_name", `${SECRET} company`);
-  await setting("smtp_pass", `${SECRET}-password`);
+  // Keys of this test's own: a plain password under a real one would be sealed by whichever process starts next.
+  await setting("diag_test_name", `${SECRET} company`);
+  await setting("diag_test_pass", "12345678");
   await setting("diag_test_choice", "weekly");
   resetJournalForTests();
 });
 
 after(async () => {
-  for (const [k, v] of saved) await (v === null ? pool().query("DELETE FROM settings WHERE key = $1", [k]) : pool().query("UPDATE settings SET value = $2 WHERE key = $1", [k, v]));
+  await putBack();
   await pool().query("DELETE FROM diag_reports WHERE id = ANY($1)", [reports]);
   await pool().query("DELETE FROM diag_events WHERE message LIKE $1 OR tag = $2", [`%${S}%`, S]);
   await pool().query("DELETE FROM diag_jobs WHERE name = $1", [S]);
@@ -257,8 +265,8 @@ describe("a report", () => {
     assert.ok(docs.rows >= 1 && docs.month! >= 1 && docs.day! >= 1);
     assert.equal(w.features.find((f) => f.key === "documents")!.state, "used this month");
     assert.equal(w.settings.diag_test_choice, "weekly");
-    assert.equal(w.settings.company_name, "set");
-    assert.equal(w.settings.smtp_pass, "set");
+    assert.equal(w.settings.diag_test_name, "set");
+    assert.equal(w.settings.diag_test_pass, "set");
     assert.deepEqual(Object.entries(w.kinds).filter(([, v]) => v === null), []);
     assert.deepEqual(Object.entries(w.daily).filter(([, v]) => v === null), []);
   });
@@ -288,25 +296,32 @@ describe("a report", () => {
     assert.equal((await go({ to: "a@x.org, b@x.org", reply_to: "me@x.org" })).body.field, "to");
     assert.equal((await go({ to: "help@x.org\r\nBcc: z@x.org", reply_to: "me@x.org" })).body.field, "to");
     assert.equal((await go({ to: "help@x.org", reply_to: "" })).body.field, "reply_to");
-    await setting("mail_method", "smtp");
-    await setting("smtp_host", "");
-    const none = await go({ to: "help@x.org", reply_to: "me@x.org" });
-    assert.equal(none.status, 502);
-    assert.match(none.body.error, /^The email could not be sent: /);
-    const mail = await mailServer();
+    // The workspace's mail settings are everyone's: held alone, and put back before they are let go.
+    const lock = await lockWorkspaceMail("exclusive");
     try {
-      for (const [k, v] of [["smtp_host", "127.0.0.1"], ["smtp_port", String(mail.port)], ["smtp_user", ""], ["smtp_pass", ""], ["smtp_from", "docs@x.org"], ["smtp_secure", "none"]]) await setting(k, v);
-      const r = await go({ to: "help@x.org", reply_to: "me@x.org", note: "The desk is slow since Monday." });
-      assert.equal(r.status, 200, r.text);
-      assert.equal(mail.got.length, 1);
-      assert.match(mail.got[0], /^To: help@x\.org\r$/m);
-      assert.match(mail.got[0], /^Reply-To: me@x\.org\r$/m);
-      assert.match(mail.got[0], /The desk is slow since Monday\./);
-      assert.ok(mail.got[0].includes(`${report.id}.json`));
-      const attached = /filename="?compassdocs[\s\S]*?\r\n\r\n([A-Za-z0-9+/=\r\n]+)\r\n--/.exec(mail.got[0])!;
-      assert.deepEqual(JSON.parse(Buffer.from(attached[1], "base64").toString("utf8")), report);
+      await setting("mail_method", "smtp");
+      await setting("smtp_host", "");
+      const none = await go({ to: "help@x.org", reply_to: "me@x.org" });
+      assert.equal(none.status, 502);
+      assert.match(none.body.error, /^The email could not be sent: /);
+      const mail = await mailServer();
+      try {
+        for (const [k, v] of [["smtp_host", "127.0.0.1"], ["smtp_port", String(mail.port)], ["smtp_from", "docs@x.org"], ["smtp_secure", "none"]]) await setting(k, v);
+        const r = await go({ to: "help@x.org", reply_to: "me@x.org", note: "The desk is slow since Monday." });
+        assert.equal(r.status, 200, r.text);
+        assert.equal(mail.got.length, 1);
+        assert.match(mail.got[0], /^To: help@x\.org\r$/m);
+        assert.match(mail.got[0], /^Reply-To: me@x\.org\r$/m);
+        assert.match(mail.got[0], /The desk is slow since Monday\./);
+        assert.ok(mail.got[0].includes(`${report.id}.json`));
+        const attached = /filename="?compassdocs[\s\S]*?\r\n\r\n([A-Za-z0-9+/=\r\n]+)\r\n--/.exec(mail.got[0])!;
+        assert.deepEqual(JSON.parse(Buffer.from(attached[1], "base64").toString("utf8")), report);
+      } finally {
+        mail.close();
+      }
     } finally {
-      mail.close();
+      await putBack();
+      await lock.release(await import("../src/lib/helpdesk/email"));
     }
     const l = (await call(list().GET, request("GET", BASE, admin))).body.reports.find((x: { id: string }) => x.id === report.id);
     assert.equal(l.sent_to, "help@x.org");
