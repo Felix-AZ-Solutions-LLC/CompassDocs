@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ADMIN, login } from "./helpers";
+import { ADMIN, login, withPerson } from "./helpers";
 
 // The command palette and the global hotkey layer. These are the app's first
 // keyboard-shortcut tests, and they exist mostly to protect two properties
@@ -86,18 +86,20 @@ test("mode keys open their mode, on any keyboard layout", async ({ page }) => {
 
 test("g chords navigate, and are ignored while typing", async ({ page }) => {
   await login(page, ADMIN);
-  await focusBody(page);
-  await page.keyboard.press("g");
-  await page.keyboard.press("p");
-  await page.waitForURL("**/directory", { timeout: 5000 });
+  await withPerson(page, async () => {
+    await focusBody(page);
+    await page.keyboard.press("g");
+    await page.keyboard.press("p");
+    await page.waitForURL("**/directory", { timeout: 5000 });
 
-  // The directory filter autofocuses, so the same chord must type instead.
-  const filter = page.locator("input").first();
-  await filter.click();
-  await filter.fill("");
-  await page.keyboard.type("gp");
-  expect(page.url()).toContain("/directory");
-  await expect(filter).toHaveValue("gp");
+    // The directory filter autofocuses, so the same chord must type instead.
+    const filter = page.locator("input").first();
+    await filter.click();
+    await filter.fill("");
+    await page.keyboard.type("gp");
+    expect(page.url()).toContain("/directory");
+    await expect(filter).toHaveValue("gp");
+  });
 });
 
 test("people mode searches the directory and excludes hidden people", async ({ page }) => {

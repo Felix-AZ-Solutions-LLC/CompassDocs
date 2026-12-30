@@ -4,6 +4,41 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.12] - 2026-12-29
+
+Directory: the list and the person together, and search that forgives.
+
+### Added
+- **The list and the profile side by side.** On a phone the profile opens over the
+  list, and Back returns to it. The old List is now called Table.
+- **Search that forgives**: names in any order, with or without accents, and phone
+  numbers by their digits. Enter opens the first person.
+- **Several filters at once**, such as Tax and Chicago. Export and Copy emails
+  follow them.
+- **Copy** beside every email and phone number, and **Copy emails** for everyone on
+  the list.
+- **Suggest a correction** on a profile. The people who edit the directory put it in
+  with one click, or say why not, and whoever sent it hears back.
+- **Edit** on a profile, for the people who may.
+
+### Changed
+- The toolbar is search, Filter, the view and View. Export is at the top of the page
+  and starts with the list on screen.
+- **Pinned people are now favorites**: they are kept on your account, show in the
+  sidebar, and can be given a name of your own.
+- Your search, filters and view stay in the address, so Back and a shared link show
+  the same list.
+
+### Fixed
+- A search of the directory could match details that only administrators may see.
+  Ctrl K could show an email address that is kept to administrators.
+- Exporting an empty list exported everyone.
+
+### Upgrade notes
+- Nothing to configure. Two small tables are added by themselves at start. People
+  someone pinned in a browser move to their account the next time they open the
+  Directory there.
+
 ## [1.29.11] - 2026-12-29
 
 News: announcements and newsletters in one place, for the people they are for.

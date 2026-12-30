@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { directoryRateLimited } from "@/lib/rate-limit";
 import { searchPeopleTypeahead } from "@/lib/directory";
+import { viewerScope } from "@/lib/directory-viewer";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,8 @@ export async function GET(req: Request) {
   // Already the exact projection the palette needs — no re-shaping here, and
   // notably no `photo`, `custom`, `hidden`, `assistant_*`, `source`, or
   // `external_id`.
-  const people = await searchPeopleTypeahead(q, limit);
+  // 1.29.12: a contact column kept to administrators is left out of both the
+  // search and the answer (the field list isn't needed for that, only the columns).
+  const people = await searchPeopleTypeahead(q, limit, (await viewerScope(gate, [])).hidden);
   return NextResponse.json({ people });
 }

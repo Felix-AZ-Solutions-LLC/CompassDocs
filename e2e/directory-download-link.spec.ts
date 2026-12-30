@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import { ADMIN, login, api, ensureUser } from "./helpers";
+import { ADMIN, login, api, ensureUser, withPerson } from "./helpers";
 
 // 1.15.0: a directory export's download link. An admin copies it from the
 // preset editor (or anyone from the Directory page's Export menu) and puts
@@ -163,7 +163,7 @@ test("a refusal is said in words with Try again, and Try again downloads", async
 
 test("the Directory page's Export menu copies a download link for any preset", async ({ page }) => {
   await login(page, ADMIN);
-  await withPreset(page, { split_by: "office" }, async (id, name) => {
+  await withPerson(page, () => withPreset(page, { split_by: "office" }, async (id, name) => {
     await page.goto("/directory");
     await page.getByRole("button", { name: "Export" }).click();
     await page.getByRole("menuitem", { name: "Copy download link…" }).click();
@@ -181,7 +181,7 @@ test("the Directory page's Export menu copies a download link for any preset", a
     await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toBeHidden();
-  });
+  }));
 });
 
 test("a new preset saved from the editor takes its link id from its name", async ({ page }) => {

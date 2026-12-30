@@ -6,7 +6,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, ChevronRight, Inbox, LifeBuoy, Plus, Send, ShieldCheck, X } from "lucide-react";
+import { BookOpen, ChevronRight, Inbox, LifeBuoy, Plus, Send, ShieldCheck, UserRound, X } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
 import { SectionEmpty } from "@/components/form";
@@ -170,8 +170,13 @@ function Group({
   );
 }
 
+/** People come after the pages, this many of them: the rest are a click away, at the top of the Directory. */
+const PEOPLE_SHOWN = 5;
+
 function FavoritesList() {
-  const { list, remove } = useFavorites();
+  const { list: everything, remove } = useFavorites();
+  const people = everything.filter((f) => f.kind === "person");
+  const list = [...everything.filter((f) => f.kind !== "person"), ...people.slice(0, PEOPLE_SHOWN)];
   const pathname = usePathname();
   const box = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
@@ -187,7 +192,7 @@ function FavoritesList() {
     <nav ref={box} tabIndex={-1} aria-label="Favorites" className="px-2 pb-3 outline-none">
       <h2 className={`${RAIL_GROUP_TEXT} flex min-h-7 items-center px-3`}>Favorites</h2>
       {list.length === 0 ? (
-        <SectionEmpty className="px-3 text-xs">Star a page or a space to keep it here.</SectionEmpty>
+        <SectionEmpty className="px-3 text-xs">Star a page, a space or a person to keep it here.</SectionEmpty>
       ) : (
         <ul>
           {list.map((f, i) => {
@@ -195,7 +200,7 @@ function FavoritesList() {
             return (
               <li key={`${f.kind}${f.id}`} className={`group flex items-center rounded-lg pr-1 ${active ? "bg-compass-50 text-compass-700" : "text-slate-600 hover:bg-slate-100"}`}>
                 <Link href={f.href} prefetch={false} aria-current={active ? "page" : undefined} className="flex min-w-0 flex-1 items-start gap-2 rounded-lg py-1.5 pl-3 text-sm font-medium">
-                  <span aria-hidden>{f.icon}</span>
+                  <span aria-hidden>{f.kind === "person" ? <UserRound className={`mt-0.5 h-4 w-4 ${railIconClass(active)}`} /> : f.icon}</span>
                   <span className="min-w-0 flex-1">
                     <span className="line-clamp-2 break-words leading-snug">{f.label}</span>
                     {f.sub && (
@@ -218,6 +223,13 @@ function FavoritesList() {
               </li>
             );
           })}
+          {people.length > PEOPLE_SHOWN && (
+            <li>
+              <Link href="/directory" className="block rounded-lg px-3 py-1.5 text-xs font-medium text-compass-600 hover:underline">
+                All {people.length} people
+              </Link>
+            </li>
+          )}
         </ul>
       )}
     </nav>

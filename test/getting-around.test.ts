@@ -133,6 +133,78 @@ describe("favorites", () => {
   });
 });
 
+// 1.29.12: the Directory's "My pins" are favorites of the account.
+describe("favorite people", () => {
+  const people: Record<string, number> = {};
+  const patch = (session: string | null, body: unknown) => call(favRoute().PATCH, request("PATCH", "/api/favorites", session, body));
+  const handOver = (session: string | null, ids: unknown) => call(favRoute().POST, request("POST", "/api/favorites", session, { people: ids }));
+  const theirs = async (id: number) => (await fav().listFavorites(viewer(id))).filter((x) => x.kind === "person");
+  let who = 0;
+  let session = "";
+  before(async () => {
+    who = await f.user("starrer");
+    session = await f.session(who);
+    for (const [k, hidden] of [["ann", 0], ["ben", 0], ["cy", 0], ["ghost", 1]] as const) {
+      people[k] = (await fixtureQuery("INSERT INTO directory_people (name, title, hidden) VALUES ($1, 'Clerk', $2) RETURNING id", [`${STAMP} ${k}`, hidden])).rows[0].id;
+    }
+  });
+  after(() => fixtureQuery("DELETE FROM directory_people WHERE name LIKE $1 || '%'", [STAMP]));
+
+  test("a person is starred, after the pages; a hidden one answers like nobody", async () => {
+    assert.equal((await star(session, "person", people.ann)).status, 201);
+    assert.equal((await star(session, "space", open)).status, 201);
+    assert.deepEqual((await fav().listFavorites(viewer(who))).map((x) => [x.kind, x.href]), [["space", (await fav().listFavorites(viewer(who)))[0].href], ["person", `/directory/${people.ann}`]]);
+    const hidden = await star(session, "person", people.ghost);
+    assert.equal(hidden.status, 404);
+    assert.deepEqual(hidden.body, (await star(session, "person", 2_000_000_000)).body);
+  });
+
+  test("what a browser had pinned moves over once, in its order, without the ones that aren't there", async () => {
+    assert.equal((await handOver(session, [people.cy, people.ghost, people.ann, people.ben, 2_000_000_000])).status, 201);
+    assert.deepEqual((await theirs(who)).map((x) => x.id), [people.ann, people.cy, people.ben]);
+    assert.equal((await handOver(session, [people.cy, people.ben])).status, 201, "twice changes nothing");
+    assert.equal((await theirs(who)).length, 3);
+    for (const bad of [[], ["1"], [0], "1,2", Array.from({ length: 501 }, (_, i) => i + 1)]) assert.equal((await handOver(session, bad)).status, 400);
+    assert.equal((await handOver(null, [people.cy])).status, 401);
+  });
+
+  test("a name of one's own: theirs alone, undone by an empty one, kept by Undo", async () => {
+    assert.equal((await patch(session, { kind: "person", id: people.cy, label: "  Payroll\n desk " })).status, 200);
+    const cy = (await theirs(who)).find((x) => x.id === people.cy)!;
+    assert.deepEqual([cy.label, cy.name, cy.sub], ["Payroll desk", `${STAMP} cy`, `${STAMP} cy · Clerk`]);
+    const other = await f.user("other-starrer");
+    await fav().addFavorite(viewer(other), "person", people.cy);
+    assert.equal((await theirs(other))[0].label, `${STAMP} cy`);
+
+    const gone = await unstar(session, "person", people.cy);
+    assert.deepEqual(gone.body, { position: cy.position, label: "Payroll desk" });
+    await call(favRoute().POST, request("POST", "/api/favorites", session, { kind: "person", id: people.cy, ...gone.body }));
+    assert.deepEqual((await theirs(who)).map((x) => x.label), [`${STAMP} ann`, "Payroll desk", `${STAMP} ben`]);
+
+    assert.equal((await patch(session, { kind: "person", id: people.cy, label: "" })).status, 200);
+    assert.ok((await theirs(who)).every((x) => x.name === undefined));
+    assert.equal((await patch(session, { kind: "person", id: people.ghost, label: "x" })).status, 404);
+    assert.equal((await patch(session, { kind: "space", id: open, label: "x" })).status, 400, "only people");
+    assert.equal((await patch(session, { kind: "person", id: people.cy })).status, 400);
+  });
+
+  test("hidden since: gone from the list, name and all, and back with the person", async () => {
+    await fixtureQuery("UPDATE directory_people SET hidden = 1 WHERE id = $1", [people.ben]);
+    const res = await call(favRoute().GET, request("GET", "/api/favorites", session));
+    assert.ok(!res.text.includes(`${STAMP} ben`));
+    await fixtureQuery("UPDATE directory_people SET hidden = 0 WHERE id = $1", [people.ben]);
+    assert.equal((await theirs(who)).length, 3);
+  });
+
+  test("a hundred people, on their own count", async () => {
+    const r = await fixtureQuery("INSERT INTO directory_people (name) SELECT $1 || ' many ' || n FROM generate_series(1, 120) n RETURNING id", [STAMP]);
+    assert.equal((await handOver(session, r.rows.map((x: { id: number }) => x.id))).status, 201);
+    assert.equal((await theirs(who)).length, 100);
+    assert.equal((await star(session, "person", r.rows[119].id)).status, 409);
+    assert.equal((await star(session, "doc", docs.open)).status, 201, "documents have their own room");
+  });
+});
+
 describe("the sidebar's page tree", () => {
   let space = 0;
   const p: Record<string, number> = {};

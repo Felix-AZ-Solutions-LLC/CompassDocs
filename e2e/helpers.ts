@@ -122,3 +122,13 @@ export async function aiSwitchedOn(): Promise<() => Promise<void>> {
     await db.end();
   };
 }
+
+/** Runs with somebody in the directory: one with nobody in it has no toolbar, so no search, views or Export. */
+export async function withPerson(page: Page, run: () => Promise<void>): Promise<void> {
+  const made = await api(page, "/api/admin/directory/people", { method: "POST", body: { name: "E2E Somebody" } });
+  try {
+    await run();
+  } finally {
+    await api(page, `/api/admin/directory/people/${made.body.person.id}`, { method: "DELETE" });
+  }
+}

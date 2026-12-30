@@ -107,6 +107,11 @@ export function connectorFileRateLimited(key: string): boolean {
   return limited(`mcp-file:${key}`, 30, 60_000);
 }
 
+/** 1.29.12: "Suggest a correction" on a profile, each a notice to everyone who edits the directory: 10 an hour per person. */
+export function correctionRateLimited(key: string): boolean {
+  return limited(`dir-fix:${key}`, 10, 60 * 60_000);
+}
+
 /**
  * Directory exports: 30 per minute per user. Rendering a PDF is the one
  * request in the app that costs real CPU for a real fraction of a second;

@@ -10,16 +10,20 @@ export function BackLink({
   href,
   label,
   className = "mb-4",
+  onClick,
 }: {
   href: string;
   /** The destination's name. */
   label: React.ReactNode;
   /** Replaces the default bottom margin when the link sits in a flex row. */
   className?: string;
+  /** From a client component that can go back to the very list it came from (BackToDirectory). */
+  onClick?: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
   return (
     <Link
       href={href}
+      onClick={onClick}
       className={`inline-flex items-center gap-1.5 text-sm text-slate-500 transition hover:text-slate-700 print:hidden ${className}`}
     >
       <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden /> {label}

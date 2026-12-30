@@ -166,7 +166,11 @@ export function spaceItems(ctx: SourceContext): PaletteItem[] {
 export function favoriteItems(ctx: SourceContext): PaletteItem[] {
   const out: PaletteItem[] = [];
   ctx.favorites.forEach((f, i) => {
-    const m = fuzzy(ctx.query, f.label);
+    // 1.29.12: a person with a name of one's own ("Payroll") is still found by theirs.
+    const m = bestScore(ctx.query, [
+      { text: f.label, weight: 1, primary: true },
+      { text: f.name ?? "", weight: 0.9 },
+    ]);
     if (!m || m.score < SCORE_FLOOR) return;
     out.push({
       id: `favorite:${f.kind}${f.id}`,
@@ -174,8 +178,8 @@ export function favoriteItems(ctx: SourceContext): PaletteItem[] {
       label: f.label,
       sub: f.kind === "space" ? "Space" : f.sub,
       href: f.href,
-      emoji: f.icon,
-      ranges: m.ranges,
+      emoji: f.icon || undefined,
+      ranges: fuzzy(ctx.query, f.label)?.ranges ?? [],
       score: m.score - (ctx.query ? 0 : i),
     });
   });

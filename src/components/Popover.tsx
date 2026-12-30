@@ -217,7 +217,7 @@ export function Popover({
     if (role === "menu") {
       raf = requestAnimationFrame(() => {
         const items = panel.current?.querySelectorAll<HTMLElement>(MENU_ITEMS);
-        const checked = Array.from(items ?? []).find((el) => el.getAttribute("aria-checked") === "true");
+        const checked = Array.from(items ?? []).find((el) => el.getAttribute("role") === "menuitemradio" && el.getAttribute("aria-checked") === "true");
         (checked ?? items?.[0])?.focus();
       });
     }

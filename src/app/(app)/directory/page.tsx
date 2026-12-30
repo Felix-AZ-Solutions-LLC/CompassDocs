@@ -1,4 +1,3 @@
-import { BookUser } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { listPeople, listFields, getListColumns, getGroupByDefault, getNameSortDefault } from "@/lib/directory";
 import { listExportPresets } from "@/lib/directory-export-config";
@@ -8,7 +7,6 @@ import { peopleForViewer, viewerScope } from "@/lib/directory-viewer";
 import { getDirectoryGraphConfig } from "@/lib/directory-config";
 import { eePresent, featureEnabled } from "@/lib/ee";
 import { PageContainer } from "@/components/PageWidth";
-import { PageHeader } from "@/components/PageHeader";
 import { getAppSettings } from "@/lib/settings-store";
 import { formatDate, settingsForUser } from "@/lib/format";
 import { originForDomain } from "@/lib/workspace-origin";
@@ -26,14 +24,15 @@ export default async function DirectoryPage({ searchParams }: { searchParams: Pr
   const scope = await viewerScope(user, await listFields());
   const fields = scope.fields;
   const [allPeople, allColumns, defaultGroupBy, defaultNameSort, presets, settings] = await Promise.all([
-    listPeople(),
+    listPeople({ photoUrls: true }),
     getListColumns(fields),
     getGroupByDefault(fields),
     getNameSortDefault(),
     listExportPresets(fields),
     getAppSettings(),
   ]);
-  const people = peopleForViewer(scope, allPeople);
+  // Photos by address and without a sync's own bookkeeping: with 5,000 people the page is a fraction of the size.
+  const people = peopleForViewer(scope, allPeople).map((p) => ({ ...p, external_id: null, synced: {}, manual: {} }));
   const defaultColumns = allColumns.filter((c) => !scope.hidden.has(c));
   const hiddenColumns = [...scope.hidden];
   // Teams presence (Enterprise): only when bundled, licensed and switched on.
@@ -48,11 +47,6 @@ export default async function DirectoryPage({ searchParams }: { searchParams: Pr
     <PageContainer>
       {/* Screen: the interactive directory (any view) — never printed. */}
       <div className="print:hidden">
-        <PageHeader
-          icon={<BookUser />}
-          title="Directory"
-          subtitle="Find a colleague — search by name, title, department, or email."
-        />
         <DirectoryClient
           initialPeople={people}
           fields={fields}

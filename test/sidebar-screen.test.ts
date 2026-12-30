@@ -305,7 +305,7 @@ describe("on a phone", () => {
 describe("favorites in the panel", () => {
   test("with none, how to get one", async () => {
     await arrive("/");
-    assert.match(panel()!.textContent!, /Star a page or a space to keep it here/);
+    assert.match(panel()!.textContent!, /Star a page, a space or a person to keep it here/);
   });
 
   test("removing one keeps the keyboard in the list and sends the right call", async () => {

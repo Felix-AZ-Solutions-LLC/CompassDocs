@@ -20,6 +20,8 @@ import type { DirectoryPerson, DirectoryField, LinkRow } from "@/lib/directory";
 import type { HealthFinding } from "@/lib/directory-health";
 import { rawValue } from "@/lib/directory-display";
 import { jsonFetch } from "./shared";
+import { Corrections } from "@/components/directory/Corrections";
+import type { Correction } from "@/lib/directory-corrections-shared";
 import { DirectoryHealthCard } from "./DirectoryHealthCard";
 import { DirectoryImportPanel } from "./DirectoryImportPanel";
 
@@ -32,6 +34,8 @@ export function DirectoryPeoplePanel({
   fields,
   missing = "",
   health = [],
+  edit = 0,
+  corrections = [],
 }: {
   initialPeople: DirectoryPerson[];
   initialLinks: LinkRow[];
@@ -40,6 +44,10 @@ export function DirectoryPeoplePanel({
   missing?: string;
   /** What the data says needs a hand — computed on the server per render. */
   health?: HealthFinding[];
+  /** ?edit= on the address: a profile's Edit link opens this person's form. */
+  edit?: number;
+  /** What people say is wrong, waiting for an answer (1.29.12). */
+  corrections?: Correction[];
 }) {
   const router = useRouter();
   const [people, setAllPeople] = useState(initialPeople);
@@ -95,6 +103,8 @@ export function DirectoryPeoplePanel({
     setRevert(new Set());
     setFormLinks({});
     setFormLinkedBy({});
+    // Cancelled or saved: a reload doesn't open the form again.
+    if (new URLSearchParams(window.location.search).has("edit")) window.history.replaceState(null, "", window.location.pathname);
   }
 
   function startEdit(p: DirectoryPerson) {
@@ -111,6 +121,13 @@ export function DirectoryPeoplePanel({
     setFormLinks(out);
     setFormLinkedBy(inn);
   }
+
+  useEffect(() => {
+    const p = edit ? people.find((x) => x.id === edit) : undefined;
+    if (p) startEdit(p);
+    // The one the link asked for, when it asked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edit]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -235,6 +252,17 @@ export function DirectoryPeoplePanel({
 
   return (
     <>
+      {!missingField && (
+        <Corrections
+          list={corrections}
+          named
+          onEdit={(id) => {
+            const p = people.find((x) => x.id === id);
+            if (p) startEdit(p);
+          }}
+          onAnswered={onChange}
+        />
+      )}
       {!missingField && <DirectoryHealthCard findings={health} />}
       {!missingField && <DirectoryImportPanel fields={fields} onImported={onChange} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -247,7 +275,10 @@ export function DirectoryPeoplePanel({
       </div>
       {formKey !== null && (
       <div ref={formCard} className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
-        <h3 className="mb-1 font-semibold text-slate-900">{editing ? `Edit ${editing.name}` : "Add a person"}</h3>
+        <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-semibold text-slate-900">{editing ? `Edit ${editing.name}` : "Add a person"}</h3>
+          {editing && !editing.hidden && <Link href={`/directory/${editing.id}`} className="text-sm font-medium text-compass-600 hover:underline">Open the profile</Link>}
+        </div>
         {synced && editing && (
           <p className="mb-3 text-xs text-slate-500">
             Synced from {SOURCE_LABEL[editing.source]}. Name, title, contact details and office come from there; anything you

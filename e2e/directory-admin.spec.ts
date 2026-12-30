@@ -327,6 +327,8 @@ test("a preset keeps column limits, assistant details, custom margins and a firs
       // The visible list only: the print table is in the DOM too, hidden.
       const rows = fresh.getByRole("table").locator("tbody tr");
       await expect(rows).toHaveCount(2);
+      // 1.29.12: in the View menu, which stays open while it is used.
+      await fresh.getByRole("button", { name: "View", exact: true }).click();
       const control = fresh.getByRole("combobox", { name: "Sort names by" });
       await expect(control).toHaveValue("last");
       await expect(rows.first()).toContainText(`Zed Aardvark${stamp}`);
@@ -336,17 +338,19 @@ test("a preset keeps column limits, assistant details, custom margins and a firs
       await expect(rows.first()).toContainText(`Zed Aardvark${stamp}`);
       await control.selectOption("first");
       await expect(rows.first()).toContainText(`Amy Zebra${stamp}`);
-      // "What I see" sends the effective sort key, not the column name.
+      await fresh.keyboard.press("Escape");
+      // The export of this list sends the effective sort key, not the column name.
       const [req] = await Promise.all([
         fresh.waitForRequest((r) => r.url().includes("/api/directory/export") && r.method() === "POST"),
         (async () => {
           await fresh.getByRole("button", { name: /Export/ }).click();
-          await fresh.getByRole("menuitem", { name: /What I see/ }).first().click();
+          await fresh.getByRole("menuitem", { name: /^This list as PDF/ }).click();
         })(),
       ]);
       expect(req.postDataJSON().sort).toBe("name:first");
       await fresh.reload();
       await fresh.getByRole("textbox", { name: "Search people" }).fill(String(stamp));
+      await fresh.getByRole("button", { name: "View", exact: true }).click();
       await expect(fresh.getByRole("combobox", { name: "Sort names by" })).toHaveValue("first");
       await expect(fresh.getByRole("table").locator("tbody tr").first()).toContainText(`Amy Zebra${stamp}`);
     } finally {
@@ -649,21 +653,23 @@ test("section heads: a head in another section leads it on the files and in the 
     // The Groups view: Engineering leads with Jane and her Head chip, the
     // heading names her; Executive lists her as an ordinary tile.
     await page.goto("/directory");
-    await page.getByRole("button", { name: "Groups" }).click();
-    await page.getByLabel("Group by").selectOption(key);
+    await page.getByRole("radio", { name: "Groups", exact: true }).click();
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByRole("dialog", { name: "View" }).getByLabel("Group by").selectOption(key);
+    await page.keyboard.press("Escape");
     await page.fill('input[aria-label="Search people"]', `E2E Head`);
     const eng = page.locator("h2", { hasText: /Engineering/ });
     await expect(eng).toBeVisible();
     await expect(eng).toContainText(`Head: ${jane.name}`);
     await expect(eng).toContainText("(2)");
-    const engTiles = eng.locator("xpath=following-sibling::div[1]").getByRole("link");
+    const engTiles = page.locator("section", { has: eng }).getByRole("link");
     await expect(engTiles).toHaveCount(2);
     await expect(engTiles.first()).toContainText(jane.name);
     await expect(engTiles.first().getByText("Head", { exact: true })).toBeVisible();
     await expect(engTiles.nth(1).getByText("Head", { exact: true })).toHaveCount(0);
     const exec = page.locator("h2", { hasText: /Executive/ });
     await expect(exec).not.toContainText("Head:");
-    const execTiles = exec.locator("xpath=following-sibling::div[1]").getByRole("link");
+    const execTiles = page.locator("section", { has: exec }).getByRole("link");
     await expect(execTiles).toHaveCount(1);
     await expect(execTiles.first().getByText("Head", { exact: true })).toHaveCount(0);
 

@@ -34,7 +34,7 @@ test("Reports to is built in and single-valued; the org chart, profile team bloc
     // The org chart view: the head at the top, the tree folded three deep,
     // the leaf reachable by expanding, and a search that keeps the line above.
     await page.goto("/directory?view=org");
-    await expect(page.getByRole("button", { name: "Org chart" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("radiogroup", { name: "Directory view" }).getByRole("radio", { name: "Org chart" })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByRole("link", { name: `E2E Org Head ${stamp}`, exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: `E2E Org Lead ${stamp}`, exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: `E2E Org Alpha ${stamp}`, exact: true })).toHaveCount(0);

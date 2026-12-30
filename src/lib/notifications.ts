@@ -26,6 +26,9 @@ export interface NotificationEvent {
     | "training_assigned"
     | "training_due"
     | "service_status"
+    // Suggested corrections to a directory profile, and their answers (1.29.12).
+    | "directory_correction"
+    | "directory_corrected"
     // Helpdesk (1.19.0, Enterprise): requests, desk tickets, approvals, SLA.
     | "hd_request"
     | "hd_ticket"

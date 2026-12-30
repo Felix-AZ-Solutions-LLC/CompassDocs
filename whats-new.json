@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.12",
+      "date": "2026-12-29",
+      "title": "Directory",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Find anyone, faster",
+          "text": "\"Smith John\", \"Jose\" for José, or part of a phone number. The profile opens beside the list."
+        },
+        {
+          "for": "everyone",
+          "title": "Suggest a correction",
+          "text": "See a wrong number? Say so on the profile, and you hear when it is fixed."
+        },
+        {
+          "for": "everyone",
+          "title": "Favorite people",
+          "text": "People you pinned are kept on your account and show in the sidebar."
+        },
+        {
+          "for": "admins",
+          "title": "Corrections in one click",
+          "text": "Suggestions wait at the top of the Directory settings and on the profile."
+        }
+      ]
+    },
+    {
       "version": "1.29.11",
       "date": "2026-12-29",
       "title": "News",
