@@ -2,6 +2,28 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.9",
+      "date": "2026-12-29",
+      "title": "Handbooks",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Find it in the handbook",
+          "text": "Search inside a handbook, and pick up where you stopped reading. Only you can see your place."
+        },
+        {
+          "for": "admins",
+          "title": "Drag documents into a handbook",
+          "text": "Your documents are beside the contents. Drag them in, put them in order, or duplicate the whole handbook for next year."
+        },
+        {
+          "for": "admins",
+          "title": "Tell readers, and see who is left",
+          "text": "Publishing can tell the readers, and says how many first. Click the confirmation bar to see who still has to confirm and remind them."
+        }
+      ]
+    },
+    {
       "version": "1.29.8",
       "date": "2026-12-29",
       "title": "Working tickets",

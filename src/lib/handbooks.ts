@@ -195,6 +195,15 @@ export interface HandbookSummary {
    */
   progress: { audience: number; confirmed: number; pct: number } | null;
   /**
+   * Whose names this person may open for the whole-handbook confirmation
+   * (1.29.9, lib/handbook-people): "all", "team" (the people Compliance › Team
+   * shows them, and no others) or null. The list page asks for it
+   * (withPeopleAccess); absent elsewhere.
+   */
+  people?: "all" | "team" | null;
+  /** With people "team" and no `progress` of their own: the same numbers over those members only. */
+  team_progress?: { audience: number; confirmed: number; pct: number } | null;
+  /**
    * Only when asked (listHandbooks' `readableDocIds`, the connector's
    * list_handbooks): the documents the caller's reader view of this
    * handbook holds, as getHandbook would list them, from the rows already
@@ -277,7 +286,7 @@ export interface HandbookPolicy {
 export class HandbookError extends Error {
   constructor(
     message: string,
-    public status: 400 | 403 | 404 | 409 = 400
+    public status: 400 | 403 | 404 | 409 | 429 = 400
   ) {
     super(message);
     this.name = "HandbookError";
@@ -937,6 +946,11 @@ async function editable(user: HandbookUser, id: number): Promise<{ v: Viewer; ro
   return { v, row };
 }
 
+/** The handbook's row for someone who may edit it; the refusal of every edit route (404 or 403) otherwise. */
+export async function editableHandbookRow(user: HandbookUser, id: number): Promise<HandbookRow> {
+  return (await editable(user, id)).row;
+}
+
 async function assertOwner(v: Viewer, spaceId: number | null): Promise<void> {
   if (spaceId !== null && !(await getSpaceById(spaceId))) throw new HandbookError(HANDBOOK_SPACE_MISSING, 400);
   if (!managesOwner(v, spaceId)) throw new HandbookError(HANDBOOK_OWNER_DENIED, 403);
@@ -1040,6 +1054,72 @@ export async function updateHandbook(
     });
   }
   return after;
+}
+
+/**
+ * A copy to start next year's edition, or another office's, from (1.29.9).
+ *
+ * Copied: the introduction, who owns it and who reads it, the confirmation
+ * switches, the sections and the documents in them, in order. The documents
+ * themselves are the same ones, so a text changed later changes in both.
+ *
+ * Never copied: that it is published (a copy is always a draft), its
+ * confirmations and reminders, what readers were told, their places, its
+ * address and whatever links or favorites point at it.
+ *
+ * For someone who may edit the original, whose copy they then own in the
+ * same place. The documents go through the check every new document gets:
+ * one that is unpublished or retired by now, or in a space this person can't
+ * add from, stays behind and is counted, never named (it may be a title they
+ * can't see).
+ */
+export async function duplicateHandbook(
+  user: HandbookUser,
+  id: number,
+  input: { title: string },
+  req?: Request
+): Promise<{ handbook: Handbook; left_out: number }> {
+  const { v, row } = await editable(user, id);
+  const [sections, items] = await Promise.all([listHandbookSectionRows([id]), listHandbookItemRows([id])]);
+  const addable = new Set(await addableHandbookDocIds(items.map((i) => i.doc_id), addableSpaces(v, row.space_id)));
+  const copyId = await createHandbookRow(
+    {
+      title: input.title,
+      introduction: row.introduction,
+      space_id: row.space_id,
+      audience: row.audience,
+      group_ids: row.audience === "groups" ? row.group_ids : [],
+      confirm_whole: row.confirm_whole === 1,
+      require_signature: row.require_signature === 1,
+    },
+    { id: user.id, name: actorName(user) },
+    sections[0]?.title || HANDBOOK_FIRST_SECTION
+  );
+  await mutateHandbookContents(
+    copyId,
+    (now) => ({
+      sections: sections.length
+        ? sections.map((s, n) => ({
+            id: n === 0 ? now.sections[0].id : null,
+            title: s.title,
+            doc_ids: items.filter((i) => i.section_id === s.id && addable.has(i.doc_id)).map((i) => i.doc_id),
+          }))
+        : now.sections,
+    }),
+    actorName(user)
+  );
+  const handbook = (await getHandbook(user, copyId, { forEdit: true }))!;
+  const leftOut = items.filter((i) => !addable.has(i.doc_id)).length;
+  await audit({
+    actor: auditActor(user),
+    action: "handbook.duplicated",
+    targetType: "handbook",
+    targetId: copyId,
+    targetLabel: handbook.title,
+    details: { handbook_id: copyId, copy_of: id, original: row.title, owner: handbook.owner_label, policies: handbook.item_count, left_out: leftOut },
+    ip: req ? ipFrom(req) : null,
+  });
+  return { handbook, left_out: leftOut };
 }
 
 export async function deleteHandbook(user: HandbookUser, id: number, req?: Request, ctx?: HandbookWriteContext): Promise<void> {

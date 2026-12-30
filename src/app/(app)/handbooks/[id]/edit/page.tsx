@@ -2,6 +2,7 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { canManage, getHandbook, handbookOptions } from "@/lib/handbooks";
+import { withPeopleAccess } from "@/lib/handbook-people";
 import type { SessionUser } from "@/lib/types";
 import { PageContainer } from "@/components/PageWidth";
 import { HandbookEditor } from "@/components/handbooks/editor/HandbookEditor";
@@ -31,13 +32,14 @@ export default async function EditHandbookPage({ params }: { params: Promise<{ i
   const user = await requireUser();
   const handbook = await editable(user, Number(id));
   if (!handbook) notFound();
-  const options = await handbookOptions(user);
+  const [options, [{ people }]] = await Promise.all([handbookOptions(user), withPeopleAccess(user, [handbook])]);
   return (
     <PageContainer>
       <HandbookEditor
         key={handbook.id}
         initial={handbook}
         options={options}
+        people={people}
       />
     </PageContainer>
   );

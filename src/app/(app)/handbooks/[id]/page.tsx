@@ -12,6 +12,7 @@ import {
   policyHref,
   readerCanEdit,
   readerHandbook,
+  readerResume,
 } from "@/components/handbooks/reader/reader-data";
 
 export const dynamic = "force-dynamic";
@@ -38,15 +39,9 @@ export default async function HandbookPage({ params }: { params: Promise<{ id: s
   const introduction = handbook.introduction.trim();
   if (!introduction && first) redirect(policyHref(handbook.id, first.doc_id));
 
-  // Where a reader who has begun picks up: the first policy, in reading
-  // order, that still asks them to confirm.
-  const begun = base.progress !== null && base.progress.confirmed > 0;
-  const nextToConfirm = begun
-    ? base.items.find((i) => {
-        const s = base.states.get(i.doc_id);
-        return s !== undefined && s !== "confirmed";
-      })
-    : undefined;
+  // Where they pick up: the place they stopped, or the next document that
+  // still asks them to confirm (lib/handbook-place continueAt).
+  const resume = first ? await readerResume(user, base) : null;
 
   return (
     <HandbookReader base={base} activeDocId={null} canEdit={canEdit}>
@@ -55,7 +50,7 @@ export default async function HandbookPage({ params }: { params: Promise<{ id: s
           handbookId={handbook.id}
           introduction={introduction}
           start={{ href: policyHref(handbook.id, first.doc_id), title: first.title }}
-          resume={nextToConfirm ? { href: policyHref(handbook.id, nextToConfirm.doc_id), title: nextToConfirm.title } : null}
+          resume={resume}
         />
       ) : (
         <>

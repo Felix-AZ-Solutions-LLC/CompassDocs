@@ -4,12 +4,14 @@ import { requireUser } from "@/lib/auth";
 import { getAppSettings } from "@/lib/settings-store";
 import { settingsForUser } from "@/lib/format";
 import { HandbookReader } from "@/components/handbooks/reader/HandbookReader";
+import { HandbookContinue } from "@/components/handbooks/reader/HandbookContinue";
 import { PolicyPage } from "@/components/handbooks/reader/PolicyPage";
 import {
   loadPolicyView,
   loadReaderBase,
   readerCanEdit,
   readerPolicy,
+  readerResume,
 } from "@/components/handbooks/reader/reader-data";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +43,10 @@ export default async function HandbookPolicyPage({ params }: Params) {
     readerCanEdit(policy.handbook.id),
   ]);
   const view = await loadPolicyView(user, base, policy, settings);
+  // A handbook without an introduction opens on its first document: the way
+  // back to where they stopped is offered there.
+  const opening = view.docId === base.items[0]?.doc_id && !policy.handbook.introduction.trim();
+  const resume = opening ? await readerResume(user, base) : null;
 
   return (
     <HandbookReader
@@ -49,6 +55,7 @@ export default async function HandbookPolicyPage({ params }: Params) {
       activeHasInShort={view.summaryPoints.some((p) => p.trim() !== "")}
       canEdit={canEdit}
     >
+      {resume && <HandbookContinue {...resume} here={resume.docId === view.docId} />}
       <PolicyPage view={view} />
     </HandbookReader>
   );

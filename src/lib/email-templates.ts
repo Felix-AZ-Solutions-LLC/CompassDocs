@@ -100,6 +100,30 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     text: ["doc_title", "space_name", "actor_name"],
   },
   {
+    key: "handbook_published",
+    label: "Handbook published / changed",
+    description:
+      "Sent to the people who can open a handbook when its editor publishes it, or changes it, and chooses to tell them.",
+    tags: [
+      T("handbook_title", "Handbook title"),
+      T("actor_name", "Who published or changed it"),
+      T("action", "published / changed"),
+      T("contents", 'What it holds ("8 policies")'),
+      T("confirm_line", "A sentence asking to confirm it (blank unless the handbook asks for that)"),
+      T("handbook_url", "Link to the handbook"),
+      T("org_name", "Workspace name"),
+      T("manage_url", "Manage-notifications link"),
+    ],
+    subject: "[{{org_name}}] {{handbook_title}} was {{action}}",
+    body:
+      "**{{actor_name}}** {{action}} the handbook **{{handbook_title}}** ({{contents}}).\n\n" +
+      "{{confirm_line}}\n\n" +
+      "[Open the handbook]({{handbook_url}})\n\n" +
+      "You're getting this because you can read this handbook. [Manage notification emails]({{manage_url}})",
+    // Person-typed values are `text` tags (see doc_update).
+    text: ["handbook_title", "actor_name"],
+  },
+  {
     key: "announcement",
     label: "Announcement",
     description: "Sent when an announcement is posted with email delivery turned on.",
@@ -904,6 +928,15 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     actor_name: "Dana Whitfield",
     action: "updated",
     doc_url: "/doc/42",
+    manage_url: "/account/notifications",
+  },
+  handbook_published: {
+    handbook_title: "Employee Handbook 2027",
+    actor_name: "Dana Whitfield",
+    action: "published",
+    contents: "8 policies and 2 SOPs",
+    confirm_line: "It asks you to confirm it once you have read it.",
+    handbook_url: "/handbooks/7",
     manage_url: "/account/notifications",
   },
   announcement: {

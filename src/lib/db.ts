@@ -14,6 +14,7 @@ import { HD_DRAFTS_SCHEMA } from "./helpdesk/drafts-schema";
 import { FILE_REQUESTS_SCHEMA } from "./file-requests-schema";
 import { ATTACHMENT_FILES_SCHEMA } from "./attachment-files-schema";
 import { SPACES_SCHEMA } from "./spaces-schema";
+import { HANDBOOKS_SCHEMA } from "./handbooks-schema";
 import { HD_MERGE_SCHEMA } from "./helpdesk/merge-schema";
 import { HD_PRESENCE_SCHEMA } from "./helpdesk/presence-schema";
 import { HD_SAVED_VIEWS_SCHEMA } from "./helpdesk/saved-views-schema";
@@ -2694,6 +2695,8 @@ const SCHEMA_SQL = `
   ${ATTACHMENT_FILES_SCHEMA}
   -- Who trashed it, a space's front page, and files of purged documents (1.29.5, lib/spaces-schema).
   ${SPACES_SCHEMA}
+  -- Handbook notices, reminders and reading places (1.29.9, lib/handbooks-schema).
+  ${HANDBOOKS_SCHEMA}
   -- Merged tickets (1.19.1, agent V2, lib/helpdesk/merge-schema).
   ${HD_MERGE_SCHEMA}
   -- Ticket presence for collision warnings (1.19.1, agent V4, lib/helpdesk/presence-schema).
@@ -5753,7 +5756,7 @@ export interface SearchSqlFilters {
  * forget a rule: drafts per space, the space scope, handbook-only documents.
  */
 function documentFilterSql(
-  who: { drafts: DraftScope; scope: SpaceScope; find?: FindScope; spaceId?: number },
+  who: { drafts: DraftScope; scope: SpaceScope; find?: FindScope; spaceId?: number; only?: number[] },
   f: SearchSqlFilters | undefined,
   params: unknown[]
 ): string {
@@ -5761,7 +5764,8 @@ function documentFilterSql(
   let filter =
     draftFilterSql(who.drafts) +
     (Array.isArray(who.scope) ? ` AND d.space_id = ANY(${p([...who.scope])}::int[])` : "") +
-    (who.spaceId ? ` AND d.space_id = ${Number(who.spaceId)}` : "");
+    (who.spaceId ? ` AND d.space_id = ${Number(who.spaceId)}` : "") +
+    (who.only ? ` AND d.id = ANY(${p(who.only)}::int[])` : "");
   if (f?.space) filter += ` AND (s.slug = lower(${p(f.space)}) OR lower(s.name) = lower(${p(f.space)}))`;
   if (f?.type) filter += ` AND d.type = ${p(f.type)}`;
   if (f?.tag) filter += ` AND EXISTS (SELECT 1 FROM unnest(string_to_array(lower(d.tags), ',')) tg(t) WHERE btrim(tg.t) = ${p(f.tag.toLowerCase())})`;
@@ -5818,7 +5822,7 @@ async function rankWithEverydayWords(
   raw: string,
   concepts: Concept[],
   limit: number,
-  who: { drafts: DraftScope; scope: SpaceScope; find?: FindScope; spaceId?: number },
+  who: { drafts: DraftScope; scope: SpaceScope; find?: FindScope; spaceId?: number; only?: number[] },
   f?: SearchSqlFilters
 ): Promise<{ id: number; also?: { word: string; found: string } }[]> {
   const params: unknown[] = [raw, limit];
@@ -5846,7 +5850,12 @@ export async function searchDocuments(
    * 1.29.6: the workspace's own everyday words (lib/search-words), for a
    * search by somebody signed in. The built-in ones always apply.
    */
-  own: string[][] = []
+  own: string[][] = [],
+  /**
+   * 1.29.9: these documents and no others (find inside a handbook, whose
+   * reader's view is the list: lib/handbook-search).
+   */
+  only?: number[]
 ): Promise<SearchHit[]> {
   // Filter-only queries ("type:sop" with no words) browse by recency instead.
   if (!raw.trim()) {
@@ -5859,7 +5868,7 @@ export async function searchDocuments(
   // A word that others stand in for ("vacation"): ranked with them, then read for the snippets.
   const concepts = conceptsOf(raw, own);
   if (concepts) {
-    const found = await rankWithEverydayWords(raw, concepts, limit, { drafts: includeDrafts, scope, find, spaceId }, f);
+    const found = await rankWithEverydayWords(raw, concepts, limit, { drafts: includeDrafts, scope, find, spaceId, only }, f);
     if (!found.length) return [];
     const params: unknown[] = [raw, found.map((r) => r.id)];
     const also = concepts.flatMap((c) => c.also).map((t) => `phraseto_tsquery('english', $${params.push(spaced(t))})`);
@@ -5876,7 +5885,7 @@ export async function searchDocuments(
   }
 
   const params: unknown[] = [raw, limit];
-  const filter = documentFilterSql({ drafts: includeDrafts, scope, find, spaceId }, f, params);
+  const filter = documentFilterSql({ drafts: includeDrafts, scope, find, spaceId, only }, f, params);
   // Rank = weighted full-text score (normalized to 0..1 with flag 32) plus a
   // bonus when the query appears verbatim in the title, scaled by a gentle
   // freshness factor so recently-updated docs win ties against stale ones.

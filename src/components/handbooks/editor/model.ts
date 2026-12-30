@@ -162,6 +162,80 @@ export function addItem(sections: DraftSection[], item: DraftItem): DraftSection
   return sections.map((s, i) => (i === last ? { ...s, items: [...s.items, item] } : s));
 }
 
+/** A place in the contents: before the item at `index` of that section, or at its end. */
+export interface Place {
+  key: string;
+  index: number;
+}
+
+/**
+ * Items into a place (1.29.9): new ones from the library, or ones already in
+ * the handbook, which move. In the order given, one after the other. New
+ * ones past the limit stay out. Without a place: the end of the last section
+ * (a first section is made when there is none).
+ */
+export function placeItems(sections: DraftSection[], items: DraftItem[], at?: Place): DraftSection[] {
+  const here = sections.length ? sections : [{ key: newSectionKey(), title: FIRST_SECTION_TITLE, items: [] }];
+  const target = at && here.some((s) => s.key === at.key) ? at : { key: here[here.length - 1].key, index: Infinity };
+  let room = ITEMS_MAX - itemCount(here);
+  const going: DraftItem[] = [];
+  for (const i of items) {
+    if (going.some((x) => x.doc_id === i.doc_id)) continue;
+    // The one on the page wins: it carries what was chosen for it here.
+    const now = here.flatMap((s) => s.items).find((x) => x.doc_id === i.doc_id);
+    if (now) going.push(now);
+    else if (room > 0) {
+      going.push(i);
+      room -= 1;
+    }
+  }
+  if (!going.length) return sections;
+  const moving = new Set(going.map((i) => i.doc_id));
+  const next = here.map((s) => {
+    const rest = s.items.filter((i) => !moving.has(i.doc_id));
+    if (s.key !== target.key) return rest.length === s.items.length ? s : { ...s, items: rest };
+    // The place was counted with the moving ones still in it.
+    const before = s.items.slice(0, Math.min(target.index, s.items.length)).filter((i) => !moving.has(i.doc_id)).length;
+    return { ...s, items: [...rest.slice(0, before), ...going, ...rest.slice(before)] };
+  });
+  return JSON.stringify(contentsPayload(next)) === JSON.stringify(contentsPayload(sections)) ? sections : next;
+}
+
+/** One item to the end of another section, for the menu's "Move to section". */
+export function moveToSection(sections: DraftSection[], docId: number, key: string): DraftSection[] {
+  const item = allItems(sections).find((i) => i.doc_id === docId);
+  return item && sections.some((s) => s.key === key) ? placeItems(sections, [item], { key, index: Infinity }) : sections;
+}
+
+/** A whole section, before the one now at `index` (the number of sections: at the end). */
+export function placeSection(sections: DraftSection[], key: string, index: number): DraftSection[] {
+  const from = sections.findIndex((s) => s.key === key);
+  if (from < 0) return sections;
+  const to = Math.max(0, Math.min(sections.length, index)) - (index > from ? 1 : 0);
+  if (to === from) return sections;
+  const next = sections.filter((s) => s.key !== key);
+  next.splice(to, 0, sections[from]);
+  return next;
+}
+
+/** "Everyone · confirm the whole handbook": what the folded Details line says it is set to. */
+export function detailsLine(d: DraftDetails, options: { spaces: { id: number; name: string }[]; groups: { id: number; name: string }[]; policy_ack: boolean }): string {
+  const space = d.owner === "" ? null : options.spaces.find((s) => String(s.id) === d.owner);
+  const chosen = d.group_ids.map((id) => options.groups.find((g) => g.id === id)?.name).filter(Boolean);
+  const who =
+    d.audience === "all"
+      ? space
+        ? `Members of ${space.name}`
+        : d.owner === ""
+          ? "Everyone"
+          : "Members of its space"
+      : chosen.length === 1
+        ? String(chosen[0])
+        : `${d.group_ids.length} groups`;
+  if (!options.policy_ack) return who;
+  return `${who} · ${!d.confirm_whole ? "no confirmation asked" : d.require_signature ? "confirmed as a whole, with a signature" : "confirmed as a whole"}`;
+}
+
 export function removeItem(sections: DraftSection[], docId: number): DraftSection[] {
   return sections.map((s) => (s.items.some((i) => i.doc_id === docId) ? { ...s, items: s.items.filter((i) => i.doc_id !== docId) } : s));
 }

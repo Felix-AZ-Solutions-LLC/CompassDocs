@@ -4,6 +4,34 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.9] - 2026-12-29
+
+Handbooks: your documents beside the contents, and readers who are told.
+
+### Added
+- **Your documents beside the handbook.** Drag them into place, or tick several
+  and add them to a section. Documents and whole sections can be dragged, or
+  moved from the keyboard.
+- **Tell its readers** when you publish a handbook or save a change, by bell and
+  email. It says how many people first. For a change it is off unless you
+  choose it.
+- **Who still has to confirm**: click the bar for the names, remind them, and
+  download a CSV.
+- **Duplicate a handbook**, for next year or another office. Confirmations are
+  never copied.
+- **Find words inside a handbook**, and jump to the place.
+- **Continue where you stopped** reading. Only you can see your place.
+
+### Changed
+- The contents come first when you edit a handbook; the details fold into one
+  line.
+- A handbook that asks nobody to confirm says so, instead of "0% confirmed".
+
+### Upgrade notes
+- Nothing to configure. Three small tables are added by themselves at start.
+- People choose the new handbook notices under Account, Notifications. Someone
+  who had turned off email about their subscriptions stays off.
+
 ## [1.29.8] - 2026-12-29
 
 Working tickets: files open in a tab, a reply can be taken back for a few

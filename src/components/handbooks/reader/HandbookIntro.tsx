@@ -1,7 +1,7 @@
 // The handbook's first page in the reader (1.18.0): its introduction (plain
 // text or Markdown, the words the printed copy opens with) and the way in,
-// "Start reading" at the first policy, or "Continue" at the first policy
-// still waiting for this reader's confirmation once they have begun. A
+// "Start reading" at the first policy, or "Continue" where this reader
+// stopped last time (1.29.9, lib/handbook-place). A
 // handbook without an introduction has no such page: /handbooks/{id} goes
 // straight to its first policy. Server component.
 
@@ -20,7 +20,7 @@ export function HandbookIntro({
   introduction: string;
   /** The first policy. */
   start: { href: string; title: string } | null;
-  /** The first policy still to confirm, when the reader has confirmed some already. */
+  /** Where they stopped, or the next one to confirm; null for someone who hasn't begun. */
   resume: { href: string; title: string } | null;
 }) {
   return (

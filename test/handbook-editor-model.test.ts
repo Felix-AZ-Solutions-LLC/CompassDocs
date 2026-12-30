@@ -20,6 +20,10 @@ import {
   itemsNoun,
   itemFromHandbook,
   moveItem,
+  detailsLine,
+  moveToSection,
+  placeItems,
+  placeSection,
   removeItem,
   removeSection,
   setFindMode,
@@ -178,5 +182,62 @@ describe("handbook editor model: naming what it holds (1.18.2)", () => {
     assert.equal(candidatesEmptyText("all", false), "No published documents here.");
     assert.equal(candidatesEmptyText("sop", true), "No published SOPs match your search.");
     assert.equal(candidatesEmptyText("all", true), "No published documents match your search.");
+  });
+
+  test("a dragged item lands where the line was, in its own section or another", () => {
+    // Counted with the moving one still in it: "after 11" is index 2.
+    assert.deepEqual(order(placeItems(two(), [item(10)], { key: "s1", index: 2 })), [[11, 10], [20]]);
+    assert.deepEqual(order(placeItems(two(), [item(11)], { key: "s2", index: 0 })), [[10], [11, 20]]);
+    assert.deepEqual(order(placeItems(two(), [item(11)], { key: "s1", index: 0 })), [[11, 10], [20]]);
+    // Before or after itself is no move: the very same list, so nothing turns dirty.
+    const s = two();
+    assert.equal(placeItems(s, [item(10)], { key: "s1", index: 0 }), s);
+    assert.equal(placeItems(s, [item(10)], { key: "s1", index: 1 }), s);
+    assert.equal(placeItems(s, [], { key: "s1", index: 1 }), s);
+  });
+
+  test("documents from the library go in together, in the order ticked, where they were dropped", () => {
+    assert.deepEqual(order(placeItems(two(), [item(31), item(30)], { key: "s1", index: 1 })), [[10, 31, 30, 11], [20]]);
+    assert.deepEqual(order(placeItems(two(), [item(30)])), [[10, 11], [20, 30]]);
+    assert.deepEqual(order(placeItems(two(), [item(30)], { key: "gone", index: 0 })), [[10, 11], [20, 30]]);
+    const first = placeItems([], [item(5), item(5)]);
+    assert.deepEqual([first[0].title, order(first)], ["Policies", [[5]]]);
+    // One already here keeps what was chosen for it on this page.
+    const only = setFindMode(two(), 10, "handbook_only");
+    assert.equal(placeItems(only, [item(10)], { key: "s2", index: 1 })[1].items[1].find_mode, "handbook_only");
+  });
+
+  test("a full handbook takes no more, but what is in it still moves", () => {
+    const full: DraftSection[] = [
+      { key: "s1", id: 1, title: "A", items: Array.from({ length: 199 }, (_, i) => item(i + 1)) },
+      { key: "s2", id: 2, title: "B", items: [] },
+    ];
+    const next = placeItems(full, [item(500), item(501)], { key: "s2", index: 0 });
+    assert.deepEqual(order(next)[1], [500]);
+    assert.equal(placeItems(next, [item(501)]), next);
+    assert.deepEqual(order(placeItems(next, [item(1)], { key: "s2", index: 0 }))[1], [1, 500]);
+  });
+
+  test("move to a section goes to its end; a section moves whole", () => {
+    assert.deepEqual(order(moveToSection(two(), 10, "s2")), [[11], [20, 10]]);
+    const s = two();
+    assert.equal(moveToSection(s, 99, "s2"), s);
+    assert.equal(moveToSection(s, 10, "nope"), s);
+    const three = [...two(), { key: "s3", id: 3, title: "Pay", items: [item(30)] }];
+    const keys = (x: DraftSection[]) => x.map((y) => y.key).join();
+    assert.equal(keys(placeSection(three, "s1", 2)), "s2,s1,s3");
+    assert.equal(keys(placeSection(three, "s1", 3)), "s2,s3,s1");
+    assert.equal(keys(placeSection(three, "s3", 0)), "s3,s1,s2");
+    assert.equal(placeSection(three, "s2", 1), three);
+    assert.equal(placeSection(three, "s2", 2), three);
+  });
+
+  test("the folded Details line says who reads it and whether they confirm", () => {
+    const options = { spaces: [{ id: 3, name: "People Ops" }], groups: [{ id: 7, name: "Berlin" }, { id: 8, name: "Paris" }], policy_ack: true };
+    const d = { title: "x", owner: "", introduction: "", audience: "all" as const, group_ids: [], confirm_whole: false, require_signature: false };
+    assert.equal(detailsLine(d, options), "Everyone · no confirmation asked");
+    assert.equal(detailsLine({ ...d, owner: "3", confirm_whole: true }, options), "Members of People Ops · confirmed as a whole");
+    assert.equal(detailsLine({ ...d, audience: "groups", group_ids: [7], confirm_whole: true, require_signature: true }, options), "Berlin · confirmed as a whole, with a signature");
+    assert.equal(detailsLine({ ...d, audience: "groups", group_ids: [7, 8] }, { ...options, policy_ack: false }), "2 groups");
   });
 });

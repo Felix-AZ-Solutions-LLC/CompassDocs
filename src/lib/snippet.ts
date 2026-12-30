@@ -4,7 +4,7 @@
 // Escape everything, then restore only our own <mark> highlight tokens, before
 // it reaches any dangerouslySetInnerHTML sink.
 export function safeSnippet(s: string): string {
-  return withoutMarkdown(s)
+  return plainSnippet(s)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -18,7 +18,7 @@ export function safeSnippet(s: string): string {
  * inside code stays code; a cell's edge becomes a middle dot. For reading
  * only, so it may be wrong about a lone star and nothing depends on it.
  */
-function withoutMarkdown(s: string): string {
+export function plainSnippet(s: string): string {
   // 22 words at most, normally. Far more is not text, and could take these patterns long.
   if (s.length > 2000) return s;
   return s

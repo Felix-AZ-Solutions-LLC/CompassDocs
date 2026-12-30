@@ -10,6 +10,7 @@ export const HANDBOOKS_URL = "/api/handbooks";
 export const handbookUrl = (id: number) => `${HANDBOOKS_URL}/${id}`;
 export const contentsUrl = (id: number) => `${HANDBOOKS_URL}/${id}/contents`;
 export const publishUrl = (id: number) => `${HANDBOOKS_URL}/${id}/publish`;
+export const notifyUrl = (id: number) => `${HANDBOOKS_URL}/${id}/notify`;
 export const candidatesUrl = (id: number) => `${HANDBOOKS_URL}/${id}/candidates`;
 export const itemUrl = (id: number, docId: number) => `${HANDBOOKS_URL}/${id}/items/${docId}`;
 
@@ -92,13 +93,20 @@ export const saveContents = (id: number, body: object, ifUpdatedAt?: string) =>
 export const saveFindMode = (id: number, docId: number, mode: FindMode) =>
   call<{ handbook: Handbook }>("PATCH", itemUrl(id, docId), { find_mode: mode }, "Couldn't change where people find that document.");
 
-export const setPublished = (id: number, publish: boolean) =>
-  call<{ handbook: Handbook }>(
+/** `notify` (1.29.9): tell its readers too; `told` is how many, null when the note itself failed. */
+export const setPublished = (id: number, publish: boolean, notify = false) =>
+  call<{ handbook: Handbook; told?: number | null }>(
     "POST",
     publishUrl(id),
-    { publish },
+    notify ? { publish, notify } : { publish },
     publish ? "Couldn't publish the handbook." : "Couldn't unpublish the handbook."
   );
+
+/** How many a note would reach, and when they were last told (lib/handbook-notice). */
+export const readersToTell = (id: number) => call<{ people: number; told_at: string | null }>("GET", notifyUrl(id), undefined, "Couldn't count its readers.");
+
+/** Tell the readers about the change just saved. */
+export const tellReaders = (id: number) => call<{ people: number; already: boolean }>("POST", notifyUrl(id), {}, "Saved, but its readers couldn't be told.");
 
 export const deleteHandbook = (id: number) => call<unknown>("DELETE", handbookUrl(id), undefined, "Couldn't delete the handbook.");
 
