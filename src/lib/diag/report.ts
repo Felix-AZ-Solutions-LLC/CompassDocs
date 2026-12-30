@@ -155,7 +155,7 @@ export function reportEmail(r: DiagnosticsReport, note: string, from: { name: st
       `CompassDocs ${r.install.version}, ${r.install.edition}, ${r.install.hosting}${r.install.license ? `, license ${r.install.license.id}` : ""}`,
       `Report ${r.id}, made ${r.created_at.slice(0, 16).replace("T", " ")} UTC: ${summaryLine(r.summary)}`,
       "",
-      ...(wrong.length ? wrong.map((c) => `${c.status === "fail" ? "FAILING" : "LOOK AT"}  ${c.group}, ${c.label}: ${c.detail}`) : ["No check found a problem."]),
+      ...(wrong.length ? wrong.map((c) => `${c.status === "fail" ? "FAILING" : "ATTENTION"}  ${c.group}, ${c.label}: ${c.detail}`) : ["No check found a problem."]),
       "",
       ...(used.length ? [`Used this month: ${used.join(", ")}.`, ""] : []),
       "The whole report is attached. It holds counts, settings and errors: no document or ticket text, no names, no passwords.",

@@ -259,11 +259,11 @@ async function main() {
     };
     process.stdout.write(`${JSON.stringify(file, null, 2)}\n`);
   } else {
-    const WORD = { pass: "OK     ", warn: "LOOK AT", fail: "FAILING", off: "-      " };
+    const WORD = { pass: "OK       ", warn: "ATTENTION", fail: "FAILING  ", off: "-        " };
     const order = { fail: 0, warn: 1, pass: 2, off: 3 };
     console.log(`CompassDocs ${version()} diagnostics\n`);
     for (const c of [...checks].sort((a, b) => order[a.status] - order[b.status])) console.log(`${WORD[c.status]}  ${c.label}: ${c.detail}`);
-    console.log(`\n${summary.fail} failing, ${summary.warn} to look at, ${summary.pass} OK.${summary.fail ? " Send the output of the same command with --json to support if you need help." : ""}`);
+    console.log(`\n${summary.fail} failing, ${summary.warn} ${summary.warn === 1 ? "needs" : "need"} attention, ${summary.pass} OK.${summary.fail ? " Send the output of the same command with --json to support if you need help." : ""}`);
   }
   process.exitCode = summary.fail ? 1 : 0;
 }

@@ -32,7 +32,7 @@ function SummaryChips({ s }: { s: CheckSummary }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {s.fail > 0 && <Chip tone="error">{s.fail} failing</Chip>}
-      {s.warn > 0 && <Chip tone="warn">{s.warn} to look at</Chip>}
+      {s.warn > 0 && <Chip tone="warn">{s.warn} {s.warn === 1 ? "needs" : "need"} attention</Chip>}
       <Chip tone="ok">{s.pass} OK</Chip>
       {s.off > 0 && <Chip>{s.off} not set up</Chip>}
     </span>
@@ -52,7 +52,7 @@ function FullResult({ result }: { result: Result }) {
           return (
             <details key={g}>
               <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-slate-700">
-                {g} <span className="font-normal text-slate-500">{bad ? `${bad} of ${rows.length} to look at` : `${rows.length} checked`}</span>
+                {g} <span className="font-normal text-slate-500">{bad ? `${bad} of ${rows.length} ${bad === 1 ? "needs" : "need"} attention` : `${rows.length} checked`}</span>
               </summary>
               <div className="border-t border-slate-100 px-3">
                 <CheckRows rows={rows} />
@@ -109,7 +109,7 @@ export function DiagnosticsPanel({
     <div className="space-y-4">
       <Card
         title="Diagnostics"
-        description="Run the full check to look at the server, database, files, email, sign-in, background work, helpdesk, integrations and this browser. The result becomes a report you can send to support."
+        description="Look at everything CompassDocs depends on, and send the result to support."
         actions={
           <Button onClick={run} busy={running} icon={<RefreshCw />}>
             {running ? "Checking…" : result ? "Run again" : "Run full check"}

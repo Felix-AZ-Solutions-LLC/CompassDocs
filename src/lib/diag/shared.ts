@@ -32,9 +32,9 @@ export function summarize(checks: readonly { status: FullStatus }[]): CheckSumma
   return s;
 }
 
-/** "2 failing, 1 to look at, 24 OK, 3 not set up" */
+/** "2 failing, 1 needs attention, 24 OK, 3 not set up" */
 export function summaryLine(s: CheckSummary): string {
-  return [s.fail && `${s.fail} failing`, s.warn && `${s.warn} to look at`, `${s.pass} OK`, s.off && `${s.off} not set up`].filter(Boolean).join(", ");
+  return [s.fail && `${s.fail} failing`, s.warn && `${s.warn} ${s.warn === 1 ? "needs" : "need"} attention`, `${s.pass} OK`, s.off && `${s.off} not set up`].filter(Boolean).join(", ");
 }
 
 /** What the page finds out about the browser it runs in (components/diagnostics/browser-checks). */

@@ -318,7 +318,7 @@ describe("a report", () => {
     const { subject, text } = reportEmail((await getReport(report.id))!, "", { name: "Jo", email: "jo@x.org" });
     assert.ok(subject.startsWith(`Diagnostics ${report.id}: `));
     assert.match(text, /^No description was given\./);
-    assert.ok(text.indexOf("FAILING") < text.indexOf("LOOK AT") || !text.includes("LOOK AT"));
+    assert.ok(text.indexOf("FAILING") < text.indexOf("ATTENTION") || !text.includes("ATTENTION"));
     assert.equal(summaryLine({ fail: 2, warn: 0, pass: 5, off: 1 }), "2 failing, 5 OK, 1 not set up");
   });
 
@@ -346,8 +346,8 @@ describe("the command for a server that won't start", () => {
     u.password = `wrong${SECRET}`;
     const r = await run({ ...folders, DATABASE_URL: String(u), COMPASSDOCS_BACKUP_DIR: join(dir, "nope") });
     assert.equal(r.code, 1);
-    assert.match(r.out, /FAILING {2}Connection: .*The password in DATABASE_URL is not the database's/);
-    assert.match(r.out, /FAILING {2}Backups folder: .* doesn't exist/);
+    assert.match(r.out, /FAILING {4}Connection: .*The password in DATABASE_URL is not the database's/);
+    assert.match(r.out, /FAILING {4}Backups folder: .* doesn't exist/);
     assert.ok(!r.out.includes(SECRET));
     assert.deepEqual(readdirSync(dir), [], "it leaves nothing behind");
   });
@@ -365,6 +365,6 @@ describe("the command for a server that won't start", () => {
   });
 
   test("no DATABASE_URL", async () => {
-    assert.match((await run(folders)).out, /FAILING {2}Settings: DATABASE_URL is not set/);
+    assert.match((await run(folders)).out, /FAILING {4}Settings: DATABASE_URL is not set/);
   });
 });

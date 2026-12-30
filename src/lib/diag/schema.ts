@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS diag_reports (
   id text PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by integer REFERENCES users(id) ON DELETE SET NULL,
-  report jsonb NOT NULL,
+  report json NOT NULL,
   sent_to text,
   sent_at timestamptz
 );
