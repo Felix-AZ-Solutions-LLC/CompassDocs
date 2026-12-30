@@ -68,13 +68,13 @@ async function abilities(user: SessionUser, personId: number): Promise<RecordAbi
 function backFor(kind: PolicyTranscript["viewer_kind"]): { href: string; label: string } {
   switch (kind) {
     case "self":
-      return { href: "/compliance", label: "My policies" };
+      return { href: "/todo", label: "My to-dos" };
     case "program":
       return { href: "/compliance/people", label: "People" };
     case "lead":
-      return { href: "/compliance/team", label: "Your team's policies" };
+      return { href: "/todo/team?kind=policies", label: "My team" };
     default:
-      return { href: "/compliance", label: "Compliance" };
+      return { href: "/todo", label: "My to-dos" };
   }
 }
 

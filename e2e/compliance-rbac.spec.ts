@@ -249,7 +249,7 @@ test("a program_read-only role reads the portal and nothing more; unknown action
       // Nothing changed hands.
       expect((await api(page, `/api/documents/${docId}`)).body?.doc?.ack_required).toBe(1);
 
-      // The pages (B4, 1.12.0: /compliance is My policies; the programme
+      // The pages (B4, 1.12.0; the reader's own list is My to-dos; the programme
       // is the Overview's tiles and the Policies page's rows): readable,
       // with no manage or export control anywhere and no Settings tab, and
       // the roster expand says why it cannot load instead of spinning.
@@ -267,7 +267,7 @@ test("a program_read-only role reads the portal and nothing more; unknown action
       await expect(main.getByRole("button", { name: "Request read confirmation" })).toHaveCount(0);
       await expect(main.getByRole("combobox", { name: "Document" })).toHaveCount(0);
       await expect(main.getByRole("button", { name: "Remind", exact: true })).toHaveCount(0);
-      await expect(main.getByRole("button", { name: "Stop requiring" })).toHaveCount(0);
+      await expect(row.getByRole("button", { name: /^More actions/ })).toHaveCount(0);
       await expect(main.getByRole("link", { name: "Export CSV" })).toHaveCount(0);
       await expect(main.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
       await expect(main.getByRole("link", { name: "Download this policy's compliance record" })).toHaveCount(0);

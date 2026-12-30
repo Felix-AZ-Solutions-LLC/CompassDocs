@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { featureEnabled } from "@/lib/ee";
-import { getMyTrainingAssignment, getUserByUsername } from "@/lib/db";
-import { parseDeck, publicQuiz, defaultComplianceText } from "@/lib/training";
+import { getMyTrainingAssignment, getQuizDraft, getUserByUsername } from "@/lib/db";
+import { parseDeck, publicQuiz, defaultComplianceText, quizSha } from "@/lib/training";
 import { TrainingPlayer } from "@/components/TrainingPlayer";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +23,12 @@ export default async function TrainingTakePage({ params }: { params: Promise<{ i
   // (no local password) sign by typed name alone.
   const record =
     assignment.require_signature === 1 ? await getUserByUsername(user.username) : undefined;
+  // The answers ticked last time and not handed in, for this person alone.
+  const asked = publicQuiz(quizzes);
+  const kept =
+    asked.some((q) => q.length) && !assignment.completed_at
+      ? await getQuizDraft(assignment.assignment_id, user.id, quizSha(assignment.content))
+      : null;
   return (
     <TrainingPlayer
       assignmentId={assignment.assignment_id}
@@ -30,7 +36,10 @@ export default async function TrainingTakePage({ params }: { params: Promise<{ i
       spaceName={assignment.space_name}
       slides={slides}
       // Questions only — the answer key never reaches the client.
-      quizzes={publicQuiz(quizzes)}
+      quizzes={asked}
+      keptAnswers={kept}
+      note={assignment.note}
+      noteBy={assignment.assigned_by}
       passPct={assignment.pass_pct}
       quizScore={assignment.quiz_score}
       quizTotal={assignment.quiz_total}

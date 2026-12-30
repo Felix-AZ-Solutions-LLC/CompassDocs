@@ -29,8 +29,8 @@ export async function MyTrainingTile({ user }: { user: SessionUser }) {
         </span>
       }
       footer={
-        <Link href="/training" className="font-medium text-compass-700 hover:underline">
-          Go to Training
+        <Link href="/todo?kind=training" className="font-medium text-compass-700 hover:underline">
+          See your to-dos
         </Link>
       }
     >

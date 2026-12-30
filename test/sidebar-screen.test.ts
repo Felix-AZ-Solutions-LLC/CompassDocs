@@ -47,7 +47,7 @@ const SPACES = [
   { id: 1, slug: "ops", name: "Operations", icon: "📦" },
   { id: 2, slug: "hr", name: "People", icon: "🧑" },
 ];
-const ALL = ["/", "/search", "/directory", "/links", "/status", "/handbooks", "/help", "/desk", "/training", "/compliance", "/my-drafts", "/due-for-review", "/review", "/announcements", "/newsletter", "/analytics", "/trash", "/admin"];
+const ALL = ["/", "/search", "/directory", "/links", "/status", "/handbooks", "/help", "/desk", "/todo", "/my-drafts", "/due-for-review", "/review", "/training/overview", "/compliance/overview", "/announcements", "/newsletter", "/analytics", "/trash", "/admin"];
 const FAV = (id: number, label: string): Favorite => ({ kind: "doc", id, label, icon: "📘", sub: "Operations", href: `/doc/${id}`, position: id });
 
 let root: Root | null = null;
@@ -65,7 +65,7 @@ async function arrive(url: string, opts: { cookie?: string; tree?: string; favor
     prefs: readNavPrefs(opts.cookie),
     kept: readTreeOpen(opts.tree),
     allowed: opts.allowed ?? ALL,
-    badges: { "/compliance": { count: 2, label: "policies to confirm" }, "/help": { count: 1, label: "waiting on you" } },
+    badges: { "/todo": { count: 2, label: "to do" }, "/help": { count: 1, label: "waiting on you" } },
     isEditor: true,
     isAdmin: true,
   });

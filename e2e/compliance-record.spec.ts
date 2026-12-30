@@ -3,7 +3,7 @@ import { ADMIN, login, api } from "./helpers";
 
 // 1.14.0 (F3): the per-person compliance record, /compliance/person/{id}
 // and /compliance/person/me. A reader opens their own record and sees their
-// rows under a pronoun-free subtitle with a back link to My policies; the
+// rows under a pronoun-free subtitle with a back link to My to-dos; the
 // admin opens a person's record from the People side with the Actions
 // section, downloads the CSV (21 columns, audited as ack.record_exported)
 // and prints it with the controls off paper and a footer naming who
@@ -150,7 +150,7 @@ test("a person opens their own record, the admin opens it with the Actions secti
     await requireQuietly(page, docId);
 
     // The person's own record: /me resolves to them; the subtitle is the
-    // same sentence for everyone; the back link is My policies; the policy
+    // same sentence for everyone; the back link is My to-dos; the policy
     // sits under Current requirements as Pending; no Actions for a reader.
     const ctx = await browser.newContext();
     try {
@@ -159,7 +159,7 @@ test("a person opens their own record, the admin opens it with the Actions secti
       await ppage.goto("/compliance/person/me");
       await expect(ppage.getByRole("heading", { name: `Compliance record - ${personName}` })).toBeVisible();
       await expect(ppage.getByText(`@${person.username} · ${SUBTITLE}`)).toBeVisible();
-      await expect(main(ppage).getByRole("link", { name: "My policies" })).toHaveAttribute("href", "/compliance");
+      await expect(main(ppage).getByRole("link", { name: "My to-dos" })).toHaveAttribute("href", "/todo");
       const row = section(ppage, "Current requirements").locator("tr", { hasText: title });
       await expect(row).toBeVisible();
       await expect(row.getByRole("link", { name: title })).toHaveAttribute("href", `/doc/${docId}`);
@@ -347,7 +347,7 @@ test("a group lead with the setting on opens a member's record scoped to their o
       await expect(lpage.getByText("1 policy you can't view")).toBeVisible();
       await expect(section(lpage, "Current requirements").locator("tr", { hasText: publicTitle })).toBeVisible();
       await expect(lpage.getByText(privateTitle)).toHaveCount(0);
-      await expect(main(lpage).getByRole("link", { name: "Your team's policies" })).toHaveAttribute("href", "/compliance/team");
+      await expect(main(lpage).getByRole("link", { name: "My team" })).toHaveAttribute("href", "/todo/team?kind=policies");
       await expect(lpage.getByRole("heading", { name: "Actions" })).toHaveCount(0);
 
       // The lead's CSV carries the same scope and its own audit row.

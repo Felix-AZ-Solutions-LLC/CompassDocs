@@ -244,7 +244,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     tags: [
       T("count", "How many policies"),
       T("policy_list", "The policies, one per line, with their due dates and, for one read through a handbook, \"(in {handbook})\""),
-      T("portal_url", "Link to My policies"),
+      T("portal_url", "Link to My to-dos"),
       T("org_name", "Workspace name"),
     ],
     text: ["policy_list"],
@@ -252,7 +252,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     body:
       "You have **{{count}}** policies to read and confirm:\n\n" +
       "{{policy_list}}\n\n" +
-      "[Open My policies]({{portal_url}}) to see where you stand and confirm each one at the end of the document.",
+      "[Open My to-dos]({{portal_url}}) to see where you stand and confirm each one at the end of the document.",
   },
   {
     key: "ack_escalation",
@@ -283,7 +283,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     tags: [
       T("count", "How many policies"),
       T("policy_list", "The policies, one per line, with their due dates and, for one read through a handbook, \"(in {handbook})\""),
-      T("portal_url", "Link to My policies"),
+      T("portal_url", "Link to My to-dos"),
       T("org_name", "Workspace name"),
     ],
     text: ["policy_list"],
@@ -291,7 +291,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     body:
       "Welcome. You have **{{count}}** policies to read and confirm:\n\n" +
       "{{policy_list}}\n\n" +
-      "[Open My policies]({{portal_url}}) to read each one and confirm at the end that you have read and understood it.",
+      "[Open My to-dos]({{portal_url}}) to read each one and confirm at the end that you have read and understood it.",
   },
   {
     key: "ack_program_report",
@@ -321,15 +321,17 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       T("assigner_name", "Who assigned it"),
       T("deck_title", "Training title"),
       T("due_line", "Due date sentence (or empty)"),
-      T("training_url", "Link to My Training"),
+      T("note", "What the assigner wrote, with their name (or empty)"),
+      T("training_url", "Link to the person's to-dos"),
       T("org_name", "Workspace name"),
     ],
     subject: '[{{org_name}}] Training assigned: "{{deck_title}}"',
     body:
       "**{{assigner_name}}** assigned you the training **{{deck_title}}**.{{due_line}}\n\n" +
+      "{{note}}\n\n" +
       "[Open your training]({{training_url}}) — work through the slides and confirm at the end.",
     // Person-typed values are `text` tags (see doc_update).
-    text: ["assigner_name", "deck_title"],
+    text: ["assigner_name", "deck_title", "note"],
   },
   {
     key: "training_due",
@@ -339,7 +341,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     tags: [
       T("deck_title", "Training title"),
       T("due_date", "Due date"),
-      T("training_url", "Link to My Training"),
+      T("training_url", "Link to the person's to-dos"),
       T("org_name", "Workspace name"),
     ],
     subject: '[{{org_name}}] Training due: "{{deck_title}}"',
@@ -899,6 +901,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     assigner_name: "Jordan Admin",
     deck_title: "Security awareness onboarding",
     due_line: " It's due by Aug 14, 2026.",
+    note: "Note from Jordan Admin: Please finish this before the audit on Friday.",
     training_url: "https://docs.example.com/training",
   },
   training_due: {

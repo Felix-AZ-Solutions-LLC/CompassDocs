@@ -27,6 +27,7 @@ import {
   compliancePendingUsers,
   claimDueRecertifications,
   claimAckReminders,
+  claimOverduePolicyReminders,
   claimAckEscalations,
   escalationRecipients,
   expireExemptions,
@@ -81,7 +82,7 @@ import { DUE_NUMBER_KEYS, daysLeft, dueLineFor, dueSuffixFor, resolveDefaults } 
 import type { DueRule, PolicyDefaultsLayer, ResolvedDefaults } from "./ack-due";
 import type { AckNoticeMode, AckNoticeChannel, AckNoticeKind, AckSource } from "./types";
 import { auditAck } from "./audit";
-import type { AckAuditAction } from "./audit";
+import type { AckAuditAction, AuditActor } from "./audit";
 
 // Read-confirmation notices (1.10.1, E3 + H4 + H1).
 //
@@ -361,7 +362,7 @@ function noticeCopyBase(input: Parameters<typeof noticeCopy>[0]): NoticeCopy {
         label: "Action required",
         requestType: "requested",
         title: `Welcome: ${n} ${n === 1 ? "policy" : "policies"} to read`,
-        body: `Please read and confirm ${named ? `${named}${more}` : "your policies"}. Each one shows its due date on My policies.`,
+        body: `Please read and confirm ${named ? `${named}${more}` : "your policies"}. Each one shows its due date in My to-dos.`,
         changeNote: "",
         reason: "",
       };
@@ -388,7 +389,8 @@ function auditActionFor(mode: AckNoticeMode, source: AckSource | "" | null): Ack
     case "overdue":
       return "ack.reminder_sent";
     case "due":
-      return "ack.reminder_auto";
+      // 1.29.10: "Remind everyone overdue" queues the sweep's own rows, sent by a person.
+      return source === "manual" ? "ack.reminder_sent" : "ack.reminder_auto";
     case "escalation":
       return "ack.escalated";
     case "request":
@@ -1226,6 +1228,8 @@ interface SweepRecord {
   outbox_id: number;
   noticeId?: number;
   channels: AckNoticeChannel[];
+  /** The person who asked for this reminder (1.29.10); absent for the sweep's own. */
+  by?: { id: number | null; name: string } | null;
 }
 
 interface SweepTarget {
@@ -1257,6 +1261,11 @@ interface EscalationPayload {
   days: number;
   overdue: { user_id: number; name: string; due_at: string | null }[];
   recipients: { id: number; via: EscalationVia }[];
+}
+
+/** Who pressed "Remind everyone overdue" (1.29.10), for the notice log; null for the sweep's own rows. */
+function sentBy(row: ClaimedAckOutboxRow): { id: number | null; name: string } | null {
+  return row.source === "manual" ? { id: row.actor_id, name: row.actor_name } : null;
 }
 
 function duePayloadRows(row: ClaimedAckOutboxRow): Map<number, DuePayloadRow> {
@@ -1334,8 +1343,8 @@ async function deliverSweepMessage(
           document_title: rec.document_title,
           kind: msg.noticeKind,
           channels,
-          by_user_id: null,
-          by_name: "system",
+          by_user_id: rec.by?.id ?? null,
+          by_name: rec.by?.name || "system",
           outbox_id: rec.outbox_id,
         });
         inserted.push(rec);
@@ -1478,6 +1487,7 @@ async function planDueBundles(rows: ClaimedAckOutboxRow[], ctx: SweepCtx): Promi
         outbox_id: it.row.id,
         noticeId: it.had?.id,
         channels: [...(it.had?.channels ?? [])],
+        by: sentBy(it.row),
       })),
     };
     try {
@@ -1559,7 +1569,7 @@ async function deliverDue(row: ClaimedAckOutboxRow, plan: DueBundlePlan, ctx: Sw
     const g = groups.get(key) ?? { dueAt, overdue, hb, targets: [] };
     g.targets.push({
       ...u,
-      records: [{ document_id: doc.id, document_title: doc.title, outbox_id: row.id, noticeId: had?.id, channels: [...(had?.channels ?? [])] }],
+      records: [{ document_id: doc.id, document_title: doc.title, outbox_id: row.id, noticeId: had?.id, channels: [...(had?.channels ?? [])], by: sentBy(row) }],
     });
     groups.set(key, g);
   }
@@ -1724,6 +1734,45 @@ export async function remindDueAcks(opts: SweepOptions = {}): Promise<{ claimed:
     });
   }
   return { claimed: rows.length, policies: byDoc.size, outbox_ids: outboxIds };
+}
+
+/**
+ * "Remind everyone overdue" (1.29.10): the people a lead or a program
+ * manager reminds in one go. The rows are the sweep's ('due', so somebody
+ * with more than three late policies gets one notice, not one each), sent
+ * at once and in the name of whoever pressed it; the claim behind them is
+ * the sweep's rule too (never sooner than the policy's own interval, never
+ * a paused, exempt or confirmed row). One ack.reminder_sent per policy.
+ */
+export async function remindOverduePolicies(
+  scope: { groupIds: number[] | null; viewerId: number | null },
+  sender: { id: number; name: string },
+  audit: { actor: AuditActor; ip: string | null; by: "lead" | "manager" },
+  origin: string
+): Promise<{ assignment_id: number; user_id: number }[]> {
+  const defaults = sweepDefaults(await workspaceDueDefaults());
+  const rows = await claimOverduePolicyReminders(scope, defaults);
+  const byDoc = new Map<number, typeof rows>();
+  for (const r of rows) byDoc.set(r.document_id, [...(byDoc.get(r.document_id) ?? []), r]);
+  for (const [docId, claimed] of byDoc) {
+    const outboxId = await insertAckOutbox(null, {
+      document_id: docId,
+      mode: "due",
+      source: "manual",
+      actor: sender,
+      user_ids: claimed.map((r) => r.user_id),
+      payload: { rows: claimed.map((r) => ({ user_id: r.user_id, due_at: r.due_at, overdue: true })) },
+      delay_minutes: 0,
+      origin,
+    });
+    await auditAck("ack.reminder_sent", { id: docId, title: claimed[0].title }, {
+      actor: audit.actor,
+      ip: audit.ip,
+      source: "manual",
+      details: { by: audit.by, everyone_overdue: true, queued: claimed.length, user_ids: claimed.map((r) => r.user_id).slice(0, 200), outbox_id: outboxId },
+    });
+  }
+  return rows.map((r) => ({ assignment_id: r.assignment_id, user_id: r.user_id }));
 }
 
 /**

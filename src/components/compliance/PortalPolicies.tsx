@@ -36,6 +36,7 @@ import {
   ArchiveRestore,
   ClipboardCheck,
   Settings2,
+  RotateCcw,
   X,
   Layers,
   FileSpreadsheet,
@@ -51,7 +52,10 @@ import { Select, SectionEmpty } from "@/components/form";
 import { ListFilter } from "@/components/ListFilter";
 import { Popover, MenuItem, MenuSeparator } from "@/components/Popover";
 import { AckRoster } from "@/components/AckRoster";
-import { ReconfirmButton } from "@/components/ReconfirmButton";
+import { MoreMenu } from "@/components/MoreMenu";
+import { RECONFIRM_LABEL, RECONFIRM_NOBODY, askReconfirm } from "@/components/ReconfirmButton";
+import { recertDueWithin } from "@/lib/ack-recert";
+import { useAction } from "@/lib/use-action";
 import {
   EDIT_DEFAULT_CHIP,
   EDIT_DEFAULT_OPTIONS,
@@ -188,6 +192,33 @@ function editDefaultTip(value: EditDefault): string {
   return `When the text changes: ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}.`;
 }
 
+/** What an Overview number counts, as a filter over the policies: the ones that have some of it. */
+type Only = "all" | "overdue" | "week" | "pending" | "exempt" | "recert";
+const ONLY: { value: Only; label: string }[] = [
+  { value: "all", label: "All policies" },
+  { value: "overdue", label: "With overdue" },
+  { value: "week", label: "Due in 7 days" },
+  { value: "pending", label: "Not finished" },
+  { value: "exempt", label: "With exempt people" },
+  { value: "recert", label: "Re-confirmation in 30 days" },
+];
+function holds(d: DocRow, only: Only): boolean {
+  switch (only) {
+    case "overdue":
+      return (d.overdue ?? 0) > 0;
+    case "week":
+      return (d.due_7d ?? 0) > 0;
+    case "pending":
+      return d.acked < d.required;
+    case "exempt":
+      return (d.exempt ?? 0) > 0;
+    case "recert":
+      return recertDueWithin(d, 30);
+    default:
+      return true;
+  }
+}
+
 export function PortalPolicies({ licensed, canManageLicense = false }: PortalPageProps) {
   const fmt = useFormatDate();
   const portal = usePortal(licensed);
@@ -200,8 +231,12 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
   const [sort, setSort] = useListParam<PolicySort>("sort", oneOf(POLICY_SORTS.map((o) => o.value), "overdue"));
   const [pickedSet, setInSet] = useListParam("set", matching(/\S/));
   const [filter, setFilter] = useListParam("q", text());
+  // The list behind an Overview number (1.29.10): ?only=overdue and the rest of ONLY.
+  const [only, setOnly] = useListParam<Only>("only", oneOf(ONLY.map((o) => o.value), "all"));
+  const { run: runAsk, isBusy: asking } = useAction();
   const sortId = useId();
   const setId = useId();
+  const onlyId = useId();
   const needle = filter.trim().toLowerCase();
   const liveRows = useMemo(
     () => (portal.data?.docs ?? []).filter((d) => d.status === "published" && d.ack_retired_at === null),
@@ -215,8 +250,8 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
   // A set from an old link that is gone filters nothing.
   const inSet = setNames.includes(pickedSet) ? pickedSet : "";
   const inSetRows = useMemo(
-    () => (inSet ? liveRows.filter((d) => (d.set_names ?? []).includes(inSet)) : liveRows),
-    [liveRows, inSet]
+    () => liveRows.filter((d) => (!inSet || (d.set_names ?? []).includes(inSet)) && holds(d, only)),
+    [liveRows, inSet, only]
   );
   const shownRows = useMemo(
     () =>
@@ -301,6 +336,14 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
   }, [wanted, payload, openRoster]);
 
   if (!portal.data) return <PortalFallback licensed={licensed} canManageLicense={canManageLicense} portal={portal} />;
+  // One re-ask at a time, whichever row it came from.
+  const reasking = liveRows.some((d) => asking(`reconfirm-${d.id}`));
+  const reask = async (d: DocRow) => {
+    const done = await askReconfirm({ docId: d.id, title: d.title, summary: { current: d.acked, eligible: d.required, rev: d.ack_rev ?? null }, run: runAsk, refresh: false });
+    if (!done) return;
+    portal.dropRoster(d.id);
+    void portal.load();
+  };
   const { data, isBusy, busy, open, rosters, candidate, setCandidate, previewing } = portal;
   const { can } = data;
   // A paused policy (unpublished, requirement still on) is listed apart from
@@ -324,7 +367,7 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
           padding="p-4"
         >
           <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-72 flex-1 sm:max-w-md">
+            <div className="min-w-0 basis-full sm:min-w-72 sm:max-w-md sm:flex-1 sm:basis-0">
               {candidate != null ? (
                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-compass-200 bg-compass-50 px-3 py-1.5 text-sm font-medium text-compass-ink-strong">
                   {data.candidates.find((c) => c.id === candidate)?.title ?? `#${candidate}`}
@@ -416,6 +459,16 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
                   ))}
                 </Select>
               </span>
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
+                <span id={onlyId}>Show</span>
+                <Select dense className="w-auto min-w-0" aria-labelledby={onlyId} value={only} onChange={(e) => setOnly(e.target.value as Only)}>
+                  {ONLY.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </Select>
+              </span>
               {setNames.length > 0 && (
                 <span className="flex items-center gap-1.5 text-xs text-slate-500">
                   <span id={setId}>In set</span>
@@ -461,7 +514,7 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
             )}
             {shownRows.length === 0 ? (
               <SectionEmpty className="px-4 py-6">
-                {needle ? "No policies match your filter." : `No policies in the set "${inSet}" right now.`}
+                {needle ? "No policies match your filter." : only !== "all" ? `No policies under "${ONLY.find((o) => o.value === only)!.label}" right now.` : `No policies in the set "${inSet}" right now.`}
               </SectionEmpty>
             ) : (
           <ul className="divide-y divide-slate-100">
@@ -491,7 +544,7 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
                       />
                     )}
                     {/* From sm the title column keeps 12rem: at flex-1's
-                        zero basis the bar and the six actions took the whole
+                        zero basis the bar and the actions took the whole
                         line at 1280px and squeezed the title and both meta
                         lines to one word per line. With the floor, the
                         actions wrap under the row instead. */}
@@ -609,12 +662,7 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
                       <span className="mt-0.5 block text-2xs text-slate-500">{barLegend(d)}</span>
                     </div>
                     {(can.manage || can.export) && (
-                      // Five controls do not fit beside the title on a
-                      // phone: under sm the group takes the row's width
-                      // and wraps; from sm it stays on one line, beside
-                      // the bar when the card is wide enough and on its
-                      // own line under the title when it is not.
-                      <div className="flex w-full flex-wrap items-center gap-1.5 print:hidden sm:w-auto sm:shrink-0">
+                      <div className="flex items-center gap-1.5 print:hidden sm:shrink-0">
                         {can.manage && !complete && (
                           <Button
                             variant="secondary"
@@ -628,78 +676,59 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
                             Remind
                           </Button>
                         )}
-                        {can.manage && (
-                          // The deliberate re-ask (A7): disabled with its
-                          // tooltip until someone has confirmed the
-                          // current version; Remind is the live control
-                          // before that. The roster cache is dropped so
-                          // the next expand shows everyone Pending.
-                          <ReconfirmButton
-                            docId={d.id}
-                            title={d.title}
-                            summary={{ current: d.acked, eligible: d.required, rev: d.ack_rev ?? null }}
-                            onDone={() => {
-                              portal.dropRoster(d.id);
-                              void portal.load();
-                            }}
-                          />
-                        )}
-                        {can.manage && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            icon={<ShieldOff />}
-                            onClick={() => void portal.stopRequiring(d)}
-                            disabled={busy}
-                            busy={isBusy(`stop-${d.id}`)}
-                            data-tt="Stop asking people to confirm this policy; the record is kept"
-                            data-tt-wrap=""
-                          >
-                            Stop requiring
-                          </Button>
-                        )}
-                        {can.manage && (
-                          // Retire (G3): the end of the policy's life, with
-                          // a reason. The question is the hook's; the row
-                          // moves to the Retired group below on reload.
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            icon={<Archive />}
-                            onClick={() => focusAfter(d.id, () => portal.retire(d))}
-                            disabled={busy}
-                            busy={isBusy(`retire-${d.id}`)}
-                            data-tt="End this policy with a reason; every confirmation stays on record under Retired"
-                            data-tt-wrap=""
-                          >
-                            Retire policy…
-                          </Button>
-                        )}
-                        {can.manage && (
-                          // The policy's Settings tab (D1, 1.13.0): who must
-                          // confirm, the deadline, the reminders and the
-                          // rest live on the record's page, not here; the
-                          // guard there is ack_require on the space or
-                          // program_manage, which `manage` is.
-                          <Link
-                            href={`/doc/${d.id}/acknowledgements/settings`}
-                            data-tt="Read confirmation settings"
-                            aria-label="Read confirmation settings"
-                            className={iconButtonClass("bordered", "sm")}
-                          >
-                            <Settings2 />
-                          </Link>
-                        )}
-                        {can.export && (
-                          <a
-                            href={`/api/documents/${d.id}/acknowledgements?format=csv`}
-                            data-tt="Download this policy's compliance record"
-                            aria-label="Download this policy's compliance record"
-                            className={iconButtonClass("bordered", "sm")}
-                          >
-                            <Download />
-                          </a>
-                        )}
+                        {/* Remind stays; everything done now and then is in More, each
+                            choice saying what it does (1.29.10). */}
+                        <MoreMenu
+                          name={d.title}
+                          variant="bordered"
+                          width="w-72"
+                          disabled={busy || reasking}
+                          items={[
+                            can.manage && {
+                              // The deliberate re-ask (A7): only once someone has confirmed the
+                              // current version; Remind is the live control before that. The roster
+                              // cache is dropped so the next expand shows everyone Pending.
+                              key: "reconfirm",
+                              label: RECONFIRM_LABEL,
+                              description: d.acked > 0 ? "Resets every confirmation and tells people why." : RECONFIRM_NOBODY,
+                              icon: <RotateCcw />,
+                              disabled: d.acked <= 0,
+                              onClick: () => void reask(d),
+                            },
+                            can.manage && {
+                              // Who must confirm, the deadline and the reminders live on the record's page.
+                              key: "settings",
+                              label: "Read confirmation settings",
+                              description: "Who must confirm, the deadline and the reminders.",
+                              icon: <Settings2 />,
+                              href: `/doc/${d.id}/acknowledgements/settings`,
+                            },
+                            can.export && {
+                              key: "record",
+                              label: "Download the record",
+                              description: "Everyone asked and every confirmation, as a CSV.",
+                              icon: <Download />,
+                              onClick: () => window.location.assign(`/api/documents/${d.id}/acknowledgements?format=csv`),
+                            },
+                            can.manage && {
+                              key: "stop",
+                              label: "Stop requiring",
+                              description: "Nobody is asked any more. The record is kept.",
+                              icon: <ShieldOff />,
+                              separated: true,
+                              onClick: () => portal.stopRequiring(d),
+                            },
+                            can.manage && {
+                              // Retire (G3): the end of the policy's life, with a reason; the row
+                              // moves to the Retired group below on reload.
+                              key: "retire",
+                              label: "Retire policy…",
+                              description: "Ends it with a reason. Every confirmation stays on record under Retired.",
+                              icon: <Archive />,
+                              onClick: () => focusAfter(d.id, () => portal.retire(d)),
+                            },
+                          ]}
+                        />
                       </div>
                     )}
                   </div>

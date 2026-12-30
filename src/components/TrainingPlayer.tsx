@@ -4,7 +4,7 @@
 // progress dots, resume position, and a final compliance gate whose
 // confirmation is recorded server-side with the doc version.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Spinner } from "@/components/Spinner";
 import { buttonClass } from "@/components/Button";
 import { PageContainer } from "@/components/PageWidth";
@@ -24,6 +24,9 @@ import { isTypingTarget } from "@/lib/hotkeys";
 import { overlayOpen } from "@/lib/overlay-stack";
 import { useFormatDate } from "@/components/SettingsProvider";
 import { controlClass } from "@/components/form";
+import { confirmDialog } from "@/components/Dialog";
+import { NextTodo } from "@/components/todo/NextTodo";
+import { blankQuestions, fitAnswers, questionSlides } from "@/lib/training-shared";
 
 export interface PlayerQuizQuestion {
   text: string;
@@ -49,6 +52,9 @@ export function TrainingPlayer({
   passPct,
   quizScore,
   quizTotal,
+  keptAnswers = null,
+  note = "",
+  noteBy = "",
   complianceText,
   initialSlide,
   completedAt,
@@ -67,6 +73,11 @@ export function TrainingPlayer({
   passPct: number;
   quizScore: number | null;
   quizTotal: number | null;
+  /** The answers ticked on an earlier visit and not handed in (1.29.10). */
+  keptAnswers?: number[][] | null;
+  /** What the person who assigned it wrote. */
+  note?: string;
+  noteBy?: string;
   complianceText: string;
   initialSlide: number;
   completedAt: string | null;
@@ -82,6 +93,8 @@ export function TrainingPlayer({
   const total = slides.length + 1;
   const [idx, setIdx] = useState(Math.min(initialSlide, slides.length));
   const [done, setDone] = useState(Boolean(completedAt));
+  // Finished on this visit: the next one is offered here.
+  const [justNow, setJustNow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const signatureRequired = signature?.required === true && !done;
@@ -94,9 +107,10 @@ export function TrainingPlayer({
   // Quiz state: answers[qi] = selected option indexes, in deck-wide question
   // order. Result comes back from the server (graded there).
   const totalQuestions = quizzes.reduce((n, qs) => n + qs.length, 0);
-  const [answers, setAnswers] = useState<number[][]>(() =>
-    Array.from({ length: totalQuestions }, () => [])
-  );
+  const questions = quizzes.flat();
+  const slideOf = questionSlides(quizzes);
+  const [answers, setAnswers] = useState<number[][]>(() => fitAnswers(keptAnswers, questions));
+  const blanks = blankQuestions(answers);
   const [quizResult, setQuizResult] = useState<{
     score: number;
     total: number;
@@ -115,6 +129,9 @@ export function TrainingPlayer({
       : null
   );
   const [quizBusy, setQuizBusy] = useState(false);
+  // The ones the last grading marked wrong, by number, until each is answered
+  // again: the same "Incorrect" the slide shows, never the right answer.
+  const [wrong, setWrong] = useState<number[]>([]);
   // First question index of each slide (deck-wide numbering).
   const questionBase: number[] = [];
   for (let i = 0, acc = 0; i < quizzes.length; i++) {
@@ -122,6 +139,37 @@ export function TrainingPlayer({
     acc += quizzes[i].length;
   }
   const quizGateBlocked = totalQuestions > 0 && !done && !(quizResult?.passed ?? false);
+
+  // What is ticked is kept on the server as it is ticked (1.29.10), beside the
+  // place in the deck, so it is there on another computer too and only for
+  // this person. A moment after the last tick, and at once on the way out.
+  const pending = useRef<number[][] | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keep = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const toKeep = pending.current;
+    pending.current = null;
+    if (!toKeep || preview) return Promise.resolve();
+    return fetch(`/api/training/assignments/${assignmentId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "answers", answers: toKeep }),
+      keepalive: true,
+    }).then(
+      () => {},
+      // Not kept (offline): the next tick or the way out tries again.
+      () => void (pending.current ??= toKeep)
+    );
+  }, [assignmentId, preview]);
+  useEffect(() => {
+    const leaving = () => void keep();
+    window.addEventListener("pagehide", leaving);
+    return () => {
+      window.removeEventListener("pagehide", leaving);
+      void keep();
+    };
+  }, [keep]);
 
   function toggleAnswer(qi: number, oi: number, multi: boolean) {
     setAnswers((prev) => {
@@ -131,12 +179,27 @@ export function TrainingPlayer({
       } else {
         next[qi] = [oi];
       }
+      pending.current = next;
       return next;
     });
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void keep(), 700);
     setQuizResult((r) => (r && r.results.length ? null : r));
+    setWrong((w) => w.filter((x) => x !== qi));
   }
 
   async function submitQuiz() {
+    if (blanks.length > 0 && blanks.length < totalQuestions) {
+      const go = await confirmDialog({
+        title: `${blanks.length} ${blanks.length === 1 ? "question has" : "questions have"} no answer`,
+        body: "A question without an answer counts as wrong. You can go back and answer, or hand it in as it is.",
+        confirmLabel: "Hand in anyway",
+        cancelLabel: "Go back",
+      });
+      if (!go) return;
+    }
+    // The last ticks first, so an answer kept late never overtakes the result.
+    await keep();
     setQuizBusy(true);
     setError("");
     const res = await fetch(`/api/training/assignments/${assignmentId}`, {
@@ -153,7 +216,8 @@ export function TrainingPlayer({
       kept?: { score: number; total: number };
     };
     if (!res.ok) setError(data.error || "Could not grade the quiz — try again.");
-    else
+    else {
+      setWrong(data.passed === true ? [] : (data.results ?? []).flatMap((ok, i) => (ok ? [] : [i])));
       setQuizResult({
         score: data.score ?? 0,
         total: data.total ?? 0,
@@ -161,6 +225,7 @@ export function TrainingPlayer({
         results: data.results ?? [],
         kept: data.kept,
       });
+    }
     setQuizBusy(false);
   }
 
@@ -179,6 +244,12 @@ export function TrainingPlayer({
     [assignmentId, preview, slides.length, total]
   );
 
+  const leave = useCallback(() => {
+    // Ticked and gone: kept before the page goes.
+    void keep();
+    router.push(preview ? "/training/decks" : "/todo");
+  }, [keep, preview, router]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
@@ -186,11 +257,11 @@ export function TrainingPlayer({
       if (e.key === "ArrowLeft") go(idx - 1);
       // An open overlay owns Escape — closing a lightboxed slide image must not
       // also throw the trainee out of the deck.
-      if (e.key === "Escape" && !overlayOpen()) router.push("/training");
+      if (e.key === "Escape" && !overlayOpen()) leave();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [idx, go]);
+  }, [idx, go, leave]);
 
   async function confirm() {
     setBusy(true);
@@ -208,6 +279,7 @@ export function TrainingPlayer({
       setError(data.error || "Could not record your confirmation — try again.");
     } else {
       setDone(true);
+      setJustNow(true);
     }
     setBusy(false);
   }
@@ -226,13 +298,20 @@ export function TrainingPlayer({
           <h1 className="truncate text-lg font-bold tracking-tight text-slate-900">{title}</h1>
         </div>
         <button
-          onClick={() => router.push("/training")}
-          data-tt="Your place is saved — pick up where you left off any time (Esc)" aria-label="Your place is saved — pick up where you left off any time (Esc)"
+          onClick={leave}
+          data-tt={preview || done ? "Esc" : totalQuestions > 0 ? "Your place and your answers are saved. Pick up where you left off any time (Esc)" : "Your place is saved. Pick up where you left off any time (Esc)"}
+          data-tt-wrap=""
           className={buttonClass("secondary")}
         >
-          <X className="h-4 w-4" /> {done ? "Exit" : "Save & exit"}
+          <X className="h-4 w-4" /> {done || preview ? "Exit" : "Save & exit"}
         </button>
       </div>
+
+      {note && !done && !preview && (
+        <p className="mb-4 whitespace-pre-line break-words rounded-lg border border-slate-200 bg-canvas px-4 py-2.5 text-sm text-slate-600">
+          <span className="font-semibold text-slate-700">{noteBy}:</span> {note}
+        </p>
+      )}
 
       {/* Progress dots */}
       <div className="mb-4 flex items-center gap-1.5" aria-label={`Slide ${idx + 1} of ${total}`}>
@@ -283,9 +362,11 @@ export function TrainingPlayer({
                     submit here. {passPct}% or better unlocks the confirmation.
                   </p>
                 )}
+                {blanks.length > 0 && <Questions label={blanks.length === totalQuestions ? "Nothing is answered yet." : `${blanks.length} not answered yet:`} at={blanks} slideOf={slideOf} go={go} />}
+                {wrong.length > 0 && <Questions label="Look again at:" at={wrong} slideOf={slideOf} go={go} />}
                 <button
                   onClick={() => void submitQuiz()}
-                  disabled={quizBusy}
+                  disabled={quizBusy || blanks.length === totalQuestions}
                   className={buttonClass("secondary", "md", "mt-2")}
                 >
                   {quizBusy ? <Spinner /> : <ListChecks className="h-4 w-4" />}
@@ -335,6 +416,7 @@ export function TrainingPlayer({
                     <Award className="h-4 w-4" /> View certificate
                   </a>
                 )}
+                {justNow && <NextTodo kind="training" id={assignmentId} className="mt-4" />}
               </div>
             ) : (
               <button
@@ -365,7 +447,7 @@ export function TrainingPlayer({
                 <div className="mt-3 space-y-4">
                   {quizzes[idx].map((q, si) => {
                     const qi = questionBase[idx] + si;
-                    const graded = quizResult?.results.length ? quizResult.results[qi] : undefined;
+                    const graded = quizResult?.results.length ? quizResult.results[qi] : wrong.includes(qi) ? false : undefined;
                     return (
                       <fieldset key={qi}>
                         <legend className="text-sm font-medium text-slate-800">
@@ -424,5 +506,19 @@ export function TrainingPlayer({
         </button>
       </div>
     </PageContainer>
+  );
+}
+
+/** Questions by number, each a button to its slide. */
+function Questions({ label, at, slideOf, go }: { label: string; at: number[]; slideOf: number[]; go: (slide: number) => void }) {
+  return (
+    <div className="mt-2 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-slate-600">
+      <span>{label}</span>
+      {at.map((q) => (
+        <button key={q} type="button" onClick={() => go(slideOf[q])} className={buttonClass("secondary", "sm")}>
+          Question {q + 1}, slide {slideOf[q] + 1}
+        </button>
+      ))}
+    </div>
   );
 }

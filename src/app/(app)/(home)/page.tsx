@@ -119,7 +119,7 @@ export default async function DashboardPage({
   // without the training feature, no Team compliance without read
   // confirmations.
   const editable = DASHBOARD_SECTIONS.filter(
-    (s) => (s.key !== "training" || caps.showTraining) && (s.key !== "compliance" || ackOn)
+    (s) => (s.key !== "training" || caps.hasTraining) && (s.key !== "compliance" || ackOn)
   ).map(({ key, label, help }) => ({ key, label, help }));
 
   return (
@@ -206,7 +206,7 @@ export default async function DashboardPage({
             {show("spaces") && <SpacesTile scope={scope} canCreate={canCreateSpace} find={find} />}
             {/* Side by side when both apply and fit; one alone takes the row. */}
             <div className="grid gap-6 empty:hidden [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]">
-              {show("training") && caps.showTraining && <MyTrainingTile user={user} />}
+              {show("training") && caps.hasTraining && <MyTrainingTile user={user} />}
               {show("compliance") && ackOn && <TeamComplianceTile user={user} />}
             </div>
           </div>
@@ -329,7 +329,7 @@ async function PinnedBlocks({
                     ? pendingAcks[0].via_handbook
                       ? handbookConfirmHref(pendingAcks[0].via_handbook.id, pendingAcks[0].id)
                       : `/doc/${pendingAcks[0].id}#confirm-reading`
-                    : "/compliance"
+                    : "/todo?kind=policies"
                 }
                 icon={<ClipboardCheck className="h-4 w-4" aria-hidden />}
                 label={`${pendingAcks.length} ${pendingAcks.length === 1 ? "policy needs" : "policies need"} your read confirmation${

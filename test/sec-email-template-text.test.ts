@@ -26,7 +26,7 @@ const CASES: Record<string, { hostile: string[]; fixed: Record<string, string> }
   doc_update: { hostile: ["doc_title", "space_name", "actor_name"], fixed: { action: "updated", doc_url: `${ORIGIN}/doc/1`, manage_url: `${ORIGIN}/account` } },
   announcement: { hostile: ["title", "author_name"], fixed: { body: "Plain body.", dashboard_url: ORIGIN, level_prefix: "" } },
   mention: { hostile: ["author_name", "doc_title", "comment"], fixed: { doc_url: `${ORIGIN}/doc/1#comments`, manage_url: `${ORIGIN}/account` } },
-  training_assigned: { hostile: ["assigner_name", "deck_title"], fixed: { due_line: "", training_url: `${ORIGIN}/training` } },
+  training_assigned: { hostile: ["assigner_name", "deck_title", "note"], fixed: { due_line: "", training_url: `${ORIGIN}/training` } },
   training_due: { hostile: ["deck_title"], fixed: { due_date: "12 Dec 2026", training_url: `${ORIGIN}/training` } },
   training_team_digest: { hostile: ["lead_name"], fixed: { summary: "- Team A: 3 of 4", policy_summary: "", team_url: `${ORIGIN}/team` } },
   workflow_event: { hostile: ["summary", "title"], fixed: { event: "Suggestion", url: `${ORIGIN}/doc/1` } },

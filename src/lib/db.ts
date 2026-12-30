@@ -1642,6 +1642,18 @@ const SCHEMA_SQL = `
   ALTER TABLE training_completion_history ADD COLUMN IF NOT EXISTS signed_name text;
   ALTER TABLE training_completion_history ADD COLUMN IF NOT EXISTS content_sha256 text;
   ALTER TABLE training_completion_history ADD COLUMN IF NOT EXISTS quiz_answers jsonb;
+  -- 1.29.10: what the person who assigned it wrote ("before the audit on
+  -- Friday"), and the answers ticked in a quiz that isn't handed in yet. The
+  -- second is a draft, not a record: only the assignee reads it, it is in no
+  -- report or export, and it goes when the training is confirmed. quiz_sha is
+  -- the questions it answers, so an edited quiz never takes old ticks.
+  ALTER TABLE training_assignments ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
+  CREATE TABLE IF NOT EXISTS training_quiz_drafts (
+    assignment_id integer PRIMARY KEY REFERENCES training_assignments(id) ON DELETE CASCADE,
+    answers jsonb NOT NULL,
+    quiz_sha text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
   CREATE TABLE IF NOT EXISTS training_snapshots (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     taken_at timestamptz NOT NULL DEFAULT now(),
@@ -8311,6 +8323,8 @@ export interface ComplianceDocRow {
    * ones (nothing is overdue on a policy that asks nobody).
    */
   overdue: number;
+  /** Not confirmed and due inside the next seven days (1.29.10), the rows behind the "Due in 7 days" tile. */
+  due_7d: number;
   due_days: number | null;
   due_at: string | null;
   due_days_resolved: number;
@@ -8423,6 +8437,7 @@ export async function complianceDocs(): Promise<ComplianceDocRow[]> {
             COUNT(u.id)::int AS required,
             COUNT(u.id) FILTER (WHERE a.acknowledged_at IS NOT NULL)::int AS acked,
             COUNT(u.id) FILTER (WHERE ${PA_OVERDUE("$2")})::int AS overdue,
+            COUNT(u.id) FILTER (WHERE a.acknowledged_at IS NULL AND pa.due_at > now() AND pa.due_at <= now() + interval '7 days')::int AS due_7d,
             ps.due_days, ps.due_at::text AS due_at,
             COALESCE(ps.due_days, (s.policy_defaults->>'due_days')::int, $1::int, 14) AS due_days_resolved,
             COALESCE((s.policy_defaults->>'overdue_grace_days')::int, $2::int, 0) AS overdue_grace_days,
@@ -14855,16 +14870,18 @@ export async function assignTraining(
   userIds: number[],
   assignedBy: string,
   source: string,
-  dueAt: string | null
+  dueAt: string | null,
+  /** 1.29.10: a few words for the people it goes to (lib/training-assign cleans and limits them). */
+  note = ""
 ): Promise<number[]> {
   if (!userIds.length) return [];
   const r = await q<{ user_id: number }>(
-    `INSERT INTO training_assignments (deck_id, user_id, assigned_by, source, due_at)
-     SELECT $1, u.id, $2, $3, $4 FROM users u
+    `INSERT INTO training_assignments (deck_id, user_id, assigned_by, source, due_at, note)
+     SELECT $1, u.id, $2, $3, $4, $6 FROM users u
      WHERE u.id = ANY($5) AND u.status = 'active'
      ON CONFLICT (deck_id, user_id) DO NOTHING
      RETURNING user_id`,
-    [deckId, assignedBy.slice(0, 200), source, dueAt, userIds]
+    [deckId, assignedBy.slice(0, 200), source, dueAt, userIds, note]
   );
   return r.map((x) => x.user_id);
 }
@@ -14911,6 +14928,10 @@ export interface MyTraining {
   pass_pct: number;
   source: string;
   require_signature: number;
+  /** Who assigned it, by name; "auto" for a new member's own. */
+  assigned_by: string;
+  /** What they wrote with it; '' without. */
+  note: string;
 }
 
 export async function listMyTraining(userId: number): Promise<MyTraining[]> {
@@ -14918,7 +14939,7 @@ export async function listMyTraining(userId: number): Promise<MyTraining[]> {
     `SELECT a.id AS assignment_id, t.id AS deck_id, d.id AS document_id, d.title,
             s.name AS space_name, s.icon AS space_icon, d.content,
             a.assigned_at, a.due_at, a.last_slide, a.completed_at,
-            a.quiz_score, a.quiz_total, t.pass_pct, a.source, t.require_signature
+            a.quiz_score, a.quiz_total, t.pass_pct, a.source, t.require_signature, a.assigned_by, a.note
      FROM training_assignments a
      JOIN training_decks t ON t.id = a.deck_id
      JOIN documents d ON d.id = t.document_id
@@ -14941,7 +14962,7 @@ export async function getMyTrainingAssignment(
       `SELECT a.id AS assignment_id, t.id AS deck_id, d.id AS document_id, d.title,
               s.name AS space_name, s.icon AS space_icon, d.content,
               a.assigned_at, a.due_at, a.last_slide, a.completed_at,
-            a.quiz_score, a.quiz_total, t.pass_pct, a.source, t.require_signature
+            a.quiz_score, a.quiz_total, t.pass_pct, a.source, t.require_signature, a.assigned_by, a.note
        FROM training_assignments a
        JOIN training_decks t ON t.id = a.deck_id
        JOIN documents d ON d.id = t.document_id
@@ -15105,6 +15126,48 @@ export async function setTrainingQuizScore(
   return { kept: standing[0] ?? null };
 }
 
+/**
+ * The answers someone ticked and hasn't handed in (1.29.10), while the quiz
+ * still asks what it asked then and the assignment is still in the cycle they
+ * were ticked in; null otherwise. The assignee's own page and route are the
+ * only readers.
+ */
+export async function getQuizDraft(assignmentId: number, userId: number, quizSha: string): Promise<number[][] | null> {
+  const r = await q<{ answers: number[][] }>(
+    `SELECT qd.answers FROM training_quiz_drafts qd
+     JOIN training_assignments a ON a.id = qd.assignment_id
+     WHERE a.id = $1 AND a.user_id = $2 AND a.completed_at IS NULL
+       AND qd.quiz_sha = $3 AND qd.updated_at >= a.assigned_at`,
+    [assignmentId, userId, quizSha]
+  );
+  return r[0]?.answers ?? null;
+}
+
+/** Keep them; nothing ticked removes them. Never touches the assignment's score or completion. False when it isn't open. */
+export async function saveQuizDraft(assignmentId: number, userId: number, quizSha: string, answers: number[][]): Promise<boolean> {
+  if (!answers.some((a) => a.length)) {
+    await q(
+      `DELETE FROM training_quiz_drafts qd USING training_assignments a
+       WHERE a.id = qd.assignment_id AND a.id = $1 AND a.user_id = $2`,
+      [assignmentId, userId]
+    );
+    return true;
+  }
+  const r = await q<{ assignment_id: number }>(
+    `INSERT INTO training_quiz_drafts (assignment_id, answers, quiz_sha, updated_at)
+     SELECT a.id, $4::jsonb, $3, now() FROM training_assignments a
+     WHERE a.id = $1 AND a.user_id = $2 AND a.completed_at IS NULL
+     ON CONFLICT (assignment_id) DO UPDATE SET answers = EXCLUDED.answers, quiz_sha = EXCLUDED.quiz_sha, updated_at = now()
+     RETURNING assignment_id`,
+    [assignmentId, userId, quizSha, JSON.stringify(answers)]
+  );
+  return r.length > 0;
+}
+
+export async function dropQuizDraft(assignmentId: number): Promise<void> {
+  await q(`DELETE FROM training_quiz_drafts WHERE assignment_id = $1`, [assignmentId]);
+}
+
 /** Per-question outcome arrays for a deck — live attempts plus prior cycles. */
 export async function trainingQuizResultRows(deckId: number): Promise<boolean[][]> {
   const rows = await q<{ quiz_answers: unknown }>(
@@ -15155,7 +15218,7 @@ async function reopenAssignments(where: string, params: unknown[]): Promise<
      SET completed_at = NULL, confirmed_version = NULL, last_slide = 0,
          quiz_score = NULL, quiz_total = NULL, quiz_answers = NULL,
          signed_name = NULL, content_sha256 = NULL, reminded_at = NULL, escalated_at = NULL,
-         assigned_at = now(), source = 'recert',
+         assigned_at = now(), source = 'recert', note = '',
          due_at = (SELECT CASE WHEN t.due_days IS NULL THEN NULL
                                ELSE now() + make_interval(days => t.due_days) END
                    FROM training_decks t WHERE t.id = a.deck_id)
@@ -15307,7 +15370,7 @@ export async function getTrainingAssignment(assignmentId: number): Promise<
     `SELECT a.id AS assignment_id, t.id AS deck_id, d.id AS document_id, d.title,
             s.name AS space_name, s.icon AS space_icon, d.content,
             a.assigned_at, a.due_at, a.last_slide, a.completed_at,
-            a.quiz_score, a.quiz_total, t.pass_pct, a.source, t.require_signature,
+            a.quiz_score, a.quiz_total, t.pass_pct, a.source, t.require_signature, a.assigned_by, a.note,
             a.user_id, u.name AS user_name, u.username, a.confirmed_version,
             a.signed_name, a.content_sha256
      FROM training_assignments a
@@ -16284,6 +16347,9 @@ export interface TeamTrainingRow {
   completed_at: string | null;
   source: string;
   last_slide: number;
+  /** Null for a member with nothing assigned (1.29.10). */
+  assignment_id: number | null;
+  reminded_at: string | null;
 }
 
 /**
@@ -16296,12 +16362,13 @@ export async function teamTrainingRows(groupIds: number[]): Promise<TeamTraining
   return q(
     `SELECT g.id AS group_id, g.name AS group_name, u.id AS user_id, u.name, u.username,
             COALESCE(x.deck, '') AS deck, x.due_at, x.completed_at,
-            COALESCE(x.source, '') AS source, COALESCE(x.last_slide, 0) AS last_slide
+            COALESCE(x.source, '') AS source, COALESCE(x.last_slide, 0) AS last_slide,
+            x.assignment_id, x.reminded_at
      FROM groups g
      JOIN group_members gm ON gm.group_id = g.id
      JOIN users u ON u.id = gm.user_id AND u.status = 'active'
      LEFT JOIN (
-       SELECT a.user_id, a.due_at, a.completed_at, a.source, a.last_slide, d.title AS deck
+       SELECT a.id AS assignment_id, a.reminded_at, a.user_id, a.due_at, a.completed_at, a.source, a.last_slide, d.title AS deck
        FROM training_assignments a
        JOIN training_decks t ON t.id = a.deck_id AND t.active = 1 AND t.archived_at IS NULL
        JOIN documents d ON d.id = t.document_id AND d.status = 'published' AND d.deleted_at IS NULL
@@ -16545,6 +16612,177 @@ export async function leadMayRemind(
     [assignmentId, leaderId, workspaceRemindEveryDays]
   );
   return rows[0] ?? null;
+}
+
+// --- Remind everyone overdue (1.29.10, lib/remind-overdue) -----------------------
+//
+// Who a "Remind everyone overdue" reaches, and the claim that sends it. One
+// row per person and policy (or training) that is overdue, with when they
+// were last reminded and how often they may be: the caller tells the ones it
+// may remind now from the ones it leaves out. `groupIds` keeps it to the
+// members of those groups (a lead's), null is everyone; `viewerId` keeps
+// policies to the spaces that person can read (a lead's), null is the
+// program's own view. The claim tests everything again in the UPDATE that
+// stamps the row, so two clicks, or a click and the hourly sweep, never
+// remind the same person twice within the interval.
+
+export interface OverdueReminderRow {
+  assignment_id: number;
+  user_id: number;
+  user_name: string;
+  /** The policy's document, or the training's deck. */
+  item_id: number;
+  title: string;
+  due_at: string;
+  reminded_at: string | null;
+  /** Reminders are paused until then (a policy's snooze); null when not. */
+  paused_until: string | null;
+  every_days: number;
+}
+
+/** The overdue, unconfirmed rows; $1 grace, $2 the workspace's interval, $3 groups, $4 viewer. */
+const OVERDUE_POLICY_FROM = `FROM policy_assignments pa
+     JOIN documents d ON d.id = pa.document_id
+     JOIN spaces s ON s.id = d.space_id
+     JOIN users u ON u.id = pa.user_id AND u.status = 'active'
+     LEFT JOIN policy_settings ps ON ps.document_id = d.id
+     CROSS JOIN LATERAL (SELECT ${CADENCE("remind_every_days", "$2")} AS every_days) c
+     WHERE ${SWEEP_POLICY} AND pa.removed_at IS NULL AND pa.exempt_at IS NULL
+       AND pa.due_at IS NOT NULL AND ${paOverdueSql("$1")}
+       AND ${SWEEP_UNCONFIRMED} AND ${ACK_DOC_VISIBILITY}
+       AND ($3::int[] IS NULL OR EXISTS (
+         SELECT 1 FROM group_members gm WHERE gm.group_id = ANY($3::int[]) AND gm.user_id = u.id))
+       AND ($4::int IS NULL OR d.space_id IN (${readableSpaceIdsSql("$4::int")}))`;
+
+export async function overduePolicyReminders(
+  scope: { groupIds: number[] | null; viewerId: number | null },
+  defaults: AckSweepDefaults
+): Promise<OverdueReminderRow[]> {
+  return q<OverdueReminderRow>(
+    `SELECT pa.id AS assignment_id, u.id AS user_id, u.name AS user_name, d.id AS item_id, d.title,
+            pa.due_at, pa.reminded_at, c.every_days,
+            CASE WHEN pa.snoozed_until > now() THEN pa.snoozed_until END AS paused_until
+     ${OVERDUE_POLICY_FROM}
+     ORDER BY u.name, u.id, pa.due_at, pa.id`,
+    [defaults.overdue_grace_days, defaults.remind_every_days, scope.groupIds, scope.viewerId]
+  );
+}
+
+/** Stamp the rows that may be reminded now, and answer them. */
+export async function claimOverduePolicyReminders(
+  scope: { groupIds: number[] | null; viewerId: number | null },
+  defaults: AckSweepDefaults
+): Promise<{ assignment_id: number; user_id: number; document_id: number; title: string; due_at: string }[]> {
+  return q(
+    `WITH due AS (
+       SELECT pa.id, d.title
+       ${OVERDUE_POLICY_FROM}
+         AND (pa.snoozed_until IS NULL OR pa.snoozed_until <= now())
+         AND (pa.reminded_at IS NULL OR pa.reminded_at < now() - make_interval(days => c.every_days))
+       ORDER BY pa.id
+       FOR UPDATE OF pa SKIP LOCKED
+     )
+     UPDATE policy_assignments pa
+     SET reminded_at = now(), reminder_count = pa.reminder_count + 1
+     FROM due WHERE pa.id = due.id
+     RETURNING pa.id AS assignment_id, pa.user_id, pa.document_id, due.title, pa.due_at`,
+    [defaults.overdue_grace_days, defaults.remind_every_days, scope.groupIds, scope.viewerId]
+  );
+}
+
+/** Open and late, on a deck people can still take; $1 groups. */
+const OVERDUE_TRAINING_FROM = `FROM training_assignments a
+     JOIN training_decks t ON t.id = a.deck_id AND t.active = 1 AND t.archived_at IS NULL
+     JOIN documents d ON d.id = t.document_id AND d.status = 'published' AND d.deleted_at IS NULL
+     JOIN users u ON u.id = a.user_id AND u.status = 'active'
+     WHERE a.completed_at IS NULL AND a.due_at IS NOT NULL AND a.due_at < now()
+       AND ($1::int[] IS NULL OR EXISTS (
+         SELECT 1 FROM group_members gm WHERE gm.group_id = ANY($1::int[]) AND gm.user_id = u.id))`;
+
+export async function overdueTrainingReminders(groupIds: number[] | null, everyDays: number): Promise<OverdueReminderRow[]> {
+  return q<OverdueReminderRow>(
+    `SELECT a.id AS assignment_id, u.id AS user_id, u.name AS user_name, t.id AS item_id, d.title,
+            a.due_at, a.reminded_at, $2::int AS every_days, NULL::timestamptz AS paused_until
+     ${OVERDUE_TRAINING_FROM}
+     ORDER BY u.name, u.id, a.due_at, a.id`,
+    [groupIds, everyDays]
+  );
+}
+
+export interface ClaimedTrainingReminder {
+  assignment_id: number;
+  user_id: number;
+  email: string;
+  deck_id: number;
+  document_id: number;
+  title: string;
+  due_at: string | null;
+}
+
+export async function claimOverdueTrainingReminders(groupIds: number[] | null, everyDays: number): Promise<ClaimedTrainingReminder[]> {
+  return q<ClaimedTrainingReminder>(
+    `WITH due AS (
+       SELECT a.id, u.email, t.document_id, d.title
+       ${OVERDUE_TRAINING_FROM}
+         AND (a.reminded_at IS NULL OR a.reminded_at < now() - make_interval(days => $2::int))
+       ORDER BY a.id
+       FOR UPDATE OF a SKIP LOCKED
+     )
+     UPDATE training_assignments a SET reminded_at = now()
+     FROM due WHERE a.id = due.id
+     RETURNING a.id AS assignment_id, a.user_id, a.deck_id, a.due_at, due.email, due.document_id, due.title`,
+    [groupIds, everyDays]
+  );
+}
+
+/**
+ * One training row for a lead's Remind (POST /api/training/team), the twin of
+ * leadMayRemind: whether they lead one of the person's groups, whether there
+ * is anything left to do, and when they were last reminded. Null when there
+ * is no such open deck.
+ */
+export async function leadTrainingRow(
+  assignmentId: number,
+  leaderId: number
+): Promise<(ClaimedTrainingReminder & { user_name: string; completed: boolean; leads: boolean; reminded_at: string | null }) | null> {
+  if (!rowId(assignmentId)) return null;
+  const r = await q<ClaimedTrainingReminder & { user_name: string; completed: boolean; leads: boolean; reminded_at: string | null }>(
+    `SELECT a.id AS assignment_id, u.id AS user_id, u.name AS user_name, u.email, t.id AS deck_id, t.document_id, d.title,
+            a.due_at, a.reminded_at, (a.completed_at IS NOT NULL) AS completed,
+            EXISTS (SELECT 1 FROM group_leads gl
+                    JOIN group_members gm ON gm.group_id = gl.group_id AND gm.user_id = u.id
+                    WHERE gl.user_id = $2) AS leads
+     FROM training_assignments a
+     JOIN training_decks t ON t.id = a.deck_id AND t.active = 1 AND t.archived_at IS NULL
+     JOIN documents d ON d.id = t.document_id AND d.status = 'published' AND d.deleted_at IS NULL
+     JOIN users u ON u.id = a.user_id AND u.status = 'active'
+     WHERE a.id = $1`,
+    [assignmentId, leaderId]
+  );
+  return r[0] ?? null;
+}
+
+/** Stamp one open row unless it was reminded within the interval; false when it was. */
+export async function claimTrainingReminder(assignmentId: number, everyDays: number): Promise<boolean> {
+  const r = await q<{ id: number }>(
+    `UPDATE training_assignments SET reminded_at = now()
+     WHERE id = $1 AND completed_at IS NULL
+       AND (reminded_at IS NULL OR reminded_at < now() - make_interval(days => $2::int))
+     RETURNING id`,
+    [assignmentId, everyDays]
+  );
+  return r.length > 0;
+}
+
+/** About how long each document takes to read, in minutes (1.29.10, My to-dos). */
+export async function readingMinutes(ids: number[]): Promise<Map<number, number>> {
+  if (!ids.length) return new Map();
+  // 1,100 characters is about 200 words.
+  const r = await q<{ id: number; minutes: number }>(
+    `SELECT id, GREATEST(1, ROUND(length(content) / 1100.0))::int AS minutes FROM documents WHERE id = ANY($1::int[])`,
+    [ids]
+  );
+  return new Map(r.map((x) => [x.id, x.minutes]));
 }
 
 // --- Quick links (external shortcuts launchpad) ----------------------------------

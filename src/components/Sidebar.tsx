@@ -11,6 +11,7 @@ import {
   countMyOpenTraining,
   countPendingAcksFor,
 } from "@/lib/db";
+import { countMyPendingApprovals } from "@/lib/helpdesk/approvals";
 import { spaceScopeFor } from "@/lib/access";
 import { getAppSettings } from "@/lib/settings-store";
 import { allowedNavHrefs, type NavCapabilities } from "@/lib/nav-capabilities";
@@ -35,7 +36,7 @@ export async function Sidebar({
   handbooks: { id: number; title: string; draft: boolean }[];
 }) {
   const scope = await spaceScopeFor(user);
-  const [spaces, settings, announcements, freshNewsletters, unreadNotifications, statusProblems, helpCount, trainingCount, pendingAckCount, jar] =
+  const [spaces, settings, announcements, freshNewsletters, unreadNotifications, statusProblems, helpCount, trainingCount, pendingAckCount, approvalCount, jar] =
     await Promise.all([
       listSpaces(scope),
       getAppSettings(),
@@ -47,8 +48,10 @@ export async function Sidebar({
       // plus their requests waiting on them; open assignments; the policies
       // to confirm (B4).
       caps.showHelp ? helpBadgeCount(user) : 0,
-      caps.showTraining ? countMyOpenTraining(user.id) : 0,
-      caps.showCompliance ? countPendingAcksFor(user.id, scope) : 0,
+      caps.hasTraining ? countMyOpenTraining(user.id) : 0,
+      caps.hasPolicies ? countPendingAcksFor(user.id, scope) : 0,
+      // The To do list names them too, so its badge counts them (1.29.10).
+      caps.showTodo && caps.showHelp ? countMyPendingApprovals(user).catch(() => 0) : 0,
       cookies(),
     ]);
 
@@ -66,8 +69,7 @@ export async function Sidebar({
         "/": { count: announcements.length + freshNewsletters.length, label: "new announcements" },
         "/status": { count: statusProblems.length, label: "service problems" },
         "/help": { count: helpCount, label: "waiting on you" },
-        "/training": { count: trainingCount, label: "open assignments" },
-        "/compliance": { count: pendingAckCount, label: "policies to confirm" },
+        "/todo": { count: trainingCount + pendingAckCount + approvalCount, label: "to do" },
         "/review": { count: reviewCount, label: "pending reviews" },
       }}
       unreadNotifications={unreadNotifications}

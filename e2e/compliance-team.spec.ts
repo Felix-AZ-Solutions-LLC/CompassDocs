@@ -1,20 +1,19 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN, login, api } from "./helpers";
 
-// 1.14.0 (F4): the team view for group leads. A lead of a group (the same
-// group leads Training uses, named on the compliance Overview's Team leads
-// block or under Training) opens /compliance/team when Program settings
+// 1.14.0 (F4): the team view for group leads, on My to-dos as My team since
+// 1.29.10 (/todo/team, one table for policies and training; /compliance/team
+// leads there). A lead of a group sees its policies when Program settings
 // let leads see policy standing: one card per led group with "{n} members
-// · {m} confirmed · {k} open", a table of Person (a link to the person's
-// compliance record) / Policy / Status / Due / Actions, and a count, never
+// · {m} done · {k} not done", a table of Person (a link to the person's
+// compliance record) / What / Status / Due / Actions, and a count, never
 // a title, for a policy a member owes in a space the lead cannot read
 // ("and 1 policy you can't view"). Remind queues one reminder for one
 // person and toasts; inside the row's cadence the server's refusal is the
-// toast ("{Name} was reminded earlier today."). The setting off hides the
-// page (not found), the Team tab and the My policies banner ("You lead a
-// team. See your team's policies"). A compliance.team_read holder sees
-// every group, setting or not, with the tab and no banner (they lead
-// nothing); a plain viewer who leads nothing is not found. The Program
+// toast ("{Name} was reminded earlier today."). The setting off takes
+// the policies away (the group's training is the Training license's own
+// rule). A compliance.team_read holder sees every group, setting or not; a
+// plain viewer who leads nothing is not found. The Program
 // settings toggle "Group leads see policy standing" round-trips through
 // the page's one Save.
 //
@@ -26,8 +25,8 @@ const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
 const BODY = "## Policy\n\nShort policy text for the team view smoke. Read it and confirm at the end.";
 
-/** The section's tab row: the one <nav aria-label="Compliance"> under the header. */
-const subnav = (page: Page) => page.getByRole("navigation", { name: "Compliance" });
+/** The tabs of My to-dos: To do, Done, and My team for someone who follows a group. */
+const subnav = (page: Page) => page.getByRole("navigation", { name: "My to-dos" });
 
 async function makePolicy(page: Page, title: string, spaceId = 1): Promise<number> {
   const made = await api(page, "/api/documents", {
@@ -212,20 +211,17 @@ test("a lead with the setting on sees their group with a count for a private-spa
       const assignmentId = ours[0].assignment_id;
       expect(assignmentId).toBeTruthy();
 
-      // The page: the lit Team tab beside My policies (no section grant),
-      // the heading, the group's card with its counts, the member's row
+      // The page behind the old address: the lit My team tab, the group's card with its counts, the member's row
       // linking to their record, the policy, the Pending chip, the count of
       // what the lead cannot see, and the private title nowhere.
       await lpage.goto("/compliance/team");
-      await expect(lpage.getByRole("heading", { name: /^Compliance/ })).toBeVisible();
-      await expect(subnav(lpage).getByRole("link", { name: "Team", exact: true })).toHaveAttribute("aria-current", "page");
-      await expect(subnav(lpage).getByRole("link", { name: "Overview", exact: true })).toHaveCount(0);
-      await expect(lpage.getByRole("heading", { name: "Your team's policies" })).toBeVisible();
-      await expect(lpage.getByText("Where the groups you lead stand. You also get a weekly summary by email.")).toBeVisible();
+      await lpage.waitForURL((u) => u.pathname === "/todo/team" && u.searchParams.get("kind") === "policies");
+      await expect(lpage.getByRole("heading", { level: 1, name: "My to-dos" })).toBeVisible();
+      await expect(subnav(lpage).getByRole("link", { name: "My team", exact: true })).toHaveAttribute("aria-current", "page");
       const card = lpage.locator("section", { has: lpage.getByRole("heading", { name: groupName }) });
       await expect(card).toBeVisible();
       // The header carries the server's numbers (1 open when this policy is the only one asking).
-      await expect(card.getByText(`1 member · ${group!.confirmed} confirmed · ${group!.open} open`)).toBeVisible();
+      await expect(card.getByText(`1 member · ${group!.confirmed} done · ${group!.open} not done`)).toBeVisible();
       if (group!.overdue === 0) await expect(card.getByText(/\d+ overdue/)).toHaveCount(0);
       else await expect(card.getByText(`${group!.overdue} overdue`)).toBeVisible();
       // The member has one row per policy: this policy's row is the one with its title.
@@ -239,23 +235,23 @@ test("a lead with the setting on sees their group with a count for a private-spa
       await expect(lpage.getByText(privateTitle)).toHaveCount(0);
 
       // Show: Overdue takes this pending row away (and empties the card when
-      // nobody is overdue), All brings the row back.
-      const show = lpage.getByRole("radiogroup", { name: "Show" });
+      // nobody is overdue), Everyone brings the row back.
+      const show = lpage.getByRole("radiogroup", { name: "Whose" });
       await show.getByRole("radio", { name: "Overdue" }).click();
       await expect(row).toHaveCount(0);
       if (group!.overdue === 0) await expect(card.getByText("Nobody is overdue.")).toBeVisible();
-      await show.getByRole("radio", { name: "All" }).click();
+      await show.getByRole("radio", { name: "Everyone" }).click();
       await expect(row).toHaveCount(1);
 
       // Remind: one reminder for one person, the toast, the row's new
       // "last reminded" line, the audit row with the lead as actor; a second
       // Remind inside the cadence is the server's sentence as the toast.
-      await row.getByRole("button", { name: "Remind", exact: true }).click();
-      await expect(lpage.locator('[role="status"]').getByText(`Reminder queued for ${memberName}.`)).toBeVisible();
+      await row.getByRole("button", { name: `Remind ${memberName} about ${title}` }).click();
+      await expect(lpage.locator('[role="status"]').getByText(`${memberName} gets a reminder about "${title}".`)).toBeVisible();
       await expect(row.getByText(/^last reminded \S/)).toBeVisible();
       const reminded = (await api(lpage, "/api/compliance/team")).body as TeamPayload;
       expect(reminded.rows.find((r) => r.assignment_id === assignmentId)?.reminded_at, "the row carries the stamp").toBeTruthy();
-      await row.getByRole("button", { name: "Remind", exact: true }).click();
+      await row.getByRole("button", { name: `Remind ${memberName} about ${title}` }).click();
       await expect(lpage.locator('[role="alert"]').getByText(`${memberName} was reminded earlier today.`)).toBeVisible();
       const again = await api(lpage, "/api/compliance/team", { method: "POST", body: { assignment_id: assignmentId } });
       expect(again.status, "inside the cadence").toBe(429);
@@ -263,23 +259,24 @@ test("a lead with the setting on sees their group with a count for a private-spa
       const sent = await auditRows(page, "ack.reminder_sent", docId);
       expect(sent.some((r) => r.details?.by === "lead" && r.details?.user_id === memberId), "the lead's reminder is on the record").toBe(true);
 
-      // My policies carries the lead's banner, and the API says why.
+      // Everyone overdue at once: the number is shown first, and a policy
+      // reminded today is never counted again.
+      const reach = await api(lpage, "/api/todo/remind-overdue?kind=policy&scope=team");
+      expect(reach.status).toBe(200);
+      expect(JSON.stringify(reach.body)).not.toContain(privateTitle);
+      expect((await api(lpage, "/api/todo/remind-overdue?kind=policy&scope=all")).status, "everyone is for who runs the program").toBe(403);
       expect((await api(lpage, "/api/compliance/mine")).body?.lead_team).toBe(true);
-      await lpage.goto("/compliance");
-      await expect(lpage.getByText("You lead a team.")).toBeVisible();
-      await expect(lpage.getByRole("link", { name: "See your team's policies" })).toHaveAttribute("href", "/compliance/team");
 
-      // The setting off: the route refuses with its sentence, the page is
-      // not found, the tab and the banner are gone.
+      // The setting off: the route refuses with its sentence, and no policy
+      // shows (My team stays only while the group's training does).
       await leadsSeePolicies(page, false);
       const off = await api(lpage, "/api/compliance/team");
       expect(off.status).toBe(403);
       expect(off.body?.error).toBe("Group leads don't see policy standing in this workspace.");
-      await lpage.goto("/compliance/team");
-      await expect(lpage.getByRole("heading", { name: "Page not found" })).toBeVisible();
-      await lpage.goto("/compliance");
-      await expect(subnav(lpage).getByRole("link", { name: "Team", exact: true })).toHaveCount(0);
-      await expect(lpage.getByText("You lead a team.")).toHaveCount(0);
+      expect((await api(lpage, "/api/todo/remind-overdue?kind=policy&scope=team")).status).toBe(403);
+      await lpage.goto("/todo/team");
+      await expect(lpage.getByRole("heading", { name: groupName }).or(lpage.getByRole("heading", { name: "Page not found" }))).toBeVisible();
+      await expect(lpage.getByText(title)).toHaveCount(0);
       expect((await api(lpage, "/api/compliance/mine")).body?.lead_team).toBe(false);
     } finally {
       await lctx.close();
@@ -329,8 +326,7 @@ test("a compliance.team_read holder who leads nothing sees every group; a plain 
     await expect(page.getByRole("combobox", { name: `Leads of ${groupName}` })).toBeVisible();
 
     // The holder leads nothing and holds no section: every group opens,
-    // with the new group's member and policy in it; the Team tab is the
-    // one tab beside My policies.
+    // with the new group's member and policy in it.
     const hctx = await browser.newContext();
     try {
       const hpage = await hctx.newPage();
@@ -348,8 +344,7 @@ test("a compliance.team_read holder who leads nothing sees every group; a plain 
       expect(refusedRemind.status).toBe(403);
       expect(refusedRemind.body?.error).toBe("You can only remind members of groups you lead.");
       await hpage.goto("/compliance/team");
-      await expect(hpage.getByRole("heading", { name: "Your team's policies" })).toBeVisible();
-      await expect(subnav(hpage).getByRole("link", { name: "Team", exact: true })).toHaveAttribute("aria-current", "page");
+      await expect(subnav(hpage).getByRole("link", { name: "My team", exact: true })).toHaveAttribute("aria-current", "page");
       await expect(hpage.getByRole("heading", { name: groupName })).toBeVisible();
       // The page offers no control that would fail: Remind is disabled and
       // its wrapper says why (the Tooltip's note, named by the sentence).
@@ -358,18 +353,16 @@ test("a compliance.team_read holder who leads nothing sees every group; a plain 
       const holderRow = holderCard.getByRole("row").filter({ hasText: "E2E Team Member B" }).filter({ hasText: title });
       await expect(holderRow.getByRole("button", { name: "Remind", exact: true })).toBeDisabled();
       await expect(holderRow.getByRole("note", { name: "Only the group's lead or a program manager can remind" })).toBeVisible();
-      // The holder leads nothing, so My policies says nothing about a team
-      // (the Team tab is their way in); the API agrees.
+      // The holder leads nothing, so there is no button for everyone overdue.
       expect((await api(hpage, "/api/compliance/mine")).body?.lead_team).toBe(false);
-      await hpage.goto("/compliance");
-      await expect(subnav(hpage).getByRole("link", { name: "Team", exact: true })).toBeVisible();
-      await expect(hpage.getByText("You lead a team.")).toHaveCount(0);
+      await expect(hpage.getByRole("button", { name: "Remind everyone overdue" })).toHaveCount(0);
+      expect((await api(hpage, "/api/todo/remind-overdue?kind=policy&scope=team")).status).toBe(403);
     } finally {
       await hctx.close();
     }
 
     // The member leads nothing and holds nothing: the route says so, the
-    // page is not found, no Team tab, no banner.
+    // page is not found, no My team tab.
     const mctx = await browser.newContext();
     try {
       const mpage = await mctx.newPage();
@@ -381,8 +374,8 @@ test("a compliance.team_read holder who leads nothing sees every group; a plain 
       await mpage.goto("/compliance/team");
       await expect(mpage.getByRole("heading", { name: "Page not found" })).toBeVisible();
       await mpage.goto("/compliance");
-      await expect(subnav(mpage).getByRole("link", { name: "Team", exact: true })).toHaveCount(0);
-      await expect(mpage.getByText("You lead a team.")).toHaveCount(0);
+      await expect(subnav(mpage).getByRole("link", { name: "To do" })).toBeVisible();
+      await expect(subnav(mpage).getByRole("link", { name: "My team", exact: true })).toHaveCount(0);
     } finally {
       await mctx.close();
     }

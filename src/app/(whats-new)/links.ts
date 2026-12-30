@@ -6,6 +6,7 @@
 import "server-only";
 import { navCapabilities, capAllowed } from "@/lib/nav-capabilities";
 import { NAV_ITEMS } from "@/lib/nav-items";
+import { currentNavHref } from "@/lib/nav-sections";
 import { reachableSettingsSections } from "@/lib/auth";
 import { ACCOUNT_SECTIONS } from "@/lib/account-sections";
 import { SETTINGS_SECTIONS, canOpenPage } from "@/lib/settings-sections";
@@ -34,7 +35,10 @@ export async function linkOpener(user: SessionUser): Promise<(href: string) => P
     if (under(path, "/desk/reports")) return !!desk?.licensed && desk.reports;
     // The queue, and what is worked from it.
     if (under(path, "/desk")) return !!desk?.licensed && desk.agent;
-    const item = NAV_ITEMS.find((i) => (i.href === "/" ? path === "/" : under(path, i.href)));
+    // 1.29.10: their old addresses lead to the person's own list.
+    if (path === "/training" || path === "/compliance") return capAllowed(caps, "showTodo");
+    const at = currentNavHref(path, NAV_ITEMS);
+    const item = NAV_ITEMS.find((i) => i.href === at);
     return !!item && capAllowed(caps, item.cap);
   };
 }

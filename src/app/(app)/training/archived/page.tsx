@@ -11,7 +11,7 @@ import { PageContainer } from "@/components/PageWidth";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Archived training" };
 
-// Archived training decks, tucked out of the main Training tab. Managers can
+// Archived training decks, tucked out of the Decks page. Managers can
 // restore a deck (everything comes back exactly as it was) or delete it for
 // good, which also drops its assignment history.
 
@@ -26,8 +26,8 @@ export default async function ArchivedTrainingPage() {
       <PageHeader
         icon={<GraduationCap />}
         title="Archived decks"
-        subtitle="Hidden from everyone's Training tab. Restore brings a deck back exactly as it was; delete removes it and its completion history for good."
-        back={{ href: "/training", label: "Training" }}
+        subtitle="On nobody's list. Restore brings a deck back exactly as it was; delete removes it and its completion history for good."
+        back={{ href: "/training/decks", label: "Decks" }}
         className="mb-5"
       />
       <ArchivedDecks

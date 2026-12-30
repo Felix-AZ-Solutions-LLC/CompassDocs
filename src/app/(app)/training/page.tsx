@@ -1,27 +1,27 @@
+import { redirect } from "next/navigation";
+import { GraduationCap } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { canAccessSection } from "@/lib/section-access";
 import { featureEnabled } from "@/lib/ee";
-import { userLeadGroups } from "@/lib/db";
-import { TrainingPanel } from "@/components/TrainingPanel";
 import { PageContainer } from "@/components/PageWidth";
+import { PageHeader } from "@/components/PageHeader";
+import { TrainingUnlicensed } from "@/components/training/TrainingUnlicensed";
+import { oldTrainingAddress, type SearchParams } from "@/lib/todo-redirects";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Training" };
 
-// Training home: everyone sees their own assignments; admins plus anyone
-// granted the Training section (Settings → Section access) also get the
-// deck builder and the progress dashboard.
+// Training's old address, in every notification and email sent before
+// 1.29.10 and the ones since: a person's own training is in My to-dos, and
+// the program's tabs are pages of their own.
 
-export default async function TrainingPage() {
+export default async function TrainingPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requireUser();
-  const [licensed, manager, leadGroups] = await Promise.all([
-    featureEnabled("training"),
-    canAccessSection(user, "training"),
-    userLeadGroups(user.id).catch(() => []),
-  ]);
+  if (await featureEnabled("training")) redirect(oldTrainingAddress(await searchParams, await canAccessSection(user, "training")));
   return (
     <PageContainer>
-      <TrainingPanel licensed={licensed} manager={manager} teamLead={leadGroups.length > 0} />
+      <PageHeader icon={<GraduationCap />} title="Training" subtitle="Decks people work through, with a confirmation recorded at the end." className="mb-5" />
+      <TrainingUnlicensed />
     </PageContainer>
   );
 }

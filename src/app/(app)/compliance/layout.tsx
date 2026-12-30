@@ -7,18 +7,15 @@ import { PageContainer } from "@/components/PageWidth";
 import { PageHeader } from "@/components/PageHeader";
 import { EnterpriseBadge } from "@/components/Chip";
 import { ComplianceSubNav } from "./ComplianceSubNav";
-import { teamViewAllowed } from "./portal-page";
 
 export const dynamic = "force-dynamic";
 
-// The Compliance section (B4, 1.12.0): one header and one sub-navigation
-// row over My policies (everyone the sidebar shows the section to), the
-// portal's Overview, Policies and People (compliance.program_read, each
-// page answering notFound() without it, as /training/person does) and
-// Settings (E4's own guard: the section and compliance.program_manage).
-// The row lists only the tabs the viewer may open. The subtitle is the
-// portal's documented sentence for someone who runs the programme and the
-// reader's own for everyone else.
+// Running read confirmations (B4, 1.12.0): one header and one row of pages
+// (compliance.program_read, each page answering notFound() without it, as
+// /training/person does; Evidence and Settings by their own keys). What a
+// person has to confirm themselves is in My to-dos, and a lead's people are
+// under My team there (1.29.10); their old addresses pass through here on
+// the way, so someone without the section sees the header without the row.
 
 export default async function ComplianceLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
@@ -26,10 +23,6 @@ export default async function ComplianceLayout({ children }: { children: ReactNo
   const settings = section && (await userHolds(user, "compliance.program_manage", { legacyMin: "admin" }));
   // Evidence (F2, 1.14.0): compliance.export opens the snapshots and the audit package.
   const evidence = section && (await userHolds(user, "compliance.export", { legacyMin: "admin" }));
-  // Team (F4, 1.14.0): the team page's own rule, section or not (a lead
-  // need not hold the section): leading a group when Program settings let
-  // leads see policy standing, or compliance.team_read.
-  const team = await teamViewAllowed(user.id);
   return (
     <PageContainer>
       <PageHeader
@@ -46,7 +39,7 @@ export default async function ComplianceLayout({ children }: { children: ReactNo
         }
         className="mb-5"
       />
-      <ComplianceSubNav section={section} evidence={evidence} team={team} settings={settings} />
+      {section && <ComplianceSubNav evidence={evidence} settings={settings} />}
       {children}
     </PageContainer>
   );

@@ -14,11 +14,14 @@ import type { LucideIcon } from "lucide-react";
 import { canOpenPage, settingsPages, settingsSection } from "@/lib/settings-sections";
 import { useReachableSettings } from "./SettingsLink";
 import { useEdgeFade } from "./edge-fade";
+import { chipClass } from "./Chip";
 
 export interface SubNavItem {
   href: string;
   label: string;
   icon?: LucideIcon;
+  /** 1.29.10: how many are behind the tab ("To do 4"); nothing at 0. */
+  count?: number;
   /** 1.20.27: other addresses this tab stays lit under (Templates for a template's own page at /event/…), for a first tab that otherwise lights only on its exact address. */
   also?: readonly string[];
 }
@@ -90,6 +93,7 @@ export function SubNav({
           >
             {Icon && <Icon className="h-4 w-4" aria-hidden />}
             {t.label}
+            {"count" in t && t.count ? <span className={chipClass(active ? "accent" : "neutral", "sm", "tabular-nums")}>{t.count}</span> : null}
           </Link>
         );
       })}

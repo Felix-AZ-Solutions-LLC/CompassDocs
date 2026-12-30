@@ -860,7 +860,7 @@ describe("new accounts and the welcome notice", () => {
     assert.match(inbox[0].title, /^Welcome: \d+ policies to read$/);
     const copy = noticeCopy({ mode: "welcome", docTitle: "", actorName: "", count: 5, titles: ["A", "B", "C", "D", "E"] });
     assert.equal(copy.title, "Welcome: 5 policies to read");
-    assert.equal(copy.body, 'Please read and confirm "A", "B", "C" and 2 more. Each one shows its due date on My policies.');
+    assert.equal(copy.body, 'Please read and confirm "A", "B", "C" and 2 more. Each one shows its due date in My to-dos.');
 
     // One policy: the usual request for that person alone.
     const single = await notifyWelcome(newbie.id, [{ id: w1.id }]);

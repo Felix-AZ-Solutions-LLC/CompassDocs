@@ -61,6 +61,7 @@ import { CARD_CLASS } from "@/components/Card";
 import { chipClass } from "@/components/Chip";
 import { CardTitle, SubHeading } from "@/components/Heading";
 import { DocDiff } from "@/components/DocDiff";
+import { NextTodo } from "@/components/todo/NextTodo";
 import { Field, TextInput } from "@/components/form";
 import { MarkdownView } from "@/components/MarkdownView";
 import { useFormatDate } from "@/components/SettingsProvider";
@@ -176,6 +177,8 @@ export function AckCard({
   const [typedName, setTypedName] = useState("");
   const [password, setPassword] = useState("");
   const [signedAs, setSignedAs] = useState<string | null>(signedName);
+  // Confirmed on this visit: the next one is offered here (1.29.10), not on every later look at the page.
+  const [justNow, setJustNow] = useState(false);
   // Lines added and removed since the confirmed version: the disclosure's
   // header. Measured once per pair of texts, and only when there is a pair.
   const stats = useMemo(
@@ -247,6 +250,7 @@ export function AckCard({
     }
     if (ok) {
       const { recorded } = outcome;
+      setJustNow(true);
       const at = recorded?.acknowledged_at ?? new Date().toISOString();
       ack.setAckedAt(at, {
         versionId: recorded?.version_id ?? ack.versionId,
@@ -371,6 +375,7 @@ export function AckCard({
                 <ClipboardCheck className="h-4 w-4" aria-hidden />
                 View your record
               </Link>
+              {justNow && <NextTodo kind="policy" id={docId} className="mt-4" />}
               {/* A kept edit (A2): the confirmation still counts but cites an
                   older version than the text on screen. Re-confirming posts
                   the latest version id; the ledger keeps both rows, and a

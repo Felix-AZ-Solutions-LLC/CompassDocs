@@ -24,6 +24,8 @@ import {
   BellOff,
   Timer,
 } from "lucide-react";
+import { StatTiles, type Stat } from "@/components/StatTiles";
+import { RemindOverdue } from "@/components/todo/RemindOverdue";
 import { Card } from "@/components/Card";
 import { Button } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
@@ -94,48 +96,30 @@ export function PortalOverview({ licensed, canManageLicense = false }: PortalPag
   const { busy, isBusy, attention } = portal;
   const overdue = k.overdue ?? 0;
 
-  const tiles: { icon: React.ReactNode; label: string; value: string | number; sub?: string; alert?: boolean }[] = [
-    { icon: <FileCheck className="h-4 w-4" />, label: "Policies", value: k.policies },
-    { icon: <Percent className="h-4 w-4" />, label: "Compliance", value: `${k.pct}%` },
+  // Each number opens the policies behind it (1.29.10).
+  const only = (what: string) => `/compliance/policies?only=${what}`;
+  const tiles: Stat[] = [
+    { icon: <FileCheck />, label: "Policies", value: k.policies, href: "/compliance/policies" },
+    { icon: <Percent />, label: "Compliance", value: `${k.pct}%`, href: "/compliance/policies?sort=compliance" },
     // Overdue reads in the error ink above zero, with the people behind the
-    // number under it (one person can owe several overdue confirmations).
-    { icon: <CalendarX2 className="h-4 w-4" />, label: "Overdue", value: overdue, sub: people(k.overdue_people ?? 0), alert: overdue > 0 },
-    { icon: <Hourglass className="h-4 w-4" />, label: "Due in 7 days", value: k.due_7d ?? 0 },
-    { icon: <CircleAlert className="h-4 w-4" />, label: "Pending", value: k.pending ?? k.outstanding },
-    { icon: <UserMinus className="h-4 w-4" />, label: "Exempt", value: k.exempt ?? 0 },
+    // number under its label (one person can owe several overdue confirmations).
+    { icon: <CalendarX2 />, label: "Overdue", value: overdue, sub: overdue > 0 ? people(k.overdue_people ?? 0) : undefined, alert: overdue > 0, href: only("overdue") },
+    { icon: <Hourglass />, label: "Due in 7 days", value: k.due_7d ?? 0, href: only("week") },
+    { icon: <CircleAlert />, label: "Pending", value: k.pending ?? k.outstanding, href: only("pending") },
+    { icon: <UserMinus />, label: "Exempt", value: k.exempt ?? 0, href: only("exempt") },
     // The seventh (G1, 1.12.0) stays: at 9rem a Wide page holds seven
     // across and a Normal page five and two, which reads as well as five
     // and one; dropping the number would hide the annual cycle's workload.
-    { icon: <CalendarClock className="h-4 w-4" />, label: "Re-confirmation due in 30 days", value: k.recert_due_30 ?? 0 },
+    { icon: <CalendarClock />, label: "Re-confirmation due in 30 days", value: k.recert_due_30 ?? 0, href: only("recert") },
   ];
 
   return (
     <div className="space-y-5">
-      {/* KPIs: a description list, so each number is the definition of its
-          label and a reader (or a test) finds "Overdue" and its value without
-          a class name. The label is the term and comes first in the markup;
-          the column reverses it visually so the tile still reads icon,
-          number, label. Seven tiles in a card-grid (STYLEGUIDE §Scaling):
-          9rem each, as many across as the page width holds, never a
-          viewport breakpoint. Every sum is over the live policies (paused
-          and retired ones are out); Exempt is beside the denominator, not
-          in it. */}
-      <dl className="card-grid [--card-min:9rem] gap-3">
-        {tiles.map((c) => (
-          <div key={c.label} className="flex flex-col rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
-            <dt className="order-last text-xs text-slate-500">{c.label}</dt>
-            <dd>
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-compass-50 text-compass-600">
-                {c.icon}
-              </span>
-              <span className={`mt-2 block text-2xl font-bold tracking-tight ${c.alert ? "text-red-600" : "text-slate-900"}`}>
-                {c.value}
-              </span>
-              {c.sub && <span className="block text-xs text-slate-500">{c.sub}</span>}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {/* Seven tiles in a card-grid (STYLEGUIDE §Scaling): 9rem each, as
+          many across as the page width holds. Every sum is over the live
+          policies (paused and retired ones are out); Exempt is beside the
+          denominator, not in it. */}
+      <StatTiles stats={tiles} />
 
       {/* Needs attention (F1): work this list to zero. The header's count
           line keeps the cut and the snoozed rows visible as numbers; each
@@ -149,6 +133,7 @@ export function PortalOverview({ licensed, canManageLicense = false }: PortalPag
         icon={<CircleAlert />}
         padding="none"
         description={attentionCount(queue.rows.length, queue.total, queue.snoozed)}
+        actions={can.manage ? <RemindOverdue kinds={["policy"]} scope="all" size="sm" onSent={() => void portal.load()} /> : undefined}
         className="scroll-mt-6"
         id="needs-attention"
       >
