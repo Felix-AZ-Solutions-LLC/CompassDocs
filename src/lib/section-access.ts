@@ -14,7 +14,7 @@ export const SECTIONS: { key: Section; label: string; description: string }[] = 
   {
     key: "announcements",
     label: "Announcements",
-    description: "Post, edit, and expire org-wide announcements (with email/chat delivery).",
+    description: "Post, schedule, edit and take down announcements for everyone or for chosen groups, by email and chat too.",
   },
   {
     key: "compliance",

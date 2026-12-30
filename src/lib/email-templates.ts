@@ -1,7 +1,7 @@
 import "server-only";
 import { getAppSettings } from "./settings-store";
 import type { AppSettings } from "./settings";
-import { renderBodyHtml } from "./newsletter";
+import { renderBodyHtml, renderLightHtml } from "./newsletter";
 import { NOTIFY_EVENTS } from "./notify-policy-shared";
 import { originForDomain } from "./workspace-origin";
 import { isCloud } from "./cloud";
@@ -28,6 +28,12 @@ export interface EmailTemplateDef {
    * substituted before the markdown pass, as they always were.
    */
   text?: string[];
+  /**
+   * 1.29.11: tags whose values are a text with the light formatting an
+   * announcement has (lib/light-markdown): rendered by those rules, the ones
+   * the page uses, whatever the wording around the tag is.
+   */
+  light?: string[];
   /**
    * Tags whose values are a sentence the sender builds around `text` tags
    * (1.18.3: ack_request's and ack_due's {{handbook_line}}, "It's in
@@ -132,15 +138,20 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       T("body", "Announcement body"),
       T("author_name", "Posted by"),
       T("org_name", "Workspace name"),
+      T("news_url", "Link to it in News"),
       T("dashboard_url", "Dashboard link"),
       T("level_prefix", "Urgency marker (critical/warning)"),
     ],
     subject: "{{level_prefix}}[{{org_name}}] {{title}}",
     body:
       "## {{title}}\n\n{{body}}\n\n— {{author_name}}\n\n" +
-      "[See it on your dashboard]({{dashboard_url}})",
+      "[Read it in CompassDocs]({{news_url}})",
+    // 1.29.11: a dismissed one is off the dashboard; its own page stays.
+    was: ["## {{title}}\n\n{{body}}\n\n— {{author_name}}\n\n[See it on your dashboard]({{dashboard_url}})"],
     // Person-typed values are `text` tags (see doc_update).
     text: ["title", "author_name"],
+    light: ["body"],
+    optional: ["news_url"],
   },
   {
     key: "mention",
@@ -946,6 +957,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     title: "Office closed Friday",
     body: "The office is closed this Friday for the building's annual electrical inspection. Badge access will be disabled from 6 pm Thursday.",
     author_name: "Dana Whitfield",
+    news_url: "/news",
     dashboard_url: "/",
     level_prefix: "",
   },
@@ -1357,12 +1369,25 @@ async function renderParts(
     bodyVars[tag] = fill(vars[tag], bodyVars);
     subjectVars[tag] = fill(plainSentence(vars[tag]), vars);
   }
+  // 1.29.11: an announcement's text, rendered on its own and put where its tag stood.
+  const lights: [string, string, string][] = [];
+  for (const tag of def?.light ?? []) {
+    if (!vars[tag]) continue;
+    const token = `CDLIGHTTAG${lights.length}X`;
+    bodyVars[tag] = token;
+    lights.push([token, vars[tag], await renderLightHtml(vars[tag], accent, origin)]);
+  }
   const bodyMd = substitute(bodyTpl, bodyVars);
   let html = await renderBodyHtml(bodyMd, accent, origin);
   let text = mdToText(textTpl === undefined ? bodyMd : substitute(textTpl, bodyVars));
   for (const [token, value, asHtml] of tokens) {
     html = html.split(token).join(asHtml ?? escapeHtmlText(value));
     text = text.split(token).join(value);
+  }
+  for (const [token, value, asHtml] of lights) {
+    // Alone in its paragraph, as in the shipped wording: its own paragraphs and lists take that one's place.
+    html = html.replace(new RegExp(`<p[^>]*>${token}</p>`, "g"), () => asHtml).split(token).join(asHtml);
+    text = text.split(token).join(mdToText(value));
   }
   return { subject: substitute(subjectTpl, subjectVars), text, html };
 }

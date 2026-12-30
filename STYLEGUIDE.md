@@ -1022,10 +1022,13 @@ focus):
   failed"; paused until when, and why), a thin `role="progressbar"` with an
   `aria-label`, one `text-xs` line on the pace and the outside limit, a
   `notice-warn` with the reason when it stopped, a closed `<details>`
-  "Who failed, and why", and one `secondary` `sm` action that fits the
+  "Who it didn't reach, and why", and one `secondary` `sm` action that fits the
   state ("Try again", "Retry the N that failed"). The page reads it again
   every 10 seconds while it runs; the button that started it stays
   disabled meanwhile. "Sent to everyone" is said only when nobody failed.
+  A recipient whose email may have gone out (no answer came, or the server
+  stopped in between) is counted apart, "2 may or may not have gone out, and
+  won't be sent again", and no button sends it again (1.29.11).
 - **A queue an outside service paces** (1.20.32, Settings → Notifications
   → Email → Outbox, `components/MailOutbox`: the workspace's email through
   Microsoft 365; 1.25.0: every email, by every method, so the card is
@@ -3186,7 +3189,7 @@ on a private copy.
 - **The one button** is what people come to the row for, as a text button
   (`buttonClass("secondary", "sm")`; an `iconButtonClass` pencil in a
   one-line list): Edit on a space, a link or a directory person, Reset
-  password on a user, Members on a group, Archive on an announcement, Test
+  password on a user, Members on a group, Edit on an announcement, Test
   on a webhook. Its label says what it does; when rows repeat it, the
   `aria-label` adds the name ("Edit Runbooks").
 - **`name` is the thing**, so the trigger reads "More actions for
@@ -3891,6 +3894,57 @@ Rules:
   asks for an optional closing note, the last thing people read about it.
   **Edit** (`Pencil`, before the trash can on a service's row) changes a
   service in place, so its incidents stay.
+
+## News
+
+`/news` (1.29.11, `components/news/`) is for everyone: the announcements and
+newsletters that are for this person, newest first, also the ones off their
+dashboard. The people who write them get two more tabs (`NewsTabs`, a
+`SubNav` over `/news`, `/announcements` and `/newsletter`); the sidebar has
+the one row, lit on all three (`at` on its `NAV_ITEMS` entry).
+
+- **The feed** has a `Segmented` All / Notices / Newsletters, a `ListFilter`
+  and a `Pager`, all in the address. A **warning** or **critical** notice is
+  its whole card; an info notice and a newsletter are rows: a 36px
+  `rounded-lg bg-compass-50` tile (`Megaphone`, `Newspaper`), the title as the
+  link, up to two lines of the text as plain words, and a `text-xs` line
+  "Newsletter · Phoenix office · Ann Lee · Dec 18".
+- **`NoticeCard` is the one way an announcement looks**: on the dashboard, in
+  the feed, on its page and in the writer's preview. Its kind is also said to
+  a screen reader ("Warning: "). "edited" with the time in its tooltip when
+  the words changed after it was posted.
+- **`LightMarkdown`** is for a text of a few lines that people type in a plain
+  box: bold, italic, links, lists, line breaks as typed. A heading becomes a
+  bold line and a picture a link; HTML is shown as the characters it is. The
+  email runs the same steps (`renderLightHtml`), so the two never differ.
+  Anything longer is `MarkdownView`.
+- **Writing one** is a card above the list with the text on the left and
+  "What people see" beside it (under it on a narrow screen). The footer says
+  who it is for in numbers: "Shows to 214 people and emails 198."
+- **Before anything is mailed to many people**, ask with the real number:
+  "This emails 214 people" (`askThenSend`; the newsletter's
+  `NewsletterSendDialog`). The number comes from the function that makes the
+  list of addresses, is said back with the send, and when it moved the server
+  sends nothing and the question is asked again with the new one. Never ask
+  "Send to everyone?" without it.
+- **An edit never emails.** Say so where Save is ("Nobody is emailed about a
+  change.").
+- **Taking one back**: "Take off the dashboards" (it stays in News) and "Take
+  down" (out of News too) are two items of More, both with Undo.
+
+### One next step
+
+A thing that passes from hand to hand (a newsletter: written, submitted,
+approved, sent) has a bar at the top of its page, `sticky top-0 z-20 border-b
+bg-canvas py-3`: the status chip, one `text-sm` line when somebody else is on
+the move ("The approvers have it."), and on the right **one** primary button,
+the next step for this person and this state (Submit for review, Approve,
+Send…). A second answer to the same question sits beside it as `secondary`
+("Ask for changes"). Everything else is in `MoreMenu`. A step saves first, so
+no button waits for Save. While it is the writer's own, it saves by itself two
+seconds after the typing stops ("Saving…", "Saved"); once others are reading
+or have approved it, a change is saved only by **Save changes** or the next
+step.
 
 ## Handbooks
 

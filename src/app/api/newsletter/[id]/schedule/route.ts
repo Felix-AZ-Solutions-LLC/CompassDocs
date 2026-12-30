@@ -8,6 +8,7 @@ import {
   addNewsletterComment,
 } from "@/lib/db";
 import { canSend } from "@/lib/newsletter-access";
+import { newsletterDelivery } from "@/lib/newsletter-delivery";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
 import { formatDateTime, settingsForUser } from "@/lib/format";
@@ -40,10 +41,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
+  if (await newsletterDelivery(n.id)) return NextResponse.json({ error: "This newsletter is being sent already." }, { status: 409 });
   const actorName = user.name || user.username;
 
   if (body?.at === null) {
     const updated = await setNewsletterSchedule(n.id, null, "");
+    if (!updated) return NextResponse.json({ error: "This newsletter has just been sent." }, { status: 409 });
     await addNewsletterComment({
       newsletter_id: n.id,
       user_id: user.id,
@@ -77,6 +80,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   const updated = await setNewsletterSchedule(n.id, at.toISOString(), (await mailOrigin()));
+  if (!updated) return NextResponse.json({ error: "This newsletter has just been sent." }, { status: 409 });
   await addNewsletterComment({
     newsletter_id: n.id,
     user_id: user.id,

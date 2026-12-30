@@ -13,10 +13,10 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import { toHtml } from "hast-util-to-html";
 import { MD_SANITIZE_SCHEMA, rehypeFilterStyles } from "./md-html";
+import { LIGHT_SANITIZE_SCHEMA, remarkLight } from "./light-markdown";
 import { formatDate } from "./format";
 import { getAppSettings } from "./settings-store";
 import {
-  listAnnouncementRecipients,
   getSetting,
   setSetting,
   createDocument,
@@ -26,8 +26,6 @@ import type { Newsletter } from "./db";
 import { mailConfigured } from "./mail-config";
 import { refusalRepeats } from "./mail-m365";
 import { sendMail } from "./mailer";
-
-const MAX_RECIPIENTS = 1000;
 
 // --- Sender addresses ---------------------------------------------------------
 // Admins curate a list of From addresses ("Team News <news@acme.com>" or plain
@@ -310,6 +308,14 @@ export async function renderBodyHtml(markdown: string, accent: string, origin: s
   return toHtml(hast as any);
 }
 
+/** 1.29.11: an announcement's text for an email, by the same rules the page uses (lib/light-markdown). */
+export async function renderLightHtml(markdown: string, accent: string, origin: string): Promise<string> {
+  const processor = unified().use(remarkParse).use(remarkGfm).use(remarkLight).use(remarkRehype).use(rehypeSanitize, LIGHT_SANITIZE_SCHEMA);
+  const hast = await processor.run(processor.parse(absolutize(markdown, origin)));
+  applyStyles(hast, tagStyles(accent), accent);
+  return toHtml(hast as any);
+}
+
 export async function renderNewsletterHtml(input: {
   subject: string;
   markdown: string;
@@ -403,47 +409,29 @@ export interface NewsletterSendInput {
   attachments?: import("./uploads").MailAttachment[];
 }
 
-/** Who a send reaches: explicit addresses as given, else the audience the policies allow (at most MAX_RECIPIENTS). */
-export async function newsletterRecipients(to: NewsletterSendInput["to"]): Promise<string[]> {
-  if (typeof to === "object" && !Array.isArray(to)) return to.emails;
-  // 1.19.0: the workspace policy and each account's "newsletter"
-  // choice (lib/notify-policy); explicit test addresses always go.
-  const listed = await listAnnouncementRecipients(to as "all" | number[]);
-  const { emailAllowedAddresses } = await import("./notify-policy");
-  const allowed = await emailAllowedAddresses(listed.map((r) => r.email), "newsletter");
-  return listed.filter((r) => allowed.has(r.email.trim().toLowerCase())).slice(0, MAX_RECIPIENTS).map((r) => r.email);
-}
-
 /** The mail every recipient gets: subject, HTML and its plain-text part. */
 export async function newsletterMail(input: NewsletterSendInput): Promise<{ subject: string; html: string; text: string }> {
   return { subject: input.subject, html: await renderNewsletterHtml(input), text: newsletterText(input) };
 }
 
 /**
- * Send to everyone at once, in this request (SMTP, and every test send).
- * A real send through Microsoft 365 goes through lib/newsletter-delivery
- * instead (queued, paced under Exchange's limits); see startNewsletterSend.
+ * A test send, to the addresses given, at once: the author hears the mail
+ * service's answer. A real send is a job (lib/newsletter-delivery-start).
  */
-export async function sendNewsletter(input: NewsletterSendInput): Promise<{ sent: number; error?: string }> {
+export async function sendNewsletter(input: Omit<NewsletterSendInput, "to"> & { to: { emails: string[] } }): Promise<{ sent: number; error?: string }> {
   if (!(await mailConfigured())) {
     return { sent: 0, error: "Email isn't set up (Settings → Notifications → Email)." };
   }
-  const recipients = await newsletterRecipients(input.to);
-  if (recipients.length === 0) return { sent: 0, error: "No recipients matched." };
-
   const mail = await newsletterMail(input);
-  const isTest = typeof input.to === "object" && !Array.isArray(input.to);
   let sent = 0;
-  for (const email of recipients) {
+  for (const email of input.to.emails) {
     try {
-      // 1.20.32: a test send (to the author's own address, `to: { emails }`) is sent at once, never queued, so the
-      // author hears Microsoft's answer as in 1.20.31. A real send through Microsoft 365 is lib/newsletter-delivery's job.
-      await sendMail([email], mail.subject, mail.text, mail.html, input.from || undefined, input.attachments, { kind: "newsletter", direct: isTest });
+      // 1.20.32: a test send is sent at once, never queued, so the author hears Microsoft's answer as in 1.20.31.
+      await sendMail([email], mail.subject, mail.text, mail.html, input.from || undefined, input.attachments, { kind: "newsletter", direct: true });
       sent++;
     } catch (e) {
       console.error(`Newsletter to ${email} failed:`, e);
       // 1.20.31: Microsoft 365 refusing what it would refuse for everyone (too large with its files, not allowed to send): stop and say why.
-      // Part-way (a secret that ended mid-run): what went out is counted as sent; the log says why the rest did not.
       if (refusalRepeats(e)) {
         if (sent === 0) return { sent, error: (e as Error).message };
         break;

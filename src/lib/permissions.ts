@@ -787,7 +787,7 @@ export const PRESET_ROLE_KEYS = Object.keys(PRESET_ROLES) as PresetRoleKey[];
 export const SECTION_ROLES = {
   "announcements-manager": {
     label: "Announcements manager",
-    description: "Post, edit, and expire org-wide announcements, with email and chat delivery.",
+    description: "Post, schedule, edit, and take down announcements for everyone or chosen groups, with email and chat delivery.",
     section: "announcements",
     permissions: ["announcement.manage"] as const satisfies readonly PermissionKey[],
   },

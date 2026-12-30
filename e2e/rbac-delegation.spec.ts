@@ -38,7 +38,7 @@ test("section delegation is a role assignment, and survives a role change", asyn
     const dpage = await dctx.newPage();
     await login(dpage, user);
     await dpage.goto("/announcements");
-    expect(new URL(dpage.url()).pathname, "a viewer cannot run announcements").toBe("/");
+    expect(new URL(dpage.url()).pathname, "a viewer cannot run announcements, and reads News instead").toBe("/news");
 
     // Grant through the Section access page's API, unchanged since 0.93.
     const granted = await api(page, "/api/admin/section-access", {
@@ -106,7 +106,7 @@ test("the newsletter capability is a role assignment", async ({ browser }) => {
     const dpage = await dctx.newPage();
     await login(dpage, user);
     await dpage.goto("/newsletter");
-    expect(new URL(dpage.url()).pathname, "no capability, no module").toBe("/");
+    expect(new URL(dpage.url()).pathname, "no capability, no module: News instead").toBe("/news");
 
     const set = await api(page, "/api/admin/newsletter/people", {
       method: "PATCH",

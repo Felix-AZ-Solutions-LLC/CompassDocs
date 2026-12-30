@@ -33,14 +33,15 @@ export function FormatBar({
   disabled,
   attach,
   onPreview,
-  canPreview,
+  canPreview = false,
 }: {
   area: RefObject<HTMLTextAreaElement | null>;
   change: (v: string) => void;
   disabled: boolean;
-  attach: ReactNode;
-  onPreview: () => void;
-  canPreview: boolean;
+  attach?: ReactNode;
+  /** Left out where the preview is on the page already (an announcement). */
+  onPreview?: () => void;
+  canPreview?: boolean;
 }) {
   const btn = (f: Formatter, label: string, icon: ReactNode, keys?: string) => (
     <button
@@ -64,9 +65,11 @@ export function FormatBar({
       {btn("list", "List", <List aria-hidden />)}
       <LinkButton area={area} change={change} disabled={disabled} />
       {attach}
-      <button type="button" className="link ml-auto px-1 py-1 text-xs font-medium disabled:opacity-50" onClick={onPreview} disabled={!canPreview}>
-        Preview
-      </button>
+      {onPreview && (
+        <button type="button" className="link ml-auto px-1 py-1 text-xs font-medium disabled:opacity-50" onClick={onPreview} disabled={!canPreview}>
+          Preview
+        </button>
+      )}
     </div>
   );
 }

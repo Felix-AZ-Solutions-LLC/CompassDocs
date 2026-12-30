@@ -7,7 +7,8 @@ import {
   getNewsletterFile,
   deleteNewsletterFileRow,
 } from "@/lib/db";
-import { canView, canEditContent } from "@/lib/newsletter-access";
+import { canEditContent } from "@/lib/newsletter-access";
+import { newsletterFor } from "@/lib/newsletter-load";
 import { uploadReadStream, uploadExists, deleteUpload } from "@/lib/uploads";
 import type { SessionUser } from "@/lib/types";
 
@@ -32,7 +33,7 @@ export async function GET(_req: Request, { params }: Params) {
   const user = gate as SessionUser;
   const { id, fileId } = await params;
   const ctx = await load(user, id, fileId);
-  if (!ctx || !canView(user, ctx.n, ctx.approverIds)) {
+  if (!ctx || !(await newsletterFor(user, ctx.n.id, ctx.n))) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
   if (!(await uploadExists(ctx.file.stored_name))) {

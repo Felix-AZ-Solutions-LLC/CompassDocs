@@ -47,7 +47,7 @@ const SPACES = [
   { id: 1, slug: "ops", name: "Operations", icon: "📦" },
   { id: 2, slug: "hr", name: "People", icon: "🧑" },
 ];
-const ALL = ["/", "/search", "/directory", "/links", "/status", "/handbooks", "/help", "/desk", "/todo", "/my-drafts", "/due-for-review", "/review", "/training/overview", "/compliance/overview", "/announcements", "/newsletter", "/analytics", "/trash", "/admin"];
+const ALL = ["/", "/search", "/directory", "/links", "/news", "/status", "/handbooks", "/help", "/desk", "/todo", "/my-drafts", "/due-for-review", "/review", "/training/overview", "/compliance/overview", "/analytics", "/trash", "/admin"];
 const FAV = (id: number, label: string): Favorite => ({ kind: "doc", id, label, icon: "📘", sub: "Operations", href: `/doc/${id}`, position: id });
 
 let root: Root | null = null;

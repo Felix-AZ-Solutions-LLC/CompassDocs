@@ -1,52 +1,48 @@
 import { NextResponse } from "next/server";
 import { sectionApiGuard } from "@/lib/api-auth";
-import { setAnnouncementArchived, deleteAnnouncement } from "@/lib/db";
-import { audit, actorFrom, ipFrom } from "@/lib/audit";
+import { AnnouncementError, deleteAnnouncement, editAnnouncement, listAnnouncements, setAnnouncementArchived } from "@/lib/announcements";
+import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-// Archive / unarchive: hides the message from every dashboard, reversibly.
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const gate = await sectionApiGuard("announcements");
-  if (gate instanceof NextResponse) return gate;
+type Params = { params: Promise<{ id: string }> };
 
-  const { id } = await params;
-  let body: any;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
-  }
-  if (typeof body?.archived !== "boolean") {
-    return NextResponse.json({ error: "archived must be true or false." }, { status: 400 });
-  }
-  const ok = await setAnnouncementArchived(Number(id), body.archived);
-  if (!ok) return NextResponse.json({ error: "Announcement not found." }, { status: 404 });
+const answer = async (id: number) => NextResponse.json({ ok: true, announcement: (await listAnnouncements([id]))[0] ?? null });
 
-  await audit({
-    actor: actorFrom(gate),
-    action: body.archived ? "announcement.archived" : "announcement.unarchived",
-    targetType: "announcement",
-    targetId: Number(id),
-    ip: ipFrom(req),
-  });
-  return NextResponse.json({ ok: true });
+function refused(e: unknown) {
+  if (e instanceof AnnouncementError) return NextResponse.json({ error: e.message, ...e.extra }, { status: e.status });
+  throw e;
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+// { archived }: take it down for everyone (a scheduled one is canceled), or
+// put it back. Anything else is an edit (lib/announcements editAnnouncement):
+// title, body, level, audience and group_ids, expires_at, ended, and for a
+// scheduled one publish_at, email and notify_webhooks. base_version is the
+// version the edit started from: 409 { conflict, announcement } when someone
+// changed it since. An edit never emails anyone.
+export async function PATCH(req: Request, { params }: Params) {
   const gate = await sectionApiGuard("announcements");
   if (gate instanceof NextResponse) return gate;
+  const id = Number((await params).id);
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  if (body.archived !== undefined && typeof body.archived !== "boolean") return NextResponse.json({ error: "archived must be true or false." }, { status: 400 });
+  try {
+    if (typeof body.archived === "boolean") await setAnnouncementArchived(gate as SessionUser, id, body.archived, req);
+    else await editAnnouncement(gate as SessionUser, id, body, req);
+    return await answer(id);
+  } catch (e) {
+    return refused(e);
+  }
+}
 
-  const { id } = await params;
-  const ok = await deleteAnnouncement(Number(id));
-  if (!ok) return NextResponse.json({ error: "Announcement not found." }, { status: 404 });
-
-  await audit({
-    actor: actorFrom(gate),
-    action: "announcement.deleted",
-    targetType: "announcement",
-    targetId: Number(id),
-    ip: ipFrom(req),
-  });
-  return NextResponse.json({ ok: true });
+export async function DELETE(req: Request, { params }: Params) {
+  const gate = await sectionApiGuard("announcements");
+  if (gate instanceof NextResponse) return gate;
+  try {
+    await deleteAnnouncement(gate as SessionUser, Number((await params).id), req);
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return refused(e);
+  }
 }

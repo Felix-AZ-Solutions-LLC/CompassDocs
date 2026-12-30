@@ -58,9 +58,9 @@ export interface NavGroup {
 
 /** The pages without an icon of their own, grouped by what people do. "manage" is folded. */
 export const NAV_GROUPS: NavGroup[] = [
-  { id: "everyday", label: "Everyday", hrefs: ["/directory", "/links", "/status"] },
+  { id: "everyday", label: "Everyday", hrefs: ["/directory", "/links", "/news", "/status"] },
   { id: "work", label: "Your work", hrefs: ["/todo", "/my-drafts", "/due-for-review", "/review", "/training/overview", "/compliance/overview"] },
-  { id: "manage", label: "Manage", hrefs: ["/announcements", "/newsletter", "/analytics", "/trash"] },
+  { id: "manage", label: "Manage", hrefs: ["/analytics", "/trash"] },
 ];
 
 /** Pages with an icon on the rail. Every other NAV_ITEMS page is in a group above (test/nav-sections holds the two together). */

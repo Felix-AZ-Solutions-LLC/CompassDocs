@@ -286,7 +286,9 @@ async function PinnedBlocks({
         body: a.body,
         level: a.level,
         author_name: a.author_name,
-        created_at: a.created_at,
+        posted_at: String(a.posted_at ?? a.created_at),
+        edited_at: a.edited_at ? String(a.edited_at) : null,
+        personal: a.target_user_id !== null,
         link: a.link,
       }))}
     />

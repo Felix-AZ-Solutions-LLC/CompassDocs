@@ -71,11 +71,12 @@ export function canDelete(user: SessionUser, n: Newsletter): boolean {
 }
 
 /**
- * Anyone who may see this newsletter's detail page at all. Sent newsletters
- * are readable by every signed-in user — they were emailed org-wide and
- * surface on everyone's dashboard. Unsent drafts stay with the editorial crew.
+ * Anyone who may see this newsletter's detail page at all. A sent one is
+ * readable by the people it went to (`reads`: lib/db newsletterIsFor; before
+ * 1.29.11 by everyone signed in, and the ones sent then still are). Beside
+ * them, and for everything unsent, the editorial crew.
  */
-export function canView(user: SessionUser, n: Newsletter, approverIds: number[]): boolean {
-  if (n.status === "sent") return true;
+export function canView(user: SessionUser, n: Newsletter, approverIds: number[], reads: boolean): boolean {
+  if (n.status === "sent" && reads) return true;
   return isAuthor(user, n) || canApprove(user, approverIds) || isNewsletterApprover(user);
 }

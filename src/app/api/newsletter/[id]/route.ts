@@ -12,7 +12,6 @@ import {
 } from "@/lib/db";
 import { deleteUpload } from "@/lib/uploads";
 import {
-  canView,
   canUseNewsletter,
   canEditContent,
   canSubmit,
@@ -23,6 +22,8 @@ import {
   canApprove,
   isAuthor,
 } from "@/lib/newsletter-access";
+import { newsletterFor, readerCopy } from "@/lib/newsletter-load";
+import { newsletterDelivery } from "@/lib/newsletter-delivery";
 import { listNewsletterFromAddresses } from "@/lib/newsletter";
 import { spaceScopeFor, scopeAllows } from "@/lib/access";
 import { getSpaceById } from "@/lib/db";
@@ -39,20 +40,17 @@ export async function GET(_req: Request, { params }: Params) {
   const user = gate as SessionUser;
 
   const { id } = await params;
-  const n = await getNewsletter(Number(id));
-  if (!n) return NextResponse.json({ error: "Newsletter not found." }, { status: 404 });
-  const approverIds = await getNewsletterApproverIds(n.id);
-  if (!canView(user, n, approverIds)) {
-    return NextResponse.json({ error: "Newsletter not found." }, { status: 404 });
-  }
+  const got = await newsletterFor(user, Number(id));
+  if (!got) return NextResponse.json({ error: "Newsletter not found." }, { status: 404 });
+  const { n, approverIds } = got;
 
   return NextResponse.json({
-    newsletter: n,
+    newsletter: canUseNewsletter(user) ? n : readerCopy(n),
     // The editorial thread stays with the editorial crew — a sent newsletter
-    // is readable by everyone, but its review history isn't.
+    // is for the people it went to, but its review history isn't.
     comments: canUseNewsletter(user) ? await listNewsletterComments(n.id) : [],
     files: await listNewsletterFiles(n.id),
-    approver_ids: approverIds,
+    approver_ids: canUseNewsletter(user) ? approverIds : [],
     can: {
       edit: canEditContent(user, n, approverIds),
       submit: canSubmit(user, n),
@@ -125,6 +123,10 @@ export async function PATCH(req: Request, { params }: Params) {
   if (wantsContent) {
     if (!canEditContent(user, n, approverIds)) {
       return NextResponse.json({ error: "You can't edit this newsletter." }, { status: 403 });
+    }
+    // What is going out is what was read and approved; its page mustn't say something else.
+    if (n.status === "approved" && (await newsletterDelivery(n.id))) {
+      return NextResponse.json({ error: "This newsletter is being sent, so it can't be changed any more." }, { status: 409 });
     }
     const groupIds: number[] = Array.isArray(body?.group_ids)
       ? body.group_ids.map(Number).filter((x: number) => Number.isInteger(x) && x > 0)
