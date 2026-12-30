@@ -46,6 +46,13 @@ describe("what is typed", () => {
     assert.ok(readPeopleQuery("a ".repeat(5000)).words.length <= 8, "bounded");
     assert.equal(digitsOf("+1 (312) 555"), "1312555");
   });
+
+  test("an extension is part of a number, and a long run of them is read at once", () => {
+    for (const q of ["312 555 0142 ext. 7", "312-555-0142 ext 7", "312.555.0142x7", "312 555 0142 EXT.7"]) assert.equal(readPeopleQuery(q).phone[0], "31255501427", q);
+    const t = performance.now();
+    assert.deepEqual(readPeopleQuery(`ext${".ext".repeat(27)}!`).phone, []);
+    assert.ok(performance.now() - t < 500, "doubled with every .ext before (CodeQL, exponential backtracking)");
+  });
 });
 
 describe("who is found, in the browser", () => {

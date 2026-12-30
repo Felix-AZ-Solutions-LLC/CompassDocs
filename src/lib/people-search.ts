@@ -79,8 +79,9 @@ export interface PeopleQuery {
   phone: string[];
 }
 
-/** A number as someone would dial or paste it, an extension included. */
-const PHONE_SHAPE = /^(?:[+\d\s().\-/#]|ext\.?|x)+$/i;
+/** A number as someone would dial or paste it, an extension included. Each character can be read one way only ("ext."
+ *  is "ext" and a "."): with two, a long ".ext.ext…" takes forever. */
+const PHONE_SHAPE = /^(?:[+\d\s().\-/#]|ext|x)+$/i;
 
 export function readPeopleQuery(q: string): PeopleQuery {
   const typed = q.slice(0, MAX_QUERY);
