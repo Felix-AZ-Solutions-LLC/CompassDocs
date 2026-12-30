@@ -15,6 +15,7 @@
 
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import Module from "node:module";
 import path from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -151,7 +152,11 @@ async function roleId(key: string): Promise<number> {
   return (await pool().query("SELECT id FROM roles WHERE key = $1", [key])).rows[0].id;
 }
 
+let mailLock: WorkspaceMailLock | null = null;
+
 before(async () => {
+  // This file's tickets send helpdesk mail through the workspace's mail configuration (test/support/mail-lock).
+  mailLock = await lockWorkspaceMail("shared");
   await getSetting("__schema_bootstrap__");
   uploadDirectory = await mkdtemp(path.join(tmpdir(), "compass-hdcore-"));
   process.env.COMPASSDOCS_UPLOAD_DIR = uploadDirectory;
@@ -252,6 +257,7 @@ after(async () => {
   await pool().query("DELETE FROM sessions WHERE user_id = ANY($1)", [userIds]);
   await fixtureQuery("DELETE FROM users WHERE id = ANY($1)", [userIds]);
   if (uploadDirectory) await rm(uploadDirectory, { recursive: true, force: true });
+  await mailLock?.release(require("../src/lib/helpdesk/email"));
 });
 
 const routes = {

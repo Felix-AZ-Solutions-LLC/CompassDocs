@@ -34,6 +34,7 @@
 
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import Module from "node:module";
 import path from "node:path";
 import { pool, getSetting, createSession } from "../src/lib/db";
@@ -215,7 +216,11 @@ async function ticket(key: string, o: { ageMin: number; dueMin: number; updatedM
   return n;
 }
 
+let mailLock: WorkspaceMailLock | null = null;
+
 before(async () => {
+  // This file's tickets send helpdesk mail through the workspace's mail configuration (test/support/mail-lock).
+  mailLock = await lockWorkspaceMail("shared");
   await getSetting("__schema_bootstrap__");
   roles.setRoleMatrixForTests(rolesShared.HD_DEFAULT_MATRIX);
   await person("agent", "Ana Sorter");
@@ -251,6 +256,7 @@ after(async () => {
   await pool().query("DELETE FROM hd_notify_prefs WHERE user_id = ANY($1)", [userIds]);
   await pool().query("DELETE FROM roles WHERE id = ANY($1)", [roleIds]);
   await fixtureQuery("DELETE FROM users WHERE id = ANY($1)", [userIds]);
+  await mailLock?.release(require("../src/lib/helpdesk/email"));
   await pool().end();
 });
 

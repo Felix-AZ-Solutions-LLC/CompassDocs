@@ -15,6 +15,7 @@ import path from "node:path";
 import { createHmac } from "node:crypto";
 import { test, describe, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import { startFakeDuo, type FakeDuo } from "./helpers/fake-duo";
 
 process.env.COMPASSDOCS_SECRET_KEY ||= "7c4f0d5e8a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5";
@@ -461,7 +462,11 @@ async function passDuo(token: string, body: unknown = {}): Promise<string> {
   return callback(token, await prompt(s.body.redirect!));
 }
 
+let mailLock: WorkspaceMailLock | null = null;
+
 before(async () => {
+  // This file's tickets send helpdesk mail through the workspace's mail configuration (test/support/mail-lock).
+  mailLock = await lockWorkspaceMail("shared");
   await db.getSetting("__schema_bootstrap__");
   for (const k of SETTING_KEYS) {
     const r = await pool().query<{ value: string }>("SELECT value FROM settings WHERE key = $1", [k]);
@@ -490,6 +495,7 @@ after(async () => {
   delete process.env.COMPASSDOCS_DUO_TEST_API_BASE;
   delete process.env.COMPASSDOCS_DUO_DISABLED;
   await duo.close();
+  await mailLock?.release(require("../src/lib/helpdesk/email"));
   await pool().end();
 });
 

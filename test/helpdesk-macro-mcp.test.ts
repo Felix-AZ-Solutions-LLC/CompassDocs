@@ -28,6 +28,7 @@
 
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import Module from "node:module";
 import path from "node:path";
 import { pool, getSetting, createSession, getUserById } from "../src/lib/db";
@@ -245,7 +246,11 @@ async function offerCard(who: string, ticketId: number, payload: Record<string, 
   return chats.createCard({ chatId: chat.rows[0].id, userId: P[who].id, ticketId, kind: "change", payload });
 }
 
+let mailLock: WorkspaceMailLock | null = null;
+
 before(async () => {
+  // This file's tickets send helpdesk mail through the workspace's mail configuration (test/support/mail-lock).
+  mailLock = await lockWorkspaceMail("shared");
   await getSetting("__schema_bootstrap__");
   fake = await startFakeAnthropic();
   process.env.COMPASSDOCS_ANTHROPIC_BASE_URL = fake.url;
@@ -297,6 +302,7 @@ after(async () => {
   await pool().query("DELETE FROM roles WHERE id = ANY($1)", [roleIds]);
   await pool().query("DELETE FROM sessions WHERE user_id = ANY($1)", [userIds]);
   await fixtureQuery("DELETE FROM users WHERE id = ANY($1)", [userIds]);
+  await mailLock?.release(require("../src/lib/helpdesk/email"));
   await pool().end();
 });
 
