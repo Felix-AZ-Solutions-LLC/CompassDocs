@@ -198,3 +198,18 @@ export function supportEndpointRateLimited(ip: string): number {
 export function webhookTestRateLimited(key: string): boolean {
   return limited(`webhook-test:${key}`, 6, 60_000);
 }
+
+/** 1.31.0: full checks, each a few hundred questions to the database: 10 in ten minutes per admin. */
+export function diagnosticsRunRateLimited(key: string): boolean {
+  return limited(`diag-run:${key}`, 10, 10 * 60_000);
+}
+
+/** 1.31.0: diagnostics reports sent by email: 10 an hour per admin. */
+export function diagnosticsSendRateLimited(key: string): boolean {
+  return limited(`diag-send:${key}`, 10, 60 * 60_000);
+}
+
+/** 1.31.0: errors a browser reports (components/ErrorReporter): 10 a minute per person. */
+export function clientErrorRateLimited(key: string): boolean {
+  return limited(`client-error:${key}`, 10, 60_000);
+}

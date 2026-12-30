@@ -10,6 +10,7 @@ import { accountDrafts } from "@/lib/drafts";
 import { getAppSettings } from "@/lib/settings-store";
 import { settingsForUser } from "@/lib/format";
 import { reviewWaiting } from "@/lib/review-queue";
+import { ErrorReporter } from "@/components/ErrorReporter";
 import { ToastHost } from "@/components/Toasts";
 import { DialogHost } from "@/components/Dialog";
 import { ReachableSettingsProvider } from "@/components/SettingsLink";
@@ -88,6 +89,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {user.support && <SupportBanner support={user.support} />}
         <WidthProvider initial={user.page_width}>{children}
         <ToastHost />
+        <ErrorReporter />
         <DialogHost /></WidthProvider>
         </AiPlanProvider>
         </ReachableSettingsProvider>

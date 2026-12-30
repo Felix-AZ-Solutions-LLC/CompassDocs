@@ -10,6 +10,7 @@ import { buttonClass } from "@/components/Button";
 import Link from "next/link";
 import { House, RotateCcw, TriangleAlert } from "lucide-react";
 import { PageContainer } from "@/components/PageWidth";
+import { reportError } from "@/components/ErrorReporter";
 
 export default function AppError({
   error,
@@ -22,6 +23,8 @@ export default function AppError({
   // shown to the user (it can carry internals), the digest is.
   useEffect(() => {
     console.error(error);
+    // 1.31.0: one with a reference happened on the server, which has kept it already.
+    if (!error.digest) reportError(error);
   }, [error]);
 
   return (
