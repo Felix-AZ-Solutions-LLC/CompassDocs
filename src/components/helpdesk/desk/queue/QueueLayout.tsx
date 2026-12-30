@@ -60,9 +60,12 @@ import { CustomFieldChips, withoutCustom } from "../views/CustomFieldChips";
 import { LiveCount } from "../LiveCount";
 import { useQueueMotion, type QueueMotion } from "./motion";
 import { useQueueGroups } from "./groups";
+import { SEND_SETTLED } from "../ticket/undo-send";
 
 interface QueueCtx {
   rows: HdTicketListRow[] | null;
+  /** How many tickets the list has in all (it may show fewer); null while it loads. */
+  total: number | null;
   qs: string;
   sel: QueueSel;
   /** Reload the list and the counts (after a change to a ticket). */
@@ -70,7 +73,7 @@ interface QueueCtx {
   title: string;
 }
 
-const Ctx = createContext<QueueCtx>({ rows: null, qs: "", sel: { view: "mine", team: null, sort: "due", drill: null }, refresh: () => {}, title: "My open" });
+const Ctx = createContext<QueueCtx>({ rows: null, total: null, qs: "", sel: { view: "mine", team: null, sort: "due", drill: null }, refresh: () => {}, title: "My open" });
 export const useQueue = () => useContext(Ctx);
 
 export function QueueLayout({ children }: { children: ReactNode }) {
@@ -191,6 +194,12 @@ export function QueueLayout({ children }: { children: ReactNode }) {
     refreshViews();
   }, [load, refreshCounts, refreshViews]);
 
+  // 1.29.8: a reply or a solve that waited went out, or was taken back, whichever ticket is open now.
+  useEffect(() => {
+    window.addEventListener(SEND_SETTLED, refresh);
+    return () => window.removeEventListener(SEND_SETTLED, refresh);
+  }, [refresh]);
+
   const can = useCan();
   // Replies from newbies waiting for a lead (agent J's review queue), in the counts.
   const reviewer = can("replies.review");
@@ -304,7 +313,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <Ctx.Provider value={{ rows, qs, sel, refresh, title }}>
+    <Ctx.Provider value={{ rows, total, qs, sel, refresh, title }}>
       <div className="flex min-h-0 min-w-0 flex-1">
         <nav aria-label="Ticket views" className="hidden w-rail shrink-0 overflow-y-auto border-r border-slate-200 px-2 py-3 xl:block">
           {viewLinks()}

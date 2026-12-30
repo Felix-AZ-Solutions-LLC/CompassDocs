@@ -29,6 +29,16 @@ function originalInlineCsp(remoteImages) {
   return originalCsp(remoteImages).replace("sandbox allow-popups", "sandbox allow-same-origin allow-popups");
 }
 
+/**
+ * 1.29.8: a file's preview (?preview=1 its page, =pdf and =media what the page shows): the same strings as
+ * lib/file-preview PREVIEW_PAGE_CSP, PREVIEW_PDF_CSP and PREVIEW_MEDIA_CSP, which says why each is what it is.
+ */
+const PREVIEW_CSP = {
+  1: "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  pdf: "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  media: "default-src 'none'; sandbox",
+};
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Emit a self-contained server (.next/standalone) for small Docker images and
@@ -83,6 +93,18 @@ const nextConfig = {
   // standalone folder. jsdom (external by default) and dompurify (above) come from its node_modules.
   outputFileTracingIncludes: {
     "/api/helpdesk/messages/**": ["./src/lib/helpdesk/email-html-worker.cjs"],
+  },
+  // 1.29.8: phones and tablets get the web app manifests they always had (public/*-phone.webmanifest), so an installed
+  // app there looks as before: Android would draw an address bar for the "minimal-ui" that gives a computer's window
+  // its Back and Reload buttons. test/desk-tabs.test.ts keeps the pairs the same otherwise.
+  async rewrites() {
+    return {
+      beforeFiles: ["desk", "manifest"].map((name) => ({
+        source: `/${name}.webmanifest`,
+        has: [{ type: "header", key: "user-agent", value: ".*(?:Android|iPhone|iPad|iPod).*" }],
+        destination: `/${name}-phone.webmanifest`,
+      })),
+    };
   },
   async headers() {
     // Baseline hardening on every response. HSTS is a no-op over plain HTTP
@@ -151,6 +173,8 @@ const nextConfig = {
         source: "/((?!addin).*)",
         headers: [...base, { key: "Content-Security-Policy", value: mainCsp }],
       },
+      // 1.29.8: which manifest is answered depends on the device (rewrites above).
+      ...["/desk.webmanifest", "/manifest.webmanifest"].map((source) => ({ source, headers: [{ key: "Vary", value: "User-Agent" }] })),
       // 1.20.18 (the reply pop-out's security review): the desk keeps any window it opens away from other
       // sites. A desk page that opens a same-origin desk window (the reply pop-out, the print page) keeps its
       // handle on it; once such a window goes to another site, neither side can reach the other.
@@ -173,6 +197,15 @@ const nextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
         ],
       },
+      // 1.29.8: a file's preview in a new tab (lib/file-preview), on every address that serves one. After the
+      // general rule, so these win; the plain address (the download) keeps what it had.
+      ...["/api/attachments/:id", "/api/helpdesk/attachments/:id", "/support/api/files/:id", "/support/api/help/files/:id"].flatMap((source) =>
+        Object.entries(PREVIEW_CSP).map(([value, csp]) => ({
+          source,
+          has: [{ type: "query", key: "preview", value }],
+          headers: [{ key: "Content-Security-Policy", value: csp }],
+        }))
+      ),
       // Last so its Content-Security-Policy overrides the general rule above.
       {
         source: "/oauth/authorize",

@@ -18,6 +18,7 @@ import {
   AlignJustify,
   UnfoldVertical,
 } from "lucide-react";
+import { fileLinkProps } from "@/lib/file-preview-shared";
 import { diffBlocks, diffLines, diffStats, withFolds } from "@/lib/diff";
 import type { BlockDiffRow, DiffRow, DiffSegment, DisplayRow } from "@/lib/diff";
 import type { UrlRewrite } from "@/lib/md-url-rewrite";
@@ -552,10 +553,10 @@ export function VersionHistory({
                 <li key={f.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Replace className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
                   <span className="min-w-0 break-words">The file “{f.filename}” was replaced.</span>
-                  <a href={`/api/attachments/${f.id}?at=${oldV.id}`} target="_blank" rel="noreferrer" className="link">
+                  <a {...fileLinkProps(`/api/attachments/${f.id}?at=${oldV.id}`, f.filename)} className="link">
                     Open v{oldV.rev}’s file
                   </a>
-                  <a href={`/api/attachments/${f.id}?at=${newV.id}`} target="_blank" rel="noreferrer" className="link">
+                  <a {...fileLinkProps(`/api/attachments/${f.id}?at=${newV.id}`, f.filename)} className="link">
                     Open v{newV.rev}’s file
                   </a>
                 </li>

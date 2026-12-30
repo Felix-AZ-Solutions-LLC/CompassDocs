@@ -18,19 +18,27 @@
 //   200 { message, status, held, duplicate: true } and posts nothing; one still on its way
 //   answers 409 { code: "send_in_progress" }. `expect_user_id`: the agent the page was loaded
 //   for; anyone else signed in now answers 409 { code: "other_user" } and nothing is posted.
+//   1.29.8 (lib/helpdesk/undo-send): `undo: true` lets the desk's composer take a public reply, or a message
+//   that solves, back for a few seconds (Desk settings): the same checks, then 202 { pending: { id, seconds } }
+//   and nothing is written on the ticket until the wait ends. `then_patch` ({ priority?, team_id?, tags_add? })
+//   is a macro's other changes, made with it. Without `undo`, or with the setting at 0, it is posted at once.
+//   1.29.8 (lib/helpdesk/hold-until): hold_until ("YYYY-MM-DD" or an instant), with then_status "on_hold": the day the
+//   ticket comes back by itself.
+// The checks are lib/helpdesk/desk-message.
 // Helpdesk 1.19.0 (helpdesk.agent). 30 a minute per person.
 
 import { NextResponse } from "next/server";
 import { helpdeskGate, messagePostLimited, readJson, tooMany } from "@/lib/helpdesk/access";
-import { addMessage, MESSAGE_LIMITS } from "@/lib/helpdesk/messages";
-import { HdTicketError, isStatus } from "@/lib/helpdesk/tickets";
-import { attachToMessage, pendingAttachments } from "@/lib/helpdesk/attachments";
-import { badRequest, loadTicketFor, notFound, originOf, textField } from "@/lib/helpdesk/routes";
-import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
-import { collisionRefusal } from "@/lib/helpdesk/presence";
+import { HdTicketError } from "@/lib/helpdesk/tickets";
+import { badRequest, loadTicketFor, originOf } from "@/lib/helpdesk/routes";
+import { checkDeskMessage, checkSolve, heldForReview, macroPatch, postDeskMessage, readyFiles } from "@/lib/helpdesk/desk-message";
+import { ParkError } from "@/lib/helpdesk/desk-calendar-park";
+import { holdTime, holdUntil } from "@/lib/helpdesk/hold-until";
 import { mergedLock } from "@/lib/helpdesk/merge";
-import { claimSend, cleanSendId, completeSend, releaseSend, sentWith } from "@/lib/helpdesk/send-once";
+import { patchRefusal } from "@/lib/helpdesk/patch-caps";
+import { claimSend, cleanSendId, releaseSend, sentWith } from "@/lib/helpdesk/send-once";
 import { getMessage } from "@/lib/helpdesk/messages";
+import { filesTaken, holdSend, undoSendSeconds, waitingWith } from "@/lib/helpdesk/undo-send";
 
 export const dynamic = "force-dynamic";
 
@@ -52,83 +60,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ number:
   }
   const sendId = cleanSendId(b.client_send_id);
   if (sendId === "bad") return badRequest("client_send_id is 16 to 64 letters, digits, - or _.");
-  if (b.kind !== "public" && b.kind !== "internal") return badRequest("A message is public or internal.");
-  const body = textField(b.body, MESSAGE_LIMITS.body);
-  if (body === null) return badRequest("The message is too long.");
-  if (b.then_status !== undefined && !isStatus(b.then_status)) return badRequest("Unknown status.");
-  // Desk roles (lib/helpdesk/roles): notes, replies (sent or held for review), status.
-  const teamId = t.team_id;
-  const may =
-    b.kind === "internal"
-      ? await hdCan(gate, "tickets.internal_note", { teamId })
-      : (await hdCan(gate, "tickets.reply_public", { teamId })) || (await hdCan(gate, "tickets.reply_needs_review", { teamId }));
-  if (!may || (b.then_status !== undefined && !(await hdCan(gate, "tickets.change_status", { teamId })))) {
-    return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
-  }
+  const m = await checkDeskMessage(gate, t, b);
+  if (m instanceof NextResponse) return m;
   // 1.20.18: this send already went through (same key): the first message, nothing posted again.
   if (sendId) {
     const prior = await sentWith(gate.id, t.id, sendId);
     if (prior) return duplicateOf(prior, t.status);
+    const waiting = await waitingWith(gate.id, t.id, sendId);
+    if (waiting) return NextResponse.json({ pending: waiting, duplicate: true }, { status: 202 });
   }
-  // A workflow task asks for its required hand-off before "Send and mark
-  // solved" (as PATCH does; the core refuses it too): nothing is posted.
-  if (t.source === "workflow" && (b.then_status === "solved" || b.then_status === "closed") && b.then_status !== t.status) {
-    const { validateTaskSolve } = await import("@/lib/helpdesk/engine");
-    const missing = await validateTaskSolve(t.id);
-    if (missing) return NextResponse.json(missing, { status: 409 });
-  }
-  // 1.19.2: required checklist items block "Send and set Solved" before anything is posted (lib/helpdesk/checklists, agent W3).
-  // (The same test as updateTicket: solved → closed never asks; addMessage re-checks under the ticket's lock.)
-  const checklists = await import("@/lib/helpdesk/checklists");
-  if (checklists.solvesForChecklists(t.status, b.then_status as string | undefined)) {
-    const held = await checklists.checklistSolveRefusal(t.id);
-    if (held) return NextResponse.json(held, { status: 409 });
-  }
-  // 1.20.5: "Before you solve" requirement sets block it too, before anything is posted. The ticket fields the dialog
-  // set are checked as PATCH checks them; a public reply counts as the reply a set may require. A newbie's reply is
-  // held for review and changes no status, so nothing is asked of it.
-  let solve: { answers?: unknown; fields?: import("@/lib/helpdesk/solve-requirements").SolveFieldPatch } | undefined;
-  const solveReqs = await import("@/lib/helpdesk/solve-requirements");
-  if (solveReqs.solvesForRequirements(t.status, b.then_status as string | undefined)) {
-    let fields: import("@/lib/helpdesk/solve-requirements").SolveFieldPatch | undefined;
-    if (b.solve_fields !== undefined && b.solve_fields !== null) {
-      if (typeof b.solve_fields !== "object" || Array.isArray(b.solve_fields)) return badRequest("Send solve_fields as an object.");
-      const raw = b.solve_fields as Record<string, unknown>;
-      try {
-        const { validateTicketPatch } = await import("@/lib/helpdesk/tickets");
-        // 1.20.6: and the custom fields the dialog filled in (lib/helpdesk/custom-fields).
-        const p = validateTicketPatch({ assignee_id: raw.assignee_id, team_id: raw.team_id, category: raw.category, subcategory: raw.subcategory, tags: raw.tags, custom_fields: raw.custom_fields });
-        if (Object.keys(p).length) {
-          const { patchRefusal } = await import("@/lib/helpdesk/patch-caps");
-          const refused = await patchRefusal(gate, t, p);
-          if (refused) return NextResponse.json({ error: refused }, { status: 403 });
-          // 1.20.6: a category the dialog set is one from the admin's list, checked before anything is posted (lib/helpdesk/categories).
-          if (p.category !== undefined || p.subcategory !== undefined) {
-            const { checkCategoryPick } = await import("@/lib/helpdesk/categories");
-            const kept = p.category === undefined || p.category.toLowerCase() === t.category.toLowerCase();
-            const pick = await checkCategoryPick(
-              { category: p.category ?? t.category, subcategory: p.subcategory !== undefined ? p.subcategory : kept ? (t.subcategory ?? "") : "" },
-              { category: t.category, subcategory: t.subcategory ?? "" }
-            );
-            if (!pick.ok) return NextResponse.json({ error: pick.error, code: pick.code, allowed: pick.allowed }, { status: 400 });
-          }
-          fields = p;
-        }
-      } catch (e) {
-        if (e instanceof HdTicketError) return badRequest(e.message);
-        throw e;
-      }
-    }
-    // 1.20.6: the dialog's "Setup complete" tick travels with the solve (lib/helpdesk/desk-calendar); it needs Change status, as the solve does.
-    if ((b.solve_fields as Record<string, unknown> | undefined)?.setup_complete === true) fields = { ...(fields ?? {}), setup_complete: true };
-    solve = { answers: b.solve_answers, fields };
-    const { prepareReply } = await import("@/lib/helpdesk/review");
-    const willHold = b.kind === "public" && (await prepareReply({ id: gate.id }, t, { kind: "public", asRequester: false })).review_state === "pending";
-    if (!willHold) {
-      const needs = await solveReqs.solveRequirementRefusal(t.id, { answers: solve.answers, patch: fields, replyPending: b.kind === "public" });
-      if (needs) return NextResponse.json({ error: needs.error, code: needs.code, missing: needs.missing }, { status: needs.status });
-    }
-  }
+  const checked = await checkSolve(gate, t, m.then, b, m.kind);
+  if (checked.refusal) return checked.refusal;
+  m.solve = checked.solve;
   // 1.20.18: claim the key before anything is written, so two requests with it can't both post.
   if (sendId) {
     const claim = await claimSend(gate.id, t.id, sendId);
@@ -137,57 +80,57 @@ export async function POST(req: Request, { params }: { params: Promise<{ number:
       return NextResponse.json({ error: "This reply is still being sent.", code: "send_in_progress" }, { status: 409 });
     }
   }
-  // Narrowed values for the inner post().
-  const me = gate;
-  const bb = b;
-  const text = body;
-  const kind: "public" | "internal" = b.kind;
-  let posted = false;
+  let accepted = false;
   try {
-    const r = await post();
-    posted = r.status === 201;
-    return r;
+    let hold: Date | null = null;
+    if (b.hold_until !== undefined && b.hold_until !== null) {
+      if (m.then !== "on_hold") return badRequest('hold_until goes with then_status "on_hold".');
+      try {
+        hold = await holdTime(b.hold_until, gate.id, t.team_id);
+      } catch (e) {
+        if (e instanceof ParkError) return badRequest(e.message);
+        throw e;
+      }
+    }
+    const files = await readyFiles(gate, t, b, m.text);
+    if (files instanceof NextResponse) return files;
+    const ids = files.map((f) => f.id);
+    if (await filesTaken(ids)) return badRequest("One of the files is in a reply that is on its way. Upload it again.");
+    const solves = m.then === "solved" || m.then === "closed";
+    const seconds = b.undo === true && (m.kind === "public" || (solves && t.status !== m.then)) ? await undoSendSeconds() : 0;
+    let res: NextResponse;
+    if (seconds && !(await heldForReview(gate, t, m.kind))) {
+      try {
+        const also = macroPatch(b.then_patch, t);
+        const refused = also && (await patchRefusal(gate, t, also));
+        if (refused) return NextResponse.json({ error: refused }, { status: 403 });
+      } catch (e) {
+        if (e instanceof HdTicketError) return badRequest(e.message);
+        throw e;
+      }
+      // 1.20.20 (lib/helpdesk/reply-lock): asked now, as the box is given up now.
+      if (m.kind === "public") {
+        const held = await (await import("@/lib/helpdesk/reply-lock")).replyLockCheck(t.id, gate.id);
+        if (held) return NextResponse.json({ error: held.error, code: held.code, holder: held.holder }, { status: 409 });
+      }
+      const body = { kind: m.kind, body: m.text, then_status: m.then, solve_answers: b.solve_answers, solve_fields: b.solve_fields, then_patch: b.then_patch, hold_until: hold?.toISOString() };
+      const seen = b.force === true || b.expect_last_message_id === undefined ? undefined : Number(b.expect_last_message_id);
+      const pending = await holdSend(gate, t, m.kind, { body, attachments: files, sendId }, { seconds, origin: originOf(req), seen });
+      res = NextResponse.json({ pending }, { status: 202 });
+    } else {
+      res = await postDeskMessage(gate, t, m, files, { origin: originOf(req), sendId });
+      if (hold && res.status === 201) await holdUntil(t.id, { id: gate.id, name: gate.name || gate.username, role: gate.role }, hold, { origin: originOf(req), onlyOnHold: true }).catch(ignoreParkError);
+    }
+    accepted = res.status === 201 || res.status === 202;
+    return res;
   } finally {
-    if (sendId && !posted) await releaseSend(gate.id, t.id, sendId);
+    if (sendId && !accepted) await releaseSend(gate.id, t.id, sendId);
   }
+}
 
-  async function post(): Promise<NextResponse> {
-  // 1.19.1 collision warning (lib/helpdesk/presence): someone else's newer
-  // message since expect_last_message_id → 409 { newer }, unless force.
-  const collided = await collisionRefusal(t.id, me.id, bb);
-  if (collided) return collided;
-  const attachments = await pendingAttachments(bb.attachments, { userId: me.id, ticketId: t.id });
-  if (!attachments) return badRequest("One of the files is not available. Upload it again.");
-  if (!text && !attachments.length) return badRequest("Write a message.");
-  let res: Awaited<ReturnType<typeof addMessage>>;
-  try {
-    res = await addMessage(
-      t.id,
-      {
-        kind,
-        body: text,
-        author: { id: me.id, name: me.name || me.username, email: me.email },
-        via: "desk",
-        asRequester: false,
-        attachments,
-        then_status: bb.then_status as never,
-        solve,
-      },
-      { origin: originOf(req) }
-    );
-  } catch (e) {
-    // A merge committed meanwhile (re-checked under its lock): 409 naming the kept ticket.
-    if (e instanceof HdTicketError) return NextResponse.json({ error: e.message, ...e.extra }, { status: e.status });
-    throw e;
-  }
-  if (!res) return notFound();
-  if (attachments.length) await attachToMessage(attachments.map((a) => a.id), t.id, res.message.id, { userId: me.id });
-  if (sendId) await completeSend(me.id, t.id, sendId, res.message.id);
-  return NextResponse.json(
-    { message: res.message, status: res.status, held: res.held, ...(res.status_unchanged ? { status_unchanged: res.status_unchanged } : {}) },
-    { status: 201 }
-  );
-  }
+/** The ticket moved on in the moment after the message: the message stands. */
+function ignoreParkError(e: unknown): void {
+  if (!(e instanceof ParkError)) throw e;
 }
 
 /** 1.20.18: the answer to a repeat of a send that went through: the first message, nothing posted. */

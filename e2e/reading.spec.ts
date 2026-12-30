@@ -136,20 +136,23 @@ test.describe.serial("reading a document", () => {
     const panel = page.getByRole("region", { name: "Attachments" });
     const file = (name: string, text: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
     await panel.locator('input[type="file"][multiple]').setInputFiles(file("guide.txt", "old"));
-    const link = panel.getByRole("link", { name: "guide.txt" });
+    const link = panel.getByRole("link", { name: /^guide\.txt/ });
     await see(link).toBeVisible();
     const href = (await link.getAttribute("href"))!;
-    const text = () => page.evaluate(async (u) => (await fetch(u)).text(), href);
+    // 1.29.8: the name opens the file in a tab; Download is beside it, at the file's own address.
+    expect(href).toMatch(/^\/api\/attachments\/\d+\?preview=1$/);
+    const download = (await panel.getByRole("link", { name: "Download guide.txt" }).getAttribute("href"))!;
+    const text = () => page.evaluate(async (u) => (await fetch(u)).text(), download);
     expect(await text()).toBe("old");
 
     await panel.getByRole("button", { name: "More actions for guide.txt" }).click();
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("menuitem", { name: "Replace the file…" }).click();
     await (await chooser).setFiles(file("guide-2.txt", "new"));
-    await see(panel.getByRole("link", { name: "guide-2.txt" })).toHaveAttribute("href", href);
+    await see(panel.getByRole("link", { name: /^guide-2\.txt/ })).toHaveAttribute("href", href);
     expect(await text()).toBe("new");
     await page.getByRole("button", { name: "Undo" }).first().click();
-    await see(panel.getByRole("link", { name: "guide.txt" })).toBeVisible();
+    await see(panel.getByRole("link", { name: /^guide\.txt/ })).toBeVisible();
     expect(await text()).toBe("old");
 
     await panel.getByRole("button", { name: "More actions for guide.txt" }).click();
@@ -157,7 +160,7 @@ test.describe.serial("reading a document", () => {
     const dialog = page.getByRole("dialog", { name: "Rename the file" });
     await dialog.getByLabel("File name").fill("Handbook");
     await dialog.getByRole("button", { name: "Rename" }).click();
-    await see(panel.getByRole("link", { name: "Handbook.txt" })).toHaveAttribute("href", href);
+    await see(panel.getByRole("link", { name: /^Handbook\.txt/ })).toHaveAttribute("href", href);
   });
 
   test("your comment, edited", async () => {

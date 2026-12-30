@@ -20,6 +20,8 @@ export interface DeskMe {
   email_view?: "formatted" | "plain";
   /** 1.20.28: the ticket pane's conversation order, as the page loaded (ticket/ticket-order keeps it after). */
   ticket_order?: "newest" | "oldest";
+  /** 1.29.8: where Solve leaves them (./ticket/after-solve). */
+  after_solve?: "stay" | "next" | "list";
   /** 1.20.36: the queue's sort, as the page loaded (null: the default; queue/queue-sort keeps it after). */
   queue_sort?: HdQueueSort | null;
 }

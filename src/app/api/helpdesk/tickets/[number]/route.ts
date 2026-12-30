@@ -24,6 +24,8 @@
 // any agent who works the ticket, as its category and tags. Each key must be a field assigned to the ticket's team
 // (the team this same PATCH moves it to counts) and each value fit its kind and options, else 400 with a sentence and
 // nothing is saved. Each change leaves an agents-only timeline line; "custom_fields" is listed in `changed`.
+// 1.29.8: `undo: true` on a change that solves answers 202 { pending: { id, seconds } }: it is made when the wait is
+// over, unless its agent takes it back first (DELETE /api/helpdesk/pending-sends/[id]).
 // Helpdesk 1.19.0 (helpdesk.agent). 404 for a ticket outside the caller's queues.
 
 import { NextResponse } from "next/server";
@@ -35,6 +37,8 @@ import { badRequest, loadTicketFor, notFound, originOf } from "@/lib/helpdesk/ro
 import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
 import { patchRefusal } from "@/lib/helpdesk/patch-caps";
 import { mergedLock } from "@/lib/helpdesk/merge";
+import { checkSolve } from "@/lib/helpdesk/desk-message";
+import { holdSend, pendingOn, undoSendSeconds, waitingSolve } from "@/lib/helpdesk/undo-send";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +57,9 @@ export async function GET(_req: Request, { params }: Ctx) {
     }
     return found;
   }
-  return NextResponse.json(await ticketDetail(gate, found.ticket, true));
+  // 1.29.8: replies on their way out, and this agent's own that didn't go (lib/helpdesk/undo-send).
+  const [detail, pending] = await Promise.all([ticketDetail(gate, found.ticket, true), pendingOn(found.ticket.id, gate.id)]);
+  return NextResponse.json(pending.length ? { ...detail, pending_sends: pending } : detail);
 }
 
 export async function PATCH(req: Request, { params }: Ctx) {
@@ -96,6 +102,19 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const { validateTaskSolve } = await import("@/lib/helpdesk/engine");
     const missing = await validateTaskSolve(found.ticket.id);
     if (missing) return NextResponse.json(missing, { status: 409 });
+  }
+  // 1.29.8 (lib/helpdesk/undo-send): the desk's Solve asks for a few seconds in which it can be taken back. The same
+  // checks now, 202 { pending }, and the ticket is as it was until they are over.
+  if (b.undo === true && !answerFrom && b.via === undefined && (patch.status === "solved" || patch.status === "closed") && patch.status !== found.ticket.status) {
+    const seconds = await undoSendSeconds();
+    if (seconds) {
+      const { status, ...fields } = patch;
+      const checked = await checkSolve(gate, found.ticket, status, { solve_answers: b.solve_answers, solve_fields: { ...fields, setup_complete: b.setup_complete } }, null);
+      if (checked.refusal) return checked.refusal;
+      const waiting = await waitingSolve(gate.id, found.ticket.id);
+      const pending = waiting ?? (await holdSend(gate, found.ticket, "solve", { body: { ...patch, solve_answers: b.solve_answers, setup_complete: b.setup_complete } }, { seconds, origin: originOf(req) }));
+      return NextResponse.json({ pending }, { status: 202 });
+    }
   }
   try {
     // 1.20.0: Apply on a Claude in the desk card sends via "claude_desk": the same checks, the

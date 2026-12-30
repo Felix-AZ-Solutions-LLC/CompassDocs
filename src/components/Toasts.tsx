@@ -37,6 +37,8 @@ export interface Toast {
   /** One button ("Undo") — the toast stays a little longer when it has one. */
   action?: ToastAction;
   ttl?: number;
+  /** 1.29.8: something happens by itself when this runs out (toastWaiting): shown as "… in 8 seconds", and nothing holds it up. */
+  countdownMs?: number;
 }
 
 let toastSeq = 1;
@@ -47,11 +49,11 @@ const TTL: Record<Toast["kind"], number> = { ok: 7000, error: 12000 };
 export function toast(
   kind: "ok" | "error",
   text: string,
-  opts: { action?: ToastAction; ttl?: number } = {}
+  opts: { action?: ToastAction; ttl?: number; countdownMs?: number } = {}
 ): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(
-    new CustomEvent(EVENT, { detail: { id: toastSeq++, kind, text, action: opts.action, ttl: opts.ttl } })
+    new CustomEvent(EVENT, { detail: { id: toastSeq++, kind, text, action: opts.action, ttl: opts.ttl, countdownMs: opts.countdownMs } })
   );
 }
 
@@ -85,7 +87,7 @@ export function ToastHost() {
   }
   function pause(id: number) {
     const t = timers.current.get(id);
-    if (!t || t.paused) return;
+    if (!t || t.paused || toasts.some((x) => x.id === id && x.countdownMs)) return;
     clearTimeout(t.handle);
     t.paused = true;
     t.left = Math.max(1000, t.due - Date.now());
@@ -217,7 +219,7 @@ function ToastCard({
       ) : (
         <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       )}
-      <span className="min-w-0 flex-1 py-0.5">{t.text}</span>
+      <span className="min-w-0 flex-1 py-0.5">{t.countdownMs ? <Countdown text={t.text} ms={t.countdownMs} /> : t.text}</span>
       {t.action && (
         <>
           <span className="sr-only">Press F8 to go to this notice.</span>
@@ -245,5 +247,24 @@ function ToastCard({
         <X className="h-4 w-4" aria-hidden />
       </button>
     </div>
+  );
+}
+
+/** "Sending in 8 seconds", counting; a screen reader hears it once, with how long there is. */
+function Countdown({ text, ms }: { text: string; ms: number }) {
+  const [until] = useState(() => Date.now() + ms);
+  const [left, setLeft] = useState(ms);
+  useEffect(() => {
+    const t = setInterval(() => setLeft(Math.max(0, until - Date.now())), 250);
+    return () => clearInterval(t);
+  }, [until]);
+  const say = (n: number) => `${text} in ${n} ${n === 1 ? "second" : "seconds"}`;
+  return (
+    <>
+      <span className="sr-only">{say(Math.round(ms / 1000))}.</span>
+      <span aria-hidden className="tabular-nums">
+        {say(Math.max(1, Math.ceil(left / 1000)))}
+      </span>
+    </>
   );
 }

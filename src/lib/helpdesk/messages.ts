@@ -14,13 +14,13 @@
 // "send and mark pending/solved"). Server-only.
 
 import "server-only";
-import { hq, hqOne, withTx } from "./db-core";
+import { hq, hqOne, withTx, type HdQueryable } from "./db-core";
 import { afterMessageAdded } from "./events";
 import type { HdHookContext } from "./events";
 import { assertNotMergedTx, getTicketRow, HdTicketError, TICKET_LIMITS, updateTicket } from "./tickets";
 import { isChecklistBlock, solvesForChecklists } from "./checklists-shared";
 import { SOLVE_BLOCK_CODE } from "./solve-requirements-shared";
-import type { HdAttachment, HdMessage, HdMessageKind, HdMessageVia, HdReviewState, HdStatus } from "./types";
+import type { HdAttachment, HdMessage, HdMessageKind, HdMessageVia, HdReviewState, HdStatus, HdTicketRow } from "./types";
 
 export const MESSAGE_LIMITS = { body: TICKET_LIMITS.body, page: 1000 } as const;
 
@@ -110,6 +110,12 @@ export interface AddMessageInput {
    * moves the event (the parking follows it) or cancels it (which wakes it with its own note).
    */
   keepParked?: boolean;
+  /**
+   * 1.29.8 (lib/helpdesk/undo-send): a reply that waited and goes out now. `mark` runs in the message's own
+   * transaction and throws when this send already went out, so it can never be posted twice. The reply lock was
+   * checked, and let go, when the agent pressed Send.
+   */
+  waited?: { mark: (client: HdQueryable, messageId: number) => Promise<void> };
 }
 
 export interface AddMessageResult {
@@ -160,7 +166,7 @@ export async function addMessage(ticketId: number, input: AddMessageInput, ctx: 
     // (`lockAs`, an automation's macro): then it is checked as that agent's.
     const agentReply = input.kind === "public" && !asRequester && !!input.author.id && input.via !== "system";
     const lockUser = agentReply ? input.author.id : input.kind === "public" && !asRequester && input.lockAs ? input.lockAs : null;
-    if (lockUser) {
+    if (lockUser && !input.waited) {
       const refused = await (await import("./reply-lock")).replyLockCheck(ticketId, lockUser, client);
       if (refused) {
         const err = new HdTicketError(refused.error, 409);
@@ -213,8 +219,9 @@ export async function addMessage(ticketId: number, input: AddMessageInput, ctx: 
       ],
       client
     );
+    await input.waited?.mark(client, ins[0].id);
     // 1.20.20: sent (or sent for review): the author's reply lock on this ticket goes with it.
-    if (agentReply) await (await import("./reply-lock")).releaseReplyLock(ticketId, input.author.id!, client);
+    if (agentReply && !input.waited) await (await import("./reply-lock")).releaseReplyLock(ticketId, input.author.id!, client);
     const firstReply = !held && !asRequester && input.kind === "public" && !t.first_replied_at;
     await client.query(
       `UPDATE hd_tickets SET updated_at = now()${firstReply ? ", first_replied_at = now()" : ""}
@@ -224,8 +231,22 @@ export async function addMessage(ticketId: number, input: AddMessageInput, ctx: 
     );
     return { message: ins[0], ticket: t };
   });
-  if (!res) return undefined;
+  return res && applyMessage(ticketId, res, { ...input, asRequester }, held, ctx);
+}
 
+/**
+ * What follows a message once it is stored: the status, then the notices, its
+ * email and the rules. Apart from addMessage so that a reply whose process
+ * stopped right after storing it can be finished (lib/helpdesk/undo-send).
+ */
+export async function applyMessage(
+  ticketId: number,
+  res: { message: HdMessage; ticket: Pick<HdTicketRow, "status" | "parked_until"> },
+  input: AddMessageInput,
+  held: boolean,
+  ctx: HdHookContext
+): Promise<AddMessageResult> {
+  const asRequester = input.asRequester === true;
   // Status effects go through updateTicket (the SLA pause/resume, the
   // timeline line, the solve hooks), after the message has committed.
   let reopened = false;

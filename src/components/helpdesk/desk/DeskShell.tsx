@@ -18,8 +18,10 @@ import { railIconClass, railRowClass } from "@/components/RailLink";
 import type { HdAvailability, HdCounts } from "@/lib/helpdesk/types";
 import type { HdEmailView } from "@/lib/helpdesk/email-html-shared";
 import type { HdTicketOrder } from "@/lib/helpdesk/conversation-shared";
+import type { HdAfterSolve } from "@/lib/helpdesk/notify-prefs-shared";
 import type { HdQueueSort } from "@/lib/helpdesk/queue-sort-shared";
 import { useQueueSortSync } from "./queue/queue-sort";
+import { TicketTabs } from "./tabs/TicketTabs";
 import { DeskBell } from "./DeskBell";
 import { DeskSearch } from "./DeskSearch";
 import { WorkspaceAddressBanner } from "./WorkspaceAddressNotice";
@@ -128,6 +130,7 @@ export function DeskShell({
   availability,
   emailView = "formatted",
   ticketOrder = "newest",
+  afterSolve = "stay",
   queueSort = null,
   installSlot,
   role,
@@ -148,6 +151,8 @@ export function DeskShell({
   emailView?: HdEmailView;
   /** 1.20.28: the ticket pane's conversation order (the agent's desk preference, lib/helpdesk/conversation-shared). */
   ticketOrder?: HdTicketOrder;
+  /** 1.29.8: where Solve leaves the agent (ticket/after-solve). */
+  afterSolve?: HdAfterSolve;
   /** 1.20.36: how the queue's list is sorted (the agent's desk preference; null for the default, queue/queue-sort). */
   queueSort?: HdQueueSort | null;
   /** The desk app's install prompt (agent F's InstallDesk), shown in the user menu. */
@@ -198,7 +203,7 @@ export function DeskShell({
 
   if (bare) {
     return (
-      <DeskMeContext.Provider value={{ id: user.id, name: user.name, agent: caps.agent, admin: caps.admin, reports: caps.reports, role, caps: roleCaps, email_view: emailView, ticket_order: ticketOrder, queue_sort: queueSort }}>
+      <DeskMeContext.Provider value={{ id: user.id, name: user.name, agent: caps.agent, admin: caps.admin, reports: caps.reports, role, caps: roleCaps, email_view: emailView, ticket_order: ticketOrder, queue_sort: queueSort, after_solve: afterSolve }}>
         <DeskCountsContext.Provider value={{ counts, refresh }}>
           <div className="relative flex h-dvh flex-col overflow-clip bg-canvas print:h-auto print:overflow-visible">
             <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
@@ -211,7 +216,7 @@ export function DeskShell({
   }
 
   return (
-    <DeskMeContext.Provider value={{ id: user.id, name: user.name, agent: caps.agent, admin: caps.admin, reports: caps.reports, role, caps: roleCaps, email_view: emailView, ticket_order: ticketOrder, queue_sort: queueSort }}>
+    <DeskMeContext.Provider value={{ id: user.id, name: user.name, agent: caps.agent, admin: caps.admin, reports: caps.reports, role, caps: roleCaps, email_view: emailView, ticket_order: ticketOrder, queue_sort: queueSort, after_solve: afterSolve }}>
     <DeskCountsContext.Provider value={{ counts, refresh, live }}>
     <TeamStatusProvider enabled={caps.agent}>
     <ClaudeHost claude={claude}>
@@ -316,6 +321,8 @@ export function DeskShell({
             </div>
           </div>
         </header>
+        {/* 1.29.8: the installed app's open tickets; nothing in a browser tab. */}
+        <TicketTabs userId={user.id} />
         {addressWarning && <WorkspaceAddressBanner userId={user.id} canSet={addressWarning.canSet} />}
         {caps.agent && !bare && <DeskMailHoldBanner initial={mailHold} />}
         <div className="flex min-h-0 flex-1">

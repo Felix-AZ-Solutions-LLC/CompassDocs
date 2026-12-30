@@ -10,6 +10,7 @@
 // that opens with "# Title" does not show it twice.
 
 import { Paperclip } from "lucide-react";
+import { DownloadFile, FileLink } from "./files/FileLink";
 import { MarkdownView } from "./MarkdownView";
 import { TypeBadge, Tag } from "./Badges";
 import { ToastHost } from "./Toasts";
@@ -68,15 +69,9 @@ export function StandaloneDoc({
           </h2>
           <ul className="space-y-1">
             {attachments.map((a) => (
-              <li key={a.id}>
-                <a
-                  href={a.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sm font-medium text-compass-700 hover:underline"
-                >
-                  {a.filename}
-                </a>
+              <li key={a.id} className="flex items-center gap-1">
+                <FileLink href={a.href} name={a.filename} className="min-w-0 break-words text-sm font-medium text-compass-700 hover:underline" />
+                <DownloadFile href={a.href} name={a.filename} />
               </li>
             ))}
           </ul>

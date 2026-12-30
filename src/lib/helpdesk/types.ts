@@ -256,7 +256,7 @@ export interface HdTicketRow {
   /** 1.20.34 (lib/helpdesk/desk-calendar-park): parked (on hold) until then, for its event; NULL = not parked. */
   parked_until?: string | null;
   parked_at?: string | null;
-  /** 'agent' | 'invite' | 'request_type'; '' when not parked. */
+  /** 'agent' | 'invite' | 'request_type' | 'until' (1.29.8, a day an agent chose); '' when not parked. */
   park_reason?: string;
   /** The ticket's own prep window in working days; NULL = the desk's. */
   park_prep_days?: number | null;
@@ -386,6 +386,8 @@ export interface HdSettings extends HdBusinessHours {
   email_from_name: string;
   /** The largest file a ticket takes, MB (lib/helpdesk/attachments-shared): uploads and email alike. */
   attachment_max_mb: number;
+  /** 1.29.8: how long a reply or a solve waits, so the agent can take it back (lib/helpdesk/undo-send); 0 is off. */
+  undo_send_seconds: number;
   /** True once the starter set (or the first team) exists: the desk opens instead of /desk/setup. */
   setup_complete: boolean;
 }
@@ -890,6 +892,8 @@ export interface HdTicketListRow {
   mailbox_name?: string | null;
   /** 1.20.34 (lib/helpdesk/desk-calendar-park): parked until then (the Parked view shows it), and its event's start. */
   parked_until?: string | null;
+  /** Why it is parked (lib/helpdesk/desk-calendar-park HdParkReason); '' when it isn't. */
+  park_reason?: string;
   parked_event?: { starts_at: string; all_day: boolean; start_date: string | null } | null;
   /** 1.27.0 (lib/helpdesk/queue-groups, ?groups=1 only): the group the row is in; absent = Everything else. */
   group?: "reply" | "event";
@@ -964,6 +968,8 @@ export interface HdSuggestedArticle {
 
 /** GET /api/helpdesk/tickets/[number] (agents). */
 export interface HdTicketDetail {
+  /** 1.29.8: replies and solves on their way out, and the agent's own that didn't go (lib/helpdesk/undo-send). */
+  pending_sends?: import("./undo-send-shared").HdPendingSend[];
   ticket: HdTicket;
   messages: HdMessage[];
   requester: HdRequesterCard;

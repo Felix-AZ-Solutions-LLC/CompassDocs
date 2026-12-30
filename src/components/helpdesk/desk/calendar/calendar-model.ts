@@ -14,8 +14,10 @@ import {
   daySegment,
   dayStart,
   eventOnDay,
+  instantToWall,
   layoutColumns,
   timeLabel,
+  wallToInstant,
   type DaySegment,
   type HdCalendarColour,
   type HdCalendarData,
@@ -195,6 +197,56 @@ export function dayBlocks(items: CalItem[], day: string, tz: string): GridBlock[
     raw.push({ item: i, top: Math.min(seg.top, 1440 - MIN_BLOCK), bottom, eventTop: ev ? Math.min(ev.top, bottom - 1) : bottom, seg });
   }
   return layoutColumns(raw);
+}
+
+// --- Moving and adding (1.29.8) -----------------------------------------------------------
+
+/** Events move on the calendar while their ticket is open or solved; a canceled one stays (moving it would bring it back). */
+export const canMove = (i: CalItem): boolean => i.kind === "event" && i.number !== null && !i.cancelled && i.status !== "closed";
+
+/** What PUT /api/helpdesk/tickets/[number]/event takes for an event's times. */
+export type EventTimesBody = { all_day: true; start_date: string; end_date: string } | { all_day: false; starts_at: string; ends_at: string };
+
+/** The times an event has now, to put it back. */
+export function timesOf(i: CalItem): EventTimesBody {
+  if (i.allDay) return { all_day: true, start_date: i.startDate!, end_date: i.endDate! };
+  return { all_day: false, starts_at: new Date(i.start).toISOString(), ends_at: new Date(i.end).toISOString() };
+}
+
+/** A start moved by hand lands on a quarter of an hour. */
+const SNAP = 15;
+
+/**
+ * The times of an event dragged `days` along and `minutes` down (0 in the
+ * month, where the time of day stays), by the viewer's wall clock: it keeps
+ * its length, a start moved by minutes snaps to a quarter hour and stays on
+ * the day it was dropped on. Null when that moves nothing.
+ */
+export function movedTimes(i: CalItem, days: number, minutes: number, tz: string): EventTimesBody | null {
+  if (i.allDay) return days === 0 ? null : { all_day: true, start_date: addDays(i.startDate!, days), end_date: addDays(i.endDate!, days) };
+  const wall = instantToWall(i.start, tz);
+  const was = Number(wall.slice(11, 13)) * 60 + Number(wall.slice(14, 16));
+  const at = Math.abs(minutes) < SNAP / 2 ? was : Math.min(1440 - SNAP, Math.max(0, Math.round((was + minutes) / SNAP) * SNAP));
+  if (days === 0 && at === was) return null;
+  const start = wallToInstant(wallAt(addDays(wall.slice(0, 10), days), at), tz);
+  if (start === null) return null;
+  return { all_day: false, starts_at: new Date(start).toISOString(), ends_at: new Date(start + (i.end - i.start)).toISOString() };
+}
+
+/** "2026-11-20T14:30" for minutes into a day. */
+export const wallAt = (day: string, minutes: number): string => `${day}T${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** A place on the calendar to put a new event: a day, and minutes into it when a time was clicked. */
+export interface CalSpot {
+  day: string;
+  minutes: number | null;
+}
+
+/** When an event added at `spot` starts (ms): the time clicked, else the next full hour today and 09:00 on any other day. */
+export function spotStart(spot: CalSpot, tz: string, now: number): number {
+  const next = Math.ceil((now + 60_000) / 3_600_000) * 3_600_000;
+  if (spot.minutes === null && spot.day === dayOf(next, tz)) return next;
+  return wallToInstant(wallAt(spot.day, spot.minutes ?? 9 * 60), tz) ?? next;
 }
 
 // --- Colour and its words ---------------------------------------------------------------

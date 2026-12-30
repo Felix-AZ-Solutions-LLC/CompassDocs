@@ -28,6 +28,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Paperclip } from "lucide-react";
+import { DownloadFile, FileLink } from "@/components/files/FileLink";
 import { MarkdownView } from "@/components/MarkdownView";
 import { ToastHost } from "@/components/Toasts";
 import { getPortalSettings, offeredTypes } from "@/lib/helpdesk/portal";
@@ -152,10 +153,9 @@ export default async function HelpArticlePage({ params }: { params: Params }) {
               </h2>
               <ul className="space-y-1">
                 {article.files.map((f) => (
-                  <li key={f.id}>
-                    <a href={f.href} className="link text-sm font-medium">
-                      {f.filename}
-                    </a>
+                  <li key={f.id} className="flex items-center gap-1">
+                    <FileLink href={f.href} name={f.filename} className="link min-w-0 break-words text-sm font-medium" />
+                    <DownloadFile href={f.href} name={f.filename} />
                   </li>
                 ))}
               </ul>

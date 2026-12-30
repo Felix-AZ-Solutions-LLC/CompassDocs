@@ -54,6 +54,7 @@ import { HD_EMAIL_HTML_SCHEMA } from "./helpdesk/email-html-schema";
 import { HD_AUTOMATION_BODY_SCHEMA } from "./helpdesk/automation-body-schema";
 import { HD_LIVE_SCHEMA } from "./helpdesk/live-schema";
 import { HD_REPLY_LOCK_SCHEMA } from "./helpdesk/reply-lock-schema";
+import { HD_UNDO_SEND_SCHEMA } from "./helpdesk/undo-send-schema";
 import { HD_WORKFLOW_START_SCHEMA } from "./helpdesk/workflow-start-schema";
 import { HD_DESK_DEPARTMENTS_SCHEMA } from "./helpdesk/desk-departments-schema";
 import { createHash, randomBytes } from "node:crypto";
@@ -2761,6 +2762,8 @@ const SCHEMA_SQL = `
   ${HD_LIVE_SCHEMA}
   -- The reply lock: who holds a ticket's public reply (1.20.20, lib/helpdesk/reply-lock-schema; after hd_messages, hd_ticket_presence, settings).
   ${HD_REPLY_LOCK_SCHEMA}
+  -- Undo on a reply or a solve: what waits before it goes out (1.29.8, lib/helpdesk/undo-send-schema; after hd_messages).
+  ${HD_UNDO_SEND_SCHEMA}
   -- Start a workflow from the desk: a start's idempotency keys (1.20.21, lib/helpdesk/workflow-start-schema; after hd_tickets, users).
   ${HD_WORKFLOW_START_SCHEMA}
   -- Desk departments: teams and their content grouped per department, "General" by default (1.20.23,

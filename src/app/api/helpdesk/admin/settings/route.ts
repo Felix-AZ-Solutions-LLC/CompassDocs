@@ -2,7 +2,7 @@
 // PATCH /api/helpdesk/admin/settings   any of { timezone, days, start, end, holidays, outside_senders,
 //         inbound_address, csat_enabled, email_from_name, setup_steps_done, rotate_inbound_secret: true,
 //         trust_unverified_senders, trusted_senders, per_sender_limit,
-//         attachment_max_mb (1-500, settings.manage) }
+//         attachment_max_mb (1-500, settings.manage), undo_send_seconds (0-30, settings.manage; 1.29.8) }
 //         → { settings, inbound_path }. Audited (helpdesk.settings.updated,
 //         changed keys only; helpdesk.inbound.secret_rotated for a new secret).
 //         1.20.2: inbound_address is the default mailbox's address: "" clears it, anything
@@ -33,6 +33,7 @@ import type { HdCap } from "@/lib/helpdesk/roles";
 import { getHelpdeskSettings, markSetupSteps, newInboundSecret, publicSettings, saveHelpdeskSettings, validTimezone } from "@/lib/helpdesk/settings";
 import type { HdSettings } from "@/lib/helpdesk/types";
 import { attachmentMbProblem } from "@/lib/helpdesk/attachments-shared";
+import { undoSecondsProblem } from "@/lib/helpdesk/undo-send-shared";
 import { badRequest } from "@/lib/helpdesk/routes";
 import { mailboxAddressProblem } from "@/lib/helpdesk/mailboxes-shared";
 import { cleanTrustedSenders, perSenderLimitProblem } from "@/lib/helpdesk/inbound-senders-shared";
@@ -75,6 +76,7 @@ const KEY_CAP: Partial<Record<keyof HdSettings | "rotate_inbound_secret" | "trus
   per_sender_limit: "channels.manage",
   csat_enabled: "csat.manage",
   attachment_max_mb: "settings.manage",
+  undo_send_seconds: "settings.manage",
   setup_steps_done: "settings.manage",
 };
 const READERS: HdCap[] = ["settings.manage", "sla.manage", "channels.manage", "csat.manage"];
@@ -98,6 +100,7 @@ const KEYS: (keyof HdSettings)[] = [
   "email_from_name",
   "setup_steps_done",
   "attachment_max_mb",
+  "undo_send_seconds",
 ];
 
 export async function PATCH(req: Request) {
@@ -120,6 +123,7 @@ export async function PATCH(req: Request) {
     return badRequest("Working days are 1 (Monday) to 7 (Sunday).");
   }
   if (b.attachment_max_mb !== undefined && attachmentMbProblem(b.attachment_max_mb)) return badRequest(attachmentMbProblem(b.attachment_max_mb));
+  if (b.undo_send_seconds !== undefined && undoSecondsProblem(b.undo_send_seconds)) return badRequest(undoSecondsProblem(b.undo_send_seconds));
   if (b.trust_unverified_senders !== undefined && typeof b.trust_unverified_senders !== "boolean") return badRequest("trust_unverified_senders is true or false.");
   if (b.trusted_senders !== undefined && !Array.isArray(b.trusted_senders)) return badRequest("trusted_senders is a list of addresses and @domains.");
   {

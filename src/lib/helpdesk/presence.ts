@@ -165,7 +165,8 @@ export async function collisionCheck(
   const raw = body.expect_last_message_id;
   const since = raw === null || raw === undefined ? 0 : Number(raw);
   if (!Number.isSafeInteger(since) || since < 0) return { status: 400, error: "expect_last_message_id is a message id." };
-  const newer = await newerMessages(ticketId, since, userId);
+  // 1.29.8: a colleague's reply that is about to go out counts too (lib/helpdesk/undo-send).
+  const newer = [...(await newerMessages(ticketId, since, userId)), ...(await (await import("./undo-send")).othersOnTheirWay(ticketId, userId))];
   if (!newer.length) return null;
   return { status: 409, error: COLLISION_ERROR, newer };
 }

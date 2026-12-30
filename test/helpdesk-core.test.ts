@@ -759,6 +759,21 @@ describe("attachments", () => {
     const txt = await dl("agentA", note.body.attachment.id);
     assert.match(txt.res.headers.get("content-disposition") ?? "", /^attachment/);
     assert.equal(txt.res.headers.get("content-type"), "application/octet-stream");
+
+    // 1.29.8: the preview in a tab is held to the same rights, and shows what the bytes are (lib/file-preview).
+    const show = (who: (typeof PEOPLE)[number], aid: number, ask: string) => call(GET, req(`/api/helpdesk/attachments/${aid}?preview=${ask}`, s(who)), { id: String(aid) });
+    const seen = await show("agentA", note.body.attachment.id, "1");
+    assert.equal(seen.status, 200);
+    assert.match(seen.res.headers.get("content-type") ?? "", /^text\/html/);
+    assert.match(seen.res.headers.get("content-security-policy") ?? "", /^default-src 'none'/);
+    for (const ask of ["1", "pdf", "media"]) {
+      assert.equal((await show("requester", note.body.attachment.id, ask)).status, 404, ask);
+      assert.equal((await show("stranger", attId, ask)).status, 404, ask);
+      assert.equal((await show("agentB", attId, ask)).status, 404, ask);
+    }
+    assert.equal((await show("requester", attId, "media")).res.headers.get("content-type"), "image/png");
+    assert.equal((await show("requester", attId, "pdf")).res.headers.get("content-type"), "image/png", "not a PDF: the plain answer");
+    assert.match((await show("agentA", note.body.attachment.id, "media")).res.headers.get("content-disposition") ?? "", /^attachment/, "text is never sent as itself");
   });
 
   test("a file over 8 MB goes up in parts, up to the desk's own limit", async () => {

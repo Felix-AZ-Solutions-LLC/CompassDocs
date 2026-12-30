@@ -258,6 +258,8 @@ export async function sweepUnboundAttachments(olderThanMs: number = ATTACHMENT_L
     `DELETE FROM hd_attachments
       WHERE message_id IS NULL AND created_at < now() - make_interval(secs => $1)
         AND NOT EXISTS (SELECT 1 FROM hd_reply_drafts d WHERE d.id = hd_attachments.draft_id AND d.discarded_at IS NULL AND d.used_at IS NULL)
+        -- 1.29.8: nor one that a reply on its way out carries, or one that didn't go out and waits for its agent (lib/helpdesk/undo-send).
+        AND NOT EXISTS (SELECT 1 FROM hd_pending_sends s WHERE s.state IN ('waiting', 'sending', 'failed') AND s.payload -> 'files' @> to_jsonb(hd_attachments.id))
         ${ids ? "AND id = ANY($2::bigint[])" : ""}
       RETURNING stored_name`,
     ids ? [olderThanMs / 1000, ids] : [olderThanMs / 1000]

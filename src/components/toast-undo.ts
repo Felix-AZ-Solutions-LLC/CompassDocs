@@ -11,7 +11,8 @@
 //   });
 //
 // Offer it only where the reverse is exact. A password reset, a delete with
-// no Trash and anything already sent have no Undo.
+// no Trash and anything already sent have no Undo. What waits a few seconds
+// before it is sent has (toastWaiting, 1.29.8).
 
 import { toast } from "./Toasts";
 
@@ -84,6 +85,30 @@ export function toastUndo(text: string, undo: () => Promise<UndoAnswer> | UndoAn
         if (outcome.text) toast(outcome.ok ? "ok" : "error", outcome.text);
         await opts.after?.(outcome.ok);
         if (opts.refresh !== false) refresh();
+      },
+    },
+  });
+}
+
+/**
+ * 1.29.8: something that goes out by itself when `ms` is over (a reply on its
+ * way to a customer), with Undo until then. The notice counts, and unlike
+ * other notices neither the pointer nor the focus stops its clock: the
+ * server's is running.
+ */
+export function toastWaiting(doing: string, ms: number, undo: () => Promise<UndoAnswer>): void {
+  let used = false;
+  toast("ok", doing, {
+    ttl: ms,
+    countdownMs: ms,
+    action: {
+      label: "Undo",
+      busyLabel: "Undoing…",
+      onClick: async () => {
+        if (used) return;
+        used = true;
+        const outcome = await settleUndo(undo);
+        if (outcome.text) toast(outcome.ok ? "ok" : "error", outcome.text);
       },
     },
   });

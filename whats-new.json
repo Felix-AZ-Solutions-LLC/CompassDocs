@@ -2,6 +2,48 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.8",
+      "date": "2026-12-29",
+      "title": "Working tickets",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Files open in a new tab",
+          "text": "Click a PDF, a picture or a text file to read it. Download is right beside it."
+        },
+        {
+          "for": "agents",
+          "title": "Take it back",
+          "text": "After Send or Solve you have a few seconds to press Undo. Your text and files come back, and the customer never sees it."
+        },
+        {
+          "for": "agents",
+          "title": "Tabs in the desk app",
+          "text": "If you installed the desk as an app, your open tickets are tabs, with Back and Refresh. Close and reopen the app once if you don't see them."
+        },
+        {
+          "for": "agents",
+          "title": "On hold until Monday",
+          "text": "Put a ticket on hold until a day and it comes back by itself. A reply brings it back sooner."
+        },
+        {
+          "for": "agents",
+          "title": "See what they will get",
+          "text": "Bold, lists and links have buttons, and Preview shows the email. Replies now keep that formatting."
+        },
+        {
+          "for": "agents",
+          "title": "Plan on the calendar",
+          "text": "Click a day to add an event, or drag one to move it."
+        },
+        {
+          "for": "admins",
+          "title": "You set the time to undo",
+          "text": "8 seconds to start with, in Desk settings under Reply lock. You can also turn it off."
+        }
+      ]
+    },
+    {
       "version": "1.29.7",
       "date": "2026-12-29",
       "title": "Asking for help",

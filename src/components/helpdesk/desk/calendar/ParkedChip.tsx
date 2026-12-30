@@ -14,26 +14,41 @@ import { useAppSettings } from "@/components/SettingsProvider";
 import { toast } from "@/components/Toasts";
 import type { HdTicketEvent } from "@/lib/helpdesk/desk-calendar-shared";
 import { parkedChipLabel, type HdParkingView } from "@/lib/helpdesk/desk-calendar-park-shared";
+import { holdWhen } from "@/lib/helpdesk/hold-until-shared";
 import { getJson, sendJson } from "../api";
+import { HoldMenu } from "../ticket/HoldMenu";
 import { ParkDialog } from "./ParkDialog";
 
 export function ParkedChip({
   number,
   parkedUntil,
+  until = false,
   event,
   canChange,
   onChanged,
 }: {
   number: number;
   parkedUntil: string;
+  /** 1.29.8: on hold until a day an agent chose (lib/helpdesk/hold-until), not until its event. */
+  until?: boolean;
   event: HdTicketEvent | null | undefined;
   canChange: boolean;
   onChanged: () => void;
 }) {
-  const { timezone: tz } = useAppSettings();
+  const { timezone: tz, time_format } = useAppSettings();
   const [busy, setBusy] = useState(false);
   const [prep, setPrep] = useState<HdParkingView | null>(null);
-  const label = parkedChipLabel(parkedUntil, event ?? null, tz);
+  const h12 = time_format === "12h";
+  const label = until ? `On hold until ${holdWhen(parkedUntil, tz, Date.now(), h12)}` : parkedChipLabel(parkedUntil, event ?? null, tz);
+
+  async function change(day: string) {
+    try {
+      await sendJson(`/api/helpdesk/tickets/${number}/hold`, "POST", { until: day }, "Couldn't change the day.");
+      onChanged();
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  }
 
   async function wake() {
     setBusy(true);
@@ -65,11 +80,15 @@ export function ParkedChip({
       {canChange && (
         <span className="inline-flex flex-wrap items-center gap-1 print:hidden">
           <Button variant="ghost" size="sm" icon={<AlarmClock />} busy={busy} onClick={wake} data-testid="park-wake">
-            Wake now
+            {until ? "Reopen now" : "Wake now"}
           </Button>
-          <Button variant="ghost" size="sm" icon={<SlidersHorizontal />} onClick={openPrep} data-testid="park-change-prep">
-            Change prep window
-          </Button>
+          {until ? (
+            <HoldMenu number={number} label="Change the day" heading="Keep the ticket out of the queue until:" variant="ghost" side="bottom" onPick={(d) => void change(d)} />
+          ) : (
+            <Button variant="ghost" size="sm" icon={<SlidersHorizontal />} onClick={openPrep} data-testid="park-change-prep">
+              Change prep window
+            </Button>
+          )}
         </span>
       )}
       {prep && (

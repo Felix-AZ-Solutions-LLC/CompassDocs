@@ -175,10 +175,30 @@ const FORBID_TAGS = [
 ];
 const FORBID_ATTR = ["srcset", "background", "poster", "ping", "formaction", "action", "lowsrc", "dynsrc", "longdesc", "xmlns", "autofocus", "accesskey", "tabindex", "contenteditable", "is", "popover", "target", "rel"];
 
+/**
+ * jsdom reads every style attribute as CSS for `element.style`. Nothing here uses that (cleanCss works on the text), and
+ * on an email with thousands of styled elements it was a third of the work, so in this thread elements have no style
+ * object. The attribute itself is untouched. A jsdom that keeps it elsewhere is simply slower (the test of the worst
+ * email's cost says so).
+ */
+function skipStyleObjects() {
+  try {
+    const { implementation } = require("jsdom/lib/jsdom/living/nodes/HTMLElement-impl.js");
+    if (typeof implementation.prototype._initElementCSSInlineStyle !== "function") return;
+    implementation.prototype._initElementCSSInlineStyle = function () {
+      this._settingCssText = true; // as while a style is being written: the attribute is not read again
+      this.style = null;
+    };
+  } catch {
+    /* only slower */
+  }
+}
+
 function instance() {
   if (purifier) return purifier;
   // No scripts run and nothing is fetched (jsdom's defaults); a sender's broken CSS is not the server log's business.
   const { window } = new JSDOM("<!doctype html><html><head></head><body></body></html>", { virtualConsole: new VirtualConsole() });
+  skipStyleObjects();
   const p = createDOMPurify(window);
   p.addHook("uponSanitizeElement", (node) => {
     // A style sheet: cleaned before DOMPurify's own checks see it (its "<" check would otherwise drop the email's whole look).
@@ -189,9 +209,11 @@ function instance() {
     const s = state;
     const tag = el.nodeName;
     if (el.hasAttribute("style")) {
-      const clean = cleanCss(el.getAttribute("style") || "");
-      if (clean) el.setAttribute("style", clean);
-      else el.removeAttribute("style");
+      const raw = el.getAttribute("style") || "";
+      const clean = cleanCss(raw);
+      // Written back only when it changed: a write is read again as CSS and climbs every element above it.
+      if (!clean) el.removeAttribute("style");
+      else if (clean !== raw) el.setAttribute("style", clean);
     }
     for (const attr of ["xlink:href", "href"]) {
       if (!el.hasAttribute(attr)) continue;

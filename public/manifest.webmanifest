@@ -5,6 +5,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["tabbed", "minimal-ui", "standalone"],
+  "tab_strip": { "new_tab_button": { "url": "/" } },
   "background_color": "#f8fafc",
   "theme_color": "#2e75bd",
   "icons": [

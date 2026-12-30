@@ -11,6 +11,7 @@
 // Shared by Get help, the desk's composer and its New ticket window.
 
 import { Paperclip } from "lucide-react";
+import { DownloadFile, FileLink } from "@/components/files/FileLink";
 import { useFileList, sentItem, type FileItem, type Files } from "@/components/files/use-file-list";
 import { isPicture, sizeLabel } from "@/lib/incoming-files";
 import type { HdAttachment } from "@/lib/helpdesk/types";
@@ -43,21 +44,23 @@ export function useHelpdeskFiles(initial: HdAttachment[] = []): Files<HdAttachme
   });
 }
 
-/** A sent file, as a download link (the route checks the viewer may see the ticket). */
+/** A sent file: its name opens it in a new tab, and Download is beside it (the route checks the viewer may see the ticket). */
 export function AttachmentLinks({ files, base = "/api/helpdesk/attachments" }: { files: HdAttachment[]; base?: string }) {
   if (!files?.length) return null;
   return (
     <ul className="mt-2 flex flex-wrap gap-2">
       {files.map((f) => (
-        <li key={f.id}>
-          <a
+        <li key={f.id} className="inline-flex max-w-full items-center rounded-md border border-slate-200 bg-surface pr-0.5">
+          <FileLink
             href={`${base}/${f.id}`}
-            className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-slate-200 bg-surface px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            name={f.name}
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
             <span className="truncate">{f.name}</span>
             <span className="shrink-0 text-slate-500">{f.size ? sizeLabel(f.size) : ""}</span>
-          </a>
+          </FileLink>
+          <DownloadFile href={`${base}/${f.id}`} name={f.name} />
         </li>
       ))}
     </ul>

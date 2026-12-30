@@ -21,14 +21,27 @@ export interface DeskPlatform {
 export const SW_URL = "/desk-sw.js";
 export const SW_SCOPE = "/desk";
 
-export function isStandalone(): boolean {
-  if (typeof window === "undefined") return false;
+/**
+ * The windows an installed app opens in (1.29.8: public/desk.webmanifest asks for the first that the browser has).
+ * `tabbed`: with the browser's own tabs; `minimal-ui`: with its Back and Reload buttons.
+ */
+export const APP_MODES = ["tabbed", "minimal-ui", "window-controls-overlay", "standalone"] as const;
+export type AppMode = (typeof APP_MODES)[number];
+
+/** How the installed app is shown, or null in a browser tab. */
+export function appMode(): AppMode | null {
+  if (typeof window === "undefined") return null;
   const nav = navigator as Navigator & { standalone?: boolean };
   try {
-    return window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: window-controls-overlay)").matches || nav.standalone === true;
+    for (const mode of APP_MODES) if (window.matchMedia(`(display-mode: ${mode})`).matches) return mode;
   } catch {
-    return nav.standalone === true;
+    /* a browser without matchMedia */
   }
+  return nav.standalone === true ? "standalone" : null;
+}
+
+export function isStandalone(): boolean {
+  return appMode() !== null;
 }
 
 /** Brave hides behind Chrome's user agent; it answers navigator.brave.isBrave(). */

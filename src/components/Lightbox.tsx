@@ -4,24 +4,33 @@
 // just fit-to-screen: scroll wheel / +− buttons / double-click to zoom
 // (0.25×–8×), drag to pan, Esc or backdrop click to close. Escape, the
 // scroll lock, the inert background and focus return come from <Modal>;
-// only the +/−/0 zoom keys are handled here.
+// the +/−/0 zoom keys are handled here, and with
+// `steps` (1.29.8, several pictures) the arrow keys.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Minus, Plus, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { Modal } from "./Modal";
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 8;
+/** A control of the bar; what `actions` adds uses it too. */
+export const LIGHTBOX_CONTROL = "rounded-full p-2 text-slate-200 hover:bg-white/10";
 
 export function Lightbox({
   open,
   onClose,
   label,
+  steps,
+  actions,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   label: string;
+  /** Several pictures (1.29.8): which one this is, and Previous / Next (the arrow keys too). `name` shows on top. */
+  steps?: { at: number; of: number; name: string; go: (at: number) => void };
+  /** More controls in the bar, before Close (Download, Open in a new tab). */
+  actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const [scale, setScale] = useState(1);
@@ -36,6 +45,13 @@ export function Lightbox({
     setTy(0);
   }, []);
 
+  const at = steps?.at;
+  const step = useRef<(by: number) => void>(() => {});
+  step.current = (by) => steps && steps.of > 1 && steps.go((steps.at + by + steps.of) % steps.of);
+
+  // Another picture opens at its own size.
+  useEffect(reset, [at, reset]);
+
   useEffect(() => {
     if (!open) return;
     reset();
@@ -44,6 +60,8 @@ export function Lightbox({
       if (e.key === "+" || e.key === "=") setScale((s) => Math.min(MAX_SCALE, s * 1.25));
       if (e.key === "-") setScale((s) => Math.max(MIN_SCALE, s / 1.25));
       if (e.key === "0") reset();
+      if (e.key === "ArrowLeft") step.current(-1);
+      if (e.key === "ArrowRight") step.current(1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -112,11 +130,22 @@ export function Lightbox({
           onDoubleClick={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
         >
+          {steps && steps.of > 1 && (
+            <>
+              <button onClick={() => step.current(-1)} data-tt="Previous (←)" aria-label="Previous picture" className={LIGHTBOX_CONTROL}>
+                <ChevronLeft className="h-4 w-4" aria-hidden />
+              </button>
+              <button onClick={() => step.current(1)} data-tt="Next (→)" aria-label="Next picture" className={LIGHTBOX_CONTROL}>
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              </button>
+              <span className="mx-1 h-5 w-px bg-white/20" aria-hidden />
+            </>
+          )}
           <button
             onClick={() => zoomBy(1 / 1.25)}
             data-tt="Zoom out (−)"
             aria-label="Zoom out"
-            className="rounded-full p-2 text-slate-200 hover:bg-white/10"
+            className={LIGHTBOX_CONTROL}
           >
             <Minus className="h-4 w-4" />
           </button>
@@ -127,7 +156,7 @@ export function Lightbox({
             onClick={() => zoomBy(1.25)}
             data-tt="Zoom in (+)"
             aria-label="Zoom in"
-            className="rounded-full p-2 text-slate-200 hover:bg-white/10"
+            className={LIGHTBOX_CONTROL}
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -135,21 +164,28 @@ export function Lightbox({
             onClick={reset}
             data-tt="Reset (0)"
             aria-label="Reset zoom"
-            className="rounded-full p-2 text-slate-200 hover:bg-white/10"
+            className={LIGHTBOX_CONTROL}
           >
             <RotateCcw className="h-4 w-4" />
           </button>
+          {actions}
           <button
             onClick={onClose}
             data-autofocus
             data-tt="Close (Esc)"
             aria-label="Close"
-            className="rounded-full p-2 text-slate-200 hover:bg-white/10"
+            className={LIGHTBOX_CONTROL}
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 select-none text-xs text-white/50">
+        {steps && (
+          <p className="pointer-events-none absolute inset-x-4 top-4 select-none truncate text-center text-sm font-medium text-white/90" aria-live="polite">
+            {steps.name}
+            {steps.of > 1 && <span className="font-normal text-white/70"> · {steps.at + 1} of {steps.of}</span>}
+          </p>
+        )}
+        <p className={`pointer-events-none absolute left-1/2 ${steps ? "top-11" : "top-4"} -translate-x-1/2 select-none text-xs text-white/50`}>
           Scroll to zoom · drag to pan · double-click to toggle · Esc to close
         </p>
       </div>

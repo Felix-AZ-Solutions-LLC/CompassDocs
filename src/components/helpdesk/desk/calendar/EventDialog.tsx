@@ -28,6 +28,7 @@ import {
   type HdTicketEventView,
 } from "@/lib/helpdesk/desk-calendar-shared";
 import { getJson, sendJson } from "../api";
+import { spotStart, type CalSpot } from "./calendar-model";
 
 /** The setup lead times the dialog offers (minutes); a stored value that isn't one of them is added. */
 export const SETUP_CHOICES = [0, 15, 30, 45, 60, 90, 120, 180, 240, 1440];
@@ -37,6 +38,7 @@ export function EventDialog({
   subject,
   event,
   defaultSetup,
+  at,
   onClose,
   onSaved,
 }: {
@@ -44,6 +46,8 @@ export function EventDialog({
   subject: string;
   event: HdTicketEvent | null;
   defaultSetup: number;
+  /** 1.29.8: opened from a day (and time) of the Calendar: the event starts there, one the ticket already has too. */
+  at?: CalSpot;
   onClose: () => void;
   onSaved: (v: HdTicketEventView) => void;
 }) {
@@ -54,15 +58,23 @@ export function EventDialog({
 
   // A new event starts at the next full hour and runs for one.
   const initial = useMemo(() => {
+    if (at) {
+      const s = spotStart(at, tz, Date.now());
+      const length = event && !event.all_day ? Date.parse(event.ends_at) - Date.parse(event.starts_at) : 3_600_000;
+      return { start: instantToWall(s, tz), end: instantToWall(s + length, tz) };
+    }
     if (event && !event.all_day) return { start: instantToWall(event.starts_at, tz), end: instantToWall(event.ends_at, tz) };
     const next = Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000;
     return { start: instantToWall(next, tz), end: instantToWall(next + 3_600_000, tz) };
-  }, [event, tz]);
+  }, [event, at, tz]);
   const [allDay, setAllDay] = useState(event?.all_day ?? false);
   const [start, setStart] = useState(initial.start);
   const [end, setEnd] = useState(initial.end);
-  const [firstDay, setFirstDay] = useState(event?.all_day && event.start_date ? event.start_date : initial.start.slice(0, 10));
-  const [lastDay, setLastDay] = useState(event?.all_day && event.end_date ? event.end_date : initial.start.slice(0, 10));
+  const [firstDay, setFirstDay] = useState(at ? at.day : event?.all_day && event.start_date ? event.start_date : initial.start.slice(0, 10));
+  const [lastDay, setLastDay] = useState(() => {
+    if (!event?.all_day || !event.start_date || !event.end_date) return at ? at.day : initial.start.slice(0, 10);
+    return at ? addDays(at.day, daysBetween(event.start_date, event.end_date)) : event.end_date;
+  });
   const [place, setPlace] = useState(event?.place ?? "");
   const [setup, setSetup] = useState(event ? event.setup_minutes : defaultSetup);
   const [places, setPlaces] = useState<string[]>([]);
@@ -165,6 +177,11 @@ export function EventDialog({
           {event ? "Change the event" : "Add an event"} on #{number}
         </h2>
         {subject && <p className="mt-1 text-sm text-slate-600">{subject}</p>}
+        {event && at && (
+          <p className="notice-info mt-3 rounded-lg border px-3 py-2 text-sm" data-testid="event-moves">
+            This ticket already has an event: {eventWhen(event, tz, h12)}. A ticket has one event, so saving moves it.
+          </p>
+        )}
 
         <div className="mt-4 flex flex-col gap-4">
           <label className="inline-flex items-center gap-2 text-sm text-slate-700">

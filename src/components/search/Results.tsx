@@ -9,6 +9,7 @@ import { Check, FilePlus2, FileText, Flag, LifeBuoy, Paperclip, SearchX, Sparkle
 import { TypeBadge, StatusBadge } from "@/components/Badges";
 import { Button } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
+import { DownloadFile, FileLink } from "@/components/files/FileLink";
 import { EmptyState } from "@/components/form";
 import { useAction } from "@/lib/use-action";
 import { filtersOf, parseSearchQuery } from "@/lib/search-query";
@@ -66,9 +67,7 @@ export function ResultList({ hits, files }: { hits: SearchHit[]; files: FileHit[
           <Paperclip className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
           <div className="min-w-0 flex-1">
             <h3 className="break-words font-semibold">
-              <a href={`/api/attachments/${f.id}`} target="_blank" rel="noopener noreferrer" className="text-slate-900 hover:text-compass-700 hover:underline">
-                {f.filename}
-              </a>
+              <FileLink href={`/api/attachments/${f.id}`} name={f.filename} className="text-slate-900 hover:text-compass-700 hover:underline" />
             </h3>
             <p className="mt-0.5 text-sm text-slate-500">
               in{" "}
@@ -78,6 +77,7 @@ export function ResultList({ hits, files }: { hits: SearchHit[]; files: FileHit[
               · {f.space_name}
             </p>
           </div>
+          <DownloadFile href={`/api/attachments/${f.id}`} name={f.filename} />
         </li>
       ))}
     </ul>

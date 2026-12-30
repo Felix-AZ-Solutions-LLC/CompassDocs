@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { usePanelCollapse } from "@/lib/use-panel-collapse";
 import { useAction } from "@/lib/use-action";
+import { DownloadFile, FileLink } from "@/components/files/FileLink";
 import { DropVeil, FileChips } from "@/components/files/FileChips";
 import { useFileIntake } from "@/components/files/use-file-intake";
 import { useFileList } from "@/components/files/use-file-list";
@@ -443,19 +444,17 @@ export function Attachments({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <a
+              <FileLink
                 href={`/api/attachments/${a.id}`}
-                target="_blank"
-                rel="noreferrer"
-                data-tt={a.filename} aria-label={a.filename}
+                name={a.filename}
+                data-tt={a.filename}
                 className="block truncate text-sm font-medium text-slate-700 hover:text-compass-600"
-              >
-                {a.filename}
-              </a>
+              />
               <div className="text-xs text-slate-500">{replacePercent?.id === a.id ? `Replacing… ${replacePercent.percent}%` : bytes(a.size)}</div>
               {a.claude && <ClaudeAddedLine id={a.id} filename={a.filename} info={a.claude} canUndo={canEdit} />}
             </div>
             <div className="flex shrink-0 items-center gap-0.5">
+              <DownloadFile href={`/api/attachments/${a.id}`} name={a.filename} />
               {/* A plain URL — paste it anywhere. (Embedding an image in the
                   doc is easier done by pasting the image straight into the
                   editor.) */}

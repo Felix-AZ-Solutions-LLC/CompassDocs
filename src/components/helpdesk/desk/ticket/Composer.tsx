@@ -8,7 +8,7 @@
 // Article button; the suggestions from your documents first), attachments,
 // and a split Send whose menu sends and sets the status in one step
 // (Waiting on requester, On hold, Solved). Ctrl/⌘+Enter sends. An unsent
-// draft is kept per ticket in this browser, so switching tickets loses
+// draft is kept per ticket in this browser, with its files (1.29.8), so switching tickets loses
 // nothing.
 //
 // 1.20.18: Pop out (Shift+O) moves the reply into a window of its own
@@ -18,8 +18,14 @@
 // keeps it current).
 //
 // 1.29.0: a screenshot can be pasted and files dropped anywhere on the box.
+//
+// 1.29.8: a toolbar over the box (./FormatBar: bold, italic, list, link,
+// files, Preview); On hold until… (./HoldMenu); Save as a canned response
+// (./SaveCanned); and a reply, or a note that solves, waits a few seconds so
+// it can be taken back (./undo-send).
 
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { replyLabel } from "@/lib/helpdesk/ccs-shared";
 import { BookOpen, ChevronDown, Lock, Reply, SquareArrowOutUpRight, Zap } from "lucide-react";
 import { buttonClass, iconButtonClass } from "@/components/Button";
@@ -36,12 +42,16 @@ import type { FileItem } from "@/components/files/use-file-list";
 import { sentHelpdeskFile, useHelpdeskFiles } from "../../help/attachments";
 import { firstName } from "../ui";
 import { MacroPicker, fillMacro } from "./MacroPicker";
+import { FormatBar, applyFormat } from "./FormatBar";
+import { HoldMenu } from "./HoldMenu";
+import { ReplyPreview } from "./ReplyPreview";
+import { SaveCanned } from "./SaveCanned";
 import { ArticlePicker } from "./ArticlePicker";
 import { CannedButton, useCannedPicker } from "./CannedPicker";
 import type { HdNewerMessage } from "@/lib/helpdesk/presence-shared";
 import { CollisionError, clearTyping, noteTyping, postGuarded } from "../presence/presence";
 import { CollisionDialog } from "../presence/CollisionDialog";
-import { useDeskMe } from "../me";
+import { useCan, useDeskMe } from "../me";
 import { askTimeOnSolve } from "../time/TimeCard";
 import { askMaintenanceOnSolve, logMaintenanceAfterSolve, type MaintenancePlan } from "../assets/SolveMaintenance";
 
@@ -51,12 +61,15 @@ import { isSolveRequirementBlock } from "@/lib/helpdesk/solve-requirements-share
 import { askBeforeYouSolve, type SolveExtras } from "../solve/BeforeYouSolve";
 // 1.20.18: the reply pop-out's hand-off record (../popout/reply-popout).
 // Security review fixes: drafts and the hand-off carry the agent's id; a send carries its idempotency key.
-import { clearHandoff, newSendId, readDraft, readHandoff, writeDraft, writeHandoff } from "../popout/reply-popout";
+import { clearHandoff, newSendId, readDraft, readDraftExtras, readHandoff, writeDraft, writeDraftExtras, writeHandoff } from "../popout/reply-popout";
 import { ApiError } from "../api";
 // 1.20.20: the reply lock (lib/helpdesk/reply-lock): one agent at a time writes the public reply.
 import { handOffReplyLock, lastReplyTouch, moveReplyLock, pokeReplyLock, useComposerReplyLock } from "../reply-lock/reply-lock";
 import { deskTabId, newDeskTabId } from "../reply-lock/tab";
 import { ReplyLockBar, ReplyLockMine } from "../reply-lock/ReplyLock";
+
+// 1.29.8: Undo on Send.
+import { SEND_TAKEN_BACK, announceWait, type TakenBackDetail, type Wait } from "./undo-send";
 
 export type ComposerMode = "public" | "internal";
 
@@ -76,6 +89,9 @@ export interface ComposerHandle {
   /** 1.20.18: write the hand-off record now (the pop-out, on its way out). */
   persist: () => void;
 }
+
+/** Any of these may save a canned response (lib/helpdesk/canned CANNED_MANAGE_CAPS). */
+const CANNED_CAPS = ["macros.manage_personal", "macros.manage_team", "macros.manage_all", "departments.manage"];
 
 const THEN: { status: HdStatus; label: string }[] = [
   { status: "pending", label: "Send and set Waiting on requester" },
@@ -97,7 +113,7 @@ export const Composer = forwardRef<
      * Called after a message is sent; `macro` carries field changes to apply. 1.20.18: `mode`, whether it waits
      * for review, and the server's note when the status stayed (the pop-out tells the desk window).
      */
-    onSent: (opts: { macro: HdMacro | null; status: HdStatus | null; mode?: ComposerMode; review?: boolean; warning?: string }) => void;
+    onSent: (opts: { macro: HdMacro | null; status: HdStatus | null; mode?: ComposerMode; review?: boolean; warning?: string; wait?: Wait }) => void;
     disabled?: boolean;
     /** A newbie's public replies wait for a lead's review before the requester sees them. */
     forReview?: boolean;
@@ -135,6 +151,7 @@ export const Composer = forwardRef<
 >(function Composer({ number, subject, requesterName, agentName, suggestions, onSent, disabled, forReview = false, allowNotes = true, defaultMode = "public", automated = false, latestMessageId, onNewer, ccCount = 0, beforeSolve = false, handoff, onPopOut, onTyping, canSend, onBusy, onRefused }, ref) {
   const me = useDeskMe();
   const uid = me.id;
+  const router = useRouter();
   // 1.20.18: a reply handed over from the other window starts where it was left (read once, at mount).
   const [start] = useState(() => (handoff ? readHandoff(uid, number) : null));
   // 1.20.18: this send's idempotency key, kept (and handed over) until the send goes through.
@@ -156,14 +173,19 @@ export const Composer = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [text, setText] = useState("");
+  // 1.29.8: the files and macro of an unsent reply wait with its text (popout/reply-popout readDraftExtras).
+  const [kept] = useState(() => start ?? readDraftExtras(uid, number, mode));
   // 1.29.0: picked, pasted or dropped (components/files); `attached` are the ones that are up.
-  const files = useHelpdeskFiles(start?.files);
+  const files = useHelpdeskFiles(kept.files);
   const attached = files.done;
   const [busy, setBusy] = useState(false);
-  const [macro, setMacro] = useState<HdMacro | null>(() => start?.macro ?? null);
+  const [macro, setMacro] = useState<HdMacro | null>(kept.macro);
   const [macroOpen, setMacroOpen] = useState(false);
   const [articleOpen, setArticleOpen] = useState(false);
   const [thenOpen, setThenOpen] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const can = useCan();
   // 1.20.20: the first change to the Reply box takes the reply lock; someone else's makes the box read-only.
   const lock = useComposerReplyLock(number, mode === "public", !!text.trim());
   const lockRO = mode === "public" && lock.lockedByOther;
@@ -183,6 +205,7 @@ export const Composer = forwardRef<
   /** Text handed over by fill() across a switch to the public box (1.19.1). */
   const filled = useRef<string | null>(null);
   const filledFiles = useRef<FileItem<HdAttachment>[]>([]);
+  const filledMacro = useRef<HdMacro | null>(null);
   // 1.19.1 send guard (lib/helpdesk/presence): the newest message id when
   // this text was started; Send asks the server whether anyone else has
   // written since. A collision opens the dialog instead of sending.
@@ -198,6 +221,8 @@ export const Composer = forwardRef<
     } else if (baseline.current === null) baseline.current = latestMessageId ?? 0;
   }, [text, number, latestMessageId]);
 
+  /** The pop-out's reply is sent: nothing more is kept. */
+  const sentOut = useRef(false);
   // A new ticket (or a mode switch) loads its own draft. 1.20.18: the first run keeps the hand-off's files and macro.
   const draftKeyNow = useRef(`${number}:${mode}`);
   useEffect(() => {
@@ -206,11 +231,30 @@ export const Composer = forwardRef<
     const k = `${number}:${mode}`;
     if (draftKeyNow.current === k) return;
     draftKeyNow.current = k;
+    const was = readDraftExtras(uid, number, mode);
+    const have = new Set(was.files.map((f) => f.id));
     files.clear();
-    files.place(filledFiles.current);
+    files.place([...was.files.map(sentHelpdeskFile), ...filledFiles.current.filter((f) => !have.has(f.value!.id))]);
     filledFiles.current = [];
-    setMacro(null);
+    setMacro(filledMacro.current ?? was.macro);
+    filledMacro.current = null;
+    setShown(k);
   }, [number, mode]);
+  // The box whose files are on screen: a render between two boxes must not write one's files under the other's name.
+  const [shown, setShown] = useState(`${number}:${mode}`);
+  useEffect(() => {
+    if (shown === `${number}:${mode}` && !sentOut.current) writeDraftExtras(uid, number, mode, { files: attached, macro });
+  }, [shown, uid, number, mode, attached, macro]);
+  // A file still going up when its agent leaves the ticket stops there: say so rather than lose it quietly.
+  const uploading = useRef<string[]>([]);
+  uploading.current = files.items.filter((f) => f.state === "waiting" || f.state === "sending").map((f) => f.name);
+  useEffect(
+    () => () => {
+      const [first, ...more] = uploading.current;
+      if (first) toast("error", `“${first}”${more.length ? ` and ${more.length} more` : ""} hadn't finished uploading to #${number}. Add ${more.length ? "them" : "it"} there again.`);
+    },
+    [number]
+  );
 
   // 1.20.20: the reply lock's tabs in the hand-off record (the pop-out's and the pane's), kept as they were handed over.
   const lockTabs = useRef({ tab: start?.lock_tab ?? null, home: start?.lock_home ?? null });
@@ -223,7 +267,6 @@ export const Composer = forwardRef<
   }, []);
 
   // 1.20.18: the pop-out keeps its hand-off record current, so a reload or a close hands back what is here now.
-  const sentOut = useRef(false);
   const persist = () => {
     if (handoff === "keep" && !sentOut.current) writeHandoff(uid, number, { mode, files: attached, macro, send_id: sendId.current, ...lockFields() });
   };
@@ -280,6 +323,38 @@ export const Composer = forwardRef<
     persist,
   }));
 
+  // 1.29.8: Undo on a reply that was on its way out (./undo-send): its words, files and macro come back, above anything
+  // written here since.
+  const back = useRef<(d: TakenBackDetail) => void>(() => {});
+  back.current = ({ taken, macro: used }) => {
+    const target: ComposerMode = taken.kind === "internal" ? "internal" : "public";
+    const next = mergeDraft(taken.body, mode === target ? text : readDraft(uid, number, target)).trim();
+    writeDraft(uid, number, target, next);
+    const again = taken.attachments.map(sentHelpdeskFile);
+    if (target === "public") lock.touch(true);
+    if (mode === target) {
+      setText(next);
+      files.place(again);
+      setMacro(used ?? macro);
+    } else {
+      filled.current = next;
+      filledFiles.current = again;
+      filledMacro.current = used;
+      setMode(target);
+    }
+    requestAnimationFrame(() => area.current?.focus());
+  };
+  useEffect(() => {
+    const onBack = (e: Event) => {
+      const d = (e as CustomEvent<TakenBackDetail>).detail;
+      if (d.taken.ticket_number !== number || (d.taken.kind === "internal" && !allowNotes)) return;
+      e.preventDefault();
+      back.current(d);
+    };
+    window.addEventListener(SEND_TAKEN_BACK, onBack);
+    return () => window.removeEventListener(SEND_TAKEN_BACK, onBack);
+  }, [number, allowNotes]);
+
   function change(v: string) {
     setText(v);
     writeDraft(uid, number, mode, v);
@@ -327,8 +402,27 @@ export const Composer = forwardRef<
   // 1.20.5: what the "Before you solve" dialog collected for this send's solve (solve/BeforeYouSolve).
   const solveExtras = useRef<SolveExtras | null>(null);
 
+  /** 1.29.8: the day this send puts the ticket on hold until (./HoldMenu). */
+  const holdDay = useRef<string | null>(null);
+  const [holding, setHolding] = useState(false);
+  /** On hold until a day: with what is written, or, with an empty box, on its own. */
+  async function hold(until: string) {
+    if (text.trim() || attached.length) return send("on_hold", false, false, until);
+    setHolding(true);
+    try {
+      await sendJson(`/api/helpdesk/tickets/${number}/hold`, "POST", { until }, "Couldn't put the ticket on hold.");
+      toast("ok", `#${number} is on hold.`);
+      onSent({ macro: null, status: "on_hold", mode });
+    } catch (e) {
+      toast("error", (e as Error).message);
+    } finally {
+      setHolding(false);
+    }
+  }
+
   /** 1.20.18: one send (its solve questions, the POST, a retry) counts as in progress from start to end. */
-  async function send(then: HdStatus | null, force = false, askedAgain = false) {
+  async function send(then: HdStatus | null, force = false, askedAgain = false, until: string | null = null) {
+    holdDay.current = until;
     setPhase((p) => p + 1);
     try {
       await sendOnce(then, force, askedAgain);
@@ -385,26 +479,36 @@ export const Composer = forwardRef<
     setBusy(true);
     try {
       // The send guard (1.19.1): postGuarded throws CollisionError on a 409 { newer }.
-      const sent = await postGuarded<{ status_unchanged?: string; duplicate?: boolean }>(
+      const also = macro?.actions;
+      const sent = await postGuarded<{ status_unchanged?: string; duplicate?: boolean; pending?: Wait }>(
         `/api/helpdesk/tickets/${number}/messages`,
         {
           kind: mode,
           body: text.trim(),
           attachments: attached.map((f) => f.id),
           then_status: status ?? undefined,
+          ...(status === "on_hold" && holdDay.current ? { hold_until: holdDay.current } : {}),
           ...(status === "solved" && solveExtras.current ? { solve_answers: solveExtras.current.solve_answers, solve_fields: solveExtras.current.solve_fields } : {}),
           ...(latestMessageId !== undefined ? { expect_last_message_id: baseline.current ?? latestMessageId } : {}),
           ...(force ? { force: true } : {}),
           client_send_id: sendId.current,
           expect_user_id: uid,
+          // 1.29.8 (./undo-send): it may wait a few seconds, and a macro's other changes wait with it. Not when a
+          // maintenance record goes with the solve: that is written by this page as soon as the ticket is solved.
+          ...(maintenancePlan.current ? {} : { undo: true, then_patch: also && { priority: also.priority, team_id: also.team_id, tags_add: also.tags_add } }),
         },
         mode === "public" ? "Couldn't send the reply." : "Couldn't add the note."
       );
       clearTyping(number);
       sendId.current = null;
       if (mode === "public") lock.sent();
+      const wait = sent?.pending;
+      // The pop-out closes now: the desk window shows the notice (popout/useReplyPopoutToasts).
+      if (wait) {
+        if (handoff !== "keep") announceWait(wait, { uid, number, what: mode === "public" ? "reply" : "note", solves: status === "solved", macro, go: (href) => router.push(href) });
+      }
       // 1.20.18: the same send had already gone through (from the other window): nothing was posted twice.
-      if (sent?.duplicate) toast("ok", mode === "public" ? "This reply was already sent." : "This note was already added.");
+      else if (sent?.duplicate) toast("ok", mode === "public" ? "This reply was already sent." : "This note was already added.");
       else toast("ok", mode === "public" ? (forReview ? "Sent for review. A lead checks it before it goes out." : "Reply sent.") : "Note added.");
       // 1.19.2: sent, but a required checklist item was unticked meanwhile, so the status stayed (agent W3).
       if (sent?.status_unchanged) toast("error", `Sent, but the status didn't change. ${sent.status_unchanged}`);
@@ -412,6 +516,7 @@ export const Composer = forwardRef<
       maintenancePlan.current = null;
       solveExtras.current = null;
       writeDraft(uid, number, mode, "");
+      writeDraftExtras(uid, number, mode, { files: [], macro: null });
       // 1.20.18: nothing is left to hand back once sent.
       if (handoff === "keep") sentOut.current = true;
       clearHandoff(uid, number);
@@ -419,7 +524,7 @@ export const Composer = forwardRef<
       files.clear();
       const used = macro;
       setMacro(null);
-      onSent({ macro: used, status, mode, review: mode === "public" && forReview, warning: sent?.status_unchanged || undefined });
+      onSent({ macro: wait ? null : used, wait, status, mode, review: mode === "public" && forReview, warning: sent?.status_unchanged || undefined });
     } catch (err) {
       pokeReplyLock(number); // 1.20.20: a 409 "Sam Lee is replying" shows the lock at once
       if (err instanceof CollisionError) {
@@ -489,6 +594,15 @@ export const Composer = forwardRef<
         )}
       </div>
       {!internal && <ReplyLockBar lock={lock} text={text} onTaken={() => requestAnimationFrame(() => area.current?.focus())} />}
+      {/* 1.29.8: formatting, files and Preview. */}
+      <FormatBar
+        area={area}
+        change={change}
+        disabled={!!disabled || busy || lockRO}
+        attach={<AttachFilesButton onFiles={attach} onOpen={() => !internal && lock.touch(true)} disabled={files.full || lockRO || disabled || busy} size="sm" variant="quiet" />}
+        onPreview={() => setPreview(true)}
+        canPreview={!!text.trim()}
+      />
       <textarea
         ref={area}
         value={text}
@@ -497,9 +611,13 @@ export const Composer = forwardRef<
         onSelect={canned.onCaret}
         onKeyDown={(e) => {
           if (canned.onKeyDown(e)) return;
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+          if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+          if (e.key === "Enter") {
             e.preventDefault();
             void send(null);
+          } else if (!e.shiftKey && (e.key === "b" || e.key === "i")) {
+            e.preventDefault();
+            applyFormat(area.current, e.key === "b" ? "bold" : "italic", change);
           }
         }}
         disabled={disabled}
@@ -563,7 +681,7 @@ export const Composer = forwardRef<
             }}
           />
         </div>
-        <CannedButton picker={canned} disabled={disabled || lockRO} />
+        <CannedButton picker={canned} disabled={disabled || lockRO} onSave={text.trim() && CANNED_CAPS.some(can) ? () => setSaving(true) : undefined} />
         <div className="relative">
           <button
             ref={articleBtn}
@@ -588,7 +706,14 @@ export const Composer = forwardRef<
             }}
           />
         </div>
-        <AttachFilesButton onFiles={attach} onOpen={() => !internal && lock.touch(true)} disabled={files.full || lockRO || disabled || busy} size="sm" />
+        {can("tickets.change_status") && !(mode === "public" && forReview) && (
+          <HoldMenu
+            number={number}
+            heading={text.trim() || attached.length ? `${internal ? "Add the note" : "Send the reply"}, then keep the ticket on hold until:` : "Keep the ticket out of the queue until:"}
+            disabled={busy || files.busy || disabled || lockRO || holding}
+            onPick={(d) => void hold(d)}
+          />
+        )}
         <div className="relative ml-auto inline-flex">
           <button
             type="button"
@@ -622,6 +747,18 @@ export const Composer = forwardRef<
           </Popover>
         </div>
       </div>
+      {preview && <ReplyPreview number={number} body={text.trim()} files={attached} internal={internal} onClose={() => setPreview(false)} />}
+      {saving && (
+        <SaveCanned
+          body={text.trim()}
+          requesterName={automated ? "" : requesterName}
+          onClose={() => setSaving(false)}
+          onSaved={() => {
+            setSaving(false);
+            canned.refresh();
+          }}
+        />
+      )}
       {/* 1.19.1 collision warning (mock-up 5): nothing was sent. */}
       <CollisionDialog
         open={collision !== null}
@@ -645,7 +782,7 @@ export const Composer = forwardRef<
         onSendAnyway={() => {
           const then = collision?.then ?? null;
           setCollision(null);
-          void send(then, true);
+          void send(then, true, false, holdDay.current);
         }}
       />
     </section>

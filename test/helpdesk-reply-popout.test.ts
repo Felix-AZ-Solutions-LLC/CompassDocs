@@ -62,12 +62,14 @@ import {
   pruneDeskStorage,
   readAlive,
   readDraft,
+  readDraftExtras,
   readHandoff,
   readSending,
   stampAlive,
   stillOwner,
   wasTaken,
   writeDraft,
+  writeDraftExtras,
   writeHandoff,
 } from "../src/components/helpdesk/desk/popout/reply-popout";
 
@@ -263,6 +265,15 @@ describe("hand-off messages and records", () => {
     for (const type of ["ping", "typing", "changed", "closed", "focus", "bring-back", "busy"]) assert.deepEqual(parsePopoutMessage({ type, n: 3, u: 9 }), { type, n: 3, u: 9 });
     for (const type of ["here", "taken", "ack"]) assert.deepEqual(parsePopoutMessage({ type, n: 3, u: 9, token: tok }), { type, n: 3, u: 9, token: tok });
     assert.deepEqual(parsePopoutMessage({ type: "ping", n: 7, u: 2, text: "secret draft", role: "admin" }), { type: "ping", n: 7, u: 2 }, "nothing but the event, the number and the agent is kept");
+    // 1.29.8: it goes out in a few seconds, and the desk offers Undo.
+    assert.deepEqual(parsePopoutMessage({ type: "sent", n: 5, u: 1, kind: "public", wait: { id: 3, seconds: 8, solves: true, x: 1 } }), {
+      type: "sent",
+      n: 5,
+      u: 1,
+      kind: "public",
+      wait: { id: 3, seconds: 8, solves: true },
+    });
+    assert.deepEqual(parsePopoutMessage({ type: "sent", n: 5, u: 1, kind: "public", wait: { id: 3, seconds: 900 } }), { type: "sent", n: 5, u: 1, kind: "public" });
     assert.deepEqual(parsePopoutMessage({ type: "sent", n: 5, u: 1, kind: "internal" }), { type: "sent", n: 5, u: 1, kind: "internal" });
     assert.deepEqual(parsePopoutMessage({ type: "sent", n: 5, u: 1, kind: "review", warning: "  A required checklist item is unticked.  " }), {
       type: "sent",
@@ -391,6 +402,32 @@ describe("hand-off messages and records", () => {
       mem.map.set("compass-desk-reply-state:42:7", JSON.stringify({ u: 42, mode: "public", files: [], macro: null, at: Date.now() - HANDOFF_MAX_AGE_MS - 5 }));
       assert.equal(readHandoff(42, 7), null);
       assert.equal(mem.map.has("compass-desk-reply-state:42:7"), false);
+    } finally {
+      delete g.window;
+    }
+  });
+
+  test("1.29.8: an unsent reply keeps its files and macro, per ticket, type and agent, for less than the server's day", () => {
+    const g = globalThis as unknown as { window?: unknown };
+    const mem = memoryWindow();
+    g.window = mem.window;
+    const a = { id: 8, name: "a.pdf", size: 10, type: "application/pdf" };
+    const b = { id: 9, name: "b.png", size: 20, type: "image/png" };
+    const now = Date.now();
+    try {
+      writeDraftExtras(42, 7, "public", { files: [a], macro: null }, now);
+      assert.deepEqual(readDraftExtras(42, 7, "public", now).files, [a]);
+      assert.deepEqual(readDraftExtras(42, 7, "internal", now).files, []);
+      assert.deepEqual(readDraftExtras(43, 7, "public", now).files, []);
+      // A file added later doesn't make the first one's day longer.
+      writeDraftExtras(42, 7, "public", { files: [a, b], macro: null }, now + 20 * 3_600_000);
+      assert.equal(readDraftExtras(42, 7, "public", now + 22 * 3_600_000).files.length, 2);
+      assert.deepEqual(readDraftExtras(42, 7, "public", now + 23.5 * 3_600_000), { files: [], macro: null });
+      assert.equal(mem.map.size, 0, "and it is gone");
+      writeDraftExtras(42, 7, "public", { files: [a], macro: null }, now);
+      assert.equal(pruneDeskStorage(43), 1);
+      writeDraftExtras(42, 7, "public", { files: [], macro: null }, now);
+      assert.equal(mem.map.size, 0);
     } finally {
       delete g.window;
     }

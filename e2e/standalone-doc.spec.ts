@@ -66,10 +66,10 @@ test("public and shared documents drop the duplicate title and share one layout"
       await expect(apage.getByText("First paragraph of the body.")).toBeVisible();
       await expect(apage.getByText("A one-line summary.")).toBeVisible();
       await expect(apage.getByRole("heading", { name: "Attachments" })).toBeVisible();
-      await expect(apage.getByRole("link", { name: "notes.txt" })).toBeVisible();
+      await expect(apage.getByRole("link", { name: /^notes\.txt/ })).toBeVisible();
       await expect(apage.getByRole("button", { name: /print/i })).toBeVisible();
     }
-    const href = await apage.getByRole("link", { name: "notes.txt" }).getAttribute("href");
+    const href = await apage.getByRole("link", { name: "Download notes.txt" }).getAttribute("href");
     expect(href, "the share page's attachment link carries the share token").toMatch(/\?share=/);
     await anon.close();
   } finally {

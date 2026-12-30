@@ -18,6 +18,10 @@
 //        (1.20.6: category and subcategory are names from the admin's list, lib/helpdesk/categories;
 //        anything else answers 400 { error, code: "category_not_listed" | "subcategory_not_listed", allowed })
 //        an agent's ticket on someone's behalf (source 'desk') → 201 { ticket }
+//        1.29.8: caller { name, email?, phone? } in place of requester_id: someone without an account. With an address
+//        the same rules as Change requester (lib/helpdesk/requester-change: an account with it is linked, outside
+//        addresses only while Desk settings take them); without one nobody is emailed. The phone number goes on the
+//        ticket as an internal note. Not with a request type.
 //        1.20.21: a request_type_id whose type starts a published workflow (lib/helpdesk/workflow-start
 //        newTicketWorkflowCheck) needs desk capability workflows.start in the ticket's team (else 403)
 //        and a type the requester could pick in Get help themselves (else 400); the workflow starts on
@@ -36,6 +40,8 @@ import { badRequest, originOf, textField } from "@/lib/helpdesk/routes";
 import { hq, hqOne } from "@/lib/helpdesk/db-core";
 import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
 import { ipFrom } from "@/lib/audit";
+import { mdInline } from "@/lib/helpdesk/md-inline";
+import { resolveRequester } from "@/lib/helpdesk/requester-change";
 import { newTicketWorkflowCheck } from "@/lib/helpdesk/workflow-start";
 import type { HdFormAnswers, HdRequestType } from "@/lib/helpdesk/types";
 
@@ -76,6 +82,23 @@ export async function POST(req: Request) {
     );
     if (!u) return badRequest("That person has no active account.");
     requester = { id: u.id, name: u.name || u.username, email: u.email };
+  }
+  // 1.29.8: a call from someone without an account.
+  let phone = "";
+  if (b.caller !== undefined && b.caller !== null) {
+    if (b.requester_id !== undefined && b.requester_id !== null) return badRequest("Send requester_id or caller, not both.");
+    if (b.request_type_id !== undefined && b.request_type_id !== null) return badRequest("A request type needs a requester with an account.");
+    const c = (typeof b.caller === "object" && !Array.isArray(b.caller) ? b.caller : {}) as Record<string, unknown>;
+    const [name, email, tel] = [textField(c.name, 200), textField(c.email, 254), textField(c.phone, 40)];
+    if (name === null || email === null || tel === null) return badRequest("The caller's name, email or phone number is too long.");
+    if (!name) return badRequest("Give the caller's name.");
+    if (tel && !/^[+\d][\d\s().,/x#*-]*$/i.test(tel)) return badRequest("That doesn't look like a phone number.");
+    if (email) {
+      const who = await resolveRequester({ email, name });
+      if (!who.ok) return badRequest(who.error);
+      requester = who.who;
+    } else requester = { id: null, name: name.replace(/[\r\n<>"]/g, " ").trim() || "Caller", email: "" };
+    phone = tel;
   }
 
   const teams = await agentTeamIds(gate);
@@ -175,6 +198,10 @@ export async function POST(req: Request) {
   if (attachments.length) {
     const first = (await hq<{ id: number }>("SELECT id FROM hd_messages WHERE ticket_id = $1 ORDER BY id LIMIT 1", [ticket.id]))[0];
     if (first) await attachToMessage(attachments.map((x) => x.id), ticket.id, first.id, { userId: gate.id });
+  }
+  if (phone) {
+    const { addSystemMessage } = await import("@/lib/helpdesk/messages");
+    await addSystemMessage(ticket.id, `Phone number for ${mdInline(requester.name)}: ${mdInline(phone)}`, { internal: true, author: { id: gate.id, name: gate.name || gate.username } });
   }
   return NextResponse.json({ ticket }, { status: 201 });
 }

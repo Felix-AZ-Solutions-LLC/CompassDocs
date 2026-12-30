@@ -36,6 +36,7 @@ export function EmailPreview({
   loading,
   error,
   label = "Email preview",
+  heading = "Preview with sample values",
   className = "",
 }: {
   subject: string | null;
@@ -46,6 +47,8 @@ export function EmailPreview({
   error?: string | null;
   /** The frame's title. */
   label?: string;
+  /** Over the preview, beside its width. */
+  heading?: string;
   className?: string;
 }) {
   const [width, setWidth] = useState<PreviewWidth>("desktop");
@@ -94,7 +97,7 @@ export function EmailPreview({
   return (
     <div className={className}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <span className={EYEBROW_TEXT}>Preview with sample values</span>
+        <span className={EYEBROW_TEXT}>{heading}</span>
         <Segmented
           size="sm"
           label="Preview width"

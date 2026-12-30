@@ -4,6 +4,43 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.8] - 2026-12-29
+
+Working tickets: files open in a tab, a reply can be taken back for a few
+seconds, and the desk app has tabs.
+
+### Added
+- **Files open in a new tab** instead of downloading: PDFs, pictures, audio,
+  video and text, with a Download button beside them. This is so on tickets,
+  documents, the customer portal and the Help Center. Office files, zips and
+  web pages still download.
+- **Pictures open over the ticket**, with next, previous and zoom.
+- **Undo after Send and Solve**, for 8 seconds. Nothing goes to the customer
+  until then. Admins set the time, or turn it off, under Desk settings, Reply
+  lock.
+- **The installed desk app has tabs** for open tickets, and Back and Refresh.
+- **On hold until** tomorrow, Monday, in a week or a date. A reply brings the
+  ticket back sooner.
+- **Previous and next ticket** at the top, and a choice of where Solve takes
+  you.
+- **Formatting buttons and a preview** of the reply.
+- **A ticket for someone without an account**, from New ticket.
+- **Save a reply as a canned response.**
+- **Calendar**: click a day to add an event, drag an event to move it, with
+  Undo.
+- The search box ends in "See all tickets" when there are more.
+
+### Changed
+- **Reply emails keep bold, italic, lists and links.** They went out as plain
+  text before.
+- Files you add stay with the draft when you switch tickets.
+- Emails with thousands of styled parts open in about half the time.
+
+### Upgrade notes
+- Nothing to configure. One table is added by itself at start.
+- Solving several tickets at once, automations and the API act at once, as
+  before; the wait is for Send and Solve on a ticket.
+
 ## [1.29.7] - 2026-12-29
 
 Asking for help: search finds the form as well as the guide, and people can

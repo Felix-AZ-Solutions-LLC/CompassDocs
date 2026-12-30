@@ -149,6 +149,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
         availability={availability}
         emailView={reading.emailView}
         ticketOrder={reading.ticketOrder}
+        afterSolve={reading.afterSolve}
         queueSort={reading.queueSort}
         installSlot={<InstallDeskMenuItem />}
         waitingFiles={waitingFiles}

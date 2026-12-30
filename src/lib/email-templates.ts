@@ -1234,6 +1234,9 @@ export const SAMPLE_FRAME_VARS: Record<string, string> = {
   team_name: "IT",
 };
 
+/** The var that carries an agent's reply as Markdown beside its plain {{message}} (lib/helpdesk/reply-format makes the html). */
+export const MESSAGE_SOURCE = "message_source";
+
 function substitute(template: string, vars: Record<string, string>): string {
   return template.replace(/\{\{\s*([\w]+)\s*\}\}/g, (whole, tag) =>
     tag in vars ? vars[tag] : whole
@@ -1281,8 +1284,12 @@ async function renderParts(
   textTpl?: string
 ): Promise<{ subject: string; text: string; html: string }> {
   for (const tag of def?.optional ?? []) if (!(tag in vars)) vars = { ...vars, [tag]: "" };
+  // 1.29.8: an agent's own reply as written (lib/helpdesk/notify), for the html part's {{message}}; no tag of its own.
+  const { [MESSAGE_SOURCE]: written, ...rest } = vars;
+  vars = rest;
+  const messageHtml = written ? (await import("./helpdesk/reply-format")).replyHtml(written) : null;
   const bodyVars = { ...vars };
-  const tokens: [string, string][] = [];
+  const tokens: [string, string, string?][] = [];
   for (const tag of def?.text ?? []) {
     if (!(tag in vars)) continue;
     const value = vars[tag];
@@ -1291,7 +1298,7 @@ async function renderParts(
     if (value === "") continue;
     const token = `CDTEXTTAG${tokens.length}X`;
     bodyVars[tag] = token;
-    tokens.push([token, value]);
+    tokens.push([token, value, tag === "message" && messageHtml !== null ? messageHtml : undefined]);
   }
   // A `compose` value names text tags inside it: they are filled in the way
   // the text tags themselves are (a token in the body, the raw value in the
@@ -1317,8 +1324,8 @@ async function renderParts(
   const bodyMd = substitute(bodyTpl, bodyVars);
   let html = await renderBodyHtml(bodyMd, accent, origin);
   let text = mdToText(textTpl === undefined ? bodyMd : substitute(textTpl, bodyVars));
-  for (const [token, value] of tokens) {
-    html = html.split(token).join(escapeHtmlText(value));
+  for (const [token, value, asHtml] of tokens) {
+    html = html.split(token).join(asHtml ?? escapeHtmlText(value));
     text = text.split(token).join(value);
   }
   return { subject: substitute(subjectTpl, subjectVars), text, html };
