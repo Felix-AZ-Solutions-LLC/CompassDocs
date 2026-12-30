@@ -15,8 +15,9 @@ permissions:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    # Installing the test browser once took 8 minutes and the job ran out of time at 30.
-    timeout-minutes: 40
+    # The whole job takes 37 to 40 minutes (1.31.0 ran out of time at 40, two tests from the end), and
+    # installing the test browser once took 8 on its own.
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16
