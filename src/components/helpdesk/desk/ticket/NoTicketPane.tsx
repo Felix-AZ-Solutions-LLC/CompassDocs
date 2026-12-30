@@ -15,6 +15,8 @@ const KEYS: [string | string[], string][] = [
   ["Enter", "Open it"],
   ["r", "Reply"],
   ["n", "Internal note"],
+  // 1.30.0: called, visited or wrote from somewhere else (./LogContact).
+  ["l", "Log contact"],
   ["e", "Solve"],
   ["a", "Assign to me"],
   // 1.29.8: with a ticket open, whatever has the focus.

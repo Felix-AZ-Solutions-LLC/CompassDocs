@@ -23,12 +23,16 @@
 // files, Preview); On hold until… (./HoldMenu); Save as a canned response
 // (./SaveCanned); and a reply, or a note that solves, waits a few seconds so
 // it can be taken back (./undo-send).
+//
+// 1.30.0: a third tab, Log contact (./LogContact, lib/helpdesk/contact-log):
+// the agent called, visited or wrote from somewhere else. An internal note
+// that answers the requester; in the pane only, never the pop-out.
 
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { replyLabel } from "@/lib/helpdesk/ccs-shared";
-import { BookOpen, ChevronDown, Lock, Reply, SquareArrowOutUpRight, Zap } from "lucide-react";
-import { buttonClass, iconButtonClass } from "@/components/Button";
+import { BookOpen, ChevronDown, Lock, PhoneCall, Reply, SquareArrowOutUpRight, Zap } from "lucide-react";
+import { Button, buttonClass, iconButtonClass } from "@/components/Button";
 import { Popover, MenuItem } from "@/components/Popover";
 import { Segmented } from "@/components/Segmented";
 import { Spinner } from "@/components/Spinner";
@@ -42,6 +46,8 @@ import type { FileItem } from "@/components/files/use-file-list";
 import { sentHelpdeskFile, useHelpdeskFiles } from "../../help/attachments";
 import { firstName } from "../ui";
 import { MacroPicker, fillMacro } from "./MacroPicker";
+import { LogContactForm, NEW_CONTACT, contactBody, contactDraft, keepContact, keptContact, type ContactDraft } from "./LogContact";
+import { NOTE_NEEDED, noteNeeded } from "@/lib/helpdesk/contact-shared";
 import { FormatBar, applyFormat } from "./FormatBar";
 import { HoldMenu } from "./HoldMenu";
 import { ReplyPreview } from "./ReplyPreview";
@@ -71,7 +77,7 @@ import { ReplyLockBar, ReplyLockMine } from "../reply-lock/ReplyLock";
 // 1.29.8: Undo on Send.
 import { SEND_TAKEN_BACK, announceWait, type TakenBackDetail, type Wait } from "./undo-send";
 
-export type ComposerMode = "public" | "internal";
+export type ComposerMode = "public" | "internal" | "contact";
 
 export interface ComposerHandle {
   focus: (mode?: ComposerMode) => void;
@@ -119,6 +125,8 @@ export const Composer = forwardRef<
     forReview?: boolean;
     /** The desk role may add internal notes (tickets.internal_note). */
     allowNotes?: boolean;
+    /** 1.30.0: offer Log contact (the pane, for an agent who may both add notes and answer). */
+    allowContact?: boolean;
     /** Where the composer starts: an automated ticket (no human requester) opens on the internal note. */
     defaultMode?: ComposerMode;
     /** Opened by an integration: the public tab reads "Reply", not "Reply to Monitoring". */
@@ -148,7 +156,7 @@ export const Composer = forwardRef<
     /** 1.20.18: the server refused the send for good (e.g. "other_user": someone else is signed in now). */
     onRefused?: (code: string) => void;
   }
->(function Composer({ number, subject, requesterName, agentName, suggestions, onSent, disabled, forReview = false, allowNotes = true, defaultMode = "public", automated = false, latestMessageId, onNewer, ccCount = 0, beforeSolve = false, handoff, onPopOut, onTyping, canSend, onBusy, onRefused }, ref) {
+>(function Composer({ number, subject, requesterName, agentName, suggestions, onSent, disabled, forReview = false, allowNotes = true, allowContact = false, defaultMode = "public", automated = false, latestMessageId, onNewer, ccCount = 0, beforeSolve = false, handoff, onPopOut, onTyping, canSend, onBusy, onRefused }, ref) {
   const me = useDeskMe();
   const uid = me.id;
   const router = useRouter();
@@ -184,6 +192,24 @@ export const Composer = forwardRef<
   const [articleOpen, setArticleOpen] = useState(false);
   const [thenOpen, setThenOpen] = useState(false);
   const [preview, setPreview] = useState(false);
+  // 1.30.0: how and when, on the Log contact tab; what was said is its text.
+  const [contact, setContact] = useState<ContactDraft>(() => keptContact(uid, number).draft);
+  const [contactError, setContactError] = useState("");
+  function changeContact(c: ContactDraft) {
+    setContact(c);
+    setContactError("");
+    keepContact(uid, number, c);
+  }
+  useEffect(() => {
+    const { draft, open } = keptContact(uid, number);
+    setContact(draft);
+    setContactError("");
+    if (!open) return;
+    keepContact(uid, number, draft);
+    if (allowContact) setMode("contact");
+    // Read as the ticket opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid, number]);
   const [saving, setSaving] = useState(false);
   const can = useCan();
   // 1.20.20: the first change to the Reply box takes the reply lock; someone else's makes the box read-only.
@@ -197,6 +223,7 @@ export const Composer = forwardRef<
   const intake = useFileIntake({ onFiles: attach, onFolders: files.addFolders, disabled: disabled || busy || lockRO });
   const area = useRef<HTMLTextAreaElement>(null);
   const keysHintId = useId();
+  const contactErrorId = useId();
   const macroBtn = useRef<HTMLButtonElement>(null);
   const articleBtn = useRef<HTMLButtonElement>(null);
   const thenBtn = useRef<HTMLButtonElement>(null);
@@ -268,10 +295,10 @@ export const Composer = forwardRef<
 
   // 1.20.18: the pop-out keeps its hand-off record current, so a reload or a close hands back what is here now.
   const persist = () => {
-    if (handoff === "keep" && !sentOut.current) writeHandoff(uid, number, { mode, files: attached, macro, send_id: sendId.current, ...lockFields() });
+    if (handoff === "keep" && mode !== "contact" && !sentOut.current) writeHandoff(uid, number, { mode, files: attached, macro, send_id: sendId.current, ...lockFields() });
   };
   useEffect(() => {
-    if (handoff === "keep" && !sentOut.current) writeHandoff(uid, number, { mode, files: attached, macro, send_id: sendId.current, ...lockFields() });
+    if (handoff === "keep" && mode !== "contact" && !sentOut.current) writeHandoff(uid, number, { mode, files: attached, macro, send_id: sendId.current, ...lockFields() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handoff, uid, number, mode, attached, macro]);
 
@@ -281,7 +308,7 @@ export const Composer = forwardRef<
 
   /** 1.20.18: Pop out. The text is already in the draft; the rest goes in the hand-off record first. */
   function popOut() {
-    if (!onPopOut || busy || files.busy || disabled) return;
+    if (!onPopOut || mode === "contact" || busy || files.busy || disabled) return;
     writeDraft(uid, number, mode, text);
     // 1.20.20: the reply lock goes with the reply. The pop-out's tab id is minted here and handed to it in the hand-off
     // record (never the address); the lock moves to it before the window opens and comes back if the window is blocked.
@@ -295,6 +322,7 @@ export const Composer = forwardRef<
 
   useImperativeHandle(ref, () => ({
     focus(next) {
+      if (next === "contact" && !allowContact) return;
       if (next && next !== mode && (next === "public" || allowNotes)) setMode(next);
       requestAnimationFrame(() => area.current?.focus());
     },
@@ -327,7 +355,8 @@ export const Composer = forwardRef<
   // written here since.
   const back = useRef<(d: TakenBackDetail) => void>(() => {});
   back.current = ({ taken, macro: used }) => {
-    const target: ComposerMode = taken.kind === "internal" ? "internal" : "public";
+    const target: ComposerMode = taken.contact ? "contact" : taken.kind === "internal" ? "internal" : "public";
+    if (taken.contact) changeContact(contactDraft(taken.contact));
     const next = mergeDraft(taken.body, mode === target ? text : readDraft(uid, number, target)).trim();
     writeDraft(uid, number, target, next);
     const again = taken.attachments.map(sentHelpdeskFile);
@@ -357,6 +386,7 @@ export const Composer = forwardRef<
 
   function change(v: string) {
     setText(v);
+    setContactError("");
     writeDraft(uid, number, mode, v);
     if (v.trim()) {
       noteTyping(number); // "is replying" for the others (1.19.1)
@@ -381,6 +411,8 @@ export const Composer = forwardRef<
 
   function onInput(e: React.ChangeEvent<HTMLTextAreaElement>) {
     const v = e.target.value;
+    // What was said on a call takes no macro, article or canned response.
+    if (mode === "contact") return change(v);
     // "/" typed into an empty box opens the macros instead of writing it.
     if (text === "" && v === "/") {
       setMacroOpen(true);
@@ -434,8 +466,13 @@ export const Composer = forwardRef<
   async function sendOnce(then: HdStatus | null, force = false, askedAgain = false) {
     setThenOpen(false);
     if (mode === "public" && lock.lockedByOther) return;
-    if (!text.trim() || busy || files.busy) {
-      if (!text.trim()) area.current?.focus();
+    // A voicemail, a chat or an email of their own needs no words here (lib/helpdesk/contact-shared).
+    const empty = !text.trim() && (mode !== "contact" || noteNeeded(contact.how));
+    if (empty || busy || files.busy) {
+      if (empty) {
+        if (mode === "contact") setContactError(NOTE_NEEDED);
+        area.current?.focus();
+      }
       return;
     }
     // 1.20.18: the pop-out checks it still owns the reply before anything is asked or sent.
@@ -461,7 +498,7 @@ export const Composer = forwardRef<
     // changes no status, so nothing is asked. A forced resend keeps what was filled in the first time.
     const publicReply = mode === "public";
     if (status === "solved" && !force && !askedAgain && !(publicReply && forReview)) {
-      const extra = await askBeforeYouSolve(number, { applies: beforeSolve, reply: publicReply, subject });
+      const extra = await askBeforeYouSolve(number, { applies: beforeSolve, reply: publicReply || mode === "contact", subject });
       if (extra === false) return;
       solveExtras.current = extra;
     }
@@ -483,8 +520,9 @@ export const Composer = forwardRef<
       const sent = await postGuarded<{ status_unchanged?: string; duplicate?: boolean; pending?: Wait }>(
         `/api/helpdesk/tickets/${number}/messages`,
         {
-          kind: mode,
+          kind: mode === "contact" ? "internal" : mode,
           body: text.trim(),
+          ...(mode === "contact" ? { contact: contactBody(contact) } : {}),
           attachments: attached.map((f) => f.id),
           then_status: status ?? undefined,
           ...(status === "on_hold" && holdDay.current ? { hold_until: holdDay.current } : {}),
@@ -497,7 +535,7 @@ export const Composer = forwardRef<
           // maintenance record goes with the solve: that is written by this page as soon as the ticket is solved.
           ...(maintenancePlan.current ? {} : { undo: true, then_patch: also && { priority: also.priority, team_id: also.team_id, tags_add: also.tags_add } }),
         },
-        mode === "public" ? "Couldn't send the reply." : "Couldn't add the note."
+        mode === "public" ? "Couldn't send the reply." : mode === "contact" ? "Couldn't log it." : "Couldn't add the note."
       );
       clearTyping(number);
       sendId.current = null;
@@ -505,11 +543,11 @@ export const Composer = forwardRef<
       const wait = sent?.pending;
       // The pop-out closes now: the desk window shows the notice (popout/useReplyPopoutToasts).
       if (wait) {
-        if (handoff !== "keep") announceWait(wait, { uid, number, what: mode === "public" ? "reply" : "note", solves: status === "solved", macro, go: (href) => router.push(href) });
+        if (handoff !== "keep") announceWait(wait, { uid, number, what: mode === "public" ? "reply" : mode === "contact" ? "contact" : "note", solves: status === "solved", macro, go: (href) => router.push(href) });
       }
       // 1.20.18: the same send had already gone through (from the other window): nothing was posted twice.
-      else if (sent?.duplicate) toast("ok", mode === "public" ? "This reply was already sent." : "This note was already added.");
-      else toast("ok", mode === "public" ? (forReview ? "Sent for review. A lead checks it before it goes out." : "Reply sent.") : "Note added.");
+      else if (sent?.duplicate) toast("ok", mode === "public" ? "This reply was already sent." : mode === "contact" ? "This was already logged." : "This note was already added.");
+      else toast("ok", mode === "public" ? (forReview ? "Sent for review. A lead checks it before it goes out." : "Reply sent.") : mode === "contact" ? "Logged." : "Note added.");
       // 1.19.2: sent, but a required checklist item was unticked meanwhile, so the status stayed (agent W3).
       if (sent?.status_unchanged) toast("error", `Sent, but the status didn't change. ${sent.status_unchanged}`);
       else if (status === "solved" && maintenancePlan.current) void logMaintenanceAfterSolve(number, maintenancePlan.current);
@@ -521,6 +559,7 @@ export const Composer = forwardRef<
       if (handoff === "keep") sentOut.current = true;
       clearHandoff(uid, number);
       setText("");
+      if (mode === "contact") changeContact(NEW_CONTACT);
       files.clear();
       const used = macro;
       setMacro(null);
@@ -533,7 +572,7 @@ export const Composer = forwardRef<
       } else if (status === "solved" && !askedAgain && isSolveRequirementBlock((err as Error).message)) {
         // 1.20.5: nothing was sent. A set switched on since the ticket was loaded: ask now and send once more.
         setBusy(false);
-        const extra = await askBeforeYouSolve(number, { force: true, reply: publicReply, subject });
+        const extra = await askBeforeYouSolve(number, { force: true, reply: publicReply || mode === "contact", subject });
         if (extra) {
           solveExtras.current = extra;
           return sendOnce(then, force, true);
@@ -549,7 +588,19 @@ export const Composer = forwardRef<
     }
   }
 
-  const internal = mode === "internal";
+  const internal = mode !== "public";
+  const contacting = mode === "contact";
+  const who = (!automated && firstName(requesterName)) || "them";
+  /** Log contact's buttons, the main one last. A voicemail waits on them; nobody asks to wait who may not change the status. */
+  const may = can("tickets.change_status");
+  const logs: { then: HdStatus | null; label: string }[] = !contacting
+    ? []
+    : !may
+      ? [{ then: null, label: "Log it" }]
+      : contact.how === "voicemail"
+        ? [{ then: "solved", label: "Log and solve" }, { then: "pending", label: `Log and wait on ${who}` }]
+        : [{ then: "solved", label: "Log and solve" }, { then: "pending", label: `Log and wait on ${who}` }, { then: null, label: "Log it" }];
+  const mainLog = logs[logs.length - 1];
   const sendLabel = internal ? "Add note" : forReview ? "Send for review" : "Send";
 
   return (
@@ -564,19 +615,21 @@ export const Composer = forwardRef<
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2">
         <Segmented
           size="sm"
+          className="flex-wrap"
           label="Message type"
           value={mode}
           onChange={setMode}
           options={[
             { value: "public", label: replyLabel(requesterName && !automated ? firstName(requesterName) : "", ccCount), icon: Reply },
             ...(allowNotes ? [{ value: "internal" as const, label: "Internal note", icon: Lock }] : []),
+            ...(allowNotes && allowContact ? [{ value: "contact" as const, label: "Log contact", icon: PhoneCall }] : []),
           ]}
         />
-        {internal && <span className="text-xs text-slate-500">Only agents see notes.</span>}
+        {internal && <span className="text-xs text-slate-500">{contacting ? "Only agents see this." : "Only agents see notes."}</span>}
         {!internal && forReview && <span className="text-xs text-slate-500">A lead reviews your reply before it goes out.</span>}
         {!internal && lock.mine && <ReplyLockMine lock={lock} />}
         {/* 1.20.18: Pop out, desktop widths only (a new window means nothing on a phone). */}
-        {onPopOut && (
+        {onPopOut && !contacting && (
           <span className="ml-auto hidden sm:inline-flex print:hidden">
             <button
               type="button"
@@ -594,6 +647,7 @@ export const Composer = forwardRef<
         )}
       </div>
       {!internal && <ReplyLockBar lock={lock} text={text} onTaken={() => requestAnimationFrame(() => area.current?.focus())} />}
+      {contacting && <LogContactForm value={contact} onChange={changeContact} name={who} disabled={busy || !!disabled} />}
       {/* 1.29.8: formatting, files and Preview. */}
       <FormatBar
         area={area}
@@ -614,7 +668,7 @@ export const Composer = forwardRef<
           if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
           if (e.key === "Enter") {
             e.preventDefault();
-            void send(null);
+            void send(contacting ? mainLog.then : null);
           } else if (!e.shiftKey && (e.key === "b" || e.key === "i")) {
             e.preventDefault();
             applyFormat(area.current, e.key === "b" ? "bold" : "italic", change);
@@ -623,15 +677,21 @@ export const Composer = forwardRef<
         disabled={disabled}
         readOnly={lockRO}
         onFocus={() => !internal && lock.touch(false)}
-        aria-label={internal ? "Internal note" : "Reply"}
-        placeholder={internal ? "Write a note for the team…" : "Write a reply…"}
-        aria-describedby={text ? undefined : keysHintId}
+        aria-label={contacting ? "What was said" : internal ? "Internal note" : "Reply"}
+        aria-invalid={contactError ? true : undefined}
+        placeholder={contacting ? (noteNeeded(contact.how) ? "What was said?" : "What was said? You can leave this empty.") : internal ? "Write a note for the team…" : "Write a reply…"}
+        aria-describedby={contactError ? contactErrorId : text || contacting ? undefined : keysHintId}
         rows={4}
         maxLength={20000}
         className={controlClass(false, "block min-h-24 w-full resize-y rounded-none border-0 bg-transparent px-3 py-3 text-base shadow-none sm:text-sm")}
       />
       {/* 1.20.27: the keys as keycaps under the empty box, not a cryptic run of punctuation in the placeholder. */}
-      {!text && !disabled && (
+      {contactError && (
+        <p id={contactErrorId} role="alert" className="px-3 pb-2 pt-1.5 text-sm text-red-600">
+          {contactError}
+        </p>
+      )}
+      {!text && !disabled && !contacting && (
         <p id={keysHintId} className="px-3 pb-2 text-xs text-slate-500">
           Type <kbd className="cmd-kbd">/</kbd> for a macro, <kbd className="cmd-kbd">;</kbd> for a canned response,{" "}
           <kbd className="cmd-kbd">[[</kbd> for an article.
@@ -647,7 +707,17 @@ export const Composer = forwardRef<
         </p>
       )}
       <FileChips files={files} locked={busy} className="px-3 pb-2" />
-      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-2">
+      {contacting && (
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-3 py-2">
+          {contact.how === "voicemail" && <p className="w-full text-xs text-slate-500">Comes back the next working day if they haven&apos;t answered.</p>}
+          {logs.map((l) => (
+            <Button key={l.label} size="sm" variant={l === mainLog ? "primary" : "secondary"} busy={busy && l === mainLog} disabled={busy || files.busy || disabled} onClick={() => void send(l.then)}>
+              {l.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      <div className={contacting ? "hidden" : "flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-2"}>
         <div className="relative">
           <button
             ref={macroBtn}
@@ -763,7 +833,7 @@ export const Composer = forwardRef<
       <CollisionDialog
         open={collision !== null}
         newer={collision?.newer ?? []}
-        mode={mode}
+        mode={internal ? "internal" : "public"}
         requesterName={automated ? "" : requesterName}
         busy={busy}
         onKeep={() => {

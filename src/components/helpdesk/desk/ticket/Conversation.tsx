@@ -24,6 +24,7 @@ import { Component, createContext, useContext, useEffect, useRef, useState, type
 import {
   Bot,
   CalendarCheck,
+  Handshake,
   Hourglass,
   ChevronDown,
   ClipboardCheck,
@@ -33,8 +34,11 @@ import {
   History,
   Languages,
   Lock,
+  Mail,
+  MessageCircle,
   Paperclip,
   PencilLine,
+  PhoneCall,
   RotateCw,
   SlidersHorizontal,
   UserMinus,
@@ -43,6 +47,7 @@ import {
   UserRoundPen,
   UserRoundX,
   Users,
+  Voicemail,
   type LucideIcon,
 } from "lucide-react";
 import { isShareLine } from "@/lib/helpdesk/share-shared";
@@ -74,7 +79,9 @@ import { MarkdownView } from "@/components/MarkdownView";
 import { RelativeTime } from "@/components/RelativeTime";
 import { initialsOf } from "@/components/UserAvatar";
 import type { HdAttachment, HdMessage } from "@/lib/helpdesk/types";
-import { bytesLabel } from "../ui";
+import { contactLine, type HdContactWay } from "@/lib/helpdesk/contact-shared";
+import { bytesLabel, firstName } from "../ui";
+import { VoicemailLine } from "./LogContact";
 import { OriginalEmailDialog } from "./OriginalEmail";
 import { useInlineEmail } from "./InlineEmail";
 import { MailStateLine } from "./MailStateLine";
@@ -103,6 +110,8 @@ const ACTIVITY_ICON: Record<HdActivityIcon, LucideIcon> = {
   other: History,
 };
 
+const CONTACT_ICON: Record<HdContactWay, LucideIcon> = { call: PhoneCall, voicemail: Voicemail, visit: Handshake, chat: MessageCircle, email: Mail };
+
 /** A file's type square (STYLEGUIDE §Helpdesk: the desk, "Files under a message"): white on a fixed hue, both themes. */
 const FILE_TONE: Record<HdFileTone, string> = {
   red: "bg-red-600",
@@ -121,6 +130,7 @@ export function Conversation({
   messages,
   requesterId,
   requesterEmail = null,
+  requesterName = "",
   meId,
   ticketNumber,
   origins,
@@ -129,6 +139,8 @@ export function Conversation({
 }: {
   /** The requester's address: an email with no account behind it is theirs when it comes from it (the fold's sides). */
   requesterEmail?: string | null;
+  /** Whom a logged contact was with ("Called Dana", 1.30.0). */
+  requesterName?: string;
   /** With it, authors' names open their contact card on hover (agent O). */
   ticketNumber?: number;
   messages: HdMessage[];
@@ -215,6 +227,7 @@ export function Conversation({
         key={m.id}
         m={m}
         requesterId={requesterId}
+        requesterName={requesterName}
         meId={meId}
         ticketNumber={ticketNumber}
         origin={origins?.[m.id]}
@@ -358,6 +371,7 @@ const fileHref = (id: number) => `/api/helpdesk/attachments/${id}`;
 function MessageCard({
   m,
   requesterId,
+  requesterName,
   meId,
   ticketNumber,
   origin,
@@ -367,6 +381,7 @@ function MessageCard({
 }: {
   m: HdMessage;
   requesterId: number | null;
+  requesterName: string;
   meId: number;
   ticketNumber?: number;
   origin?: number;
@@ -382,6 +397,10 @@ function MessageCard({
   const review = (m as HdMessage & { review_state?: string | null; review_note?: string | null });
   const fromAgent = !internal && m.author_id !== null && m.author_id !== requesterId;
   const mine = m.author_id === meId;
+  // 1.30.0: how the agent reached the requester outside the ticket, in place of "Internal note".
+  const ContactIcon = m.contact ? CONTACT_ICON[m.contact] : null;
+  const contactAt = m.contact_at ?? m.created_at;
+  const later = Date.parse(m.created_at) - Date.parse(contactAt) > 5 * 60_000;
   const via = VIA[m.via] ?? "";
   const text: ReactNode = (
     <div
@@ -413,9 +432,11 @@ function MessageCard({
           }`}
           aria-hidden
         >
-          {rule ? <Bot className="h-3.5 w-3.5" /> : initialsOf(m.author_name || "?")}
+          {ContactIcon ? <ContactIcon className="h-3.5 w-3.5" /> : rule ? <Bot className="h-3.5 w-3.5" /> : initialsOf(m.author_name || "?")}
         </span>
-        <span className="text-sm font-semibold text-slate-900">
+        {m.contact && <span className="text-sm font-semibold text-slate-900">{contactLine(m.contact, firstName(requesterName))}</span>}
+        <span className={m.contact ? "text-sm text-slate-600" : "text-sm font-semibold text-slate-900"}>
+          {m.contact && "· "}
           {rule ? (
             <>
               <span className="sr-only">Automation </span>
@@ -433,12 +454,18 @@ function MessageCard({
         </span>
         {internal && (
           <span className={chipClass("warn", "sm")}>
-            <Lock className="h-3 w-3" aria-hidden /> Internal note
+            <Lock className="h-3 w-3" aria-hidden /> {m.contact ? "Agents only" : "Internal note"}
           </span>
         )}
         <ReviewStateChip state={review.review_state as HdReviewState | null} />
         <span className="text-xs text-slate-500">
-          <RelativeTime value={m.created_at} />
+          <RelativeTime value={contactAt} />
+          {m.contact && later && (
+            <>
+              {" "}
+              · written down <RelativeTime value={m.created_at} />
+            </>
+          )}
           {via && ` · ${via}`}
           {origin && ` · from #${origin}`}
         </span>
@@ -449,7 +476,8 @@ function MessageCard({
       )}
       {/* 1.20.32: the reply's email failed, may not have gone out, or still waits in the Microsoft 365 outbox. */}
       {m.mail_delivery && ticketNumber ? <MailStateLine ticketNumber={ticketNumber} messageId={m.id} state={m.mail_delivery} /> : null}
-      <div className={`${rule ? "mt-1" : "mt-1.5"} min-w-0`}>{email.body}</div>
+      {m.contact === "voicemail" && <VoicemailLine until={m.contact_until ?? null} lapsed={m.contact_lapsed_at ?? null} />}
+      {(m.body || !m.contact) && <div className={`${rule ? "mt-1" : "mt-1.5"} min-w-0`}>{email.body}</div>}
       {/* On paper the email is its text, so its pictures are listed there too (hidden on screen while it is formatted). */}
       {all.length > 0 && <FileList files={all} shown={files} formatted={email.formatted} />}
     </li>

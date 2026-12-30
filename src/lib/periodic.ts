@@ -145,6 +145,8 @@ export const HELPDESK_SWEEPS: HelpdeskSweep[] = [
   { name: "hd_reply_locks", run: async () => (await import("./helpdesk/reply-lock")).sweepReplyLocks() },
   // 1.29.8 Undo send: replies and solves whose wait ended while no process was there to send them (claimed per row).
   { name: "hd_undo_send", run: async (now) => (await import("./helpdesk/undo-send")).undoSendSweep(now) },
+  // 1.30.0 Log contact: a voicemail nobody answered by the next working day no longer counts as the answer (claimed per entry).
+  { name: "hd_contacts", run: async (now) => (await import("./helpdesk/contact-log")).contactSweep(now) },
   // 1.20.21 Start a workflow from the desk: start keys older than a day.
   { name: "hd_workflow_start_ids", run: async (now) => (await import("./helpdesk/workflow-start")).sweepStartIds(now) },
   // V8 (1.19.1 recurring tickets): open the schedules' due occurrences.

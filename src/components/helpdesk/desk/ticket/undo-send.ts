@@ -13,6 +13,7 @@ import type { HdPendingSend, HdTakenBack } from "@/lib/helpdesk/undo-send-shared
 import { getJson, sendJson } from "../api";
 import { POPOUT_DEAD_MS, aliveAge, openChannel, readDraft, readDraftExtras, writeDraft, writeDraftExtras, writeHandoff } from "../popout/reply-popout";
 import { mergeDraft } from "../claude/draft-fill";
+import { contactDraft, keepContact } from "./LogContact";
 
 /** What the server answers instead of sending at once (202). */
 export interface Wait {
@@ -32,11 +33,13 @@ export interface TakenBackDetail {
 const url = (id: number) => `/api/helpdesk/pending-sends/${id}`;
 const settled = (number: number) => window.dispatchEvent(new CustomEvent(SEND_SETTLED, { detail: { number } }));
 
+type What = "reply" | "note" | "contact" | "solve";
+
 /** "Sending", with what else happens as it goes. */
-function words(number: number, what: "reply" | "note" | "solve", solves: boolean): { doing: string; done: string } {
+function words(number: number, what: What, solves: boolean): { doing: string; done: string } {
   if (what === "solve") return { doing: `Solving #${number}`, done: `#${number} solved.` };
-  const noun = what === "reply" ? "Reply sent" : "Note added";
-  const doing = what === "reply" ? "Sending" : "Adding the note";
+  const noun = what === "reply" ? "Reply sent" : what === "contact" ? "Contact logged" : "Note added";
+  const doing = what === "reply" ? "Sending" : what === "contact" ? "Logging it" : "Adding the note";
   return { doing: `#${number} · ${solves ? `${doing} and solving` : doing}`, done: `${noun} on #${number}${solves ? ", and it's solved" : ""}.` };
 }
 
@@ -48,12 +51,15 @@ export async function takeBack(uid: number, id: number, macro: HdMacro | null, g
     if (window.dispatchEvent(event)) {
       // Its ticket is not on screen: into its draft, and there.
       const n = taken.ticket_number;
-      const was = readDraftExtras(uid, n, taken.kind);
+      const mode = taken.contact ? "contact" : taken.kind;
+      const was = readDraftExtras(uid, n, mode);
       const extras = { files: [...taken.attachments, ...was.files.filter((f) => !taken.attachments.some((x) => x.id === f.id))], macro: macro ?? was.macro };
-      writeDraft(uid, n, taken.kind, mergeDraft(taken.body, readDraft(uid, n, taken.kind)).trim());
-      writeDraftExtras(uid, n, taken.kind, extras);
+      writeDraft(uid, n, mode, mergeDraft(taken.body, readDraft(uid, n, mode)).trim());
+      writeDraftExtras(uid, n, mode, extras);
       const age = aliveAge(uid, n);
-      if (age !== null && age < POPOUT_DEAD_MS) {
+      // Log contact is in the ticket itself, which reads how and when from here (./Composer).
+      if (taken.contact) keepContact(uid, n, contactDraft(taken.contact), true);
+      else if (age !== null && age < POPOUT_DEAD_MS) {
         // Its reply box is in a window of its own again: hand the words to it.
         const ch = openChannel(() => {});
         ch.post({ type: "fill", n, u: uid, text: taken.body, mode: taken.kind, replace: null });
@@ -69,7 +75,7 @@ export async function takeBack(uid: number, id: number, macro: HdMacro | null, g
 }
 
 /** The notice for a reply, a note or a solve that waits, then what became of it. */
-export function announceWait(w: Wait, o: { uid: number; number: number; what: "reply" | "note" | "solve"; solves?: boolean; macro?: HdMacro | null; go: (href: string) => void }): void {
+export function announceWait(w: Wait, o: { uid: number; number: number; what: What; solves?: boolean; macro?: HdMacro | null; go: (href: string) => void }): void {
   const { doing, done } = words(o.number, o.what, o.solves === true);
   let back = false;
   toastWaiting(doing, w.seconds * 1000, async () => {
@@ -77,7 +83,7 @@ export function announceWait(w: Wait, o: { uid: number; number: number; what: "r
     try {
       back = true;
       await takeBack(o.uid, w.id, o.macro ?? null, o.go);
-      return { ok: true, text: o.what === "solve" ? `#${o.number} stays open.` : "Nothing was sent. It's back in the box." };
+      return { ok: true, text: o.what === "solve" ? `#${o.number} stays open.` : `${o.what === "contact" ? "Nothing was logged" : "Nothing was sent"}. It's back in the box.` };
     } catch (e) {
       back = false;
       return { ok: false, text: (e as Error).message };
@@ -92,8 +98,8 @@ export function announceWait(w: Wait, o: { uid: number; number: number; what: "r
       return;
     }
     if (p.state === "undone") return;
-    if (p.state === "failed") toast("error", `${o.what === "solve" ? `#${o.number} wasn't solved.` : `Your ${o.what} on #${o.number} wasn't sent.`} ${p.error}`);
-    else if (p.error) toast("error", `Sent on #${o.number}, but not all of it was done. ${p.error}`);
+    if (p.state === "failed") toast("error", `${o.what === "solve" ? `#${o.number} wasn't solved.` : o.what === "contact" ? `Your contact on #${o.number} wasn't logged.` : `Your ${o.what} on #${o.number} wasn't sent.`} ${p.error}`);
+    else if (p.error) toast("error", `${o.what === "contact" ? "Logged" : "Sent"} on #${o.number}, but not all of it was done. ${p.error}`);
     else toast("ok", done);
     settled(o.number);
   };

@@ -36,6 +36,8 @@ import { HD_PRIORITIES, HD_STATUSES, type HdAttachment, type HdMacro, type HdMac
 import { accountDrafts, expireTextDrafts, parseJson, storeDel as del, storeGet as get, storeKeys, storeSet as set } from "@/lib/drafts";
 
 export type PopoutMode = "public" | "internal";
+/** 1.30.0: what the reply box keeps unsent text for; "contact" (Log contact) stays in the pane. */
+export type DraftMode = PopoutMode | "contact";
 
 export const REPLY_CHANNEL = "compass-desk-reply";
 /** A pop-out stamps its heartbeat this often while open. */
@@ -261,7 +263,7 @@ export function popoutFeatures(screen: { x: number; y: number; width: number; he
 /** Every desk key starts with this; each carries the agent's id right after its name. */
 export const DESK_KEY_PREFIX = "compass-desk-";
 
-export const draftKey = (u: number, n: number, mode: PopoutMode) => `compass-desk-draft:${u}:${n}:${mode}`;
+export const draftKey = (u: number, n: number, mode: DraftMode) => `compass-desk-draft:${u}:${n}:${mode}`;
 const stateKey = (u: number, n: number) => `compass-desk-reply-state:${u}:${n}`;
 const aliveKey = (u: number, n: number) => `compass-desk-reply-alive:${u}:${n}`;
 const takenKey = (u: number, n: number) => `compass-desk-reply-taken:${u}:${n}`;
@@ -270,11 +272,11 @@ const sendingKey = (u: number, n: number) => `compass-desk-reply-sending:${u}:${
 const json = (key: string) => parseJson(get(key));
 
 /** The composer's unsent text for this agent, ticket and message type. */
-export function readDraft(u: number, n: number, mode: PopoutMode): string {
+export function readDraft(u: number, n: number, mode: DraftMode): string {
   return get(draftKey(u, n, mode)) ?? "";
 }
 
-export function writeDraft(u: number, n: number, mode: PopoutMode, text: string): void {
+export function writeDraft(u: number, n: number, mode: DraftMode, text: string): void {
   if (text) set(draftKey(u, n, mode), text);
   else del(draftKey(u, n, mode));
 }
@@ -282,7 +284,7 @@ export function writeDraft(u: number, n: number, mode: PopoutMode, text: string)
 // 1.29.8: the files and macro of an unsent reply stay with its text, for as long as the server keeps an upload nobody sent
 // (a day, less an hour so a send still finds them).
 const FILES_MAX_AGE_MS = HANDOFF_MAX_AGE_MS - 60 * 60 * 1000;
-const filesKey = (u: number, n: number, mode: PopoutMode) => `compass-desk-reply-files:${u}:${n}:${mode}`;
+const filesKey = (u: number, n: number, mode: DraftMode) => `compass-desk-reply-files:${u}:${n}:${mode}`;
 
 export interface DraftExtras {
   files: HdAttachment[];
@@ -290,9 +292,9 @@ export interface DraftExtras {
 }
 
 /** What was attached to this agent's unsent reply or note; empty when there is nothing, or the server let the files go. */
-export function readDraftExtras(u: number, n: number, mode: PopoutMode, now = Date.now()): DraftExtras {
+export function readDraftExtras(u: number, n: number, mode: DraftMode, now = Date.now()): DraftExtras {
   const raw = json(filesKey(u, n, mode));
-  const h = raw && parseHandoff({ ...raw, mode }, u, now);
+  const h = raw && parseHandoff({ ...raw, mode: mode === "contact" ? "internal" : mode }, u, now);
   if (raw && (!h || now - h.at > FILES_MAX_AGE_MS)) {
     del(filesKey(u, n, mode));
     return { files: [], macro: null };
@@ -301,10 +303,18 @@ export function readDraftExtras(u: number, n: number, mode: PopoutMode, now = Da
 }
 
 /** `at` is when the oldest file went up, near enough: kept while there are files, so adding one doesn't stretch the others' day. */
-export function writeDraftExtras(u: number, n: number, mode: PopoutMode, x: DraftExtras, now = Date.now()): void {
+export function writeDraftExtras(u: number, n: number, mode: DraftMode, x: DraftExtras, now = Date.now()): void {
   if (!x.files.length && !x.macro) return del(filesKey(u, n, mode));
   const had = readDraftExtras(u, n, mode, now).files.length ? json(filesKey(u, n, mode)) : null;
   set(filesKey(u, n, mode), JSON.stringify({ u, files: x.files, macro: x.macro, at: typeof had?.at === "number" ? had.at : now }));
+}
+
+// 1.30.0: how and when, for a Log contact entry not logged yet (../ticket/LogContact checks what it reads).
+const contactKey = (u: number, n: number) => `compass-desk-contact:${u}:${n}`;
+export const readContactKept = (u: number, n: number): unknown => json(contactKey(u, n));
+export function writeContactKept(u: number, n: number, c: object | null): void {
+  if (c) set(contactKey(u, n), JSON.stringify(c));
+  else del(contactKey(u, n));
 }
 
 /** The hand-off record; one that is too old or malformed is deleted as it is found. */

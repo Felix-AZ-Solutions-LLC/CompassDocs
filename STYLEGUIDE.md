@@ -5204,7 +5204,7 @@ open in its own tab beside CompassDocs. Components live in
   the page runs no script.
 - **The composer** (on top of the conversation newest first, under it
   oldest first, "Order and fold" above): a `Segmented size="sm"` (Reply to {first name} |
-  Internal note), never hand-rolled tabs; the box turns amber in note
+  Internal note | Log contact), never hand-rolled tabs; the box turns amber in note
   mode. Macro (`Zap`) and Article (`BookOpen`) are `secondary` `sm`
   buttons opening `Popover` comboboxes; `/` in an empty box opens the
   macros and `[[` the articles; the placeholder is only "Write a reply…" /
@@ -5230,6 +5230,17 @@ open in its own tab beside CompassDocs. Components live in
   buttons go into the row. Preview is a dialog with the reply as the portal
   shows it and the email under it, made by the same code as the send
   (`POST …/reply-preview`); it sends nothing.
+- **Log contact** (1.30.0, `LogContact`): the reply box's third tab, in the
+  ticket only, never the pop-out. Over the box: "How did you reach Dana?" as a
+  wrapping `Segmented size="sm"` (Called, Left voicemail, In person, Chat or
+  text, My own email), then When as a `Select` that ends in "Another time…".
+  Under it only its own buttons, the main one last: Log and solve, Log and
+  wait on Dana, **Log it**; a voicemail has no Log it, because it always waits
+  on them, and says when it comes back. A missing note is an inline
+  `role="alert"` line, never a disabled button. In the conversation it is the
+  amber note card with the way's icon for an avatar, "Called Dana" first, then
+  who and when, and the chip "Agents only". While it is the ticket's latest
+  answer an `accent` chip under the subject says so ("Answered by phone").
 - **On hold until…** (1.29.8, `HoldMenu`): a `secondary` `sm` button with
   `CalendarClock` left of Send. A `Popover` dialog says what will happen, then
   Tomorrow, Monday and In a week, each with its day and time (moved past days

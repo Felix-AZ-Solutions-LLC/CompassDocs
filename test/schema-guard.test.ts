@@ -63,6 +63,7 @@ import { HD_CUSTOM_FIELDS_SCHEMA } from "../src/lib/helpdesk/custom-fields-schem
 import { HD_EMAIL_HTML_SCHEMA } from "../src/lib/helpdesk/email-html-schema";
 import { HD_LIVE_SCHEMA } from "../src/lib/helpdesk/live-schema";
 import { HD_REPLY_LOCK_SCHEMA } from "../src/lib/helpdesk/reply-lock-schema";
+import { HD_CONTACT_SCHEMA } from "../src/lib/helpdesk/contact-schema";
 import { HD_UNDO_SEND_SCHEMA } from "../src/lib/helpdesk/undo-send-schema";
 import { HD_DELETED_SETTINGS_SCHEMA } from "../src/lib/helpdesk/deleted-settings-schema";
 import { HD_WORKFLOW_START_SCHEMA } from "../src/lib/helpdesk/workflow-start-schema";
@@ -126,6 +127,7 @@ const INTERPOLATED: Record<string, string> = {
   HD_LIVE_SCHEMA,
   HD_REPLY_LOCK_SCHEMA,
   HD_UNDO_SEND_SCHEMA,
+  HD_CONTACT_SCHEMA,
   HD_WORKFLOW_START_SCHEMA,
   HD_DELETED_SETTINGS_SCHEMA,
   HD_DESK_DEPARTMENTS_SCHEMA,

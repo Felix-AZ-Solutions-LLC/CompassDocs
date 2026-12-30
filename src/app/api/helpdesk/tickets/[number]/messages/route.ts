@@ -24,6 +24,9 @@
 //   is a macro's other changes, made with it. Without `undo`, or with the setting at 0, it is posted at once.
 //   1.29.8 (lib/helpdesk/hold-until): hold_until ("YYYY-MM-DD" or an instant), with then_status "on_hold": the day the
 //   ticket comes back by itself.
+//   1.30.0 (lib/helpdesk/contact-log): `contact` ({ how: "call"|"voicemail"|"visit"|"chat"|"email", at? }), with kind
+//   "internal": the agent reached the requester outside the ticket, at that time (now when left out). It answers what
+//   they wrote up to then; a voicemail does until the next working day. A call or a visit needs a body. `undo` applies.
 // The checks are lib/helpdesk/desk-message.
 // Helpdesk 1.19.0 (helpdesk.agent). 30 a minute per person.
 
@@ -69,7 +72,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ number:
     const waiting = await waitingWith(gate.id, t.id, sendId);
     if (waiting) return NextResponse.json({ pending: waiting, duplicate: true }, { status: 202 });
   }
-  const checked = await checkSolve(gate, t, m.then, b, m.kind);
+  const checked = await checkSolve(gate, t, m.then, b, m.kind, !!m.contact);
   if (checked.refusal) return checked.refusal;
   m.solve = checked.solve;
   // 1.20.18: claim the key before anything is written, so two requests with it can't both post.
@@ -92,12 +95,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ number:
         throw e;
       }
     }
-    const files = await readyFiles(gate, t, b, m.text);
+    const files = await readyFiles(gate, t, b, m.text, !!m.contact);
     if (files instanceof NextResponse) return files;
     const ids = files.map((f) => f.id);
     if (await filesTaken(ids)) return badRequest("One of the files is in a reply that is on its way. Upload it again.");
     const solves = m.then === "solved" || m.then === "closed";
-    const seconds = b.undo === true && (m.kind === "public" || (solves && t.status !== m.then)) ? await undoSendSeconds() : 0;
+    const seconds = b.undo === true && (m.kind === "public" || !!m.contact || (solves && t.status !== m.then)) ? await undoSendSeconds() : 0;
     let res: NextResponse;
     if (seconds && !(await heldForReview(gate, t, m.kind))) {
       try {
@@ -113,7 +116,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ number:
         const held = await (await import("@/lib/helpdesk/reply-lock")).replyLockCheck(t.id, gate.id);
         if (held) return NextResponse.json({ error: held.error, code: held.code, holder: held.holder }, { status: 409 });
       }
-      const body = { kind: m.kind, body: m.text, then_status: m.then, solve_answers: b.solve_answers, solve_fields: b.solve_fields, then_patch: b.then_patch, hold_until: hold?.toISOString() };
+      const body = { kind: m.kind, body: m.text, then_status: m.then, solve_answers: b.solve_answers, solve_fields: b.solve_fields, then_patch: b.then_patch, hold_until: hold?.toISOString(), contact: m.contact && { how: m.contact.how, at: new Date(m.contact.at).toISOString() } };
       const seen = b.force === true || b.expect_last_message_id === undefined ? undefined : Number(b.expect_last_message_id);
       const pending = await holdSend(gate, t, m.kind, { body, attachments: files, sendId }, { seconds, origin: originOf(req), seen });
       res = NextResponse.json({ pending }, { status: 202 });

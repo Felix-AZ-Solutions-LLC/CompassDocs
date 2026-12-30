@@ -871,7 +871,7 @@ async function sweepOnce(now: Date, teamIds: number[] | null, res: SweepResult):
        LEFT JOIN hd_assignment_ticket s ON s.ticket_id = t.id
       WHERE t.status IN ('new', 'open') AND t.assignee_id IS NOT NULL AND t.deleted_at IS NULL
         AND l.at <= $1::timestamptz - make_interval(mins => a.unanswered_minutes)
-        AND NOT EXISTS (SELECT 1 FROM hd_messages m WHERE m.ticket_id = t.id AND m.author_id = t.assignee_id AND m.kind = 'public' AND m.created_at >= l.at)
+        AND NOT EXISTS (SELECT 1 FROM hd_messages m WHERE m.ticket_id = t.id AND m.author_id = t.assignee_id AND (m.kind = 'public' OR m.contact IS NOT NULL) AND m.created_at >= l.at)
         AND (COALESCE(s.auto_reassigns, 0) < ${ASSIGNMENT_LIMITS.maxAutoReassigns} OR COALESCE(s.cap_noted, 0) = 0) ${scope}
       ORDER BY t.id LIMIT ${SWEEP_BATCH}`,
     p()

@@ -1,6 +1,7 @@
 // Helpdesk 1.29.8: Undo on a reply or a solve (lib/helpdesk/undo-send), the
 // parts the desk's client code shares. Dependency-free.
 
+import type { HdContactWay } from "./contact-shared";
 import type { HdAttachment, HdStatus } from "./types";
 
 /** Seconds a reply or a solve waits, so it can be taken back: the setting's range (0 is off) and what it is until an admin changes it. */
@@ -29,7 +30,9 @@ export interface HdPendingSend {
   body: string;
   then_status: HdStatus | null;
   attachments: HdAttachment[];
+  /** 1.30.0: a note that logs a contact (lib/helpdesk/contact-log). */
+  contact: { how: HdContactWay; at: string } | null;
 }
 
 /** What the agent gets back: their own words, as they sent them. */
-export type HdTakenBack = Pick<HdPendingSend, "id" | "ticket_number" | "kind" | "body" | "attachments" | "then_status">;
+export type HdTakenBack = Pick<HdPendingSend, "id" | "ticket_number" | "kind" | "body" | "attachments" | "then_status" | "contact">;

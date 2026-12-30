@@ -8,7 +8,8 @@
 //             workflow steps)
 //
 // An agent's first public message stamps first_replied_at (the first-reply
-// clock). A requester's public message on a ticket waiting on them, or on a
+// clock); so does a contact they logged (1.30.0, lib/helpdesk/contact-log), at
+// the time it happened. A requester's public message on a ticket waiting on them, or on a
 // solved one, reopens it (open), which also resumes the SLA clocks. An
 // agent's reply can change the status in the same step (then_status:
 // "send and mark pending/solved"). Server-only.
@@ -20,12 +21,13 @@ import type { HdHookContext } from "./events";
 import { assertNotMergedTx, getTicketRow, HdTicketError, TICKET_LIMITS, updateTicket } from "./tickets";
 import { isChecklistBlock, solvesForChecklists } from "./checklists-shared";
 import { SOLVE_BLOCK_CODE } from "./solve-requirements-shared";
+import type { HdContactWay } from "./contact-shared";
 import type { HdAttachment, HdMessage, HdMessageKind, HdMessageVia, HdReviewState, HdStatus, HdTicketRow } from "./types";
 
 export const MESSAGE_LIMITS = { body: TICKET_LIMITS.body, page: 1000 } as const;
 
 const MSG_COLS =
-  "id, ticket_id, author_id, author_name, author_email, kind, body, via, attachments, email_message_id, created_at, review_state, reviewed_by, reviewed_at, review_note";
+  "id, ticket_id, author_id, author_name, author_email, kind, body, via, attachments, email_message_id, created_at, review_state, reviewed_by, reviewed_at, review_note, contact, contact_at, contact_until, contact_lapsed_at";
 
 export async function listMessages(ticketId: number, opts: { includeInternal?: boolean; /** 1.20.32: the agent's view: where each reply's email stands. */ mailState?: boolean } = {}): Promise<HdMessage[]> {
   const cols = MSG_COLS.split(", ").map((c) => `m.${c}`).join(", ");
@@ -116,6 +118,8 @@ export interface AddMessageInput {
    * checked, and let go, when the agent pressed Send.
    */
   waited?: { mark: (client: HdQueryable, messageId: number) => Promise<void> };
+  /** 1.30.0 (lib/helpdesk/contact-log), on an internal note: how and when the agent reached the requester; `until`: a voicemail's last moment as the answer. */
+  contact?: { how: HdContactWay; at: Date; until: Date | null };
 }
 
 export interface AddMessageResult {
@@ -136,6 +140,7 @@ export interface AddMessageResult {
  */
 export async function addMessage(ticketId: number, input: AddMessageInput, ctx: HdHookContext = {}): Promise<AddMessageResult | undefined> {
   if (input.asRequester && input.kind !== "public") throw new Error("A requester can only write public messages.");
+  if (input.contact && input.kind !== "internal") throw new Error("A logged contact is an internal note.");
   const body = input.body.slice(0, MESSAGE_LIMITS.body);
   const asRequester = input.asRequester === true;
   // Newbie review (lib/helpdesk/review, agent J): a public reply by an
@@ -191,7 +196,7 @@ export async function addMessage(ticketId: number, input: AddMessageInput, ctx: 
           snapshot: solveSets,
           answers: input.solve?.answers,
           patch: input.solve?.fields,
-          replyPending: input.kind === "public",
+          replyPending: input.kind === "public" || !!input.contact,
         });
         if (needs) {
           const err = new HdTicketError(needs.error, needs.status);
@@ -202,8 +207,8 @@ export async function addMessage(ticketId: number, input: AddMessageInput, ctx: 
       }
     }
     const ins = await hq<HdMessage>(
-      `INSERT INTO hd_messages (ticket_id, author_id, author_name, author_email, kind, body, via, attachments, email_message_id, review_state, sender_verified)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${MSG_COLS}`,
+      `INSERT INTO hd_messages (ticket_id, author_id, author_name, author_email, kind, body, via, attachments, email_message_id, review_state, sender_verified, contact, contact_at, contact_until)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING ${MSG_COLS}`,
       [
         ticketId,
         input.author.id,
@@ -216,18 +221,25 @@ export async function addMessage(ticketId: number, input: AddMessageInput, ctx: 
         input.email_message_id ?? null,
         reviewState,
         input.sender_verified ?? null,
+        input.contact?.how ?? null,
+        input.contact?.at ?? null,
+        input.contact?.until ?? null,
       ],
       client
     );
     await input.waited?.mark(client, ins[0].id);
     // 1.20.20: sent (or sent for review): the author's reply lock on this ticket goes with it.
     if (agentReply && !input.waited) await (await import("./reply-lock")).releaseReplyLock(ticketId, input.author.id!, client);
-    const firstReply = !held && !asRequester && input.kind === "public" && !t.first_replied_at;
+    const answers = !held && !asRequester && (input.kind === "public" || !!input.contact);
+    const firstReply = answers && !t.first_replied_at;
+    // A call made before the ticket was opened, or before its reply was marked late, was in time.
+    const contactFirst = firstReply && input.contact ? input.contact.at : null;
     await client.query(
-      `UPDATE hd_tickets SET updated_at = now()${firstReply ? ", first_replied_at = now()" : ""}
-         ${!held && !asRequester && input.kind === "public" && t.status === "new" && !input.then_status ? ", status = 'open'" : ""}
+      `UPDATE hd_tickets SET updated_at = now()${firstReply ? ", first_replied_at = COALESCE(GREATEST(created_at, $2::timestamptz), now())" : ""}
+         ${contactFirst ? ", first_reply_breached_at = CASE WHEN first_reply_due >= $2::timestamptz THEN NULL ELSE first_reply_breached_at END" : ""}
+         ${answers && t.status === "new" && !input.then_status ? ", status = 'open'" : ""}
         WHERE id = $1`,
-      [ticketId]
+      firstReply ? [ticketId, contactFirst] : [ticketId]
     );
     return { message: ins[0], ticket: t };
   });
@@ -278,7 +290,7 @@ export async function applyMessage(
       if (!(e instanceof HdTicketError) || !(isChecklistBlock(e.message) || e.extra?.code === SOLVE_BLOCK_CODE || withFields)) throw e;
       statusUnchanged = e.message;
     }
-  } else if (!held && !asRequester && input.kind === "public" && status === "new") {
+  } else if (!held && !asRequester && (input.kind === "public" || input.contact) && status === "new") {
     status = "open";
   }
   await afterMessageAdded(

@@ -7,12 +7,12 @@
 // /api/helpdesk/tickets/[number]; every change is a PATCH or a message
 // POST followed by a reload of the ticket, the list and the counts.
 //
-// Keys (single-key shortcuts): r reply, n internal note, e solve,
+// Keys (single-key shortcuts): r reply, n internal note, l log contact, e solve,
 // a assign to me, Shift+O pop the reply out (1.20.18).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDownUp, ArrowLeft, ChevronDown, ChevronUp, CircleCheck, Inbox, PanelTop, ShieldOff, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDownUp, ArrowLeft, ChevronDown, ChevronUp, CircleCheck, Inbox, PanelTop, PhoneCall, ShieldOff, Trash2, TriangleAlert } from "lucide-react";
 import { MenuItem, MenuSeparator } from "@/components/Popover";
 import { MoreMenu } from "@/components/MoreMenu";
 import { useRouter } from "next/navigation";
@@ -50,6 +50,7 @@ import { useClaudeTicket } from "../claude/ClaudeDesk";
 import { Conversation } from "./Conversation";
 // 1.20.28: the conversation's order, the agent's desk preference.
 import { chooseTicketOrder, useTicketOrder } from "./ticket-order";
+import { HD_CONTACT_CHIP, latestContact } from "@/lib/helpdesk/contact-shared";
 import { HD_TICKET_ORDERS, HD_TICKET_ORDER_HINT, HD_TICKET_ORDER_LABEL, type HdTicketOrder } from "@/lib/helpdesk/conversation-shared";
 import { FollowButton, TicketCcRow, useTicketPeople } from "./TicketPeople";
 import { SidePanel } from "./SidePanel";
@@ -287,12 +288,15 @@ export function TicketPane({ number }: { number: number }) {
   const closed = t?.status === "solved" || t?.status === "closed";
   // A merged ticket is read-only: no composer, no status menu (1.19.1; the routes refuse too).
   const merged = !!t?.merged_into;
+  // 1.30.0 Log contact: a person is waiting, and this agent may add notes and answer (the route checks the same).
+  const canLog = !!t && t.automated !== 1 && can$("tickets.internal_note") && (can$("tickets.reply_public") || can$("tickets.reply_needs_review"));
 
   useDeskKeys(
     {
       // 1.20.18: while the reply is in another window, r and n (and Shift+O) bring that window forward.
       r: () => (elsewhere.away ? elsewhere.show() : composer.current?.focus("public")),
       n: () => (elsewhere.away ? elsewhere.show() : composer.current?.focus("internal")),
+      l: () => canLog && (elsewhere.away ? elsewhere.show() : composer.current?.focus("contact")),
       O: (e) => {
         // Shift+O only: Caps Lock and o is not the shortcut.
         if (merged || !e.shiftKey) return;
@@ -382,6 +386,7 @@ export function TicketPane({ number }: { number: number }) {
             onSent={afterSend}
             forReview={!can$("tickets.reply_public")}
             allowNotes={can$("tickets.internal_note")}
+            allowContact={canLog}
             defaultMode={t.automated === 1 ? "internal" : "public"}
             automated={t.automated === 1}
             latestMessageId={latestMessageId(d.messages)}
@@ -398,6 +403,7 @@ export function TicketPane({ number }: { number: number }) {
   );
 
   const chip = statusChip(t);
+  const reached = latestContact(d.messages);
   // Agent O's contact cards: the requester's card says whether they are VIP.
   const vip = (d.requester as typeof d.requester & { card?: { vip?: { vip: boolean; reason: string } } }).card?.vip;
   const statusOptions = HD_STATUSES.filter((s) => s !== "closed" || t.status === "closed").map((s) => ({ value: s, label: HD_STATUS_LABEL[s] }));
@@ -471,6 +477,14 @@ export function TicketPane({ number }: { number: number }) {
                 canChange={can && can$("tickets.change_status") && !merged}
                 onChanged={() => void load(true).then(refreshQueue)}
               />
+            )}
+            {/* 1.30.0: the latest answer was given outside the ticket (lib/helpdesk/contact-log). */}
+            {!closed && reached?.contact && (
+              <span className="mt-1.5 inline-flex" data-testid="contact-chip">
+                <span className={chipClass("accent")}>
+                  <PhoneCall className="h-3.5 w-3.5" aria-hidden /> {HD_CONTACT_CHIP[reached.contact]}
+                </span>
+              </span>
             )}
             {can && <TicketPresence number={t.number} className="mt-1.5" />}
             {vip?.vip &&<VipChip size="md" reason={vip.reason} className="mt-1.5" />}
@@ -607,6 +621,7 @@ export function TicketPane({ number }: { number: number }) {
               messages={d.messages}
               requesterId={t.requester_id}
               requesterEmail={t.requester_email}
+              requesterName={t.requester_name}
               meId={me.id}
               ticketNumber={t.number}
               origins={d.merge?.message_origins}
