@@ -284,6 +284,25 @@ certificate** (drop `cert.pem`/`key.pem` in `deploy/certs`).
 > published to `ghcr.io/felix-az-solutions-llc/compassdocs`; installs switch to
 > that address in a later release.
 
+### Troubleshooting
+
+Settings → System → Diagnostics → **Run full check** looks at the server,
+database, files, email, sign-in, background work, helpdesk, integrations and
+your browser, and keeps the result as a report you can download or send to
+support. The report holds counts, settings that are on, versions and errors;
+no document or ticket text, no names of people, no passwords.
+
+When CompassDocs won't start, or nobody can sign in, ask it from the server,
+in the folder with your compose file:
+
+```bash
+docker compose run --rm --no-deps app node diagnose.cjs
+```
+
+Add `--json > diagnostics.json` for a file to send. While it runs, use
+`docker compose exec app node diagnose.cjs` instead. From source:
+`node scripts/diagnose.cjs`.
+
 ## Deploying to a platform (Vercel / Railway / Render)
 
 CompassDocs is a standard Next.js server plus a Postgres database — the app is
@@ -577,7 +596,7 @@ no sender, no endpoint, an endpoint that is not `https://` or carries a
 key, a limit that is not a whole number, and in cloud mode a connection
 string to a real resource. Otherwise one line says the sender, the
 resource, how the app signs in and the limits. Nothing is sent at start-up.
-Settings → System → Diagnostics' **Run checks** signs in and looks up an
+Settings → System → Diagnostics' **Run full check** signs in and looks up an
 operation that does not exist, sending nothing.
 
 **Development.** `COMPASSDOCS_ACS_CONNECTION_STRING=endpoint=…;accesskey=…`

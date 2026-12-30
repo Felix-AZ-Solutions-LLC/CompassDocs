@@ -736,6 +736,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "backup.download": "Downloaded backup",
   "audit.export": "Exported audit log",
   "system.update_triggered": "Started system update",
+  "diagnostics.run": "Ran a full diagnostics check",
+  "diagnostics.send": "Sent a diagnostics report",
   // 1.21.4: support access (lib/support), cloud mode.
   "support.requested": "CompassDocs support asked for access",
   "support.approved": "Approved CompassDocs support access",

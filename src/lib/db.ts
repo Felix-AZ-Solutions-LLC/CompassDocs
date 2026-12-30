@@ -60,6 +60,7 @@ import { HD_LIVE_SCHEMA } from "./helpdesk/live-schema";
 import { HD_REPLY_LOCK_SCHEMA } from "./helpdesk/reply-lock-schema";
 import { HD_UNDO_SEND_SCHEMA } from "./helpdesk/undo-send-schema";
 import { HD_CONTACT_SCHEMA } from "./helpdesk/contact-schema";
+import { DIAG_SCHEMA } from "./diag/schema";
 import { HD_DELETED_SETTINGS_SCHEMA } from "./helpdesk/deleted-settings-schema";
 import { HD_WORKFLOW_START_SCHEMA } from "./helpdesk/workflow-start-schema";
 import { HD_DESK_DEPARTMENTS_SCHEMA } from "./helpdesk/desk-departments-schema";
@@ -2794,6 +2795,7 @@ const SCHEMA_SQL = `
   ${HD_UNDO_SEND_SCHEMA}
   -- Log contact: an agent called, visited or wrote from somewhere else (1.30.0, lib/helpdesk/contact-schema; after hd_messages).
   ${HD_CONTACT_SCHEMA}
+  ${DIAG_SCHEMA}
   -- Start a workflow from the desk: a start's idempotency keys (1.20.21, lib/helpdesk/workflow-start-schema; after hd_tickets, users).
   ${HD_WORKFLOW_START_SCHEMA}
   -- Desk departments: teams and their content grouped per department, "General" by default (1.20.23,
@@ -5696,6 +5698,8 @@ export async function runDbMaintenance(): Promise<{ sessions: number; oauthCodes
   } catch (e) {
     console.error("[maintenance] outbox prune failed:", e instanceof Error ? e.message : String(e));
   }
+  // 1.31.0: errors, starts and reports of Diagnostics past their time.
+  await (await import("./diag/journal")).sweepDiagnostics().catch((e) => console.error("[maintenance] diagnostics:", e instanceof Error ? e.message : String(e)));
   // 1.29.1: files the Claude connector was waiting for, a week past their time.
   await (await import("./file-requests")).sweepFileRequests().catch((e) => console.error("[maintenance] file requests:", e instanceof Error ? e.message : String(e)));
   // 1.29.5: files of documents deleted for good that the file store hadn't let go of yet.

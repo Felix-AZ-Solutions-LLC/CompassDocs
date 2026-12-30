@@ -8,6 +8,7 @@
 
 import { useEffect } from "react";
 import { buttonClass } from "@/components/Button";
+import { reportError } from "@/components/ErrorReporter";
 import { RotateCcw, TriangleAlert } from "lucide-react";
 import "./globals.css";
 
@@ -37,6 +38,7 @@ export default function GlobalError({
 }) {
   useEffect(() => {
     console.error(error);
+    if (!error.digest) reportError(error);
     // The inline script above only runs when this page is server-rendered;
     // when React renders it client-side, stamp the theme here instead.
     try {

@@ -2,6 +2,28 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.31.0",
+      "date": "2026-12-30",
+      "title": "Diagnostics",
+      "items": [
+        {
+          "for": "admins",
+          "title": "Check everything at once",
+          "text": "Run full check, in Settings under System, looks at over 40 things and says what to fix."
+        },
+        {
+          "for": "admins",
+          "title": "Send it to support",
+          "text": "The result is a report you can read, download or send. It holds counts and errors, never names, text or passwords."
+        },
+        {
+          "for": "admins",
+          "title": "When it won't start",
+          "text": "One command on the server says what is wrong in plain words."
+        }
+      ]
+    },
+    {
       "version": "1.30.0",
       "date": "2026-12-30",
       "title": "Log contact",

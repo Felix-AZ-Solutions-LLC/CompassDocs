@@ -32,6 +32,8 @@ export interface DiagnosticCheck {
    * outbound egress are container/server configuration with no page.
    */
   fix?: { href: string; label: string };
+  /** 1.31.0: nothing is wrong, it just isn't set up (the full check says so instead of asking for attention). */
+  off?: true;
 }
 
 const FIX = {
@@ -44,7 +46,7 @@ const FIX = {
   domain: { href: "/admin/domain", label: "Open Domain & HTTPS" },
 } as const;
 
-async function checkDatabase(): Promise<DiagnosticCheck> {
+export async function checkDatabase(): Promise<DiagnosticCheck> {
   const started = Date.now();
   try {
     await pool().query("SELECT 1");
@@ -65,7 +67,7 @@ async function checkDatabase(): Promise<DiagnosticCheck> {
   }
 }
 
-async function checkUploads(): Promise<DiagnosticCheck> {
+export async function checkUploads(): Promise<DiagnosticCheck> {
   // 1.21.2: the blob store (lib/file-store): a probe blob written and removed.
   if (fileStoreKind() === "blob") {
     const store = fileStore();
@@ -116,6 +118,7 @@ export async function checkMail(opts: { live?: boolean } = {}): Promise<Diagnost
         label: "Email (SMTP)",
         status: "warn",
         detail: "Not configured — subscriptions, reminders, and newsletters can't send.",
+        off: true,
         fix: FIX.smtp,
       };
     }
@@ -198,7 +201,7 @@ async function checkM365Mail(live: boolean): Promise<DiagnosticCheck> {
   const label = "Email (Microsoft 365)";
   const cfg = await getM365SendConfig();
   if (!m365SendConfigured(cfg)) {
-    return { key: "smtp", label, status: "warn", detail: "Not set up — subscriptions, reminders, and newsletters can't send.", fix: FIX.m365 };
+    return { key: "smtp", label, status: "warn", detail: "Not set up — subscriptions, reminders, and newsletters can't send.", off: true, fix: FIX.m365 };
   }
   if (cfg.secretUnreadable) return { key: "smtp", label, status: "fail", detail: SECRET_UNREADABLE, fix: FIX.m365 };
   let check: MailM365Check | null = cfg.lastCheck;
@@ -221,7 +224,7 @@ async function checkM365Mail(live: boolean): Promise<DiagnosticCheck> {
   return { key: "smtp", label, status: "pass", detail: `Signed in and allowed to send as ${cfg.mailbox}. Nothing was sent to check it.${when}` };
 }
 
-async function checkAi(): Promise<DiagnosticCheck> {
+export async function checkAi(): Promise<DiagnosticCheck> {
   try {
     const [ok, provider] = await Promise.all([aiAvailable(), getAiProvider()]);
     return ok
@@ -231,6 +234,7 @@ async function checkAi(): Promise<DiagnosticCheck> {
           label: "AI assistant",
           status: "warn",
           detail: "Not configured — Ask, proofreading, and writing help are off.",
+          off: true,
           fix: FIX.ai,
         };
   } catch (e) {
@@ -238,7 +242,7 @@ async function checkAi(): Promise<DiagnosticCheck> {
   }
 }
 
-async function checkSemantic(): Promise<DiagnosticCheck> {
+export async function checkSemantic(): Promise<DiagnosticCheck> {
   try {
     const cfg = await getEmbeddingsConfig();
     if (cfg.provider === "off") {
@@ -247,6 +251,7 @@ async function checkSemantic(): Promise<DiagnosticCheck> {
         label: "Semantic search",
         status: "warn",
         detail: "Disabled — search is keyword-only.",
+        off: true,
         fix: FIX.semantic,
       };
     }
@@ -271,7 +276,7 @@ async function checkSemantic(): Promise<DiagnosticCheck> {
   }
 }
 
-async function checkLicense(): Promise<DiagnosticCheck> {
+export async function checkLicense(): Promise<DiagnosticCheck> {
   try {
     const s = await licenseState();
     switch (s.status) {
@@ -336,7 +341,7 @@ export async function checkHelpdeskAgents(): Promise<DiagnosticCheck | null> {
   }
 }
 
-function checkMetrics(): DiagnosticCheck {
+export function checkMetrics(): DiagnosticCheck {
   const token = process.env.COMPASSDOCS_METRICS_TOKEN?.trim();
   return {
     key: "metrics",
@@ -354,7 +359,7 @@ function checkMetrics(): DiagnosticCheck {
  * inside the app: everything works in the browser while every OAuth client
  * gets "unable to connect". This check surfaces exactly what we advertise
  * and probes it from the server. */
-async function checkMcpConnector(req: Request): Promise<DiagnosticCheck> {
+export async function checkMcpConnector(req: Request): Promise<DiagnosticCheck> {
   const key = "mcp";
   const label = "Claude connector (MCP)";
   try {
@@ -449,7 +454,7 @@ async function checkMcpConnector(req: Request): Promise<DiagnosticCheck> {
 /** Outbound HTTPS: can this server reach vendor status pages (and webhooks,
  * AI providers, …)? Locked-down VMs — Azure NSGs, forced proxies — fail here
  * while everything inbound works, which is otherwise invisible. */
-async function checkOutboundHttps(): Promise<DiagnosticCheck> {
+export async function checkOutboundHttps(): Promise<DiagnosticCheck> {
   const proxy = (
     process.env.HTTPS_PROXY ||
     process.env.https_proxy ||

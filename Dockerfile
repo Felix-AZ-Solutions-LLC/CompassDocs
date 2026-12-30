@@ -60,6 +60,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/scripts/start.cjs ./start.cjs
 # 1.21.2: copies an existing uploads folder into the workspace's Azure Blob
 # Storage container (README "File storage"): `node copy-uploads-to-blob.cjs`.
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/copy-uploads-to-blob.cjs ./copy-uploads-to-blob.cjs
+# 1.31.0: what is wrong when the app won't start (README "Troubleshooting"): `node diagnose.cjs`.
+COPY --from=builder --chown=nextjs:nodejs /app/scripts/diagnose.cjs ./diagnose.cjs
 
 USER nextjs
 EXPOSE 3000

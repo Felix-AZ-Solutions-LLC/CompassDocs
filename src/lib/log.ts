@@ -231,6 +231,8 @@ export function logEvent(
   if (jsonLogging()) {
     const { message, ...rest } = fields;
     rawWrite(level, jsonLine(level, typeof message === "string" ? message : event, rest, { event, reveal: opts.reveal }));
+    // 1.31.0: kept for Diagnostics too (lib/diag/journal), as the readable line is by way of the console.
+    (globalThis as unknown as { __compassNote?: (level: string, text: string) => void }).__compassNote?.(level, `[${event}] ${typeof message === "string" ? message : ""} ${JSON.stringify(redactValue("", rest, process.env))}`);
     return;
   }
   // Readable lines: as before, except in cloud mode (COMPASSDOCS_LOG_FORMAT=text

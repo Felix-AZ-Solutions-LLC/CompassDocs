@@ -6234,6 +6234,38 @@ the dataviz one:
   deltas are "+12%" for counts, "+2.6 pts" for percentages, "+16m" for
   times, and "Same as previous period" when nothing moved.
 
+### Diagnostics (1.31.0)
+
+Settings → System → **Diagnostics** (`components/DiagnosticsPanel`,
+`components/diagnostics/`): four cards, `space-y-4`.
+
+- **A check is a row** (`CheckRows`): a 16px status icon, the name in
+  `text-sm font-medium`, a `Chip` with the word, then one sentence that says
+  what is so and, when something is wrong, what to do, ending in the link to
+  the page that fixes it. The four words are **OK** (`ok`), **Attention**
+  (`warn`), **Failing** (`error`) and **Not set up** (`neutral`,
+  `CircleMinus`): something nobody turned on is never a warning. Colour is
+  never alone: icon, word and sentence say the same.
+- **The quick checks come with the page; Run full check** (the primary
+  button, `RefreshCw`) replaces them. The result starts with one
+  `bg-slate-50` line: the report's number in `font-mono text-xs`, the counts
+  as chips, **Download** (`secondary` `sm`) and **Send to support** (`sm`).
+  Under it only what failed or needs attention, failing first, each with its
+  group in `text-xs`; then every group as a closed native `<details>` in one
+  bordered box, its summary saying how many. Nothing wrong is one
+  `notice-ok` sentence.
+- **Recent errors**: a chip (Error or Warning), where, how often and when in
+  `text-xs`, then the message; where it happened is behind the message as a
+  closed `<details>`. An error never shows a name or the address of a page
+  someone was on, only the kind of page ("/docs/…").
+- **Send to support** is a `Modal` with a form: what is going wrong
+  (`Textarea`, focus starts here), the address filled in, where to answer,
+  and **See what is in the file**, a closed `<details>` that says what the
+  report holds and shows it whole. Sending waits for the mail service; when
+  it refuses, the reason is a `FormError` and **Download**, always there on
+  the left, is the way out.
+- **A number people read aloud** (`CD-7K2MQ9XF`) uses no 0, O, 1 or I.
+
 ## Assignment settings
 
 How tickets find an owner (1.19.0, agent N): Settings → Assignment in the

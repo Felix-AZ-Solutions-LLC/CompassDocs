@@ -117,11 +117,18 @@ export function jobError(label: string, e: unknown): void {
 export async function runJob<T>(name: string, fn: () => Promise<T>): Promise<T | undefined> {
   if (isDraining()) return undefined;
   const l = lifecycle();
+  const started = performance.now();
+  // 1.31.0: when it last ran and for how long, for Diagnostics (lib/diag/journal; read through globalThis,
+  // so this module's graph stays without it).
+  const ran = (ok: boolean) => (globalThis as unknown as { __compassJobRan?: (name: string, ok: boolean, ms: number) => void }).__compassJobRan?.(name, ok, performance.now() - started);
   const p = (async () => {
     try {
       const t = telemetryHooks();
-      return await (t ? t.job(name, fn) : fn());
+      const done = await (t ? t.job(name, fn) : fn());
+      ran(true);
+      return done;
     } catch (e) {
+      ran(false);
       jobError(`[${name}] error:`, e);
       return undefined;
     }

@@ -20,6 +20,10 @@ export async function register() {
   const { installJsonConsole, logEvent } = await import("./lib/log");
   installJsonConsole();
 
+  // 1.31.0: errors and warnings are also kept for Diagnostics (lib/diag/journal), from the first line on.
+  const { installJournal, flushJournal, noteStart, noteFailure } = await import("./lib/diag/journal");
+  installJournal();
+
   // 1.21.3: DATABASE_AUTH (lib/db-auth), in both modes: a setting that can't work
   // (entra with a password, without SSL, or without a role in DATABASE_URL)
   // exits here, saying which. Unset, nothing is said and nothing changes.
@@ -62,6 +66,8 @@ export async function register() {
     const { stopLive } = await import("./lib/helpdesk/live");
     await stopLive();
   });
+  // What the last minute's errors were is written before the pool goes.
+  onClose("diagnostics", flushJournal);
   onClose("database-pool", async () => {
     const { closePool } = await import("./lib/db");
     await closePool();
@@ -72,6 +78,10 @@ export async function register() {
   const backgroundOrigin = async (): Promise<string> => {
     return ((await (await import("./lib/workspace-origin")).domainOrigin()) ?? "").replace(/\/+$/, "");
   };
+
+  // Straight through every(), not runJob: this is what records the jobs.
+  after(5_000, () => noteStart().catch(noteFailure));
+  every(60_000, flushJournal);
 
   const CHECK_INTERVAL_MS = 60 * 60 * 1000; // hourly
 
@@ -341,4 +351,15 @@ export async function register() {
       }
     })
   );
+}
+
+/**
+ * 1.31.0: an error in a page or a route, with where it happened, for
+ * Diagnostics. Next logs it itself; this only keeps it. The digest is the
+ * reference the error page shows, so one can be found from the other.
+ */
+export async function onRequestError(error: unknown, request: { method?: string }, context: { routePath?: string; routeType?: string }): Promise<void> {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  const { noteRequestError } = await import("./lib/diag/journal");
+  noteRequestError(error, request.method ?? "", context.routePath ?? "", context.routeType ?? "");
 }

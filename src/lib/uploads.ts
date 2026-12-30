@@ -105,6 +105,8 @@ export interface MailAttachment {
   filename: string;
   path?: string;
   storedName?: string;
+  /** 1.31.0: made on the spot (a diagnostics report). Only for mail sent directly: the outbox keeps names, not bytes. */
+  content?: string;
 }
 
 export function mailAttachment(filename: string, storedName: string): MailAttachment {
@@ -115,7 +117,7 @@ export function mailAttachment(filename: string, storedName: string): MailAttach
 export async function mailAttachmentsForSend(list: MailAttachment[] | undefined): Promise<{ filename: string; path?: string; content?: Buffer }[] | undefined> {
   if (!list?.length) return undefined;
   return Promise.all(
-    list.map(async (a) => (a.storedName ? { filename: a.filename, content: await readUpload(a.storedName) } : { filename: a.filename, path: a.path }))
+    list.map(async (a) => (a.content !== undefined ? { filename: a.filename, content: Buffer.from(a.content, "utf8") } : a.storedName ? { filename: a.filename, content: await readUpload(a.storedName) } : { filename: a.filename, path: a.path }))
   );
 }
 
