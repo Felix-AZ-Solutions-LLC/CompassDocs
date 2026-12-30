@@ -59,6 +59,7 @@ import { audit } from "../audit";
 import type { AuditActor } from "../audit";
 import { logEvent } from "../log";
 import { hq, hqOne, withTx } from "./db-core";
+import { RT_FORM_SQL, RT_TITLE_SQL } from "./deleted-settings-schema";
 import type { HdQueryable } from "./db-core";
 import { mdInline } from "./md-inline";
 import { resolveManager, spaceOwner, teamLeadIds } from "./approvals";
@@ -210,7 +211,7 @@ async function sysMsg(client: PoolClient, ticketId: number, body: string, kind: 
 
 async function loadTicket(client: PoolClient, ticketId: number): Promise<TicketCtx | undefined> {
   return hqOne<TicketCtx>(
-    `SELECT t.*, rt.title AS request_type_title, rt.team_id AS rt_team_id, rt.form AS rt_form
+    `SELECT t.*, ${RT_TITLE_SQL} AS request_type_title, rt.team_id AS rt_team_id, ${RT_FORM_SQL} AS rt_form
        FROM hd_tickets t LEFT JOIN hd_request_types rt ON rt.id = t.request_type_id
       WHERE t.id = $1`,
     [ticketId],

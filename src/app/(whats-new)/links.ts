@@ -23,6 +23,8 @@ export async function linkOpener(user: SessionUser): Promise<(href: string) => P
     const path = href.split(/[?#]/)[0];
     // Your own account; never in a support session, which may not open it.
     if (under(path, "/account")) return !user.support && ACCOUNT_SECTIONS.some((s) => s.href === path);
+    // 1.29.14: the front page of Settings, for anyone with a settings page of their own.
+    if (path === "/admin") return reachable.length > 0;
     if (under(path, "/admin")) {
       return SETTINGS_SECTIONS.some((s) => (s.href === path ? reachable.includes(s.href) : (s.pages ?? []).some((p) => p.href === path && canOpenPage(reachable, s, p))));
     }

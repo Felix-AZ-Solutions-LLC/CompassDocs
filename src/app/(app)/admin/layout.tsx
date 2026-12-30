@@ -1,15 +1,16 @@
 import { redirect } from "next/navigation";
-import { Settings, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { requireUser, reachableSettingsSections } from "@/lib/auth";
 import { SettingsNav } from "@/components/SettingsNav";
 import { SettingsJumpHighlight } from "@/components/SettingsJumpHighlight";
 import { PageContainer } from "@/components/PageWidth";
-import { RAIL_GROUP_TEXT } from "@/components/RailLink";
+import { SettingsEyebrow } from "@/components/SettingsEyebrow";
 import { getAllSettings } from "@/lib/db";
 import { duoSwitchedOn } from "@/lib/duo-policy";
 import { licenseGraceDays, licenseState } from "@/lib/license";
 import { licenceDaysLeft } from "@/lib/license-enforcement";
 import { eePresent } from "@/lib/ee";
+import { deskViewerFor } from "@/lib/helpdesk/desk-viewer";
 import { ssoOnlyDisabledByEnv } from "@/lib/sign-in-security-shared";
 import { SUPPORT_SECTION } from "@/lib/cloud";
 import { PlanBannerSlot } from "@/components/plan/PlanBannerSlot";
@@ -27,6 +28,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await requireUser();
   const reachable = await reachableSettingsSections(user);
   if (reachable.length === 0) redirect("/");
+  // 1.29.14: the rail's search finds the desk's settings too.
+  const desk = await deskViewerFor(user, reachable);
   // 1.20.5: the server's emergency switch is holding the Duo rules off. Say so
   // on every settings page until it is removed. Read only when the switch is set.
   const duoHeldOff = process.env.COMPASSDOCS_DUO_DISABLED === "1" && duoSwitchedOn(await getAllSettings());
@@ -56,10 +59,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <PageContainer>
       {/* An eyebrow, not a heading: the section (SettingsPage) is the page's
           h1. "Settings — Manage your workspace" on every admin page pushed the
-          first control 250px down and gave the console two h1-sized titles. */}
-      <p className={`mb-4 flex items-center gap-1.5 ${RAIL_GROUP_TEXT}`}>
-        <Settings className="h-3.5 w-3.5" aria-hidden /> Settings
-      </p>
+          first control 250px down and gave the console two h1-sized titles.
+          1.29.14: it leads to the front page, which has the title itself. */}
+      <SettingsEyebrow />
       {duoHeldOff && (
         <div className="notice-warn mb-4 rounded-lg border px-3 py-2 text-sm">
           Duo is switched off on the server (<code className="font-mono text-xs">COMPASSDOCS_DUO_DISABLED=1</code>). Nobody is being asked
@@ -106,7 +108,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             900px-tall laptop by scrolling inside its own box. self-start is
             what lets a flex child stick at all. */}
         <div className="shrink-0 sm:sticky sm:top-6 sm:max-h-[calc(100vh-3rem)] sm:self-start sm:overflow-y-auto sm:overscroll-contain">
-          <SettingsNav reachable={reachable} />
+          <SettingsNav reachable={reachable} desk={desk} />
         </div>
         <div className="min-w-0 flex-1">{children}</div>
       </div>

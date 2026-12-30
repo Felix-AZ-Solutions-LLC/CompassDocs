@@ -197,6 +197,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // have checked since 0.94.
   const demoting = role !== undefined && target.role === "admin" && role !== "admin";
   const disabling = status === "disabled" && target.status !== "disabled";
+  // 1.29.14: as with Delete, never their own: somebody else would have to let them back in.
+  if (disabling && target.id === admin.id) return NextResponse.json({ error: "You can't disable your own account." }, { status: 400 });
   if ((demoting || disabling) && (await countGlobalUserAdmins(pool(), target.id)) === 0) {
     return NextResponse.json(
       { error: "That would leave nobody able to administer users." },

@@ -4,14 +4,16 @@
 //   or WebP); served with its sniffed type, nosniff.
 // Customer portal (Helpdesk 1.19.1).
 
-import { getPortalSettings, portalNotFound, portalOpen } from "@/lib/helpdesk/portal";
+import { portalNotFound } from "@/lib/helpdesk/portal";
+import { portalView, viewCache } from "@/lib/helpdesk/portal-preview";
 import { isValidStoredName, readUpload, sniffImage } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const s = await getPortalSettings();
-  if (!(await portalOpen(s)) || !s.brand_logo || !isValidStoredName(s.brand_logo)) return portalNotFound();
+  const view = await portalView();
+  const s = view.settings;
+  if (!view.open || !s.brand_logo || !isValidStoredName(s.brand_logo)) return portalNotFound();
   let buf: Buffer;
   try {
     buf = await readUpload(s.brand_logo);
@@ -25,7 +27,7 @@ export async function GET() {
       "Content-Type": img.mime,
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Cache-Control": "public, max-age=3600",
+      "Cache-Control": viewCache(view),
     },
   });
 }

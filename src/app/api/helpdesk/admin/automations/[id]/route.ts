@@ -163,7 +163,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
   if (!cur) return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
   const refused = itemRefusal(g.access, cur.desk_department_id, NOT_FOUND);
   if (refused) return refused;
-  const gone = await deleteAutomation(cur.id);
+  const gone = await deleteAutomation(cur.id, { id: gate.id, name: gate.name });
   if (!gone) return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
   await audit({
     actor: actorFrom(gate),
@@ -174,7 +174,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
     details: { event: gone.event, ...(gone.published ? {} : { draft: true, published: false }) },
     ip: ipFrom(req),
   });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, kept: gone.kept });
 }
 
 // 1.20.23 review L3: a save racing a desk department's deletion answers 409 with a sentence.

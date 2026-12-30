@@ -20,6 +20,7 @@
 import "server-only";
 import { csvCell } from "../csv";
 import { hq, hqOne, withTx } from "./db-core";
+import { RT_TITLE_SQL } from "./deleted-settings-schema";
 import { agentTeamIds, canWorkTicket } from "./access";
 import { hdCan } from "./roles";
 import type { SessionUser } from "../types";
@@ -276,7 +277,7 @@ export async function exportTimeCsv(user: SessionUser, f: TimeExportFilters, tz:
     note: string;
     source: string;
   }>(
-    `SELECT to_char(e.logged_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI') AS logged, t.number, t.subject, tm.name AS team, rt.title AS request_type,
+    `SELECT to_char(e.logged_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI') AS logged, t.number, t.subject, tm.name AS team, ${RT_TITLE_SQL} AS request_type,
             COALESCE(t.category, '') AS category, COALESCE(t.subcategory, '') AS subcategory,
             COALESCE(NULLIF(u.name, ''), u.username) AS agent, e.minutes, e.note, e.source
        FROM hd_time_entries e JOIN hd_tickets t ON t.id = e.ticket_id

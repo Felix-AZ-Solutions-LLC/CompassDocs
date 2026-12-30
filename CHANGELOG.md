@@ -4,6 +4,41 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.14] - 2026-12-29
+
+Settings: a front page that says what needs you, one search over every setting, and
+changes you can take back.
+
+### Added
+- **A front page**: what needs attention, the pages you use most, and recent changes.
+- **One search** finds workspace and desk settings, from Settings and from Ctrl K, and
+  takes you to the exact card.
+- **Duplicate** a macro, rule, request type or workflow. The copy starts switched off
+  or as a draft.
+- **Put back what was deleted**, for 30 days: macros, rules, request types, workflows
+  and canned responses.
+- **Try a rule** on recent tickets before you turn it on.
+- **Request types** show a live preview and can be put in order.
+- **Preview the customer portal** before it is on. Only you see it.
+- **Several users at once**: change role, add to a group or disable, with Undo.
+- **Audit log** by person and by word. The export follows.
+- **Logo**: drop in a file, see it on light and on dark, and undo removing it.
+
+### Changed
+- Diagnostics and updates moved to Settings, System.
+- Deleting a macro, rule or canned response no longer asks first, because it can be
+  undone. Disabling a person now does ask.
+- A logo is checked by what the file is, not by its name.
+
+### Fixed
+- Remove didn't clear a logo kept at another address.
+
+### Upgrade notes
+- Nothing to configure. The tables for this are added by themselves at start. The
+  audit log's search index is built in the background after the first start; with
+  hundreds of thousands of entries that takes about a minute, and a search is slower
+  until it is there.
+
 ## [1.29.13] - 2026-12-29
 
 Review: read the change, then decide. Notifications you can sort, and analytics

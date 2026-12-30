@@ -42,6 +42,7 @@ import { logEvent } from "../log";
 import { openSecret, sealSecret } from "../secretbox";
 import type { Role } from "../types";
 import { hq, hqOne, normalizeRow, withTx } from "./db-core";
+import { RT_TITLE_SQL } from "./deleted-settings-schema";
 import { helpdeskLicensed } from "./access";
 import {
   HD_API_LIMITS,
@@ -134,7 +135,7 @@ async function ticketFacts(ticketId: number): Promise<TicketFacts | undefined> {
   return hqOne<TicketFacts>(
     `SELECT t.id, t.number, t.subject, t.status, t.priority, t.team_id, tm.name AS team_name,
             t.assignee_id, NULLIF(COALESCE(NULLIF(a.name, ''), a.username), '') AS assignee_name,
-            t.requester_name, t.requester_email, t.tags, t.category, (to_jsonb(t) ->> 'subcategory') AS subcategory, t.source, rt.title AS request_type,
+            t.requester_name, t.requester_email, t.tags, t.category, (to_jsonb(t) ->> 'subcategory') AS subcategory, t.source, ${RT_TITLE_SQL} AS request_type,
             t.created_at, t.updated_at, t.solved_at, (to_jsonb(t) ->> 'merged_into')::int AS merged_into,
             (to_jsonb(t) ->> 'deleted_at') AS deleted_at,
             mb.id AS mailbox_id, mb.address AS mailbox_address, mb.name AS mailbox_name

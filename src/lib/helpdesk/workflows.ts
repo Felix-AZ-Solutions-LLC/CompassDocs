@@ -19,7 +19,8 @@
 
 import "server-only";
 import { slugify } from "../db";
-import { hq, hqOne } from "./db-core";
+import { hq, hqOne, withTx } from "./db-core";
+import type { DeletedBy } from "./deleted-settings";
 import type { HdQueryable } from "./db-core";
 import { answerText, isIsoDate } from "./request-types";
 import type { Checked } from "./request-types";
@@ -685,11 +686,13 @@ export async function discardWorkflowDraft(id: number): Promise<HdWorkflowListRo
  * (workflow_id SET NULL); runs already on their way finish on their pinned
  * snapshot (workflow_id SET NULL on the run, the snapshot stays).
  */
-export async function deleteWorkflow(id: number): Promise<HdWorkflowListRow | undefined> {
+export async function deleteWorkflow(id: number, by?: DeletedBy): Promise<(HdWorkflowListRow & { kept: number }) | undefined> {
   const w = await getWorkflow(id);
   if (!w) return undefined;
-  await hq("DELETE FROM hd_workflows WHERE id = $1", [id]);
-  return w;
+  // 1.29.14: kept for 30 days (lib/helpdesk/deleted-settings); `kept` is the number to put it back by.
+  const { deleteSettingTx } = await import("./deleted-settings");
+  const kept = await withTx((client) => deleteSettingTx(client, "workflow", id, by));
+  return kept === null ? undefined : { ...w, kept };
 }
 
 // --- Dates the engine and the test run share --------------------------------------

@@ -14,6 +14,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 import { slugify } from "../db";
 import { hq, hqOne, withTx } from "./db-core";
+import type { DeletedBy } from "./deleted-settings";
 import type { HdQueryable } from "./db-core";
 import { prunePortalSettingsTx, type PortalPruneResult } from "./portal-refs";
 import { HD_PRIORITIES } from "./types";
@@ -456,6 +457,52 @@ export async function mayUseRequestType(user: { id: number }, typeId: number): P
 
 // --- Writes --------------------------------------------------------------------------
 
+export type RequestTypePlace = { before: number } | { after: number };
+
+/**
+ * Puts one type before or after another (1.29.14), among those `mine` says the person manages: the positions
+ * these hold are given out again in the new order, so the rest never move. Undefined when either isn't theirs.
+ */
+export async function moveRequestTypeTx(
+  client: PoolClient,
+  id: number,
+  to: RequestTypePlace,
+  mine: (t: { desk_department_id: number | null }) => boolean
+): Promise<{ title: string; changed: boolean; back: RequestTypePlace | null } | undefined> {
+  // The whole list is locked, in id order: two moves at once run one after the other.
+  await client.query("SELECT id FROM hd_request_types ORDER BY id FOR UPDATE");
+  const all = (
+    await client.query<{ id: number; title: string; position: number; desk_department_id: number | null }>(
+      "SELECT id, title, position, desk_department_id FROM hd_request_types ORDER BY position, title, id"
+    )
+  ).rows;
+  const theirs = all.filter(mine);
+  const beside = "before" in to ? to.before : to.after;
+  const at = theirs.findIndex((t) => t.id === id);
+  if (at < 0 || id === beside || !theirs.some((t) => t.id === beside)) return undefined;
+  const moving = theirs[at];
+  const back = theirs[at + 1] ? { before: theirs[at + 1].id } : { after: theirs[at - 1].id };
+  const next = theirs.filter((t) => t.id !== id);
+  next.splice(next.findIndex((t) => t.id === beside) + ("before" in to ? 0 : 1), 0, moving);
+  if (next.every((t, i) => t.id === theirs[i].id)) return { title: moving.title, changed: false, back: null };
+  // Types nobody has placed share a position and run by name: numbered as they are shown first.
+  const place = new Map(all.map((t, i) => [t.id, i]));
+  const slots = theirs.map((t) => place.get(t.id)!);
+  next.forEach((t, i) => place.set(t.id, slots[i]));
+  await client.query(
+    `UPDATE hd_request_types rt SET position = n.position FROM unnest($1::int[], $2::int[]) AS n(id, position)
+      WHERE rt.id = n.id AND rt.position <> n.position`,
+    [[...place.keys()], [...place.values()]]
+  );
+  return { title: moving.title, changed: true, back };
+}
+
+/** Where a new type goes: after the others. */
+export async function lastRequestTypePosition(): Promise<number> {
+  const r = await hqOne<{ n: number }>("SELECT LEAST(COALESCE(max(position) + 1, 0), 10000)::int AS n FROM hd_request_types");
+  return r?.n ?? 0;
+}
+
 async function writeGroups(client: PoolClient, id: number, groupIds: number[]) {
   await client.query("DELETE FROM hd_request_type_groups WHERE request_type_id = $1", [id]);
   if (groupIds.length) {
@@ -541,19 +588,17 @@ export async function updateRequestType(id: number, input: RequestTypeInput, dep
  * what the settings page offers first, but deleting is allowed. 1.20.30:
  * it leaves the customer portal's offered types in the same transaction
  * (lib/helpdesk/portal-refs), so the portal settings never hold it.
+ * 1.29.14: kept for 30 days (lib/helpdesk/deleted-settings), and its
+ * requests keep showing its name and questions; `kept` is the number to
+ * put it back by.
  */
-export async function deleteRequestType(id: number, out?: { portal?: PortalPruneResult | null }): Promise<HdRequestType | undefined> {
+export async function deleteRequestType(id: number, out?: { portal?: PortalPruneResult | null }, by?: DeletedBy): Promise<(HdRequestType & { kept: number }) | undefined> {
   const existing = await getRequestType(id);
   if (!existing) return undefined;
-  const gone = await withTx(async (client) => {
-    const r = await client.query("DELETE FROM hd_request_types WHERE id = $1", [id]);
-    if (!r.rowCount) return false;
-    // `out.portal`: what left the portal settings, for the delete's audit row.
-    const pruned = await prunePortalSettingsTx(client);
-    if (out) out.portal = pruned;
-    return true;
-  });
-  return gone ? existing : undefined;
+  // `out.portal`: what left the portal settings, for the delete's audit row.
+  const { deleteSettingTx } = await import("./deleted-settings");
+  const kept = await withTx((client) => deleteSettingTx(client, "request_type", id, by, out));
+  return kept === null ? undefined : { ...existing, kept };
 }
 
 /** Open requests of a type (the delete dialog's warning). */

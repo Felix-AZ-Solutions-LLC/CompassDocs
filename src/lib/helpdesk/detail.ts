@@ -25,9 +25,13 @@ import type {
 } from "./types";
 import type { Role } from "../types";
 
-async function requestForm(requestTypeId: number | null): Promise<HdFormField[]> {
-  if (!requestTypeId) return [];
-  const row = await hqOne<{ form: HdFormField[] }>("SELECT form FROM hd_request_types WHERE id = $1", [requestTypeId]);
+/** The questions its answers belong to; a deleted type's too (1.29.14, lib/helpdesk/deleted-settings). */
+async function requestForm(t: { request_type_id: number | null; former_request_type_id?: number | null }): Promise<HdFormField[]> {
+  const row = t.request_type_id
+    ? await hqOne<{ form: HdFormField[] }>("SELECT form FROM hd_request_types WHERE id = $1", [t.request_type_id])
+    : t.former_request_type_id
+      ? await hqOne<{ form: HdFormField[] }>("SELECT form FROM hd_request_types_gone WHERE request_type_id = $1", [t.former_request_type_id])
+      : undefined;
   return Array.isArray(row?.form) ? row!.form : [];
 }
 
@@ -95,7 +99,7 @@ export async function ticketDetail(user: { id: number; role: Role }, t: HdTicket
         })
     ),
     requesterCard(t, user),
-    requestForm(t.request_type_id),
+    requestForm(t),
     t.workflow_run_id ? progress(t.id, "agent") : Promise.resolve(null),
     listChildTickets(t.id),
     hoursForTicket(t),
@@ -251,7 +255,7 @@ export async function requestDetail(
 ): Promise<HdRequestDetail> {
   const [messages, form, workflow, settings] = await Promise.all([
     listMessages(t.id, { includeInternal: false }),
-    requestForm(t.request_type_id),
+    requestForm(t),
     t.workflow_run_id ? progress(t.id, "requester") : Promise.resolve(null),
     getHelpdeskSettings(),
   ]);

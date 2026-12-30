@@ -103,6 +103,7 @@ export function CommandPaletteClient({
   spaces,
   handbooks = [],
   reachable = [],
+  desk = null,
   companyName = "",
   singleKey: singleKeyPref = true,
 }: {
@@ -112,6 +113,8 @@ export function CommandPaletteClient({
   spaces: SpaceLite[];
   handbooks?: { id: number; title: string; draft: boolean }[];
   reachable?: string[];
+  /** And of the desk's settings (1.29.14). */
+  desk?: SourceContext["desk"];
   companyName?: string;
   singleKey?: boolean;
 }) {
@@ -256,6 +259,7 @@ export function CommandPaletteClient({
       favorites,
       handbooks,
       reachable: reachableSet,
+      desk,
       companyName,
       frecency: (id) => frecency.get(id) ?? 0,
     };
@@ -283,7 +287,7 @@ export function CommandPaletteClient({
     // Never a dead end: in "All" the way on is always the last thing offered; a mode offers it when it found nothing.
     const onward = mode === "all" || (mode !== "help" && found.length === 0) ? fallbackItems(ctx) : [];
     return onward.length ? [...found, { kind: "fallback" as const, items: onward }] : found;
-  }, [query, allowedNav, commandIdSet, spaces, recents, links, pageCmds, favorites, handbooks, reachableSet, companyName, docs, people, mode, userId]);
+  }, [query, allowedNav, commandIdSet, spaces, recents, links, pageCmds, favorites, handbooks, reachableSet, desk, companyName, docs, people, mode, userId]);
   const nothing = !loading && !!query.trim() && groups.every((g) => g.kind === "fallback");
 
   /** A page action brings its own icon; Ask has the sidebar's. */

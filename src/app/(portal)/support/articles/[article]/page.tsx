@@ -31,7 +31,8 @@ import { Paperclip } from "lucide-react";
 import { DownloadFile, FileLink } from "@/components/files/FileLink";
 import { MarkdownView } from "@/components/MarkdownView";
 import { ToastHost } from "@/components/Toasts";
-import { getPortalSettings, offeredTypes } from "@/lib/helpdesk/portal";
+import { offeredTypes } from "@/lib/helpdesk/portal";
+import { helpRobots, portalView } from "@/lib/helpdesk/portal-preview";
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { ipFrom } from "@/lib/audit";
@@ -49,9 +50,9 @@ type Params = Promise<{ article: string }>;
 async function load(segment: string) {
   const id = articleIdFrom(segment);
   if (!id) return null;
-  const [hc, portal] = await Promise.all([getHelpCentreSettings(), getPortalSettings()]);
+  const [hc, { settings: portal, preview }] = await Promise.all([getHelpCentreSettings(), portalView()]);
   const article = await helpCentreArticle(id, { hc, portal });
-  return article ? { article, hc, portal } : null;
+  return article ? { article, hc, portal, preview } : null;
 }
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
@@ -61,7 +62,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
       return {
         title: got.article.title,
         description: got.article.summary || undefined,
-        robots: got.hc.indexing ? { index: true, follow: true } : { index: false, follow: false, nocache: true },
+        robots: helpRobots(got.hc.indexing, got),
       };
     }
   } catch {
@@ -89,7 +90,7 @@ export default async function HelpArticlePage({ params }: { params: Params }) {
   const canRaise = types.length > 0;
   const h = await headers();
   const viewer = { headers: new Headers(h), ip: ipFrom(new Request("http://portal.invalid/", { headers: h })) };
-  after(() => countArticleView(article.id, viewer));
+  if (!got.preview) after(() => countArticleView(article.id, viewer));
   const urls = { publicHrefs: new Map(article.links), ownHosts: await helpCentreOwnHosts(`${h.get("x-forwarded-host") ?? ""},${h.get("host") ?? ""}`) };
   const sideNav = siblings.length > 1;
   const talkProps = { assistant: aiState.on && !aiState.paused, canRaise, contact: talk, compact: true };

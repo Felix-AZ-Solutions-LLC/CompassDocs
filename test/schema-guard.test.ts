@@ -32,6 +32,7 @@ import { SPACES_SCHEMA } from "../src/lib/spaces-schema";
 import { HANDBOOKS_SCHEMA } from "../src/lib/handbooks-schema";
 import { NEWS_SCHEMA } from "../src/lib/news-schema";
 import { DIRECTORY_FINDING_SCHEMA } from "../src/lib/directory-finding-schema";
+import { SETTINGS_HOME_SCHEMA } from "../src/lib/settings-home-schema";
 import { HD_SLA_PAUSE_SCHEMA } from "../src/lib/helpdesk/sla-pause-schema";
 import { HD_RETENTION_SCHEMA } from "../src/lib/helpdesk/retention-schema";
 import { HD_CC_SCHEMA } from "../src/lib/helpdesk/cc-schema";
@@ -63,6 +64,7 @@ import { HD_EMAIL_HTML_SCHEMA } from "../src/lib/helpdesk/email-html-schema";
 import { HD_LIVE_SCHEMA } from "../src/lib/helpdesk/live-schema";
 import { HD_REPLY_LOCK_SCHEMA } from "../src/lib/helpdesk/reply-lock-schema";
 import { HD_UNDO_SEND_SCHEMA } from "../src/lib/helpdesk/undo-send-schema";
+import { HD_DELETED_SETTINGS_SCHEMA } from "../src/lib/helpdesk/deleted-settings-schema";
 import { HD_WORKFLOW_START_SCHEMA } from "../src/lib/helpdesk/workflow-start-schema";
 import { HD_DESK_DEPARTMENTS_SCHEMA } from "../src/lib/helpdesk/desk-departments-schema";
 import { HD_ASKING_SCHEMA } from "../src/lib/helpdesk/asking-schema";
@@ -92,6 +94,7 @@ const INTERPOLATED: Record<string, string> = {
   HANDBOOKS_SCHEMA,
   NEWS_SCHEMA,
   DIRECTORY_FINDING_SCHEMA,
+  SETTINGS_HOME_SCHEMA,
   HD_SLA_PAUSE_SCHEMA,
   HD_RETENTION_SCHEMA,
   HD_CC_SCHEMA,
@@ -124,6 +127,7 @@ const INTERPOLATED: Record<string, string> = {
   HD_REPLY_LOCK_SCHEMA,
   HD_UNDO_SEND_SCHEMA,
   HD_WORKFLOW_START_SCHEMA,
+  HD_DELETED_SETTINGS_SCHEMA,
   HD_DESK_DEPARTMENTS_SCHEMA,
   HD_AUTOMATION_BODY_SCHEMA,
   HD_ASKING_SCHEMA,

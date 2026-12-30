@@ -67,6 +67,7 @@ import { featureEnabled } from "../ee";
 import { getAppSettings } from "../settings-store";
 import { deleteUpload } from "../uploads";
 import { hq, hqOne, withTx } from "./db-core";
+import { RT_FORM_SQL, RT_TITLE_SQL } from "./deleted-settings-schema";
 import { hdRateLimited } from "./access";
 import { HD_ACTIVE_RUN_STATES, HD_STATUS_LABEL_REQUESTER } from "./types";
 import type { HdAttachment, HdFormAnswers, HdFormField, HdRequestType, HdStatus, HdWorkflowDefinitionB, HdWorkflowStepB, HdTaskStepDefB } from "./types";
@@ -265,7 +266,7 @@ export function hashPortalToken(token: string): string {
  * could rewrite (base64url's "_" was read as emphasis by the plain-text
  * part of the mail, which broke the link there).
  */
-function newPortalToken(): string {
+export function newPortalToken(): string {
   return randomBytes(32).toString("hex");
 }
 
@@ -702,7 +703,7 @@ function portalStatus(status: HdStatus, inWorkflow: boolean, joinedInto: number 
 /** A contact's own requests (and those theirs were joined with): the ones waiting for their answer (1.29.7), then newest activity first. */
 export async function listContactRequests(contactId: number): Promise<PortalRequestRow[]> {
   const rows = await hq<{ id: number; number: number; subject: string; status: HdStatus; request_type_title: string | null; created_at: string; updated_at: string; run_state: string | null; joined_into: number | null; waiting: boolean }>(
-    `SELECT t.id, t.number, t.subject, t.status, rt.title AS request_type_title, t.created_at, t.updated_at, r.state AS run_state,
+    `SELECT t.id, t.number, t.subject, t.status, ${RT_TITLE_SQL} AS request_type_title, t.created_at, t.updated_at, r.state AS run_state,
             (t.status = 'pending' AND t.portal_contact_id IS NOT DISTINCT FROM $1::int) AS waiting,
             (SELECT p.number FROM hd_tickets p WHERE p.id = t.merged_into AND p.deleted_at IS NULL) AS joined_into
        FROM hd_tickets t
@@ -786,7 +787,7 @@ export async function contactTicket(contactId: number, number: number): Promise<
   if (!Number.isInteger(number) || number <= 0 || number > 2_000_000_000) return undefined;
   return hqOne<PortalTicketRow>(
     `SELECT t.id, t.number, t.subject, t.status, t.request_type_id, t.form_answers, t.created_at, t.updated_at,
-            t.requester_email, t.team_id, r.state AS run_state, rt.title AS request_type_title, rt.form,
+            t.requester_email, t.team_id, r.state AS run_state, ${RT_TITLE_SQL} AS request_type_title, ${RT_FORM_SQL} AS form,
             (SELECT p.number FROM hd_tickets p WHERE p.id = t.merged_into AND p.deleted_at IS NULL) AS joined_into
        FROM hd_tickets t
        LEFT JOIN hd_request_types rt ON rt.id = t.request_type_id
@@ -1108,6 +1109,7 @@ export async function setContactBlocked(contactId: number, blocked: boolean): Pr
  */
 export async function sweepPortal(): Promise<{ links: number; sessions: number; contacts: number }> {
   const links = await hq("DELETE FROM hd_portal_links WHERE expires_at < now() - interval '1 day' RETURNING contact_id");
+  await hq("DELETE FROM hd_portal_previews WHERE expires_at < now()");
   const sessions = await hq("DELETE FROM hd_portal_sessions WHERE expires_at < now() RETURNING id");
   const contacts = await hq(
     `DELETE FROM hd_portal_contacts c

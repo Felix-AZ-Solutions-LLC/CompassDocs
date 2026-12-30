@@ -29,6 +29,7 @@ import { FavoritesProvider } from "@/components/nav/Favorites";
 import { SupportBanner } from "@/components/support/SupportBanner";
 import { AiPlanProvider } from "@/components/plan/AiPlan";
 import { PLAN_SECTION } from "@/lib/cloud";
+import { deskViewerFor } from "@/lib/helpdesk/desk-viewer";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -107,6 +108,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         }))}
         handbooks={handbooks}
         reachable={reachable}
+        desk={caps.showDesk ? await deskViewerFor(user, reachable) : null}
         companyName={workspaceSettings.company_name}
       />
       </FavoritesProvider>

@@ -211,7 +211,7 @@ export function LicensePanel() {
           )}
 
           {/* Entitlements */}
-          <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+          <div id="license-features" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
             <h3 className="mb-3 font-semibold text-slate-900">Enterprise features</h3>
             <ul className="space-y-2">
               {v.features.map((f) => (
@@ -244,7 +244,7 @@ export function LicensePanel() {
           {v.cloud ? (
             <CloudLicense v={v} onState={setV} />
           ) : (
-          <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+          <div id="license-key" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="font-semibold text-slate-900">
                 {v.status === "none" ? "Add a license" : "Replace license"}
@@ -320,7 +320,7 @@ function CloudLicense({ v, onState }: { v: LicenseView; onState: (v: LicenseView
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs" data-testid="license-cloud">
+    <div id="license-key" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs" data-testid="license-cloud">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-semibold text-slate-900">License key</h3>
         {cloud.pull && (

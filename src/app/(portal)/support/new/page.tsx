@@ -20,7 +20,8 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { currentPortalContact, getPortalSettings, offeredTypes, portalOpen } from "@/lib/helpdesk/portal";
+import { offeredTypes } from "@/lib/helpdesk/portal";
+import { portalView, viewContact } from "@/lib/helpdesk/portal-preview";
 import { PortalNewRequest } from "@/components/helpdesk/portal/PortalNewRequest";
 import { PortalTriage } from "@/components/helpdesk/portal/PortalTriage";
 import { getHelpCentreSettings, helpCentreOpen, publicHelpArticles } from "@/lib/helpdesk/help-centre";
@@ -33,17 +34,18 @@ export const metadata = { title: "New request" };
 const ID_RE = /^[1-9]\d{0,9}$/;
 
 export default async function PortalNew({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const settings = await getPortalSettings();
-  if (!(await portalOpen(settings))) notFound();
+  const view = await portalView();
+  if (!view.open) notFound();
+  const { settings } = view;
   const sp = await searchParams;
   const initial = typeof sp.type === "string" && ID_RE.test(sp.type) ? Number(sp.type) : null;
   const about = typeof sp.about === "string" && ID_RE.test(sp.about) ? Number(sp.about) : null;
   // A draft waiting in the browser: "Raise a request with this answer", or what was typed when a session ran out.
   const fromAnswer = sp.from === "answer" || sp.from === "draft";
-  const contact = await currentPortalContact(settings);
+  const contact = await viewContact(view);
   // 1.20.37: a Help Center tile's chosen type survives signing in (1.23.0: and the article a request is about).
   // And the draft waiting in the browser (?from=answer / ?from=draft), for the sign-in link's new tab.
-  if (!contact) {
+  if (!contact && !view.preview) {
     const back = initial ? `/support/new?type=${initial}` : about ? `/support/new?about=${about}` : fromAnswer ? `/support/new?from=${sp.from}` : "/support/new";
     redirect(`/support?next=${encodeURIComponent(back)}`);
   }
@@ -56,7 +58,7 @@ export default async function PortalNew({ searchParams }: { searchParams: Promis
     const [a] = await publicHelpArticles({ ids: [about], limit: 1 }, { hc, portal: settings });
     if (a) aboutArticle = { title: a.title, href: a.href };
   }
-  const state = helpCentre && ai.enabled && ai.triage ? await portalAiState({ hc, portal: settings, ai }) : null;
+  const state = helpCentre && ai.enabled && ai.triage && !view.preview ? await portalAiState({ hc, portal: settings, ai }) : null;
   const triage = !!state && state.on && !state.paused && initial === null && !aboutArticle && !fromAnswer && types.length > 1;
   const limits = await portalFormLimits(settings);
   const formTypes = types.map((t) => ({ id: t.id, title: t.title, description: t.description, eta_label: t.eta_label, form: t.form }));
@@ -73,9 +75,9 @@ export default async function PortalNew({ searchParams }: { searchParams: Promis
         {types.length === 0 ? (
           <p className="rounded-xl border border-slate-200 bg-surface px-4 py-6 text-sm text-slate-500">There&apos;s nothing you can raise here at the moment.</p>
         ) : triage ? (
-          <PortalTriage limits={limits} types={formTypes} askName={!contact.name} helpCentre={helpCentre} />
+          <PortalTriage limits={limits} types={formTypes} askName={!contact?.name} helpCentre={helpCentre} />
         ) : (
-          <PortalNewRequest limits={limits} types={formTypes} askName={!contact.name} initialType={initial} helpCentre={helpCentre} aboutArticle={aboutArticle} fromAnswer={fromAnswer} />
+          <PortalNewRequest limits={limits} types={formTypes} askName={!contact?.name} initialType={initial} helpCentre={helpCentre} aboutArticle={aboutArticle} fromAnswer={fromAnswer} />
         )}
       </div>
     </div>

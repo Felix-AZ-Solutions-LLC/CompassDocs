@@ -30,6 +30,7 @@ import { toast } from "@/components/Toasts";
 import { CANNED_LIMITS, cannedMatches, shareOf, sharedWithLabel, type HdCanned } from "@/lib/helpdesk/canned-shared";
 import { getJson, listOf, sendJson } from "../api";
 import { CannedBodyEditor, PlaceholderButtons } from "./CannedBodyEditor";
+import { DeletedSettings, toastDeletedSetting } from "./DeletedSettings";
 import {
   DeskDepartmentChip,
   DeskDepartmentFilter,
@@ -102,16 +103,9 @@ export function CannedSettings() {
   const canCreate = shares.length > 0;
 
   async function remove(r: Row) {
-    const ok = await confirmDialog({
-      title: `Delete ${r.title}?`,
-      body: "Agents can no longer insert it. Replies already sent keep their text. This cannot be undone.",
-      confirmLabel: "Delete canned response",
-      danger: true,
-    });
-    if (ok !== true) return;
     try {
-      await sendJson(`/api/helpdesk/admin/canned/${r.id}`, "DELETE", undefined, "Couldn't delete the canned response.");
-      toast("ok", "Canned response deleted.");
+      const d = await sendJson<{ kept?: number }>(`/api/helpdesk/admin/canned/${r.id}`, "DELETE", undefined, "Couldn't delete the canned response.");
+      toastDeletedSetting("canned", r.title, d.kept, () => void load());
       setEditing(null);
       void load();
     } catch (e) {
@@ -235,6 +229,7 @@ export function CannedSettings() {
           </Card>
         </>
       )}
+      <DeletedSettings kind="canned" when={rows} onBack={() => void load()} />
       {inactive.length > 0 && <InactiveOwners owners={inactive} onChanged={() => void load()} />}
       {editing !== null && (
         <CannedEditor

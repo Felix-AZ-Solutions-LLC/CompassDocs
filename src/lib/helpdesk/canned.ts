@@ -24,7 +24,8 @@
 // where "Manage a desk department" stands in for the macro capabilities.
 
 import "server-only";
-import { hq, hqOne } from "./db-core";
+import { hq, hqOne, withTx } from "./db-core";
+import type { DeletedBy } from "./deleted-settings";
 import { agentTeamIds, canWorkTicket } from "./access";
 import { hdCan } from "./roles";
 import type { HdCap } from "./roles-shared";
@@ -376,19 +377,27 @@ export async function inactiveOwners(): Promise<{ owner_id: number; name: string
 
 /** Delete a deactivated person's personal responses; how many went (0 when they are active again). */
 export async function deleteInactiveOwnersCanned(ownerId: number): Promise<number> {
-  const r = await hq<{ id: number }>(
-    `DELETE FROM hd_canned_responses c USING users u
-      WHERE c.owner_id = $1 AND u.id = c.owner_id AND u.status <> 'active' RETURNING c.id`,
-    [ownerId]
-  );
-  return r.length;
+  // 1.29.14: kept for 30 days for the person themselves, should their account come back (nobody else may read them).
+  const { deleteSettingTx } = await import("./deleted-settings");
+  return withTx(async (client) => {
+    const r = await hq<{ id: number }>(
+      `SELECT c.id FROM hd_canned_responses c JOIN users u ON u.id = c.owner_id
+        WHERE c.owner_id = $1 AND u.status <> 'active' ORDER BY c.id FOR UPDATE OF c`,
+      [ownerId],
+      client
+    );
+    for (const c of r) await deleteSettingTx(client, "canned", c.id);
+    return r.length;
+  });
 }
 
-export async function deleteCanned(id: number): Promise<HdCanned | undefined> {
+/** 1.29.14: kept for 30 days (lib/helpdesk/deleted-settings); `kept` is the number to put it back by. */
+export async function deleteCanned(id: number, by?: DeletedBy): Promise<(HdCanned & { kept: number }) | undefined> {
   const cur = await getCanned(id);
   if (!cur) return undefined;
-  await hq("DELETE FROM hd_canned_responses WHERE id = $1", [id]);
-  return cur;
+  const { deleteSettingTx } = await import("./deleted-settings");
+  const kept = await withTx((client) => deleteSettingTx(client, "canned", id, by));
+  return kept === null ? undefined : { ...cur, kept };
 }
 
 // --- Using -------------------------------------------------------------------------

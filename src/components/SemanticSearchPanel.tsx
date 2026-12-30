@@ -99,7 +99,7 @@ export function SemanticSearchPanel({ initial }: { initial: Status }) {
   const pct = status.total_docs ? Math.round((status.indexed_docs / status.total_docs) * 100) : 0;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+    <div id="semantic-search" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
       <h3 className="mb-1 flex items-center gap-2 font-semibold text-slate-900">
         <Sparkles className="h-4 w-4 text-compass-600" /> Semantic search
       </h3>

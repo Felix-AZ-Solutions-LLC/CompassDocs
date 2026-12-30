@@ -10,7 +10,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getPortalSettings, offeredTypes } from "@/lib/helpdesk/portal";
+import { offeredTypes } from "@/lib/helpdesk/portal";
+import { helpRobots, portalView } from "@/lib/helpdesk/portal-preview";
 import { articleCount, categoryHref, getHelpCentreSettings, helpCentreSpace, spaceIdFrom } from "@/lib/helpdesk/help-centre";
 import { ArticleRows, HelpBack, StillNeedHelp } from "@/components/helpdesk/portal/help/HelpCentre";
 
@@ -21,15 +22,15 @@ type Params = Promise<{ id: string }>;
 async function load(segment: string) {
   const id = spaceIdFrom(segment);
   if (!id) return null;
-  const [hc, portal] = await Promise.all([getHelpCentreSettings(), getPortalSettings()]);
+  const [hc, { settings: portal, preview }] = await Promise.all([getHelpCentreSettings(), portalView()]);
   const space = await helpCentreSpace(id, { hc, portal });
-  return space ? { space, hc, portal } : null;
+  return space ? { space, hc, portal, preview } : null;
 }
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   try {
     const got = await load((await params).id);
-    if (got) return { title: got.space.name, robots: got.hc.indexing ? { index: true, follow: true } : { index: false, follow: false, nocache: true } };
+    if (got) return { title: got.space.name, robots: helpRobots(got.hc.indexing, got) };
   } catch {
     /* no database: the layout's defaults */
   }

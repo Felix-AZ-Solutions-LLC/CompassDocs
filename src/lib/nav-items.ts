@@ -30,6 +30,8 @@ export type CapKey =
   | "isEditor"
   | "isApprover"
   | "isAdmin"
+  /** Settings (1.29.14): at least one settings page opens for this person. */
+  | "showSettings"
   | "showNewsletter"
   | "showAnnouncements"
   /** My to-dos (1.29.10): policies, training and approvals that wait on this person, or a team to follow. */
@@ -94,7 +96,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/compliance/overview", label: "Compliance", icon: ShieldCheck, keywords: "run policies policy read confirmations acknowledgments acknowledgements people sets evidence", cap: "showCompliance", chord: "c", at: ["/compliance"] },
   { href: "/analytics", label: "Analytics", icon: ChartColumn, keywords: "usage views reports metrics", cap: "isApprover" },
   { href: "/trash", label: "Trash", icon: Trash2, keywords: "deleted removed restore recycle", cap: "isEditor" },
-  { href: "/admin", label: "Settings", icon: Settings, keywords: "admin configure workspace system", cap: "isAdmin", chord: "," },
+  { href: "/admin", label: "Settings", icon: Settings, keywords: "admin configure workspace system", cap: "showSettings", chord: "," },
 ];
 
 /** The Ask destination's label everywhere it appears (sidebar, dashboard

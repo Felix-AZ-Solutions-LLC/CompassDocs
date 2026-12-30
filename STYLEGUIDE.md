@@ -633,7 +633,8 @@ focus):
   `lib/settings-sections.ts`, the same source the nav uses. Never hand-write
   a settings page header. **The section is the page's `h1`** at the page-title
   size (`text-2xl font-bold`, 24px icon); the console layout above it renders
-  only a small "Settings" eyebrow, never a second heading, so a page has one
+  only a small "Settings" eyebrow (1.29.14: a link to the front page), never a
+  second heading, so a page has one
   `h1` and the first control sits near the top. A routed page that lives
   under a section without the `SettingsPage` header (email templates) renders
   that `h1` itself.
@@ -690,6 +691,27 @@ focus):
   its keywords ("SLA" lists Reply targets before Slack). CompassDocs
   settings (`SettingsNav`) and the desk (`DeskSettingsNav`) only decide
   what the rows are and who may see them; neither draws its own.
+- **The front page of Settings** (1.29.14, `/admin`, `components/SettingsHome`,
+  `lib/settings-home`). Top to bottom: the title, one search box over every
+  setting ("What do you want to change?"; the rail keeps "Search settings"),
+  **Needs attention**, **You use these most**, **Recent changes**. While a
+  query is typed the results take the place of all three. An attention row is
+  an icon (`CircleAlert` in `text-red-600` for what has stopped working, the
+  subject's own icon in `text-amber-600` otherwise), a title, one line, and
+  **one button** that names the act ("Connect Microsoft", "Renew"), never
+  "Fix" or "Open settings"; the first row's button is the page's primary.
+  Something a workspace can do without also has a quiet ✕ ("Don't show this
+  again", for that person only, with Undo). A row is only asked for when the
+  person may open the page it leads to, comes from a check that already
+  exists, and calls nobody. With nothing waiting: "Nothing needs you right
+  now." in one line. A new state worth a row is one entry in `CHECKS`; a new
+  audited settings action is one entry in `lib/settings-changes`.
+- **One search over both areas** (1.29.14, `lib/settings-find`). The front
+  page, both rails and Ctrl K rank the same rows: workspace and desk
+  settings, only what the person may open, the area they are in first when
+  two match alike. A result of the other area says so first in its trail
+  ("Desk settings › Email › setting"). Never a second search box, and never
+  a filter of one area's rows.
 - **A result lands on its setting.** A result or link whose address ends
   in `#anchor` scrolls the card with that id into view once it renders
   (cards that load after the first paint included) and flashes it:
@@ -1144,6 +1166,20 @@ focus):
   input is `sr-only` with `tabIndex={-1}` behind a `secondary` button with
   `ImageUp`, and the accepted types, the size limit and the smallest
   useful size are one `text-xs text-slate-500` line under it.
+- **The workspace logo** (1.29.14, `components/LogoField`) is one dashed
+  drop area (`useFileIntake`, `DropVeil` "Drop to use as the logo"): the
+  logo as it looks **On light** and **On dark** (`logo-on-light`,
+  `logo-on-dark`: fixed surfaces that don't turn with the page's theme),
+  beside them Upload logo… or Replace logo…, **Remove logo**, and the types,
+  the limit and the best size in one line. A wrong file is refused with that
+  sentence before anything is sent. Remove needs no question here: the file is
+  kept an hour, so it has Undo. Other ways to set it are in a closed
+  `details` under the area.
+- **Finding in a long log** (1.29.14, the audit log): who (an `EntityPicker`
+  that asks the server as one types, `onQuery`), words, category and dates
+  narrow together, live in the address (`useListParam`), and the export
+  button takes the same filters. The list says what it is looking at, never
+  a count it would have to read the whole table for.
 - **A focal-point picker** (1.16.0, "Keep in view" on the sign-in artwork)
   is a `fieldset` with a legend holding the **uncropped** picture
   (`object-contain` in a box at the image's own aspect ratio) and, over
@@ -3238,6 +3274,12 @@ it is typed in; the AI answers when somebody asks.
   table (1.14.0) select everything the filter and the sort show, across
   pages, labeled "Select all shown" and capped by the "Up to 200 ... at a
   time." tooltip; the roster keeps per-page selection.
+- **A bulk change to people** (1.29.14, `UsersClient`) opens a dialog whose
+  title and button carry the number ("Disable 12 people?"), says what happens
+  to them, that the reader's own account is left as it is, and that an
+  identity provider may change it back. The notice says how many it was done
+  to, then who was left alone and why, a sentence per reason
+  (`skippedInWords`), with Undo.
 - **A stacked progress bar** (1.14.0, `PortalPolicies` is the worked
   example): a `role="img"` `div` carrying the numbers as its `aria-label`
   ("312 confirmed, 88 pending, 12 overdue, 4 exempt"), `flex h-1.5
@@ -3476,9 +3518,10 @@ runs the reverse call once ("Undoing…"), says how it went in plain words
   once, not every second. What couldn't be sent comes back to its writer
   with the reason, on the ticket and in the bell.
 - **Drop the question, keep it for many.** A single, low-risk change with
-  an Undo has no `confirmDialog`. A bulk change to live things, and one
-  many readers notice (Unpublish, archiving a training deck), still asks
-  and offers Undo as well.
+  an Undo has no `confirmDialog`; disabling a person, which cuts them off
+  in the middle of something, asks all the same (1.29.14). A bulk change
+  to live things, and one many readers notice (Unpublish, archiving a
+  training deck), still asks and offers Undo as well.
 - **The sentence says what happened** ("Ana is disabled and signed out."),
   `done` says what is true again ("Ana is active again and can sign in.").
 - **In place, where the thing stays on screen** (1.29.7, `help/SortedRow`):
@@ -6300,7 +6343,12 @@ account, so there is no preference to honor and no app shell.
   own home; when signed in, the address and **Sign out** (the address
   hides below `sm`, Sign out keeps its place). Never a sidebar, the bell,
   the palette, a link to `/`, `/help` or `/desk`, or the workspace's name
-  where the portal's brand belongs. The portal's own 404
+  where the portal's brand belongs. While the portal is off, someone who may
+  change it opens it with **Preview portal** (1.29.14,
+  `PortalPreviewBar`): a sticky `notice-warn` strip over the header, "Only you
+  can see this. The portal is off.", with the pages worth looking at. Its forms
+  are never sent ("This is a preview, so nothing was sent."), and everyone else
+  gets the 404. The portal's own 404
   (`support/not-found`) links nowhere.
 - **One column, the mock's widths.** The sign-in and link pages are one
   `max-w-md` `rounded-2xl` card; Your requests, a request and New request
@@ -8575,6 +8623,37 @@ addresses 1.20.5 (`lib/helpdesk/send-addresses`).
   days" beside targets of 9 and 17 hours); what is set shows in the
   step's green summary line. The workspace address is the first step
   (§Notices: a workspace with no address).
+- **Deleting a setting is not for good** (1.29.14, `DeletedSettings`): a
+  macro, rule, request type, workflow or canned response is kept 30 days.
+  A macro, a rule or a canned response goes at one click, with Undo on the
+  notice (`toastDeletedSetting`: "{title} is deleted. You can put it back
+  for 30 days."). A request type and a workflow, which many people meet,
+  still ask, with "You can put it back for 30 days." where "This cannot be
+  undone." stood. Under the list a closed `details`, **Recently deleted
+  ({n})**, holds each with when, by whom, the days left and **Put back**; it
+  isn't drawn when there is nothing in it. Undo brings a rule back as it
+  was; put back later, a rule and a request type come back switched off, and
+  the notice says so. What a deleted one leaves behind keeps its name:
+  old tickets still say which form they came from.
+- **Duplicate** is a row's or page's More menu item (`Copy`), never a button
+  of its own. The copy is "Copy of {name}" (`lib/copy-name`), off or a
+  draft, and opens for editing. Where the editor is a dialog nothing is saved
+  until Save; someone's own macro stays their own.
+- **Try it on a rule** (`TryRule`, `FlaskConical`): "Would have matched 14 of
+  your last 200 tickets." and those tickets, in the rule's dialog under If and
+  as "Try it on recent tickets" in its More menu. Only the reader's own
+  tickets, only reading, and the line under it says so. Changing a condition
+  takes the answer away.
+- **A form shows itself while it is edited** (`RequestTypePreview`): Get
+  help's own card and fields, drawn from what is typed, with "Question 2" or
+  "Option 1" standing in for a blank. Beside the questions from `@5xl`, else
+  under them. It can be filled in; **Check the answers** checks and
+  sends nothing.
+- **Putting a flat list in order** (`components/OrderGrip`: `useRowOrder` and
+  `OrderGrip`; the request types) is §A space's page, Ordering pages by
+  hand, without the levels: the grip drags, and pressed opens **Move up** and
+  **Move down**. A row the person can't move has no grip and takes no drop.
+  The neighbor is sent, the list changes at once, and the notice has Undo.
 
 ## Helpdesk: desk departments
 

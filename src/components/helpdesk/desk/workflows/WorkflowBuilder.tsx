@@ -23,6 +23,7 @@ import {
   ArrowUp,
   CalendarClock,
   CircleCheck,
+  Copy,
   GripVertical,
   ListChecks,
   ListPlus,
@@ -54,6 +55,7 @@ import { TeamIcon } from "../TeamIcon";
 import { useWorkflows, workflowHref } from "./WorkflowsLayout";
 import { StepSettings, TriggerSettings } from "./StepSettings";
 import { TestRunModal } from "./TestRunModal";
+import { toastDeletedSetting } from "../settings/DeletedSettings";
 import { DeskDepartmentSelect, deptPayload, deptValue, deskDepartmentsChanged, useDeskDepartmentChoices } from "../settings/DeskDepartmentField";
 import { deskDepartmentLabel } from "@/lib/helpdesk/desk-departments-shared";
 import { StepBadges } from "../workflow-multi/StepBadges";
@@ -270,18 +272,34 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
     if (!wf) return;
     const ok = await confirmDialog({
       title: `Delete ${wf.title}?`,
-      body: `${wf.request_types.length ? `${wf.request_types.map((r) => r.title).join(", ")} stop starting it. ` : ""}Requests already on their way finish their steps. This cannot be undone.`,
+      body: `${wf.request_types.length ? `${wf.request_types.map((r) => r.title).join(", ")} stop starting it. ` : ""}Requests already on their way finish their steps. You can put it back for 30 days.`,
       confirmLabel: "Delete workflow",
       danger: true,
-      typeToConfirm: wf.title,
     });
     if (ok !== true) return;
     try {
-      await sendJson(`/api/helpdesk/admin/workflows/${wf.id}`, "DELETE", undefined, "Couldn't delete the workflow.");
+      const d = await sendJson<{ kept?: number }>(`/api/helpdesk/admin/workflows/${wf.id}`, "DELETE", undefined, "Couldn't delete the workflow.");
       markClean();
-      toast("ok", "Workflow deleted.");
+      toastDeletedSetting("workflow", wf.title, d.kept, () => {
+        reload();
+        router.push(workflowHref(wf));
+      });
       reload();
       router.push(`/desk/workflows${window.location.search}`);
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  }
+
+  /** 1.29.14: a copy as an unpublished draft, opened for editing. */
+  async function duplicate() {
+    if (!wf) return;
+    try {
+      const d = await sendJson(`/api/helpdesk/admin/workflows/${wf.id}/duplicate`, "POST", {}, "Couldn't duplicate the workflow.");
+      const copy = itemOf<HdWorkflowListRow>(d, "workflow");
+      toast("ok", `${copy.title} is ready to edit. Nothing runs until you publish it.`);
+      reload();
+      router.push(workflowHref(copy));
     } catch (e) {
       toast("error", (e as Error).message);
     }
@@ -305,9 +323,14 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
           className="mb-5"
           actions={
             readOnly ? (
-              <Button variant="secondary" onClick={() => setTestOpen(true)}>
-                Test run
-              </Button>
+              <>
+                <Button variant="secondary" onClick={() => setTestOpen(true)}>
+                  Test run
+                </Button>
+                <Button variant="secondary" icon={<Copy />} onClick={duplicate}>
+                  Duplicate
+                </Button>
+              </>
             ) : (
             <>
               <Button variant="secondary" onClick={() => setTestOpen(true)}>
@@ -327,6 +350,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
                 size="md"
                 items={[
                   { key: "rename", label: "Rename…", icon: <Pencil />, onClick: rename },
+                  { key: "copy", label: "Duplicate", icon: <Copy />, onClick: duplicate },
                   wf.has_changes && { key: "discard", label: "Discard unpublished changes…", icon: <Undo2 />, onClick: discard },
                   { key: "delete", label: "Delete workflow…", icon: <Trash2 />, danger: true, onClick: remove },
                 ]}

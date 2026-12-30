@@ -15,6 +15,7 @@
 // scrolls to that setting and flashes it (SettingsJumpHighlight).
 //
 // The callers decide what the rows are and who may see them; this draws.
+// 1.29.14: both find every setting of both areas (lib/settings-find).
 
 import { useId, useRef, useState } from "react";
 import Link from "next/link";
@@ -54,31 +55,11 @@ const WIDE = {
   lg: { search: "hidden lg:block", groups: "hidden lg:flex lg:flex-col lg:gap-1" },
 } as const;
 
-export function SettingsRail({
-  label,
-  groups,
-  search,
-  phone,
-  wide = "sm",
-  searchOnPhone = false,
-  landmarks = true,
-  placeholder = "Search settings…",
-}: {
-  /** The accessible name of the rail's lists ("Settings sections"). */
-  label: string;
-  groups: SettingsRailGroup[];
-  /** The rows for a query, already limited to what the viewer may open. */
-  search: (query: string) => SettingsRailHit[];
-  /** What shows under `wide` in place of the grouped rail. */
-  phone?: React.ReactNode;
-  /** The breakpoint from which the grouped rail shows. */
-  wide?: keyof typeof WIDE;
-  /** Show the search box on a phone too. */
-  searchOnPhone?: boolean;
-  /** Render the lists as `nav` landmarks (false when the caller's wrapper is the nav). */
-  landmarks?: boolean;
-  placeholder?: string;
-}) {
+/**
+ * The search box's behavior, wherever it stands (the rails, and the front page's own box since 1.29.14): what is
+ * typed, the rows it finds, and the keys that walk them.
+ */
+export function useSettingsFind(search: (query: string) => SettingsRailHit[]) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const boxRef = useRef<HTMLInputElement>(null);
@@ -86,8 +67,6 @@ export function SettingsRail({
   const countId = useId();
   const listId = useId();
   const matches = query.trim() ? search(query.trim()) : null;
-  const List = landmarks ? "nav" : "div";
-  const listLabel = landmarks ? label : undefined;
 
   function links(): HTMLElement[] {
     return Array.from(listRef.current?.querySelectorAll<HTMLElement>("a[href]") ?? []);
@@ -136,6 +115,55 @@ export function SettingsRail({
     }
   }
 
+  return { query, setQuery, matches, opened, boxRef, listRef, countId, listId, onBoxKeyDown, onListKeyDown };
+}
+
+/** Where a page or setting is, under its name: "Email › setting". */
+export function HitTrail({ trail }: { trail: string[] }) {
+  return (
+    <span className="flex flex-wrap items-center gap-0.5 text-2xs text-slate-500">
+      {trail.map((t, i) => (
+        <span key={i} className="flex items-center gap-0.5">
+          {i > 0 && <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />}
+          {t}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function SettingsRail({
+  label,
+  home,
+  groups,
+  search,
+  phone,
+  wide = "sm",
+  searchOnPhone = false,
+  landmarks = true,
+  placeholder = "Search settings…",
+}: {
+  /** The accessible name of the rail's lists ("Settings sections"). */
+  label: string;
+  /** The area's front page, above the groups (1.29.14). */
+  home?: SettingsRailEntry;
+  groups: SettingsRailGroup[];
+  /** The rows for a query, already limited to what the viewer may open. */
+  search: (query: string) => SettingsRailHit[];
+  /** What shows under `wide` in place of the grouped rail. */
+  phone?: React.ReactNode;
+  /** The breakpoint from which the grouped rail shows. */
+  wide?: keyof typeof WIDE;
+  /** Show the search box on a phone too. */
+  searchOnPhone?: boolean;
+  /** Render the lists as `nav` landmarks (false when the caller's wrapper is the nav). */
+  landmarks?: boolean;
+  placeholder?: string;
+}) {
+  const { query, setQuery, matches, opened, boxRef, listRef, countId, listId, onBoxKeyDown, onListKeyDown } = useSettingsFind(search);
+  const List = landmarks ? "nav" : "div";
+  const listLabel = landmarks ? label : undefined;
+
   const bp = WIDE[wide];
   return (
     <>
@@ -172,16 +200,7 @@ export function SettingsRail({
                   {/* The setting is what was searched for; where it lives is the breadcrumb. */}
                   <span className="flex min-w-0 flex-col py-0.5 leading-tight">
                     <span className="truncate font-medium text-slate-800">{m.label}</span>
-                    {m.trail && m.trail.length > 0 && (
-                      <span className="flex flex-wrap items-center gap-0.5 text-2xs text-slate-500">
-                        {m.trail.map((t, i) => (
-                          <span key={i} className="flex items-center gap-0.5">
-                            {i > 0 && <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />}
-                            {t}
-                          </span>
-                        ))}
-                      </span>
-                    )}
+                    {m.trail && m.trail.length > 0 && <HitTrail trail={m.trail} />}
                   </span>
                 </Link>
               )
@@ -195,6 +214,7 @@ export function SettingsRail({
         <>
           {phone}
           <List aria-label={listLabel} className={bp.groups}>
+            {home && <RailLink href={home.href} icon={home.icon} label={home.label} active={home.active} />}
             {groups.map((g) => (
               <div key={g.label} className="flex flex-col gap-0.5">
                 <RailGroupLabel>{g.label}</RailGroupLabel>

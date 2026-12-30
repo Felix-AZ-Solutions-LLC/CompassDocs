@@ -38,7 +38,7 @@ const statusOf = async (page: Page, id: number) => {
   return (r.body?.doc ?? r.body)?.status;
 };
 
-test("a user row: one button and a More menu on the keyboard; Disable offers Undo, reached with F8", async ({ page }) => {
+test("a user row: one button and a More menu on the keyboard; Disable asks, then offers Undo, reached with F8", async ({ page }) => {
   await login(page, ADMIN);
   const u = await createUser(page, "disable");
   try {
@@ -62,9 +62,11 @@ test("a user row: one button and a More menu on the keyboard; Disable offers Und
     await expect(more).toBeFocused();
 
     await more.click();
-    await menu.getByRole("menuitem", { name: "Disable" }).click();
-    // No question: it tells, with Undo.
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await menu.getByRole("menuitem", { name: "Disable…" }).click();
+    // 1.29.14: it asks first, then tells, with Undo.
+    const asked = page.getByRole("dialog", { name: `Disable ${u.name}?` });
+    await asked.getByRole("button", { name: "Disable", exact: true }).click();
+    await expect(asked).toHaveCount(0);
     const told = notice(page, `${u.name} is disabled and signed out.`);
     await expect(told).toBeVisible();
     await expect(row.getByText("Disabled", { exact: true })).toBeVisible();

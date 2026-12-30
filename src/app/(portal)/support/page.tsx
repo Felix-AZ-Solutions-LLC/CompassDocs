@@ -27,7 +27,8 @@
 
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { cleanNextPath, currentPortalContact, getPortalSettings, listContactRequests, offeredTypes, portalBrand, portalOpen } from "@/lib/helpdesk/portal";
+import { cleanNextPath, listContactRequests, offeredTypes, portalBrand } from "@/lib/helpdesk/portal";
+import { helpRobots, portalView, viewContact } from "@/lib/helpdesk/portal-preview";
 import { HC_LIMITS, getHelpCentreSettings, helpCentreOpen, helpGreeting, requestTypesVisible } from "@/lib/helpdesk/help-centre";
 import { contactCard, frontDoorHome, getFrontDoor, getPortalAi, liveNotices, portalAiState, statusLine } from "@/lib/helpdesk/help-front";
 import { heroImageUrl } from "@/lib/helpdesk/help-front-shared";
@@ -46,9 +47,9 @@ function wantsHome(sp: SP): boolean {
 export async function generateMetadata({ searchParams }: { searchParams: Promise<SP> }): Promise<Metadata> {
   try {
     const sp = await searchParams;
-    const [hc, portal] = await Promise.all([getHelpCentreSettings(), getPortalSettings()]);
-    if (wantsHome(sp) && (await helpCentreOpen({ hc, portal }))) {
-      return { title: "Help Center", robots: hc.indexing ? { index: true, follow: true } : { index: false, follow: false, nocache: true } };
+    const [hc, view] = await Promise.all([getHelpCentreSettings(), portalView()]);
+    if (wantsHome(sp) && (await helpCentreOpen({ hc, portal: view.settings }))) {
+      return { title: "Help Center", robots: helpRobots(hc.indexing, view) };
     }
   } catch {
     /* no database: the layout's defaults */
@@ -57,8 +58,9 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 }
 
 export default async function PortalHome({ searchParams }: { searchParams: Promise<SP> }) {
-  const settings = await getPortalSettings();
-  if (!(await portalOpen(settings))) notFound();
+  const view = await portalView();
+  if (!view.open) notFound();
+  const { settings } = view;
   const sp = await searchParams;
   const hc = await getHelpCentreSettings();
   if (wantsHome(sp) && (await helpCentreOpen({ hc, portal: settings }))) {
@@ -67,7 +69,7 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
       frontDoorHome(ctx),
       offeredTypes(settings),
       portalBrand(settings),
-      currentPortalContact(settings),
+      viewContact(view),
       getFrontDoor(),
       getPortalAi(),
       liveNotices(),
@@ -104,6 +106,6 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
     );
   }
   const next = cleanNextPath(typeof sp.next === "string" ? sp.next : "");
-  if (await currentPortalContact(settings)) redirect(next || "/support/requests");
+  if (await viewContact(view)) redirect(next || "/support/requests");
   return <PortalSignIn next={next} />;
 }

@@ -206,6 +206,8 @@ export interface HdTicketRow {
   subcategory?: string;
   tags: string[];
   request_type_id: number | null;
+  /** 1.29.14: the type it had, since deleted (lib/helpdesk/deleted-settings). */
+  former_request_type_id?: number | null;
   form_answers: HdFormAnswers;
   source: HdSource;
   /** e.g. {doc_id}, {space_id}, {link_id}, {handbook_id, doc_id}. */

@@ -220,7 +220,7 @@ test.describe("Workspace email through Microsoft 365 (fake Microsoft)", () => {
     expect(sent.at(-1)).toMatch(new RegExp(`^From: .*${MAILBOX.replace(/[.]/g, "\\.")}`, "m"));
 
     // --- System diagnostics: the chosen method, checked -------------------------------------------------------
-    await page.goto("/admin");
+    await page.goto("/admin/system/diagnostics");
     const row = page.locator("li", { hasText: "Email (Microsoft 365)" }).first();
     await expect(row).toContainText(`Signed in and allowed to send as ${MAILBOX}.`, { timeout: 60_000 });
     await expect(page.locator("li", { hasText: "Email (SMTP)" })).toHaveCount(0);
@@ -240,7 +240,7 @@ test.describe("Workspace email through Microsoft 365 (fake Microsoft)", () => {
     await ctl("expire");
     await m365(page).getByRole("button", { name: "Check connection" }).click();
     await expect(m365(page).getByTestId("mail-check")).toContainText("Microsoft 365 refused the app's sign-in: the client secret has expired. Create a new secret and paste it here.", { timeout: 30_000 });
-    await page.goto("/admin");
+    await page.goto("/admin/system/diagnostics");
     const failing = page.locator("li", { hasText: "Email (Microsoft 365)" }).first();
     await expect(failing).toContainText("Failing", { timeout: 60_000 });
     await expect(failing).toContainText("the client secret has expired");
@@ -316,7 +316,7 @@ test.describe("Workspace email through Microsoft 365 (fake Microsoft)", () => {
     await expect(page.getByTestId("mail-outbox")).toBeVisible();
     await page.getByRole("radiogroup", { name: "Outbox view" }).getByRole("radio", { name: "Sent" }).click();
     await expect(page.getByTestId("outbox-sent")).toBeVisible();
-    await page.goto("/admin");
+    await page.goto("/admin/system/diagnostics");
     await expect(page.locator("li", { hasText: "Email (SMTP)" }).first()).toContainText("Configured for 127.0.0.1:2525.", { timeout: 60_000 });
 
     // Audited.

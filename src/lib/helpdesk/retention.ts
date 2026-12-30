@@ -73,6 +73,7 @@ import type { AuditActor } from "../audit";
 import { logEvent } from "../log";
 import { deleteUpload } from "../uploads";
 import { hq, hqOne, withTx } from "./db-core";
+import { RT_FORM_SQL, RT_TITLE_SQL } from "./deleted-settings-schema";
 import type { HdQueryable } from "./db-core";
 import { answerText } from "./request-types";
 import { HD_STATUS_LABEL_REQUESTER } from "./types";
@@ -914,7 +915,7 @@ export async function personalHelpdeskExport(userId: number): Promise<HdPersonal
      SELECT t.id, t.number, t.subject, t.status, t.created_at, t.solved_at, t.closed_at, t.form_answers,
             CASE b.rank WHEN 1 THEN 'requester' WHEN 2 THEN 'cc' ELSE 'replied' END AS relation,
             mt.number AS merged_into_number,
-            rt.title AS rt_title, rt.form AS rt_form, tm.name AS team_name, t.team_id
+            ${RT_TITLE_SQL} AS rt_title, ${RT_FORM_SQL} AS rt_form, tm.name AS team_name, t.team_id
        FROM best b
        JOIN hd_tickets t ON t.id = b.ticket_id
        LEFT JOIN hd_tickets mt ON mt.id = t.merged_into

@@ -12,6 +12,7 @@
 
 import { helpCentreFile } from "@/lib/helpdesk/help-centre";
 import { portalNotFound } from "@/lib/helpdesk/portal";
+import { portalView } from "@/lib/helpdesk/portal-preview";
 import { previewAsked, servePreview } from "@/lib/file-preview";
 import { serveFile } from "@/lib/attachment-files";
 import { uploadExists } from "@/lib/uploads";
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const raw = (await params).id;
   const id = /^\d{1,10}$/.test(raw) ? Number(raw) : 0;
-  const file = await helpCentreFile(id);
+  const file = await helpCentreFile(id, { portal: (await portalView()).settings });
   if (!file || !(await uploadExists(file.stored_name))) return portalNotFound();
   // 1.29.8: ?preview=1 shows it in a tab (lib/file-preview).
   const ask = previewAsked(req);

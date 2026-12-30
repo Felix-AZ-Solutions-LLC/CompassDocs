@@ -42,7 +42,7 @@ test("admin signs in and sees the dashboard hub", async ({ page }) => {
 
 test("failing diagnostics link to the page that fixes them", async ({ page }) => {
   await login(page, ADMIN);
-  await page.goto("/admin");
+  await page.goto("/admin/system/diagnostics");
   // The rig has no SMTP, so the Email row is "Attention" and carries its fix.
   const row = page.locator("li", { hasText: "Email (SMTP)" }).first();
   await expect(row).toContainText("Attention");

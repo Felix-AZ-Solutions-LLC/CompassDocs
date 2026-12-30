@@ -28,6 +28,7 @@ import type { HdEmailTemplate } from "./notify-prefs";
 import { getNotifyPrefsFor } from "../db";
 import { logEvent } from "../log";
 import { hq, hqOne } from "./db-core";
+import { RT_FORM_SQL, RT_TITLE_SQL } from "./deleted-settings-schema";
 import { getHelpdeskSettings } from "./settings";
 import { zoneAbbr } from "../zone";
 import { hdLinks, helpdeskOrigin, sendHelpdeskTemplate, userEmails, type HelpdeskThread } from "./email";
@@ -210,7 +211,7 @@ async function loadTicket(ticketId: number): Promise<TicketCtx | undefined> {
     `SELECT t.id, t.number, t.subject, t.requester_id, t.requester_name, t.requester_email,
             t.team_id, tm.name AS team_name, t.assignee_id, COALESCE(NULLIF(u.name, ''), u.username) AS assignee_name,
             t.status, t.priority, t.source, t.parent_ticket_id, p.number AS parent_number,
-            rt.title AS request_type_title, rt.eta_label, t.csat_score, t.reply_token,
+            ${RT_TITLE_SQL} AS request_type_title, rt.eta_label, t.csat_score, t.reply_token,
             t.first_reply_due, t.resolve_due, COALESCE((to_jsonb(t) ->> 'automated')::int, 0) AS automated
        FROM hd_tickets t
        LEFT JOIN hd_teams tm ON tm.id = t.team_id
@@ -671,7 +672,7 @@ export const notifyApprovalNeeded = guarded(
 /** The request's form answers as "- Label: value" lines (approvers see the answers they approve). */
 async function answerLines(ticketId: number): Promise<string> {
   const row = await hqOne<{ form: { key: string; label: string; type: string; options?: { value: string; label: string }[] }[] | null; answers: Record<string, unknown> }>(
-    `SELECT rt.form, t.form_answers AS answers FROM hd_tickets t LEFT JOIN hd_request_types rt ON rt.id = t.request_type_id WHERE t.id = $1`,
+    `SELECT ${RT_FORM_SQL} AS form, t.form_answers AS answers FROM hd_tickets t LEFT JOIN hd_request_types rt ON rt.id = t.request_type_id WHERE t.id = $1`,
     [ticketId]
   );
   if (!row?.form?.length) return "";

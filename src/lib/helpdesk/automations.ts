@@ -82,6 +82,7 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { hq, hqOne, withTx } from "./db-core";
+import type { DeletedBy } from "./deleted-settings";
 import { CATEGORY_LIST_SHARED_LOCK_SQL, categoriesReady } from "./categories";
 import {
   CLEAR_DRAFT_SQL,
@@ -1052,11 +1053,14 @@ export async function discardAutomationDraft(id: number, draftAt?: unknown): Pro
   });
 }
 
-export async function deleteAutomation(id: number): Promise<HdAutomation | undefined> {
+export async function deleteAutomation(id: number, by?: DeletedBy): Promise<(HdAutomation & { kept: number }) | undefined> {
   await categoriesReady();
   return withTx(async (client) => {
     await client.query(CATEGORY_LIST_SHARED_LOCK_SQL);
-    return hqOne<HdAutomation>(`DELETE FROM hd_automations WHERE id = $1 RETURNING ${COLS}`, [id], client);
+    // 1.29.14: kept for 30 days (lib/helpdesk/deleted-settings); `kept` is the number to put it back by.
+    const row = await hqOne<HdAutomation>(`SELECT ${COLS} FROM hd_automations WHERE id = $1`, [id], client);
+    const kept = row ? await (await import("./deleted-settings")).deleteSettingTx(client, "automation", id, by) : null;
+    return row && kept !== null ? { ...row, kept } : undefined;
   });
 }
 

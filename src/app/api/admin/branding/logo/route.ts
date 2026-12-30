@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
-import { getSetting, setSetting } from "@/lib/db";
-import { saveUpload, deleteUpload } from "@/lib/uploads";
+import { saveUpload, sniffImage } from "@/lib/uploads";
+import { putLogoBack, removeLogo, setLogo, type RemovedLogo } from "@/lib/brand-logo";
+import { LOGO_MAX_BYTES, LOGO_TOO_BIG, LOGO_TYPES, LOGO_WRONG_TYPE, logoProblem } from "@/lib/logo-rules";
+import { openUndo, UNDO_EXPIRED } from "@/lib/undo-token";
 import { fetchFavicon } from "@/lib/favicon";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 
@@ -11,27 +13,14 @@ export const dynamic = "force-dynamic";
 // Either way the image lands in the uploads volume and logo_url points at the
 // public /api/brand/logo route (with a per-file cache-buster).
 
-const ACCEPTED: Record<string, string> = {
-  "image/png": ".png",
-  "image/jpeg": ".jpg",
-  "image/gif": ".gif",
-  "image/webp": ".webp",
-  "image/x-icon": ".ico",
-  "image/vnd.microsoft.icon": ".ico",
-};
-const MAX_BYTES = 1024 * 1024;
 /** The body may carry the multipart envelope on top of the file itself. */
-const MAX_BODY = MAX_BYTES + 512 * 1024;
+const MAX_BODY = LOGO_MAX_BYTES + 512 * 1024;
 
-async function storeLogo(buf: Buffer, mime: string): Promise<string> {
-  const stored = await saveUpload(buf, ACCEPTED[mime]);
-  const old = await getSetting("logo_file");
-  if (old) await deleteUpload(old);
-  await setSetting("logo_file", stored);
-  await setSetting("logo_mime", mime);
-  const url = `/api/brand/logo?v=${stored.slice(0, 12)}`;
-  await setSetting("logo_url", url);
-  return url;
+/** Is it really such a picture? By its first bytes, whatever the browser called it (an ICO starts 00 00 01 00). */
+function pictureMime(buf: Buffer): string | null {
+  const img = sniffImage(buf);
+  if (img) return img.mime;
+  return buf.length > 22 && buf.readUInt32BE(0) === 0x00000100 ? "image/x-icon" : null;
 }
 
 export async function POST(req: Request) {
@@ -45,7 +34,7 @@ export async function POST(req: Request) {
   if (declared === null || !/^\d+$/.test(declared)) {
     return NextResponse.json({ error: "The request must state its size (a Content-Length header)." }, { status: 411 });
   }
-  if (Number(declared) > MAX_BODY) return NextResponse.json({ error: "Logos are limited to 1 MB." }, { status: 413 });
+  if (Number(declared) > MAX_BODY) return NextResponse.json({ error: LOGO_TOO_BIG }, { status: 413 });
 
   const contentType = req.headers.get("content-type") || "";
 
@@ -61,27 +50,30 @@ export async function POST(req: Request) {
     if (!(file instanceof File) || file.size === 0) {
       return NextResponse.json({ error: "No file provided." }, { status: 400 });
     }
-    if (file.size > MAX_BYTES) {
-      return NextResponse.json({ error: "Logos are limited to 1 MB." }, { status: 413 });
-    }
-    const mime = (file.type || "").toLowerCase();
-    if (!ACCEPTED[mime]) {
-      return NextResponse.json(
-        { error: "Use a PNG, JPEG, GIF, WebP, or ICO image." },
-        { status: 415 }
-      );
-    }
-    const url = await storeLogo(Buffer.from(await file.arrayBuffer()), mime);
+    const problem = logoProblem(file);
+    if (problem) return NextResponse.json({ error: problem }, { status: problem === LOGO_TOO_BIG ? 413 : 415 });
+    const buf = Buffer.from(await file.arrayBuffer());
+    const mime = pictureMime(buf);
+    if (!mime) return NextResponse.json({ error: LOGO_WRONG_TYPE }, { status: 415 });
+    const url = await setLogo(await saveUpload(buf, LOGO_TYPES[mime]), mime);
     await audit({ actor: actorFrom(gate), action: "branding.logo_uploaded", ip: ipFrom(req) });
     return NextResponse.json({ logo_url: url });
   }
 
-  // Mode 2: JSON { site_url } — fetch that website's icon.
+  // Mode 2: JSON { site_url }, fetch that website's icon; or { undo }, the token Remove answered with (1.29.14).
   let body: any;
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
+  if (body?.undo !== undefined) {
+    const was = openUndo<RemovedLogo>(body.undo, "branding.logo", gate.id);
+    if (!was) return NextResponse.json({ error: UNDO_EXPIRED }, { status: 409 });
+    const url = await putLogoBack(was);
+    if (url === null) return NextResponse.json({ error: "Another logo was chosen since." }, { status: 409 });
+    await audit({ actor: actorFrom(gate), action: "branding.logo_uploaded", details: { undo: true }, ip: ipFrom(req) });
+    return NextResponse.json({ logo_url: url });
   }
   const siteUrl = typeof body?.site_url === "string" ? body.site_url.trim() : "";
   let parsed: URL;
@@ -102,12 +94,7 @@ export async function POST(req: Request) {
     );
   }
   // fetchFavicon stored the file already; just point the settings at it.
-  const old = await getSetting("logo_file");
-  if (old) await deleteUpload(old);
-  await setSetting("logo_file", icon.stored);
-  await setSetting("logo_mime", icon.mime);
-  const url = `/api/brand/logo?v=${icon.stored.slice(0, 12)}`;
-  await setSetting("logo_url", url);
+  const url = await setLogo(icon.stored, icon.mime);
 
   await audit({
     actor: actorFrom(gate),
@@ -118,18 +105,12 @@ export async function POST(req: Request) {
   return NextResponse.json({ logo_url: url });
 }
 
-// Remove the stored logo (and clear logo_url if it pointed at it).
+// Remove the logo, a stored one or an address elsewhere. 1.29.14: answers an `undo` token; the file is kept an hour for it (lib/brand-logo).
 export async function DELETE(req: Request) {
   const gate = await apiGuard("admin", "workspace.branding_manage");
   if (gate instanceof NextResponse) return gate;
 
-  const old = await getSetting("logo_file");
-  if (old) await deleteUpload(old);
-  await setSetting("logo_file", "");
-  await setSetting("logo_mime", "");
-  const current = (await getSetting("logo_url")) || "";
-  if (current.startsWith("/api/brand/logo")) await setSetting("logo_url", "");
-
+  const undo = await removeLogo(gate.id);
   await audit({ actor: actorFrom(gate), action: "branding.logo_removed", ip: ipFrom(req) });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, ...(undo ? { undo } : {}) });
 }

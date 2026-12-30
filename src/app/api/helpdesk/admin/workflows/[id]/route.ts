@@ -119,7 +119,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
   if (!existing) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const refused = itemRefusal(g.access, existing.desk_department_id);
   if (refused) return refused;
-  const removed = await deleteWorkflow(existing.id);
+  const removed = await deleteWorkflow(existing.id, { id: gate.id, name: gate.name });
   if (!removed) return NextResponse.json({ error: "Not found." }, { status: 404 });
   await audit({
     actor: actorFrom(gate),
@@ -130,7 +130,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
     details: { version: removed.version, published: removed.published === 1, runs_open: removed.runs_open },
     ip: ipFrom(req),
   });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, kept: removed.kept });
 }
 
 // 1.20.23 review L3: a save racing a desk department's deletion answers 409 with a sentence.

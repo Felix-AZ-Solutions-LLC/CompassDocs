@@ -346,7 +346,7 @@ export function LinksAdmin({
       )}
 
       {/* Categories */}
-      <div className="rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div id="link-categories" className="scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <h2 className="mb-3 font-semibold text-slate-900">Categories</h2>
         <ul className="mb-3 space-y-1.5">
           {categories.map((c, i) => (
@@ -396,7 +396,7 @@ export function LinksAdmin({
       </div>
 
       {/* Links */}
-      <div className="@container rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
+      <div id="all-links" className="@container scroll-mt-6 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs">
         <div className="mb-3 flex flex-col gap-3 @xl:flex-row @xl:items-start @xl:justify-between @xl:gap-4">
           <div className="min-w-0">
             <h2 className="font-semibold text-slate-900">All links</h2>

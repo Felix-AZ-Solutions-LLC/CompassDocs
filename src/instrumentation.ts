@@ -169,6 +169,8 @@ export async function register() {
     try {
       const { runDbMaintenance } = await import("./lib/db");
       await runDbMaintenance();
+      // 1.29.14: a removed logo is kept an hour for its Undo.
+      await (await import("./lib/brand-logo")).sweepRemovedLogo();
     } catch (e) {
       jobError("[maintenance] scheduler error:", e);
     }
@@ -181,6 +183,17 @@ export async function register() {
   // What's new (lib/whats-new): the website's copy, read once shortly after start so
   // the first people after an update see it; the page keeps it fresh from then on.
   after(10_000, () => runJob("whats-new", async () => (await import("./lib/whats-new/remote")).refreshWhatsNew()));
+
+  // 1.29.14: the audit log's search index, built in the background where it is missing (lib/audit-search).
+  after(45_000, () =>
+    runJob("audit-index", async () => {
+      try {
+        await (await import("./lib/audit-search")).ensureAuditIndex();
+      } catch (e) {
+        jobError("[audit] could not build the search index; searches read the whole log until the next start:", e);
+      }
+    })
+  );
 
   // Scheduled newsletters: check every minute. The claim is a single atomic
   // UPDATE, so overlapping instances can't double-send.
