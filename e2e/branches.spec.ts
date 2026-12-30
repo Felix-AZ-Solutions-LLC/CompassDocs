@@ -177,6 +177,7 @@ test("a merge that queues for review asks the submit question, and the request c
     // The review queue shows the recommendation; approving without an
     // override applies it, and the decision row records both sides.
     await adminPage.goto("/review");
+    await adminPage.getByRole("link", { name: title }).click();
     const card = adminPage.getByRole("article", { name: title });
     await expect(card.getByText("Resets 1 confirmation")).toBeVisible();
     await expect(card.getByText(`E2E Editor recommends: material change. "${REASON}"`)).toBeVisible();

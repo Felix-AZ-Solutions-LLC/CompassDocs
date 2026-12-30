@@ -130,6 +130,58 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     text: ["handbook_title", "actor_name"],
   },
   {
+    key: "change_decided",
+    label: "Change approved / sent back",
+    description: "Sent to whoever submitted a change for review when a reviewer approves it or sends it back, with the reviewer's words.",
+    tags: [
+      T("reviewer_name", "Who decided"),
+      T("decision", "approved / sent back"),
+      T("doc_title", "Document title"),
+      T("note", "What the reviewer wrote (blank when nothing)"),
+      T("note_quote", "The same as a quote, with its own line (blank when nothing)"),
+      T("outcome", "What approving did to read confirmations (blank when nothing)"),
+      T("doc_url", "Link to the document"),
+      T("org_name", "Workspace name"),
+      T("manage_url", "Manage-notifications link"),
+    ],
+    subject: '[{{org_name}}] {{reviewer_name}} {{decision}} "{{doc_title}}"',
+    body:
+      "**{{reviewer_name}}** {{decision}} your change to **{{doc_title}}**.\n\n" +
+      "{{note_quote}}\n\n" +
+      "{{outcome}}\n\n" +
+      "[Open the document]({{doc_url}})\n\n" +
+      "[Manage notification emails]({{manage_url}})",
+    // Person-typed values are `text` tags (see doc_update); the quote is built around one.
+    text: ["reviewer_name", "doc_title", "note"],
+    compose: ["note_quote"],
+    optional: ["note", "note_quote", "outcome"],
+  },
+  {
+    key: "suggestion_answered",
+    label: "Suggestion answered",
+    description: "Sent to whoever suggested an edit when a reviewer answers it.",
+    tags: [
+      T("reviewer_name", "Who answered"),
+      T("reply", "The answer"),
+      T("about", "The document the suggestion was about (blank when the person can't open it any more)"),
+      T("about_line", 'The words " for" and the document\'s title (blank as above)'),
+      T("doc_url", "Link to the document (blank as above)"),
+      T("open_line", "The link to the document with its words (blank as above)"),
+      T("org_name", "Workspace name"),
+      T("manage_url", "Manage-notifications link"),
+    ],
+    subject: "[{{org_name}}] {{reviewer_name}} answered your suggestion",
+    body:
+      "**{{reviewer_name}}** answered your suggestion{{about_line}}:\n\n" +
+      "> {{reply}}\n\n" +
+      "{{open_line}}\n\n" +
+      "[Manage notification emails]({{manage_url}})",
+    // Person-typed values are `text` tags (see doc_update).
+    text: ["reviewer_name", "reply", "about"],
+    compose: ["about_line"],
+    optional: ["about", "about_line", "doc_url", "open_line"],
+  },
+  {
     key: "announcement",
     label: "Announcement",
     description: "Sent when an announcement is posted with email delivery turned on.",
@@ -951,6 +1003,25 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     contents: "8 policies and 2 SOPs",
     confirm_line: "It asks you to confirm it once you have read it.",
     handbook_url: "/handbooks/7",
+    manage_url: "/account/notifications",
+  },
+  change_decided: {
+    reviewer_name: "Dana Whitfield",
+    decision: "sent back",
+    doc_title: "Travel Policy",
+    note: "Please keep the 30 days: Finance needs a month to close the books.",
+    note_quote: "> {{note}}",
+    outcome: "",
+    doc_url: "/doc/42",
+    manage_url: "/account/notifications",
+  },
+  suggestion_answered: {
+    reviewer_name: "Dana Whitfield",
+    reply: "Thanks, done.",
+    about: "Remote Work Policy",
+    about_line: " for **{{about}}**",
+    doc_url: "/doc/42",
+    open_line: "[Open the document](/doc/42)",
     manage_url: "/account/notifications",
   },
   announcement: {

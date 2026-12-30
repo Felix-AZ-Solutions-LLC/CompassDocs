@@ -19,6 +19,7 @@ export interface NotificationEvent {
     | "handbook_published"
     | "cr_submitted"
     | "cr_resolved"
+    | "suggestion_answered"
     | "review_due"
     | "ack_requested"
     | "ack_due"

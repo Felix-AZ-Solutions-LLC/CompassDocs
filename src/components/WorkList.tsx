@@ -1,6 +1,6 @@
 "use client";
 
-// The table of /my-drafts and /due-for-review (1.29.2). The filter and the
+// The table of /my-drafts (1.29.2). The filter and the
 // page are in the address and the server answers them (STYLEGUIDE §Lists
 // keep their place).
 

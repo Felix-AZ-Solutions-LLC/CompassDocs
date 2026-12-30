@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.29.13",
+      "date": "2026-12-29",
+      "title": "Review, notifications and analytics",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Hear what became of it",
+          "text": "Your change or suggestion gets an answer, with the reason, by bell and email."
+        },
+        {
+          "for": "everyone",
+          "title": "Notifications you can sort",
+          "text": "Show only the unread ones, or keep one as unread for later."
+        },
+        {
+          "for": "admins",
+          "title": "Review the change, then decide",
+          "text": "Each change opens beside the queue. Mark several documents as still correct at once."
+        },
+        {
+          "for": "admins",
+          "title": "Analytics that say what to fix",
+          "text": "Start the page people searched for and didn't find, and download the numbers."
+        }
+      ]
+    },
+    {
       "version": "1.29.12",
       "date": "2026-12-29",
       "title": "Directory",

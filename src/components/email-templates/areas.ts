@@ -20,7 +20,7 @@ export function areaForKey(key: string): string {
   if (key.startsWith("directory_")) return "Directory";
   if (key.startsWith("newsletter")) return "Newsletter";
   if (/^(account|password|security|signin|sign_in|mfa|invite|login)/.test(key)) return "Account and security";
-  if (["doc_update", "handbook_published", "mention", "review_due", "workflow_event", "announcement"].includes(key)) return "Documents";
+  if (["doc_update", "handbook_published", "change_decided", "suggestion_answered", "mention", "review_due", "workflow_event", "announcement"].includes(key)) return "Documents";
   return "Other";
 }
 

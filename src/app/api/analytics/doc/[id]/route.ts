@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { getDocument } from "@/lib/db";
-import { spaceScopeFor, scopeAllows, userHolds } from "@/lib/access";
+import { canSeeDrafts, spaceScopeFor, scopeAllows, userHolds } from "@/lib/access";
 import { documentDetail } from "@/lib/analytics";
 import type { SessionUser } from "@/lib/types";
 
@@ -18,6 +18,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const doc = await getDocument(Number(id));
   if (!doc) return NextResponse.json({ error: "Not found." }, { status: 404 });
   if (!scopeAllows(await spaceScopeFor(user), doc.space_id)) {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
+  // A draft's title and numbers are for the people who read drafts there (1.29.13).
+  if (doc.status !== "published" && !(await canSeeDrafts(user, doc.space_id))) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
   // Tokens review F4: analytics.document_read is a per-space permission. The

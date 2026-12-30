@@ -96,6 +96,7 @@ export function kindLabel(kind: string): string {
     announcement: "Announcement",
     training: "Training reminder",
     review: "Review reminder",
+    review_answer: "Reviewer's answer",
     subscription: "Subscription",
     handbook: "Handbook",
     newsletter: "Newsletter",

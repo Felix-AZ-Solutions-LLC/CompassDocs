@@ -24,7 +24,7 @@ const MAX_LENGTH = 1_000_000;
 /** Said when a token is missing, someone else's, too old or not for this. */
 export const UNDO_EXPIRED = "This can't be undone any more. Make the change by hand instead.";
 
-export type UndoKind = "documents" | "attachment" | "user.disable" | "group.member_remove" | "page.place";
+export type UndoKind = "documents" | "attachment" | "user.disable" | "group.member_remove" | "page.place" | "reviewed";
 
 function mac(payload: string): Buffer {
   const key = createHmac("sha256", getMasterKey()).update("compassdocs-undo-v1").digest();

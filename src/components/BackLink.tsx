@@ -17,7 +17,7 @@ export function BackLink({
   label: React.ReactNode;
   /** Replaces the default bottom margin when the link sits in a flex row. */
   className?: string;
-  /** From a client component that can go back to the very list it came from (BackToDirectory). */
+  /** The page goes back by itself: to the very list it came from (BackToDirectory), or in the review queue on a phone (1.29.13). The href still says where to. */
   onClick?: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
   return (

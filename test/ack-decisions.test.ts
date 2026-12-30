@@ -2,7 +2,7 @@
 //
 // A change request stores the submitter's recommendation for the readers of
 // a confirmed document (ack_policy 'keep' | 'reset' | 'auto', ack_reason) and
-// the review list carries the target's ack_required and ack_version_id.
+// the pending list carries the target's ack_required and ack_version_id.
 // approveChangeRequest applies the reviewer's choice when given, else the
 // submitter's stored one, else the document's edit default, and records both
 // sides on the decision row. The shared pre-flight (lib/ack-decision) is what
@@ -18,7 +18,6 @@
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
 import { holdComplianceSettings, type ComplianceSettingsLock } from "./support/compliance-lock";
-import { asScope } from "../src/lib/space-scope";
 import {
   pool,
   getSetting,
@@ -31,7 +30,7 @@ import {
   listAckDecisions,
   createChangeRequest,
   getChangeRequest,
-  listChangeRequests,
+  listPendingForDocument,
   approveChangeRequest,
   changeRequestAckPolicy,
   changeRequestAckReason,
@@ -184,7 +183,7 @@ describe("a change request carries the submitter's recommendation (A6)", () => {
     );
   });
 
-  test("createChangeRequest stores keep or reset with the reason; the review list carries the target's requirement and marker", async () => {
+  test("createChangeRequest stores keep or reset with the reason; the pending list carries the target's requirement and marker", async () => {
     const title = `${STAMP} stored`;
     const { id, v1 } = await confirmedPolicy(title);
     const crId = await propose(id, title, EDITORIAL, { ack_policy: "keep", ack_reason: "  Fixed a typo in the first clause  " });
@@ -196,8 +195,8 @@ describe("a change request carries the submitter's recommendation (A6)", () => {
     assert.equal(cr.ack_version_id, v1, "the version people confirmed");
     assert.equal(cr.content, EDITORIAL, "the proposed text is still on the row");
 
-    const listed = (await listChangeRequests("pending", asScope([spaceId]))).find((c) => c.id === crId);
-    assert.ok(listed, "the review list has it");
+    const listed = (await listPendingForDocument(id)).find((c) => c.id === crId);
+    assert.ok(listed, "the document's own list has it");
     assert.equal(listed.ack_policy, "keep");
     assert.equal(listed.ack_reason, "Fixed a typo in the first clause");
     assert.equal(listed.ack_required, 1);

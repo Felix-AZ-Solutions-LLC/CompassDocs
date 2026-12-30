@@ -259,7 +259,9 @@ export const NOTIFY_EVENTS: readonly NotifyEventDef[] = [
   // 1.29.9 (lib/handbook-notice): sent only when the handbook's editor chooses to tell its readers.
   { id: "handbook_published", section: "documents", label: "Handbooks", hint: "A handbook you can read is published or changed", channels: BWE, digest: true, templates: ["handbook_published"] },
   { id: "cr_submitted", section: "documents", label: "Change requests", hint: "A change request arrives for your review", channels: BW, digest: false, audience: "Approvers" },
-  { id: "cr_resolved", section: "documents", label: "Review decisions", hint: "Your change request is approved or rejected", channels: BW, digest: false },
+  { id: "cr_resolved", section: "documents", label: "Review decisions", hint: "A change you sent for review is approved or sent back", channels: BWE, digest: true, templates: ["change_decided"] },
+  // 1.29.13 (lib/review-notices).
+  { id: "suggestion_answered", section: "documents", label: "Answers to your suggestions", hint: "A reviewer answers an edit you suggested", channels: BWE, digest: true, templates: ["suggestion_answered"] },
   { id: "review_due", section: "documents", label: "Review reminders", hint: "A document you steward is due for review", channels: BWE, digest: true, audience: "Approvers", templates: ["review_due"] },
   { id: "weekly_digest", section: "documents", label: "Weekly digest", hint: "A Monday summary of your subscribed spaces, reviews and the most-read documents", channels: { email: false }, digest: false },
   { id: "service_status", section: "documents", label: "Service status", hint: "A tracked SaaS tool goes down or recovers", channels: BW, digest: false },
@@ -354,11 +356,13 @@ export const LEGACY_KINDS = [
 const EMAIL_FROM_PREFS = new Set(["review_due", "ack_requested", "ack_due", "ack_escalation", "training_assigned", "training_due"]);
 /**
  * Emails that followed the master switch "Email me about my subscriptions"
- * (users.email_notifications). handbook_published (1.29.9) never did, but
- * somebody who turned that switch off and has chosen nothing since asked for
- * no such mail.
+ * (users.email_notifications). handbook_published (1.29.9), cr_resolved's
+ * email and suggestion_answered (1.29.13) never did, but somebody who turned
+ * that switch off and has chosen nothing since asked for no such mail.
  */
-const EMAIL_FROM_MASTER = new Set(["mention", "doc_update", "handbook_published"]);
+const EMAIL_FROM_MASTER = new Set(["mention", "doc_update", "handbook_published", "cr_resolved", "suggestion_answered"]);
+/** Emails younger than the old columns: they say nothing of a choice made since, so writing them never undoes one. */
+const EMAIL_AFTER_MASTER = new Set(["handbook_published", "cr_resolved", "suggestion_answered"]);
 
 // --- Stored shapes -----------------------------------------------------------------
 
@@ -655,7 +659,7 @@ export function mergeLegacyIntoPrefs(p: UserNotifyPrefs, legacy: LegacyPrefs): U
   for (const kind of LEGACY_KINDS) {
     set(kind, "bell", from.channels[kind]?.bell);
     set(kind, "webhook", from.channels[kind]?.webhook);
-    if (EMAIL_FROM_PREFS.has(kind) || EMAIL_FROM_MASTER.has(kind)) set(kind, "email", from.channels[kind]?.email);
+    if (!EMAIL_AFTER_MASTER.has(kind) && (EMAIL_FROM_PREFS.has(kind) || EMAIL_FROM_MASTER.has(kind))) set(kind, "email", from.channels[kind]?.email);
   }
   set("weekly_digest", "email", from.channels.weekly_digest?.email);
   return out;

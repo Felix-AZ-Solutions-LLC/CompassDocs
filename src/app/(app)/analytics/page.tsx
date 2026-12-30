@@ -1,4 +1,5 @@
 import { requirePermission } from "@/lib/auth";
+import { navCapabilities } from "@/lib/nav-capabilities";
 import { PageContainer } from "@/components/PageWidth";
 import { AnalyticsClient } from "@/components/AnalyticsClient";
 
@@ -9,10 +10,11 @@ export const metadata = { title: "Analytics" };
 // client-side from /api/analytics so the filters stay snappy.
 
 export default async function AnalyticsPage() {
-  await requirePermission("approver", "analytics.read");
+  const user = await requirePermission("approver", "analytics.read");
+  const { canAuthor } = await navCapabilities(user);
   return (
     <PageContainer>
-      <AnalyticsClient />
+      <AnalyticsClient canWrite={canAuthor} />
     </PageContainer>
   );
 }
