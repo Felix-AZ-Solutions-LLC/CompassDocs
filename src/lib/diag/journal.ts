@@ -8,7 +8,6 @@
 // Server-only.
 
 import "server-only";
-import { createHash } from "node:crypto";
 import { format } from "node:util";
 import { splitTag } from "../log";
 import { browserOf } from "./browser-name";
@@ -48,13 +47,13 @@ const MAX_ROWS = 1000;
 const G = globalThis as unknown as { __compassJournal?: Journal; __compassNote?: (level: string, text: string) => void; __compassJobRan?: (name: string, ok: boolean, ms: number) => void };
 const journal = (): Journal => (G.__compassJournal ??= { events: new Map(), jobs: new Map(), installed: false, flushing: false });
 
-/** The same error said of another row, person or minute is one error. */
+/** The same error said of another row, person or minute is one error: its cleaned text without the numbers is the key. */
 export function fingerprint(e: NotedEvent): string {
   const shape = e.message
     .slice(0, 300)
     .replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, "#")
     .replace(/\d+/g, "#");
-  return createHash("sha1").update(`${e.level}|${e.source}|${e.tag}|${shape}`).digest("hex").slice(0, 16);
+  return `${e.level}|${e.source}|${e.tag}|${shape}`;
 }
 
 export function note(e: NotedEvent, now = Date.now()): void {

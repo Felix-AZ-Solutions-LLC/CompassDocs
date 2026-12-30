@@ -118,7 +118,8 @@ export async function makeReport(req: Request, user: SessionUser, browser: Brows
     timings_ms: timed,
     jobs: jobs.rows.map((j) => ({ name: j.name, last_ok_at: iso(j.last_ok_at), last_failed_at: iso(j.last_failed_at), last_ms: j.last_ms })),
     starts: starts.rows.map((s) => ({ at: iso(s.at)!, version: s.version })),
-    errors,
+    // Their key repeats the message.
+    errors: errors.map(({ fingerprint: _, ...e }) => e),
     workspace,
     browser,
   });
