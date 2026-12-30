@@ -34,6 +34,7 @@ seconds, and the desk app has tabs.
 - **Reply emails keep bold, italic, lists and links.** They went out as plain
   text before.
 - Files you add stay with the draft when you switch tickets.
+- Emails with thousands of styled parts open in about half the time.
 
 ### Upgrade notes
 - Nothing to configure. One table is added by itself at start.
