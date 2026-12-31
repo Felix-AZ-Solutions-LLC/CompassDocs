@@ -73,6 +73,7 @@ import { createReplyDraft, listPendingDrafts, DRAFT_LIMITS } from "../helpdesk/d
 import { mergedLock } from "../helpdesk/merge";
 import { CANNED_TOOL_DEF, cannedResponsesTool } from "./canned-tool";
 import { ASSET_TOOL_DEF, assetLookupTool } from "./assets-tool";
+import { READ_ATTACHMENT_TOOL_DEF, readAttachmentTool } from "./read-attachment-tool";
 import type { HdFormField, HdMessage, HdTicket } from "../helpdesk/types";
 
 type Args = Record<string, any>;
@@ -184,7 +185,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     name: "hd_queue",
     side: "agent",
     description:
-      "Helpdesk desk: tickets in the person's queues (their teams' and those assigned to them; every team with See every team's tickets). Filter by view, team, status, priority, assignee, requester, tag, category, sub-category, custom field, missed target or text. Also lists the teams they work, with ids, the categories tickets can be given and the custom fields that can be filtered on.",
+      "Helpdesk desk: tickets in the person's queues (their teams' and those assigned to them; every team with See every team's tickets). Filter by view, team, status, priority, assignee, requester, tag, category, sub-category, custom field, missed target, attached file or text. Also lists the teams they work, with ids, the categories tickets can be given and the custom fields that can be filtered on.",
     inputSchema: obj({
       view: { type: "string", description: "mine | unassigned | open (default) | overdue | workflow | waiting | solved_week | parked (on hold until their event) | all | team:<id>" },
       team: { type: "number", description: "Team id." },
@@ -202,6 +203,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
         description:
           'Custom field conditions by field key (the result lists the fields), all of which must match: { "device_type": "any:laptop,phone" }. Conditions: empty, filled, yes, no, any:<option values, comma-separated>, any_or_empty:<values>, contains:<text>, eq:/gte:/lte:<number>, on:/before:/after:<YYYY-MM-DD>, is:<user id>; only those that fit the field\'s kind. A value only matches on the field\'s teams; empty counts only tickets of those teams.',
       },
+      attachment: { type: "string", description: "Only tickets with a file whose name contains this; every status unless view or status says otherwise. Read the file with hd_read_attachment." },
       query: { type: "string", description: "Text in the subject, requester or conversation, or a ticket number." },
       limit: { type: "number", description: "1 to 50 (default 25)." },
     }),
@@ -213,6 +215,8 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
       "Helpdesk desk: the full ticket for an agent who works it: fields, reply and resolution targets, the whole conversation including internal notes, form answers, workflow progress and task hand-offs, the requester's contact card (directory visibility applies), agents it can be assigned to, any pending reply drafts, its checklists with checklist and item ids (required items must be ticked before it can be solved; tick them with hd_update_checklist) and the library checklists that can be added (checklist_templates), its linked assets (devices from Snipe-IT or Microsoft Intune) and the custom fields of its team with their values (custom_fields; set them with hd_update_ticket).",
     inputSchema: obj({ number: NUMBER }, ["number"]),
   },
+  // 1.35.0: a file's text (lib/mcp/read-attachment-tool).
+  READ_ATTACHMENT_TOOL_DEF,
   {
     name: "hd_add_internal_note",
     side: "agent",
@@ -771,6 +775,12 @@ export async function callHelpdeskTool(user: User, name: string, args: Args, ctx
         return await queue(user, a, ctx);
       case "hd_read_ticket":
         return await readTicket(user, a, ctx);
+      case "hd_read_attachment": {
+        const found = await ticketFor(user, a.number, "work");
+        if (!found) return refuse(NOT_FOUND(a.number));
+        const r = await readAttachmentTool(found.t.id, a);
+        return r.ok ? toolJson(r.value) : refuse(r.error);
+      }
       case "hd_add_internal_note":
         return await internalNote(user, a, ctx);
       case "hd_draft_reply":
@@ -1057,6 +1067,10 @@ async function queue(user: User, a: Args, ctx: Ctx) {
     const custom = await cfMod.parseCustomFieldFilters(p);
     if (!custom.ok) return refuse(custom.error);
     if (custom.filters.length) f.custom = custom.filters;
+  }
+  if (typeof a.attachment === "string" && a.attachment.trim()) {
+    f.attachment = a.attachment.trim().slice(0, 200);
+    f.view ??= "all";
   }
   f.q = String(a.query ?? "").slice(0, TICKET_LIMITS.q);
   f.limit = Math.min(50, Math.max(1, Number(a.limit) || 25));

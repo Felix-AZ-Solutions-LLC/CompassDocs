@@ -4,6 +4,16 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.35.0] - 2026-12-31
+
+Claude can read the text files attached to a ticket.
+
+### Added
+- **`hd_read_attachment` in the Claude connector**: the text of a file on a ticket (a log, a
+  CSV, JSON or another plain-text file up to 5 MB), for an agent who works that ticket. Long
+  files come in parts. Pictures, PDFs and Office files still open from the ticket.
+- **`hd_queue` takes `attachment`**: only tickets with a file whose name contains it.
+
 ## [1.34.0] - 2026-12-31
 
 Directory, Links, News and Status are one click away, at the top of every page, and the
