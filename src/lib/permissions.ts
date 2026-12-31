@@ -53,8 +53,8 @@ export const PERMISSIONS = [
   { key: "account.token_revoke", label: "Revoke own API token", description: "Delete a personal access token", scope: "global" },
   { key: "account.twofa_manage", label: "Manage own 2FA", description: "Enroll/disable TOTP, view recovery codes", scope: "global" },
   // --- ai ---
-  { key: "ai.proofread", label: "Use proofreader", description: "Run the AI proofreader", scope: "global" },
-  { key: "ai.write_assist", label: "Use writing assistant", description: "Generate/rewrite prose in the editor", scope: "global" },
+  { key: "ai.proofread", label: "Use proofreader", description: "Run the AI proofreader", scope: "space" },
+  { key: "ai.write_assist", label: "Use writing assistant", description: "Generate/rewrite prose in the editor", scope: "space" },
   // --- analytics ---
   { key: "analytics.document_read", label: "Read document analytics", description: "Per-document metrics", scope: "space" },
   { key: "analytics.read", label: "Read analytics", description: "Workspace analytics dashboard", scope: "global" },
@@ -909,10 +909,16 @@ export const NEWSLETTER_ROLE_KEYS = Object.keys(NEWSLETTER_ROLES) as NewsletterR
  * roles are what the tables become: assigned at space scope, they say exactly
  * what a row in each table used to say.
  *
- * They hold one permission each on purpose. A workspace that wants "read and
- * write this space" assigns both, or builds a custom role — a combined
- * "space collaborator" would be a third spelling of the same two grants, and
- * the whole point of this change is to stop having several.
+ * Each grants one thing on purpose. A workspace that wants "read and write
+ * this space" assigns both, or builds a custom role — a combined "space
+ * collaborator" would be a third spelling of the same two grants, and the
+ * whole point of this change is to stop having several.
+ *
+ * Space author is what the Editor preset may do in a space, less the public
+ * share links (1.34.0). It held only `space.author` until then, which was
+ * enough while everyone it was given to was an Editor anyway. Since 1.0 it is
+ * given to Readers too, and the editor and every save ask for the document
+ * permissions as well: they saw Edit and were sent to the Dashboard.
  */
 export const SPACE_ROLES = {
   "space-member": {
@@ -923,9 +929,40 @@ export const SPACE_ROLES = {
   "space-author": {
     label: "Space author",
     description: "Create and edit documents in a space. Assign it on the space you mean.",
-    permissions: ["space.author"] as const satisfies readonly PermissionKey[],
+    permissions: [
+      "space.author",
+      "ai.proofread",
+      "ai.write_assist",
+      "attachment.delete",
+      "attachment.upload",
+      "document.branch",
+      "document.create",
+      "document.delete_draft",
+      "document.dms_link_manage",
+      "document.lookup",
+      "document.merge",
+      "document.move",
+      "document.presence",
+      "document.read_draft",
+      "document.relation_manage",
+      "document.reorder",
+      "document.restore",
+      "document.review_manage",
+      "document.update",
+      "document.version_read",
+      "document.version_restore",
+    ] as const satisfies readonly PermissionKey[],
   },
 };
+
+/**
+ * "Author in space" means these too, in the same spaces (1.34.0): canEditSpace
+ * answers yes to it alone, so the Edit and New buttons show, and a custom role
+ * that ticks only that box must be able to use them. Nothing further: such a
+ * role was written by hand, and moving, deleting or reading drafts stay as
+ * its author left them.
+ */
+export const AUTHORING_IMPLIES: readonly PermissionKey[] = ["document.create", "document.update"];
 export type SpaceRoleKey = keyof typeof SPACE_ROLES;
 export const SPACE_ROLE_KEYS = Object.keys(SPACE_ROLES) as SpaceRoleKey[];
 

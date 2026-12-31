@@ -48,7 +48,7 @@ test("publish, unpublish (confirmed) and schedule from the editor's actions", as
     await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
     await page.getByRole("button", { name: /^Schedule/ }).click();
     await expect(page.getByLabel(/Unpublish automatically at/)).toBeVisible();
-    await expect(page.getByLabel(/Status/)).toHaveCount(0);
+    await expect(page.locator("main").getByLabel(/Status/)).toHaveCount(0);
     await page.getByRole("button", { name: "Unpublish" }).click();
     const dialog = page.getByRole("dialog", { name: /unpublish this document/i });
     await expect(dialog).toBeVisible();

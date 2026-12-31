@@ -10,9 +10,12 @@
 //     section you're in and "[".
 //   - Whether the panel is open is remembered per browser, in a cookie the
 //     server reads, so the first paint is already right.
-//   - Another section's button (Spaces, Essentials, My work) shows its panel
-//     until the next page; that never changes what is remembered. Ask,
-//     Settings and Account have no panel, so no handle either.
+//   - Directory, Links, News and Status are icons in the bar across the top
+//     (nav/EssentialsLinks, 1.34.0). A phone's bar has no room for them, so
+//     only there the rail has Essentials, with its own list in the drawer.
+//   - Another section's button (Spaces, My work) shows its panel until
+//     the next page; that never changes what is remembered. Ask, Settings
+//     and Account have no panel, so no handle either.
 //   - On a phone the rail stays and the panel is a drawer over the page.
 //     Both widths are drawn by CSS (md), never by a script, so nothing jumps.
 
@@ -171,7 +174,7 @@ export function SidebarClient({
   const isPhone = () => window.matchMedia(PHONE).matches;
   /** The handle, "[" and the section you're in: open or closed, and remembered. */
   function toggle() {
-    if (isPhone()) return setDrawer((d) => (d ? null : own));
+    if (isPhone()) return setDrawer((d) => (d ? null : panelForSection(section, true)));
     if (own) remember({ panel: !shown, manage });
     setPeek(null);
   }
@@ -229,7 +232,7 @@ export function SidebarClient({
               <RailLink href="/search" icon={<Sparkles />} label="Ask" name={askLabel(companyName)} active={section === "ask"} />
               <RailButton icon={<FolderKanban />} label="Spaces" {...sectionProps("spaces")} />
               {has("/handbooks") && <RailLink href="/handbooks" icon={<BookOpen />} label="Handbooks" {...sectionProps("handbooks")} />}
-              <RailButton icon={<Blocks />} label="Essentials" {...sectionProps("essentials")} />
+              <RailButton icon={<Blocks />} label="Essentials" {...sectionProps("essentials")} className="md:hidden" />
               {NAV_GROUPS.some((g) => g.panel === "work" && g.hrefs.some(has)) && (
                 // The panel shows the numbers on their own rows, so the sum goes while it is out.
                 <RailButton icon={<BriefcaseBusiness />} label="My work" {...sectionProps("work")} badge={panel === "work" ? undefined : { count: waiting, label: "waiting for you" }} />
@@ -348,9 +351,9 @@ function RailLink({ href, icon, label, name, active, showing = false, onTurn, ba
 }
 
 /** A section without a page of its own: it opens its panel. */
-function RailButton({ icon, label, active, showing = false, onTurn, badge }: RailItemProps) {
+function RailButton({ icon, label, active, showing = false, onTurn, badge, className = "" }: RailItemProps & { className?: string }) {
   return (
-    <button type="button" onClick={onTurn} aria-expanded={showing} aria-current={active ? "true" : undefined} className={railItem(active, showing)}>
+    <button type="button" onClick={onTurn} aria-expanded={showing} aria-current={active ? "true" : undefined} className={`${railItem(active, showing)} ${className}`}>
       <RailFace icon={icon} label={label} badge={badge} />
     </button>
   );

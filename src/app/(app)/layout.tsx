@@ -20,9 +20,9 @@ import { BrowserZoneSync } from "@/components/BrowserZoneSync";
 import { DarkStyleSync } from "@/components/DarkStyleSync";
 import { resolveDarkStyle } from "@/lib/dark-style";
 import { CommandPalette } from "@/components/palette/CommandPalette";
-import { navCapabilities } from "@/lib/nav-capabilities";
+import { allowedNavHrefs, navCapabilities } from "@/lib/nav-capabilities";
 import { spaceScopeFor } from "@/lib/access";
-import { listSpaces, unreadNotificationCount } from "@/lib/db";
+import { listSpaces, listStatusProblems, unreadNotificationCount } from "@/lib/db";
 import { WaitingFileTray } from "@/components/WaitingFileTray";
 import { waitingFilesFor } from "@/lib/file-requests";
 import { listFavorites } from "@/lib/favorites";
@@ -47,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // than race them: no point counting a review queue the user cannot open.
   const caps = await navCapabilities(user);
   const reachable = await reachableSettingsSections(user);
-  const [reviewCount, paletteSpaces, workspaceSettings, waitingFiles, favorites, handbooks, unreadNotifications] = await Promise.all([
+  const [reviewCount, paletteSpaces, workspaceSettings, waitingFiles, favorites, handbooks, unreadNotifications, serviceProblems] = await Promise.all([
     // What this person may review, never the whole workspace's (1.29.13).
     caps.isApprover ? reviewWaiting(user).then((w) => w.changes.total + w.suggestions.total) : Promise.resolve(0),
     spaceScopeFor(user).then((scope) => listSpaces(scope)),
@@ -57,6 +57,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     listFavorites(user),
     caps.showHandbooks ? readableHandbookTitles(user) : Promise.resolve([]),
     unreadNotificationCount(user.id),
+    listStatusProblems().then((list) => list.length).catch(() => 0),
   ]);
   // Workspace defaults with this user's own time zone (their choice, else
   // their browser's: lib/zone) and date format on top.
@@ -84,11 +85,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         logoLook={workspaceSettings.logo_look}
         user={user}
         spaces={paletteSpaces.map((s) => ({ id: s.id, slug: s.slug }))}
+        allowed={allowedNavHrefs(caps)}
+        serviceProblems={serviceProblems}
         canWrite={caps.isEditor}
         unreadNotifications={unreadNotifications}
       />
       <div className="flex min-h-0 flex-1">
-      <Sidebar user={user} caps={caps} reviewCount={reviewCount} handbooks={handbooks} />
+      <Sidebar user={user} caps={caps} reviewCount={reviewCount} handbooks={handbooks} serviceProblems={serviceProblems} />
       {/* tabIndex -1 so the skip link really lands here; outline-none because
           a focused scroll container would otherwise ring the whole content
           area in Safari; relative so text placed off screen (sr-only) stays

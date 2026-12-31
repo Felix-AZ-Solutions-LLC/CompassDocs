@@ -29,9 +29,10 @@ describe("the sidebar's sections", () => {
       ["/handbooks/3", "handbooks", "handbooks"],
       ["/help/requests/9", "help", "help"],
       ["/helpful", "other", "home"],
-      ["/directory/4", "essentials", "essentials"],
-      ["/newsletter/3", "essentials", "essentials"],
-      ["/trash", "essentials", "essentials"],
+      ["/directory/4", "essentials", "home"],
+      ["/newsletter/3", "essentials", "home"],
+      ["/trash", "work", "work"],
+      ["/analytics", "work", "work"],
       ["/todo/team", "work", "work"],
       ["/training/take/7", "work", "work"],
       ["/compliance/policies", "work", "work"],
@@ -42,6 +43,8 @@ describe("the sidebar's sections", () => {
     ] as const) {
       assert.equal(sectionForPath(path), section, path);
       assert.equal(panelForSection(sectionForPath(path)), panel, path);
+      // On a phone the bar has no room for them, so they have a panel of their own.
+      assert.equal(panelForSection(sectionForPath(path), true), section === "essentials" ? "essentials" : panel, path);
     }
     assert.ok(isActivePath("/spaces/eng/x", "/spaces/eng"));
     assert.ok(!isActivePath("/spaces/eng-ops", "/spaces/eng"));

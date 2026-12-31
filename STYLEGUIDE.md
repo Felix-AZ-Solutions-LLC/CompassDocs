@@ -2178,9 +2178,16 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
 - **The bar** (1.32.0, `h-app-bar`, 3.5rem) is `bg-compass-800`, the rail's
   color, in light and dark: whose workspace this is (`BarBrand`), leading
   to the Dashboard, the search box (Ctrl K) in the middle, and at the right
-  **New**, the bell and the person's picture (1.33.0), always these and in
-  this order. A page's own actions never go in it. It isn't printed. On a
-  phone Search is its icon and New its plus.
+  **Directory, Links, News and Status** (1.34.0, `EssentialsLinks`), a
+  hairline, **New**, the bell and the person's picture (1.33.0), always
+  these and in this order. A page's own actions never go in it. It isn't printed. On a
+  phone Search is its icon, New its plus, and the four are the rail's
+  Essentials instead; under `lg` Search is shorter, without its key cap.
+- **The four in the bar** are the `essentials` group of `lib/nav-sections`,
+  a `nav` "Essentials" of `BAR_BUTTON` links. The one you're on is the
+  rail's lit tile (`bg-surface text-compass-700`, `aria-current`). Status
+  carries `.nav-dot` while a service has a problem, and its name says how
+  many. No fifth: a new page there takes room from the company's name.
 - **New** is the one button there with a color of its own (`.nav-new`, near
   white from the bar's color, the same in light and dark), since it is the
   one that starts something. The bell and the picture are `BAR_BUTTON`:
@@ -2206,12 +2213,13 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
 - **The rail** (`nav` "Main") is `bg-compass-800` too. An entry is a 1.25rem
   lucide icon over its **visible** name (`text-2xs`, `text-3xs` on a phone),
   never an icon alone: Dashboard, Ask (its accessible name is "Ask
-  {Company}"), Spaces, Handbooks, Essentials, My work, Get help, Desk, and
+  {Company}"), Spaces, Handbooks, My work, Get help, Desk, and
   at the foot, under a hairline and never scrolled away, Settings (1.33.0;
   no line for someone without it). The current one is a `bg-surface text-compass-700` tile with
   `aria-current`; one whose panel is out while you're elsewhere is
-  `bg-white/15`. Spaces, Essentials and My work have no page of their own, so
-  they are buttons with `aria-expanded`.
+  `bg-white/15`. Spaces and My work have no page of their own, so they are
+  buttons with `aria-expanded`. Essentials is a third such button on a phone
+  only (`md:hidden`); anywhere wider nothing on the rail is lit on its pages.
 - **Nothing in the rail or the bar moves, appears or goes when the panel
   opens or closes** (1.32.0; `test/sidebar-screen.test.ts`). A control that
   is only there in one state belongs in the panel.
@@ -2226,8 +2234,9 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
   hidden, not only clipped, so nothing in it can be reached.
 - **The panel** starts with **Favorites**, then the section's own list: on
   the Dashboard what the person opened last (**Recently opened**, at most
-  six, no favorite twice); **Essentials** (Directory, Links, News, Status)
-  with **Manage** folded under it; **My work** (it starts with My to-dos);
+  six, no favorite twice), and the same on an Essentials page; **My work**
+  (it starts with My to-dos) with **Manage** (Analytics, Trash) folded under
+  it (1.34.0); on a phone **Essentials** (Directory, Links, News, Status);
   the spaces, each opening its page tree; the handbooks; or Get help's
   pages. Every list is a named `nav` with a `RAIL_GROUP_TEXT` heading. Ask
   is one box, and Settings and Account have a list of their own on the page,
@@ -2235,7 +2244,8 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
 - **A new page** goes in `NAV_ITEMS` and in exactly one place of
   `lib/nav-sections`: Essentials (something anyone looks up), My work
   (something that waits on a person), or the rail when people open it every
-  day. The rail stays at nine, which is what fits in a 640px tall window.
+  day. The rail has eight, nine on a phone, which is what fits in a 640px
+  tall window.
   When its pages live under more than one address, or its address isn't the
   start of all of them, the item lists them in `at` (My to-dos also stands
   for the deck being taken); `currentNavHref` lights the longest that fits,

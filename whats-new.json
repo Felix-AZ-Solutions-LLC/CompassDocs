@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.34.0",
+      "date": "2026-12-31",
+      "title": "Directory, Links, News and Status, one click away",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Four icons at the top right",
+          "text": "Directory, Links, News and Status moved from Essentials in the sidebar to the top of every page. Point at an icon to see its name. On a phone they are still under Essentials."
+        },
+        {
+          "for": "everyone",
+          "title": "See when something is down",
+          "text": "Status shows a dot while a service has a problem."
+        },
+        {
+          "for": "admins",
+          "title": "Who can edit works for everyone you name",
+          "text": "Name a person or a group under Who can edit on a space and they can write there, even if their role is Viewer. Before, Edit sent them back to the Dashboard. Review works as you have it set."
+        },
+        {
+          "for": "admins",
+          "title": "Analytics and Trash are under My work",
+          "text": "Open My work in the sidebar, then Manage."
+        }
+      ]
+    },
+    {
       "version": "1.33.0",
       "date": "2026-12-31",
       "title": "Your buttons, top right",

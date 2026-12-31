@@ -47,10 +47,11 @@ export function sectionForPath(pathname: string): NavSection {
   return NAV_GROUPS.find((g) => page !== null && g.hrefs.includes(page))?.panel ?? "other";
 }
 
-/** The panel that belongs to a section. Ask is one box, and Settings and Account have a list of their own on the page, so none. */
-export function panelForSection(section: NavSection): PanelKey | null {
+/** The panel that belongs to a section. Ask is one box, and Settings and Account have a list of their own on the page, so none.
+ *  Essentials has one on a phone alone: anywhere wider its pages are icons in the bar across the top (1.34.0). */
+export function panelForSection(section: NavSection, phone = false): PanelKey | null {
   if (section === "ask" || section === "settings" || section === "account") return null;
-  return section === "other" ? "home" : section;
+  return section === "other" || (section === "essentials" && !phone) ? "home" : section;
 }
 
 export interface NavGroup {
@@ -62,11 +63,11 @@ export interface NavGroup {
   hrefs: string[];
 }
 
-/** The pages without an icon of their own: what everyone looks things up in, and what waits on you. "manage" is folded. */
+/** The pages without an icon on the rail: what everyone looks things up in (icons in the bar across the top; a panel on a phone), and what waits on you. "manage" is folded under it. */
 export const NAV_GROUPS: NavGroup[] = [
   { id: "essentials", panel: "essentials", label: "Essentials", hrefs: ["/directory", "/links", "/news", "/status"] },
   { id: "work", panel: "work", label: "My work", hrefs: ["/todo", "/my-drafts", "/due-for-review", "/review", "/training/overview", "/compliance/overview"] },
-  { id: "manage", panel: "essentials", label: "Manage", hrefs: ["/analytics", "/trash"] },
+  { id: "manage", panel: "work", label: "Manage", hrefs: ["/analytics", "/trash"] },
 ];
 
 /** Pages with an icon on the rail. Every other NAV_ITEMS page is in a group above (test/nav-sections holds the two together). */
