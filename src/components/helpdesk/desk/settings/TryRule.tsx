@@ -5,7 +5,7 @@
 // conditions as they stand; changing one takes the answer away, since it is
 // no longer about them. From a rule's More menu it is a dialog of its own.
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { FlaskConical, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
@@ -62,19 +62,40 @@ export function TryRule({ rule }: { rule: Tried }) {
   const [got, setGot] = useState<{ key: string; result: RuleTry } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The question last asked: a later one makes an earlier answer old news. */
+  const asked = useRef<{ about: string } | null>(null);
+  const about = JSON.stringify([rule.event, rule.conditions]);
 
   async function run() {
+    const mine = { about };
+    asked.current = mine;
     setBusy(true);
     setError("");
     try {
-      setGot({ key, result: await ask(rule) });
+      const result = await ask(rule);
+      if (asked.current === mine) setGot({ key, result });
     } catch (e) {
+      if (asked.current !== mine) return;
       setGot(null);
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      if (asked.current === mine) setBusy(false);
     }
   }
+
+  // Another desk department (the one a new rule starts in is only known once
+  // the departments have loaded) is the same question about other tickets: ask it again.
+  const dept = rule.desk_department_id ?? null;
+  const askAgain = useRef(run);
+  useEffect(() => {
+    askAgain.current = run;
+  });
+  const deptWas = useRef(dept);
+  useEffect(() => {
+    if (deptWas.current === dept) return;
+    deptWas.current = dept;
+    if (asked.current?.about === about) void askAgain.current();
+  }, [dept, about]);
 
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">

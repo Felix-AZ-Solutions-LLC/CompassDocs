@@ -177,6 +177,31 @@ describe("desk settings", () => {
     assert.deepEqual([last("POST")!.url, last("POST")!.body], ["/api/helpdesk/admin/deleted/40", { undo: true }]);
   });
 
+  test("automations: Try it pressed before the desk departments have loaded still answers, for the department the rule starts in", async () => {
+    const { AutomationsSettings } = await import("../src/components/helpdesk/desk/settings/AutomationsSettings");
+    let loaded: () => void = () => {};
+    const real = g.fetch as typeof fetch;
+    g.fetch = async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/helpdesk/desk-departments")) {
+        await new Promise<void>((r) => (loaded = r));
+        return new Response(JSON.stringify({ departments: [{ id: 4, name: "IT", manageable: true }], can_all: true, default_id: 4, filter: false }));
+      }
+      return real(url, init);
+    };
+    try {
+      answer = (c) => (c.url.endsWith("/automations/try") ? { body: { checked: 9, matched: c.body.desk_department_id === 4 ? 2 : 5, tickets: [] } } : { body: { automations: [], events: {} } });
+      await arrive("/desk/settings/automations", React.createElement(AutomationsSettings));
+      await click(byText("button", "New rule"));
+      await click(byText('[role="dialog"] button', "Try it"));
+      assert.match(text(document.querySelector('[data-testid="rule-try"]')), /matched 5 of your last 9/);
+      await act(async () => loaded());
+      await settle();
+      assert.match(text(document.querySelector('[data-testid="rule-try"]')), /matched 2 of your last 9/);
+    } finally {
+      g.fetch = real;
+    }
+  });
+
   test("automations: Try it says how many it would have matched, and forgets it when a condition changes", async () => {
     const rule = { id: 3, name: "VPN", event: "ticket_created", conditions: { keywords: ["vpn"] }, actions: { priority: "high" }, active: 1, published: true, draft: null, desk_department_id: null, can_edit: true };
     answer = (c) => {
