@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import { ADMIN, login, api } from "./helpers";
 
@@ -9,7 +10,7 @@ test("someone named under Who can edit clicks Edit, writes and saves; elsewhere 
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await login(page, ADMIN);
-  const stamp = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+  const stamp = randomUUID().slice(0, 8);
   const person = { username: `e2e_mayedit_${stamp}`, password: "E2eMayEdit!12345" };
   const spaceIds: number[] = [];
   let userId = 0;
