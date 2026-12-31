@@ -496,14 +496,14 @@ describe("refusals and injection", () => {
   });
 
   test("SQL in values and keys is data: nothing breaks, nothing extra matches", async () => {
-    const before = (await pool().query("SELECT count(*)::int AS n FROM hd_tickets")).rows[0].n;
+    const before = (await pool().query("SELECT count(*)::int AS n FROM hd_tickets WHERE subject LIKE $1", [`%${STAMP}%`])).rows[0].n;
     assert.deepEqual(await found({ [cfk("serial")]: "contains:'; DROP TABLE hd_tickets; --" }), []);
     assert.deepEqual(await found({ [cfk("serial")]: "contains:' OR '1'='1" }), []);
     assert.match(await refusal({ [cfk("device")]: "any:laptop' OR '1'='1" }), /option values/);
     assert.match(await refusal({ [`${cfk("device")}' OR 1=1 --`]: "empty" }), /There is no custom field with the key/);
     assert.match(await refusal({ "cf.x\"); DELETE FROM users; --": "empty" }), /There is no custom field/);
     assert.match(await refusal({ [cfk("owner")]: "is:1 OR 1=1" }), /user id/);
-    assert.equal((await pool().query("SELECT count(*)::int AS n FROM hd_tickets")).rows[0].n >= before, true, "the table is still there");
+    assert.equal((await pool().query("SELECT count(*)::int AS n FROM hd_tickets WHERE subject LIKE $1", [`%${STAMP}%`])).rows[0].n, before, "the table and its tickets are still there");
   });
 });
 

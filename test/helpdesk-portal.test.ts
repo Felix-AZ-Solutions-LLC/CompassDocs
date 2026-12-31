@@ -385,10 +385,10 @@ describe("sign-in links", () => {
       await pool().query("DELETE FROM settings WHERE key = 'custom_domain'");
       const addr = `noaddress@${CUST}`;
       links.delete(addr);
-      const n = Number((await pool().query("SELECT count(*)::int AS n FROM hd_portal_links")).rows[0].n);
+      const n = Number((await pool().query("SELECT count(*)::int AS n FROM hd_portal_links l JOIN hd_portal_contacts c ON c.id = l.contact_id WHERE lower(c.email) = $1", [addr])).rows[0].n);
       assert.equal(await portal.deliverSignInLink(addr, { origin: "http://evil.example" }), "no_address");
       assert.equal(links.has(addr), false, "nothing was mailed");
-      assert.equal(Number((await pool().query("SELECT count(*)::int AS n FROM hd_portal_links")).rows[0].n), n, "and no link was minted");
+      assert.equal(Number((await pool().query("SELECT count(*)::int AS n FROM hd_portal_links l JOIN hd_portal_contacts c ON c.id = l.contact_id WHERE lower(c.email) = $1", [addr])).rows[0].n), n, "and no link was minted");
       const r = await call(linkRoute.POST, "/support/api/link", { json: { email: addr } });
       assert.equal(r.status, 503);
       assert.match(String(r.body.error), /isn't available yet/);

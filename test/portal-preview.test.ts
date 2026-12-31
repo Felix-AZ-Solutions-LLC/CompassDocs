@@ -103,7 +103,7 @@ test("the pages open with it and say so; for everyone else they stay Not found",
 
 test("a preview only reads: nothing is sent, raised or signed in to", async () => {
   const cookie = previewCookie((await ask(admin)).headers);
-  const before = (await q("SELECT count(*)::int AS n FROM hd_tickets"))[0].n;
+  const before = (await q("SELECT count(*)::int AS n FROM hd_tickets WHERE request_type_id = $1 OR requester_email LIKE $2", [typeId, `%${S}%`]))[0].n;
   const link = await import("../src/app/(portal)/support/api/link/route");
   const requests = await import("../src/app/(portal)/support/api/requests/route");
   const answer = await import("../src/app/(portal)/support/api/help/answer/route");
@@ -115,7 +115,7 @@ test("a preview only reads: nothing is sent, raised or signed in to", async () =
     const r = await call(POST as never, `/support/api/${name}`, { cookie, json: body });
     assert.equal(r.status, 404, name);
   }
-  assert.equal((await q("SELECT count(*)::int AS n FROM hd_tickets"))[0].n, before);
+  assert.equal((await q("SELECT count(*)::int AS n FROM hd_tickets WHERE request_type_id = $1 OR requester_email LIKE $2", [typeId, `%${S}%`]))[0].n, before);
   const { portalView, viewContact, helpRobots, viewCache } = await import("../src/lib/helpdesk/portal-preview");
   await asRequest("/support", { cookie }, async () => {
     const view = await portalView();

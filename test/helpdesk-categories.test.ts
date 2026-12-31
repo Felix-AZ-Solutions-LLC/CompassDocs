@@ -684,7 +684,7 @@ describe("on a ticket", () => {
 
   test("anything that is not on the list is refused with a 400 that names the allowed values; nothing is saved and nothing is added", async () => {
     const t = await ticket("refuse");
-    const before = (await pool().query("SELECT count(*)::int AS n FROM hd_categories")).rows[0].n;
+    const before = (await mine()).length;
     const r = await patch("agent", t.number, { category: N("Made up"), priority: "high" });
     assert.equal(r.status, 400);
     assert.equal(r.body.code, "category_not_listed");
@@ -701,7 +701,7 @@ describe("on a ticket", () => {
     assert.equal(orphan.body.error, "A sub-category needs a category. Send the category too.");
     assert.equal((await patch("agent", t.number, { category: "x".repeat(81) })).status, 400);
     assert.equal((await patch("agent", t.number, { subcategory: 7 })).status, 400);
-    assert.equal((await pool().query("SELECT count(*)::int AS n FROM hd_categories")).rows[0].n >= before, true);
+    assert.equal((await mine()).length, before);
     assert.ok(!(await mine()).some((c) => c.name === N("Made up")), "nothing invented a category");
     assert.deepEqual(await lines(t.id), []);
   });
