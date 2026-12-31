@@ -29,6 +29,10 @@ when you open or close it.
 - **Your picture opens a menu**: your account, What's new, the theme and Sign out.
 - The icons fit in a short window, with nothing cut off.
 
+### Security
+- js-yaml 3.15.3, which fixes a way to make the server work too hard on a crafted file
+  (CVE-2026-162278). CompassDocs reads YAML when someone imports documents.
+
 ### Upgrade notes
 - Nothing to configure. Whether each person's panel was open or closed is kept. Pages are
   as wide as before, and the bar takes 56 pixels of their height.
