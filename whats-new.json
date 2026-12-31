@@ -2,6 +2,18 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.35.0",
+      "date": "2026-12-31",
+      "title": "Claude reads the files on a ticket",
+      "items": [
+        {
+          "for": "agents",
+          "title": "Ask Claude about an attached log",
+          "text": "With the Claude connector on, Claude can read a text file on a ticket you work: a log, a CSV or a report. Ask it what went wrong. Pictures and PDFs still open from the ticket."
+        }
+      ]
+    },
+    {
       "version": "1.34.0",
       "date": "2026-12-31",
       "title": "Directory, Links, News and Status, one click away",
