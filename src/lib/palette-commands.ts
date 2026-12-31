@@ -19,6 +19,7 @@ import {
   Mail,
   Megaphone,
   Moon,
+  PanelLeft,
   Package,
   ScrollText,
   Users,
@@ -65,5 +66,6 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { id: "data.open", label: "Import & export", icon: Package, keywords: "markdown zip migrate confluence notion", cap: "isAdmin", href: "/admin/data" },
   { id: "whatsnew.open", label: "What's new", icon: Gift, keywords: "release notes changes update version latest features changelog", cap: null, href: "/whats-new" },
   { id: "theme.toggle", label: "Toggle dark mode", icon: Moon, keywords: "theme light night appearance", cap: null },
+  { id: "panel.toggle", label: "Open or close the side panel", icon: PanelLeft, keywords: "sidebar collapse expand hide show menu wider", cap: null, keyHint: "[" },
   { id: "help.shortcuts", label: "Keyboard shortcuts", icon: Keyboard, keywords: "hotkeys keys bindings help cheatsheet", cap: null, keyHint: "?" },
 ];

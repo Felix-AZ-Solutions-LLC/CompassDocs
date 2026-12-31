@@ -9,8 +9,10 @@ const rail = (page: Page) => page.getByRole("navigation", { name: "Main" });
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
 const favorites = (page: Page) => page.getByRole("navigation", { name: "Favorites" });
 const palette = (page: Page) => page.getByRole("dialog", { name: "Command palette" });
-/** The theme button says more once the page is live. */
-const ready = (page: Page) => expect(page.locator('[data-tt^="Theme: "]').first()).toBeVisible();
+/** The sidebar says so once the page is live. */
+const ready = (page: Page) => expect(page.locator("aside[data-app-sidebar][data-live]")).toBeVisible();
+const OPEN = "Open the side panel";
+const CLOSE = "Close the side panel";
 
 async function openPalette(page: Page) {
   await ready(page);
@@ -63,7 +65,10 @@ test.describe("getting around", () => {
     await ready(page);
     await expect(rail(page).getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
     await expect(rail(page).getByText("Spaces", { exact: true })).toBeVisible();
+    await rail(page).getByRole("button", { name: "Essentials" }).click();
     await expect(sidebar(page).getByRole("link", { name: "Directory" })).toBeVisible();
+    await rail(page).getByRole("button", { name: /^My work/ }).click();
+    await expect(sidebar(page).getByRole("link", { name: "My drafts" })).toBeVisible();
 
     // A space is one click further than it was, and its pages are right there.
     await rail(page).getByRole("button", { name: "Spaces" }).click();
@@ -73,14 +78,48 @@ test.describe("getting around", () => {
     await page.waitForURL(`**/doc/${doc}`);
     await expect(sidebar(page).getByRole("link", { name: TITLE })).toHaveAttribute("aria-current", "page");
 
-    await sidebar(page).getByRole("button", { name: "Collapse sidebar" }).click();
+    // Nothing in the rail or the bar moves when the panel slides away; the page takes the room.
+    const places = () => page.locator(".nav-rail :is(a, button)").evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }));
+    const before = await places();
+    const wide = (await page.locator("#main").boundingBox())!.width;
+    await sidebar(page).getByRole("button", { name: CLOSE }).click();
     await expect(page.locator("#nav-panel")).toHaveCount(0);
+    expect(await places()).toEqual(before);
+    expect((await page.locator("#main").boundingBox())!.width).toBeGreaterThan(wide + 200);
     await page.reload();
     await expect(page.locator("#nav-panel")).toHaveCount(0);
     // Drawn closed by the server, so nothing folds away as the page loads.
     expect(await (await page.request.get("/directory")).text()).not.toContain('id="nav-panel"');
-    await sidebar(page).getByRole("button", { name: "Expand sidebar" }).click();
+    await sidebar(page).getByRole("button", { name: OPEN }).click();
     await expect(page.locator("#nav-panel")).toBeVisible();
+    // The key does the same, and so does the section you're in.
+    await ready(page);
+    await page.keyboard.press("[");
+    await expect(page.locator("#nav-panel")).toHaveCount(0);
+    await page.goto("/");
+    await ready(page);
+    await rail(page).getByRole("link", { name: "Dashboard" }).click();
+    await expect(page.locator("#nav-panel")).toBeVisible();
+    // What was just read is there, on the way back.
+    await expect(page.getByRole("navigation", { name: "Recently opened" }).getByRole("link", { name: TITLE })).toBeVisible();
+  });
+
+  test("every section and the tray fit in a short window, and the picture's menu has the rest", async () => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    try {
+      await page.goto("/");
+      await ready(page);
+      await expect(rail(page).getByRole("link", { name: "Settings" })).toBeInViewport({ ratio: 1 });
+      expect(await rail(page).evaluate((n) => n.scrollHeight - n.clientHeight)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+      await page.getByRole("button", { name: /, account menu$/ }).click();
+      const menu = page.getByRole("menu", { name: "Account menu" });
+      for (const name of ["Your account", "What's new", /^Theme/, "Sign out"]) await expect(menu.getByRole("menuitem", { name })).toBeInViewport();
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
   });
 
   test("a star keeps a document in the panel and in Ctrl K; Undo puts it back", async () => {
@@ -220,14 +259,14 @@ test("on a phone the rail stays, and the panel is a drawer beside it", async ({ 
   await ready(page);
   const aside = page.locator("aside[data-app-sidebar]");
   expect((await aside.boundingBox())!.width).toBeLessThan(80);
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.getByRole("button", { name: OPEN }).click();
   const drawer = page.getByRole("dialog", { name: "Main navigation" });
-  await expect(drawer.getByRole("link", { name: "Directory" })).toBeVisible();
+  await expect(drawer.getByRole("navigation", { name: "Favorites" })).toBeVisible();
   const box = (await page.locator("#nav-panel").boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(375);
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await rail(page).getByRole("button", { name: "Essentials" }).click();
   await drawer.getByRole("link", { name: "Directory" }).click();
   await page.waitForURL("**/directory");
   await expect(drawer).toHaveCount(0);

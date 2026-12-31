@@ -1453,7 +1453,7 @@ export function DocEditor({
           className={`mt-4 ${
             beside ? "lg:sticky lg:col-start-2 lg:row-start-2 lg:self-start lg:overflow-y-auto" : ""
           }`}
-          style={beside ? { top: headerH + 16, maxHeight: `calc(100vh - ${headerH + 32}px)` } : undefined}
+          style={beside ? { top: headerH + 16, maxHeight: `calc(var(--pane-h,100vh) - ${headerH + 32}px)` } : undefined}
         >
         <div
           className={

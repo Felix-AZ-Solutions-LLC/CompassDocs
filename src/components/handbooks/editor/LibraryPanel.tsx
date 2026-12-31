@@ -278,7 +278,7 @@ function LibraryRow({
 /** The left column, from lg: it stays beside the contents and scrolls by itself. */
 export function LibraryPanel({ className = "", ...props }: PanelProps & { className?: string }) {
   return (
-    <aside aria-label="Your documents" className={`${CARD_CLASS} overflow-hidden lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:flex-col ${className}`}>
+    <aside aria-label="Your documents" className={`${CARD_CLASS} overflow-hidden lg:sticky lg:top-6 lg:max-h-[calc(var(--pane-h,100vh)-3rem)] lg:flex-col ${className}`}>
       <PanelBody {...props} />
     </aside>
   );

@@ -1,7 +1,8 @@
 "use client";
 
-// The sidebar bell: unread badge, a dropdown of recent notifications, and
-// mark-read plumbing. Polls the unread count once a minute; the full list
+// The bell in the sidebar's tray: a dot while something is unread (the number
+// is in the panel it opens, and in its name for a screen reader), a dropdown
+// of recent notifications, and mark-read plumbing. Polls the unread count once a minute; the full list
 // loads on open so the common case (no clicks) costs one tiny request. The
 // dropdown's footer leads to the full inbox (/notifications, with history)
 // and to notification preferences; rows are NotificationRow, shared with
@@ -15,7 +16,10 @@ import { LoadingRow } from "./Spinner";
 import { announceWaitingFiles } from "@/lib/file-requests-shared";
 import { NotificationRow, type NotificationItem } from "./NotificationRow";
 
-export function NotificationsBell({ initialUnread, tip = "bottom" }: { initialUnread: number; /** Where its tooltip goes: "right" in the sidebar's rail. */ tip?: "bottom" | "right" }) {
+/** A button in the sidebar's tray: finger-sized everywhere. Its white ink is `.nav-rail`'s. */
+export const TRAY_BUTTON = "relative grid h-10 w-11 place-items-center rounded-xl transition";
+
+export function NotificationsBell({ initialUnread }: { initialUnread: number }) {
   const [unread, setUnread] = useState(initialUnread);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[] | null>(null);
@@ -94,19 +98,14 @@ export function NotificationsBell({ initialUnread, tip = "bottom" }: { initialUn
         ref={btnRef}
         onClick={() => setOpen((v) => !v)}
         data-tt="Notifications"
-        data-tt-pos={tip}
+        data-tt-pos="right"
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
         aria-expanded={open}
         aria-haspopup="dialog"
-        // A finger-sized target on phones; desktop geometry unchanged.
-        className="relative rounded-md p-3.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 sm:p-1.5"
+        className={TRAY_BUTTON}
       >
-        <Bell className="h-4 w-4" aria-hidden />
-        {unread > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-compass-600 px-1 text-3xs font-semibold leading-none text-white">
-            {unread > 99 ? "99+" : unread}
-          </span>
-        )}
+        <Bell className="h-4.5 w-4.5" aria-hidden />
+        {unread > 0 && <span className="nav-dot" data-testid="unread-dot" aria-hidden />}
       </button>
 
       <Popover
@@ -116,12 +115,16 @@ export function NotificationsBell({ initialUnread, tip = "bottom" }: { initialUn
         role="dialog"
         label="Notifications"
         align="start"
+        side="top"
         width="w-80"
         padding="p-0"
-        className="mt-2 overflow-hidden rounded-xl"
+        className="overflow-hidden rounded-xl"
       >
         <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
-          <span className="text-sm font-semibold text-slate-900">Notifications</span>
+          <span className="text-sm font-semibold text-slate-900">
+            Notifications
+            {unread > 0 && <span className="font-normal text-slate-500"> · {unread} unread</span>}
+          </span>
           {unread > 0 && (
             <button
               onClick={markAllRead}

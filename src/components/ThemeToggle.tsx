@@ -33,24 +33,17 @@ export function storeThemePref(pref: Pref) {
 const apply = applyThemePref;
 
 /**
- * Compact theme control: one icon button that cycles Light → Dark → Auto.
- * The icon shows the current preference; the tooltip says what's next.
+ * The theme for a control that goes Light, Dark, Auto (the account menu).
  * With `accountPref` (signed-in surfaces) the account is the source of truth:
  * it wins over this browser's stored value on mount, and changes write back
- * so the theme follows the user across devices.
+ * so the theme follows the user across devices. `again` changing reads it
+ * once more (Ctrl K can switch it too).
  */
-export function ThemeToggle({
-  className = "",
-  accountPref,
-}: {
-  className?: string;
-  accountPref?: Pref;
-}) {
+export function useThemePref(accountPref?: Pref, again?: unknown) {
   // Start from a stable value to keep SSR/first-client render identical, then
   // sync to the stored preference after mount (the inline script already set
   // the actual data-theme, so there's no visual flash).
   const [pref, setPref] = useState<Pref>("system");
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     const stored = (localStorage.getItem(KEY) as Pref | null) ?? "system";
@@ -63,9 +56,8 @@ export function ThemeToggle({
       } catch {}
       apply(effective);
     }
-    setMounted(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountPref]);
+  }, [accountPref, again]);
 
   // While on "system", follow live OS theme changes.
   useEffect(() => {
@@ -91,17 +83,5 @@ export function ThemeToggle({
   }
 
   const next = ORDER[(ORDER.indexOf(pref) + 1) % ORDER.length];
-  const Icon = pref === "light" ? Sun : pref === "dark" ? Moon : Monitor;
-
-  return (
-    <button
-      type="button"
-      onClick={cycle}
-      data-tt={mounted ? `Theme: ${LABEL[pref]} — click for ${LABEL[next]}` : "Theme"}
-      aria-label={`Color theme (currently ${LABEL[pref]})`}
-      className={`rounded-md p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 ${className}`}
-    >
-      <Icon className="h-4 w-4" />
-    </button>
-  );
+  return { label: LABEL[pref], nextLabel: LABEL[next], Icon: pref === "light" ? Sun : pref === "dark" ? Moon : Monitor, cycle };
 }

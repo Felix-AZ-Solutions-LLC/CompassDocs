@@ -4,6 +4,35 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.32.0] - 2026-12-31
+
+A calmer sidebar: one bar across the top, a panel that slides, and nothing that jumps
+when you open or close it.
+
+### Added
+- **A bar across the top** with your logo, your company's full name and the search box
+  (Ctrl K). It stays the same on every page.
+- **Recently opened**: the Dashboard's side panel lists what you read last, under your
+  favorites.
+- **"[" opens and closes the side panel.** It is in Ctrl K and in the list of shortcuts
+  too.
+
+### Changed
+- **The side panel slides** open and shut, and the page moves with it. One round handle
+  on its edge does both, and so does choosing the section you're in. With reduced motion
+  set on your device it opens at once.
+- **More is now two clear places.** Essentials has Directory, Links, News and Status, with
+  Analytics and Trash under Manage. My work has your to-dos, drafts, reviews, training and
+  compliance, with the count of what waits on you.
+- **One tray at the bottom** holds New document, notifications and your picture. An amber
+  dot means something is unread; the number is in the list it opens.
+- **Your picture opens a menu**: your account, What's new, the theme and Sign out.
+- The icons fit in a short window, with nothing cut off.
+
+### Upgrade notes
+- Nothing to configure. Whether each person's panel was open or closed is kept. Pages are
+  as wide as before, and the bar takes 56 pixels of their height.
+
 ## [1.31.0] - 2026-12-30
 
 Diagnostics: one check of everything, a record of what went wrong, and a report you can

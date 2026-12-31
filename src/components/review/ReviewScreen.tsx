@@ -205,7 +205,7 @@ export function ReviewScreen({ queue, page, pageSize, only, header, empty }: { q
       <ReconfirmHost />
       <div className={open ? "max-lg:hidden" : ""}>{header}</div>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]">
-        <ScrollPane name="review" className={`min-w-0 space-y-3 lg:sticky lg:top-0 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:p-0.5 ${open ? "max-lg:hidden" : ""}`} aria-busy={loading}>
+        <ScrollPane name="review" className={`min-w-0 space-y-3 lg:sticky lg:top-0 lg:max-h-[calc(var(--pane-h,100vh)-3rem)] lg:overflow-y-auto lg:p-0.5 ${open ? "max-lg:hidden" : ""}`} aria-busy={loading}>
           <h2 ref={listHeading} tabIndex={-1} className="sr-only">
             {only ? "Documents due" : "Waiting for you"}
           </h2>

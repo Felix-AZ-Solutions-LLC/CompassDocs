@@ -21,16 +21,22 @@ describe("the sidebar's sections", () => {
 
   test("an address belongs to its section, on whole segments", () => {
     for (const [path, section, panel] of [
-      ["/", "home", "browse"],
-      ["/search", "ask", "browse"],
+      ["/", "home", "home"],
+      ["/search", "ask", null],
       ["/spaces/eng", "spaces", "spaces"],
       ["/doc/12/history", "spaces", "spaces"],
       ["/doc/new", "spaces", "spaces"],
       ["/handbooks/3", "handbooks", "handbooks"],
       ["/help/requests/9", "help", "help"],
-      ["/helpful", "more", "browse"],
-      ["/directory/4", "more", "browse"],
-      ["/notifications", "more", "browse"],
+      ["/helpful", "other", "home"],
+      ["/directory/4", "essentials", "essentials"],
+      ["/newsletter/3", "essentials", "essentials"],
+      ["/trash", "essentials", "essentials"],
+      ["/todo/team", "work", "work"],
+      ["/training/take/7", "work", "work"],
+      ["/compliance/policies", "work", "work"],
+      ["/review", "work", "work"],
+      ["/notifications", "other", "home"],
       ["/admin/users", "settings", null],
       ["/account", "account", null],
     ] as const) {

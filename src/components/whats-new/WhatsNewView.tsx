@@ -153,7 +153,7 @@ export function WhatsNewView({
             ? "After an update that changes something for you, this page opens once by itself."
             : home === "desk"
               ? "You'll see this page once. To read it again, open your menu at the top of the desk and choose What's new."
-              : "You'll see this page once. To read it again, choose your name in the sidebar, then What's new."}
+              : "You'll see this page once. To read it again, choose your picture at the bottom of the sidebar, then What's new."}
         </p>
       </main>
     </div>

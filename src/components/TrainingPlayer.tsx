@@ -287,7 +287,7 @@ export function TrainingPlayer({
   const onGate = idx === slides.length;
 
   return (
-    <PageContainer className="flex min-h-[calc(100vh-4rem)] flex-col">
+    <PageContainer className="flex min-h-[calc(var(--pane-h,100vh)-4rem)] flex-col">
       {/* Header */}
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="min-w-0">

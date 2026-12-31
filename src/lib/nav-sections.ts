@@ -3,12 +3,13 @@
 // page is in, what its panel shows, and what this browser remembers. Pure:
 // the server draws from it and the browser agrees (test/nav-sections).
 
-import type { CapKey, NavItem } from "./nav-items";
+import { NAV_ITEMS, type CapKey, type NavItem } from "./nav-items";
 
-export type NavSection = "home" | "ask" | "spaces" | "handbooks" | "help" | "more" | "settings" | "account";
+/** "other" is a page no section claims (the notifications inbox): nothing on the rail is lit. */
+export type NavSection = "home" | "ask" | "spaces" | "handbooks" | "essentials" | "work" | "help" | "settings" | "account" | "other";
 
 /** What the panel can show. */
-export type PanelKey = "browse" | "spaces" | "handbooks" | "help";
+export type PanelKey = "home" | "spaces" | "handbooks" | "essentials" | "work" | "help";
 
 /** Is `href` the page we're on? The dashboard exactly, any other with what is
  *  below it, on whole segments (/spaces/eng isn't /spaces/eng-ops). */
@@ -40,27 +41,32 @@ const ROOTS: [string, NavSection][] = [
 
 export function sectionForPath(pathname: string): NavSection {
   if (pathname === "/") return "home";
-  return ROOTS.find(([root]) => isActivePath(pathname, root))?.[1] ?? "more";
+  const root = ROOTS.find(([at]) => isActivePath(pathname, at))?.[1];
+  if (root) return root;
+  const page = currentNavHref(pathname, NAV_ITEMS);
+  return NAV_GROUPS.find((g) => page !== null && g.hrefs.includes(page))?.panel ?? "other";
 }
 
-/** The panel that belongs to a section. Settings and Account have a list of their own on the page, so none. */
+/** The panel that belongs to a section. Ask is one box, and Settings and Account have a list of their own on the page, so none. */
 export function panelForSection(section: NavSection): PanelKey | null {
-  if (section === "settings" || section === "account") return null;
-  return section === "spaces" || section === "handbooks" || section === "help" ? section : "browse";
+  if (section === "ask" || section === "settings" || section === "account") return null;
+  return section === "other" ? "home" : section;
 }
 
 export interface NavGroup {
-  id: "everyday" | "work" | "manage";
+  id: "essentials" | "work" | "manage";
+  /** The section whose panel lists it. */
+  panel: "essentials" | "work";
   label: string;
   /** Addresses of NAV_ITEMS, in order. */
   hrefs: string[];
 }
 
-/** The pages without an icon of their own, grouped by what people do. "manage" is folded. */
+/** The pages without an icon of their own: what everyone looks things up in, and what waits on you. "manage" is folded. */
 export const NAV_GROUPS: NavGroup[] = [
-  { id: "everyday", label: "Everyday", hrefs: ["/directory", "/links", "/news", "/status"] },
-  { id: "work", label: "Your work", hrefs: ["/todo", "/my-drafts", "/due-for-review", "/review", "/training/overview", "/compliance/overview"] },
-  { id: "manage", label: "Manage", hrefs: ["/analytics", "/trash"] },
+  { id: "essentials", panel: "essentials", label: "Essentials", hrefs: ["/directory", "/links", "/news", "/status"] },
+  { id: "work", panel: "work", label: "My work", hrefs: ["/todo", "/my-drafts", "/due-for-review", "/review", "/training/overview", "/compliance/overview"] },
+  { id: "manage", panel: "essentials", label: "Manage", hrefs: ["/analytics", "/trash"] },
 ];
 
 /** Pages with an icon on the rail. Every other NAV_ITEMS page is in a group above (test/nav-sections holds the two together). */

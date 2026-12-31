@@ -52,7 +52,7 @@ test("one ⋯ menu: no private copies", () => {
     );
   // The sidebar's fold is not a menu; the requester strip's ⋯ is one segment
   // of a joined group (Call, Email, more ways to reach them).
-  const allowed = ["components/MoreMenu.tsx", "components/SidebarClient.tsx", "components/helpdesk/desk/ticket/RequesterStrip.tsx"];
+  const allowed = ["components/MoreMenu.tsx", "components/helpdesk/desk/ticket/RequesterStrip.tsx"];
   const found = files(root)
     .filter((f) => /\bMoreHorizontal\b|\bEllipsis\b/.test(readFileSync(f, "utf8")))
     .map((f) => path.relative(root, f).split(path.sep).join("/"));

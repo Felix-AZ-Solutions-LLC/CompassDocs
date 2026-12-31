@@ -566,7 +566,7 @@ export function VersionHistory({
           {/* Grows with the viewport (1.9.2): at 1440p the pane used to
               scroll inside 540px while 900px of screen sat empty. Never
               smaller than before. */}
-          <div className="max-h-[max(33.75rem,calc(100vh-16rem))] overflow-auto">
+          <div className="max-h-[max(33.75rem,calc(var(--pane-h,100vh)-16rem))] overflow-auto">
             {mode === "rendered" && blockRows ? (
               <RenderedDiff
                 blocks={blockRows}

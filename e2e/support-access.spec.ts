@@ -230,8 +230,10 @@ test.describe.serial("cloud mode: support access and the workspace export", () =
     await expect(banner).toContainText("Read-only");
     await expect(banner).toContainText("Sam Support");
     await expect(banner.locator("time")).toHaveAttribute("data-tt", /.+/);
-    // The sidebar footer names what the session may do, never "Admin".
-    await expect(staff.getByRole("link", { name: /Manage account|Sam Support/ }).first()).toContainText("Support · read-only");
+    // The account menu names what the session may do, never "Admin".
+    await staff.getByRole("button", { name: /, account menu$/ }).click();
+    await expect(staff.getByRole("menu", { name: "Account menu" })).toContainText("Support · read-only");
+    await staff.keyboard.press("Escape");
     await shoot(staff, "support-banner");
 
     // 1.29.0: the sidebar's links are fetched ahead of time by the router. Those are not pages anyone viewed: the log

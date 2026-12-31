@@ -100,7 +100,7 @@ test.describe("finding things", () => {
 
   test("Ctrl K's Ask asks; the same address from outside only offers to", async () => {
     await page.goto("/links");
-    await expect(page.locator('[data-tt^="Theme: "]').first()).toBeVisible();
+    await expect(page.locator("aside[data-app-sidebar][data-live]")).toBeVisible();
     await page.keyboard.press("Control+k");
     await page.keyboard.type(`Quokka${s}`);
     await page.getByRole("dialog", { name: "Command palette" }).getByRole("option", { name: /^Ask / }).click();

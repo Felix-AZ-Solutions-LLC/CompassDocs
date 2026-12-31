@@ -107,7 +107,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             page (Workspace, Notifications, Backups) scrolls, and fits a
             900px-tall laptop by scrolling inside its own box. self-start is
             what lets a flex child stick at all. */}
-        <div className="shrink-0 sm:sticky sm:top-6 sm:max-h-[calc(100vh-3rem)] sm:self-start sm:overflow-y-auto sm:overscroll-contain">
+        <div className="shrink-0 sm:sticky sm:top-6 sm:max-h-[calc(var(--pane-h,100vh)-3rem)] sm:self-start sm:overflow-y-auto sm:overscroll-contain">
           <SettingsNav reachable={reachable} desk={desk} />
         </div>
         <div className="min-w-0 flex-1">{children}</div>
