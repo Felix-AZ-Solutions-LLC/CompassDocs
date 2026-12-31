@@ -172,7 +172,9 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     : "";
 
   // Public share links (admin-gated; staff with edit rights manage them).
-  const sharesOn = isStaff && hasEditRights && doc.branch_of === null && (await shareLinksEnabled());
+  // (1.34.0: only to who holds the share right here, as the route asks; editing one space doesn't bring it.)
+  const sharesOn =
+    isStaff && hasEditRights && doc.branch_of === null && (await userHolds(user, "document.share_read", { spaceId: doc.space_id })) && (await shareLinksEnabled());
   const activeShare = sharesOn ? await getActiveShare(doc.id) : undefined;
 
   // Nested pages + backlinks (both admin-gated, and never on draft branches).

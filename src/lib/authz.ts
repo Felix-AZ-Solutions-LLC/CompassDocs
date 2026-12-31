@@ -19,7 +19,7 @@
 import "server-only";
 import { cache } from "react";
 import { pool } from "./db";
-import { isPermissionKey, permission } from "./permissions";
+import { AUTHORING_IMPLIES, isPermissionKey, permission } from "./permissions";
 import type { PermissionKey } from "./permissions";
 import { supportPermissionAllowed, type SupportLevel } from "./support-policy";
 
@@ -72,7 +72,23 @@ async function grantRows(userId: number): Promise<GrantRow[]> {
          OR ra.group_id IN (SELECT group_id FROM group_members WHERE user_id = $1)`,
     [userId]
   );
-  return rows;
+  return withImplied(rows);
+}
+
+/** The rows, plus what "Author in space" (or in every space) carries with it, from the same role at the same scope. */
+function withImplied(rows: GrantRow[]): GrantRow[] {
+  const at = (r: GrantRow, key: string) => JSON.stringify([key, r.scope_type, r.space_id, r.role_name, r.via_group]);
+  const seen = new Set(rows.map((r) => at(r, r.permission)));
+  const out = [...rows];
+  for (const r of rows) {
+    if (r.permission !== "space.author" && r.permission !== "space.author_all") continue;
+    for (const key of AUTHORING_IMPLIES) {
+      if (seen.has(at(r, key))) continue;
+      seen.add(at(r, key));
+      out.push({ ...r, permission: key });
+    }
+  }
+  return out;
 }
 
 /**

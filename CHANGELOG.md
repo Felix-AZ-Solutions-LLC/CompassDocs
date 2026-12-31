@@ -6,7 +6,8 @@ All notable changes to CompassDocs are documented here. The format is based on
 
 ## [1.34.0] - 2026-12-31
 
-Directory, Links, News and Status are one click away, at the top of every page.
+Directory, Links, News and Status are one click away, at the top of every page, and the
+people you name under a space's "Who can edit" can edit there.
 
 ### Changed
 - **Directory, Links, News and Status are icons at the top right**, beside New. Point at one
@@ -15,6 +16,19 @@ Directory, Links, News and Status are one click away, at the top of every page.
 - **Analytics and Trash are under My work**, folded into Manage as before.
 - Status shows a dot at the top of every page while a service has a problem.
 - On a tablet the search box is shorter, so there is room for your organization's name.
+- **Space author**, the role behind "Who can edit", now holds everything it takes to write in
+  that space: create, edit, move, delete and restore drafts, attach files, and use the writing
+  help. It still can't publish past review or make a public link. Settings, Spaces says that
+  the list works whatever the person's role is.
+
+### Fixed
+- **Someone given edit access to a space could see Edit but not use it.** If their own role
+  was Viewer, clicking Edit sent them to the Dashboard, and New did the same. This applied to
+  people named on the space, to groups, and to custom roles with "Author in space".
+- Opening the edit address of a document you can't edit shows the document, not the Dashboard.
+- Saving a space's settings no longer adds the Space author role to people who can edit there
+  through a narrower role of your own.
+- Helpdesk settings: a rule's "Try it" keeps its answer when the departments load after it.
 
 ## [1.33.0] - 2026-12-31
 

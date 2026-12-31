@@ -7468,11 +7468,30 @@ export async function setSpaceGroups(spaceId: number, groupIds: number[]): Promi
   await setSpaceRoleGroups(spaceId, groupIds, "space-member");
 }
 
+/**
+ * Who holds what this seeded role stands for on the space through another
+ * role only (1.34.0). The space's form lists them, so saving it for any other
+ * reason would hand them the seeded role too, which since 1.34.0 is fuller
+ * than a custom role may have been written to be.
+ */
+async function heldAnotherWay(client: import("pg").PoolClient, spaceId: number, roleKey: string, subject: "user_id" | "group_id"): Promise<Set<number>> {
+  const { rows } = await client.query<{ id: number }>(
+    `SELECT ra.${subject} AS id
+       FROM role_assignments ra JOIN roles r ON r.id = ra.role_id
+       JOIN role_permissions rp ON rp.role_id = r.id AND rp.permission = replace($2, '-', '.')
+      WHERE ra.scope_type = 'space' AND ra.space_id = $1 AND ra.${subject} IS NOT NULL
+      GROUP BY ra.${subject} HAVING bool_and(r.key IS DISTINCT FROM $2)`,
+    [spaceId, roleKey]
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
 /** Replace the space-scoped group assignments of one seeded role. */
 async function setSpaceRoleGroups(spaceId: number, groupIds: number[], roleKey: string) {
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
+    const already = await heldAnotherWay(client, spaceId, roleKey, "group_id");
     await client.query(
       `DELETE FROM role_assignments ra USING roles r
         WHERE ra.role_id = r.id AND r.key = $2
@@ -7480,6 +7499,7 @@ async function setSpaceRoleGroups(spaceId: number, groupIds: number[], roleKey: 
       [spaceId, roleKey]
     );
     for (const gid of groupIds) {
+      if (already.has(gid)) continue;
       await client.query(
         `INSERT INTO role_assignments (role_id, group_id, scope_type, space_id)
          SELECT r.id, $2, 'space', $1 FROM roles r WHERE r.key = $3
@@ -7505,6 +7525,7 @@ async function setSpaceRoleUsers(spaceId: number, userIds: number[], roleKey: st
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
+    const already = await heldAnotherWay(client, spaceId, roleKey, "user_id");
     await client.query(
       `DELETE FROM role_assignments ra USING roles r
         WHERE ra.role_id = r.id AND r.key = $2
@@ -7512,6 +7533,7 @@ async function setSpaceRoleUsers(spaceId: number, userIds: number[], roleKey: st
       [spaceId, roleKey]
     );
     for (const uid of userIds) {
+      if (already.has(uid)) continue;
       await client.query(
         `INSERT INTO role_assignments (role_id, user_id, scope_type, space_id)
          SELECT r.id, $2, 'space', $1 FROM roles r WHERE r.key = $3

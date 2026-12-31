@@ -18,6 +18,11 @@
         },
         {
           "for": "admins",
+          "title": "Who can edit works for everyone you name",
+          "text": "Name a person or a group under Who can edit on a space and they can write there, even if their role is Viewer. Before, Edit sent them back to the Dashboard. Review works as you have it set."
+        },
+        {
+          "for": "admins",
           "title": "Analytics and Trash are under My work",
           "text": "Open My work in the sidebar, then Manage."
         }

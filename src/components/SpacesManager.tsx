@@ -147,9 +147,9 @@ export function SpacesManager({
           help={
             <>
               On (default): anyone with the editor role can author in every space they can
-              see, and per-space editor lists below are ignored. Off: each space&apos;s
-              &ldquo;Who can edit&rdquo; list applies — a space with no list stays open to
-              all editors. Admins can always edit everything.
+              see, and a space&apos;s &ldquo;Who can edit&rdquo; list adds people to them. Off:
+              only the people on a space&apos;s list can edit it; a space with no list stays
+              open to all editors. Admins can always edit everything.
             </>
           }
           checked={editAll}
@@ -546,8 +546,8 @@ function SpaceForm({
         {editAllActive && (
           <p className="mb-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
             The org-wide <strong>&ldquo;All editors can edit all spaces&rdquo;</strong> switch
-            (top of this page) is on, so this list is saved but not enforced until you turn
-            that switch off.
+            (top of this page) is on, so every editor can edit here too. Turn that switch off
+            to keep it to the people on this list.
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -578,13 +578,13 @@ function SpaceForm({
           <div className="mt-3 space-y-3 rounded-lg border border-violet-200 bg-violet-50/40 p-3">
             <p className="text-xs text-violet-900/80">
               Only the people and group members below can create, edit, move, or trash
-              documents in this space (they also need the editor role). Everyone with view
-              access can still read and suggest. Admins always have edit access.
+              documents in this space, whatever their role. Everyone with view access can
+              still read and suggest. Admins always have edit access.
             </p>
             <div>
               <span className="mb-1 block text-xs font-medium text-slate-500">People</span>
               {users.length === 0 ? (
-                <SectionEmpty>No editor or approver accounts yet.</SectionEmpty>
+                <SectionEmpty>No active accounts yet.</SectionEmpty>
               ) : (
                 <EntityPicker
                   options={users.map((u) => ({ id: u.id, label: u.name, sublabel: u.role }))}

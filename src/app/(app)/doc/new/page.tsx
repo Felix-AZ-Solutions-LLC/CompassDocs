@@ -6,8 +6,8 @@ import { EmptyState } from "@/components/form";
 import { PageContainer } from "@/components/PageWidth";
 import { PageHeader } from "@/components/PageHeader";
 import { listSpaces, getSpaceBySlug, getApprovalMode, listAllSpaceCategories } from "@/lib/db";
-import { requirePermission } from "@/lib/auth";
-import { canPublishDirectly, editableScopeFor } from "@/lib/access";
+import { requireUser } from "@/lib/auth";
+import { canPublishDirectly, editableScopeFor, userHolds } from "@/lib/access";
 import { DOC_TYPE_LABEL } from "@/lib/types";
 import { listTemplates, renderTemplate, type DocTemplate } from "@/lib/doc-templates";
 import { getAppSettings } from "@/lib/settings-store";
@@ -22,19 +22,19 @@ export default async function NewDocPage({
 }: {
   searchParams: Promise<{ space?: string; template?: string; parent?: string; title?: string }>;
 }) {
-  const user = await requirePermission("editor", "document.create");
+  const user = await requireUser();
   const { space, template: tplParam, parent: parentParam, title: titleParam } = await searchParams;
   // From a search that found nothing (1.29.6): the document gets the name it was looked for by.
   const title = typeof titleParam === "string" ? titleParam.trim().slice(0, 200) : "";
   // Only spaces the user can author in are offered (per-space edit rights).
-  const spaces = await listSpaces(await editableScopeFor(user));
+  const spaces = (await userHolds(user, "document.create")) ? await listSpaces(await editableScopeFor(user)) : [];
   if (spaces.length === 0) {
     return (
       <PageContainer>
         <EmptyState
           icon={<FolderLock />}
           title="No editable spaces"
-          body="You have the editor role, but no space currently grants you edit access. Ask an admin to add you (or one of your groups) to a space's editors."
+          body="There is no space you can write in yet. Ask an administrator to add you, or one of your groups, under Who can edit on the space."
           action={{ href: "/", label: "Back to dashboard", icon: <House /> }}
         />
       </PageContainer>

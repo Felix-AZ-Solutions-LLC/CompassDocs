@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   getDocument,
   listSpaces,
@@ -7,8 +7,8 @@ import {
   isTrainingDeckDoc,
   ackSummary,
 } from "@/lib/db";
-import { requirePermission } from "@/lib/auth";
-import { canPublishDirectly, spaceScopeFor, scopeAllows, canEditSpace, editableScopeFor } from "@/lib/access";
+import { requireUser } from "@/lib/auth";
+import { canPublishDirectly, spaceScopeFor, scopeAllows, canEditSpace, editableScopeFor, userHolds } from "@/lib/access";
 import { getAppSettings } from "@/lib/settings-store";
 import { featureEnabled } from "@/lib/ee";
 import { DocEditor } from "@/components/DocEditor";
@@ -25,13 +25,14 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 export default async function EditDocPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requirePermission("editor", "document.update");
+  const user = await requireUser();
   const { id } = await params;
   const doc = await cachedDocument(Number(id));
   if (!doc) notFound();
   const scope = await spaceScopeFor(user);
   if (!scopeAllows(scope, doc.space_id)) notFound();
-  if (!(await canEditSpace(user, doc.space_id))) notFound();
+  // Someone who can't edit it is taken to the document, not to the Dashboard (1.34.0).
+  if (!(await canEditSpace(user, doc.space_id)) || !(await userHolds(user, "document.update", { spaceId: doc.space_id }))) redirect(`/doc/${doc.id}`);
   // The move-to-space dropdown only offers spaces the user can author in.
   const spaces = await listSpaces(await editableScopeFor(user));
   const spaceIds = new Set(spaces.map((s) => s.id));
