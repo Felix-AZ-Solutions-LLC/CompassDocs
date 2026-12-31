@@ -517,6 +517,40 @@ describe("agent tools", () => {
     assert.equal(o.text.replace(String(t.number), "N"), none.text.replace("999999999", "N"), "a hidden ticket reads like a missing one");
   });
 
+  test("hd_read_attachment: a text file of a ticket the agent works, in parts; hd_queue finds tickets by their files", async () => {
+    const files = await import("../src/lib/helpdesk/attachments");
+    const name = `${STAMP}-report.json`;
+    const long = JSON.stringify({ pad: "x".repeat(199_990), who: "😀 Zoë" });
+    const [m] = (await fixtureQuery("SELECT id FROM hd_messages WHERE ticket_id = (SELECT id FROM hd_tickets WHERE number = $1) ORDER BY id LIMIT 1", [t.number])).rows;
+    const add = async (filename: string, buf: Buffer, bound = true) => {
+      const [tk] = (await fixtureQuery("SELECT id FROM hd_tickets WHERE number = $1", [t.number])).rows;
+      const f = await files.saveHelpdeskAttachment({ buf, filename, ticketId: tk.id });
+      if (bound) await fixtureQuery("UPDATE hd_attachments SET message_id = $2 WHERE id = $1", [f.id, m.id]);
+      return f;
+    };
+    await add(name, Buffer.from("older"));
+    await add(name, Buffer.from(long));
+    const one = await tool("agent", "hd_read_attachment", { number: t.number, name });
+    assert.equal(one.isError, false, one.text);
+    const two = await tool("agent", "hd_read_attachment", { number: t.number, name, offset: one.out.next_offset });
+    assert.equal(one.out.text + two.out.text, long, "the newest by that name, whole, no character cut in two");
+    assert.equal(two.out.next_offset, undefined);
+    await add(`${STAMP}.log`, Buffer.from("\uFEFFWindows log", "utf16le"));
+    assert.equal((await tool("agent", "hd_read_attachment", { number: t.number, name: `${STAMP}.log` })).out.text, "Windows log");
+    await add(`${STAMP}.zip`, Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 0xff]));
+    assert.match((await tool("agent", "hd_read_attachment", { number: t.number, name: `${STAMP}.zip` })).text, /isn't plain text/);
+    await add(`${STAMP}-draft.txt`, Buffer.from("not sent"), false);
+    assert.match((await tool("agent", "hd_read_attachment", { number: t.number, name: `${STAMP}-draft.txt` })).text, /No file by that name/, "a file still on the composer isn't on the ticket");
+    const hidden = await tool("outsider", "hd_read_attachment", { number: t.number, name });
+    assert.equal(hidden.isError, true);
+    assert.match(hidden.text, /No ticket #/);
+    assert.equal((await tool("req", "hd_read_attachment", { number: t.number, name })).isError, true, "a requester has no desk role");
+    const q = await tool("agent", "hd_queue", { attachment: `${STAMP}-REPORT` });
+    assert.deepEqual(q.out.tickets.map((x: any) => x.number), [t.number]);
+    assert.equal((await tool("agent", "hd_queue", { attachment: `${STAMP}-draft` })).out.tickets.length, 0);
+    assert.equal((await tool("outsider", "hd_queue", { attachment: `${STAMP}-report` })).out.tickets.length, 0);
+  });
+
   test("hd_add_internal_note: agent-only, via Claude, audited; needs Add internal notes", async () => {
     const r = await tool("agent", "hd_add_internal_note", { number: t.number, body: "Second note." });
     assert.equal(r.isError, false, r.text);

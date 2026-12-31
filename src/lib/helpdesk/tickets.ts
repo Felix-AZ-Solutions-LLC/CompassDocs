@@ -907,6 +907,8 @@ export interface TicketListFilters {
   /** 1.20.2: tickets on this help address (lib/helpdesk/mailboxes), by the address; one that isn't listed matches nothing. */
   mailbox?: string;
   tag?: string;
+  /** 1.35.0: a file on its conversation whose name contains this (hd_queue's `attachment`). */
+  attachment?: string;
   /** '' = no category. */
   category?: string;
   /** 1.20.6: '' = no sub-category. A sub-category's name; with `category` it is that category's. */
@@ -1047,6 +1049,7 @@ export async function ticketListWhere(user: { id: number; role: Role }, f: Ticke
   if (f.sources?.length) where.push(`t.source = ANY(${bind(f.sources)}::text[])`);
   if (f.mailbox) where.push(`t.mailbox_id = (SELECT mbf.id FROM hd_mailboxes mbf WHERE lower(mbf.address) = ${bind(f.mailbox.toLowerCase())})`);
   if (f.tag) where.push(`${bind(f.tag)} = ANY(t.tags)`);
+  if (f.attachment) where.push(`EXISTS (SELECT 1 FROM hd_attachments af WHERE af.ticket_id = t.id AND af.message_id IS NOT NULL AND strpos(lower(af.filename), ${bind(f.attachment.toLowerCase())}) > 0)`);
   if (f.category !== undefined) where.push(`COALESCE(t.category, '') = ${bind(f.category)}`);
   if (f.subcategory !== undefined) where.push(`COALESCE(t.subcategory, '') = ${bind(f.subcategory)}`);
   if (f.origin) where.push(f.origin === "automated" ? "COALESCE(t.automated, 0) = 1" : "COALESCE(t.automated, 0) = 0");
