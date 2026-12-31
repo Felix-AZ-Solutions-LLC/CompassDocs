@@ -30,7 +30,7 @@ export type SecureCookieMode = "auto" | "always" | "never";
 export const SECURE_COOKIE_MODES: SecureCookieMode[] = ["auto", "always", "never"];
 
 export interface AppSettings {
-  /** Displayed in the sidebar, login screen, and browser title. */
+  /** Displayed in the bar across the top, login screen, and browser title. */
   company_name: string;
   /** Optional logo (an image URL or a data: URL). Empty → default compass mark. */
   logo_url: string;
