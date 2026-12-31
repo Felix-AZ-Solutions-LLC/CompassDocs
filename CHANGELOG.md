@@ -4,6 +4,28 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.33.0] - 2026-12-31
+
+New, notifications and your picture are at the top right, Settings is at the bottom of the
+sidebar, and your logo can look the way you want in the bar.
+
+### Added
+- **Five looks for your logo in the bar at the top**, in Settings under Workspace: on a
+  white box (as now, and the default), on a soft box, or with no box.
+- **A word logo.** Upload your full logo with its lettering and it takes the place of the
+  company name in the bar, by itself or on a white box. Your square logo still shows on the
+  sign-in page, in email and everywhere else.
+- Each look is shown on your own bar color before you save, and says when your logo would be
+  hard to see. A word logo that would be lost on your color is put on a white box for you.
+
+### Changed
+- **New, notifications and your picture moved to the top right.** New has its name on it, and
+  Search is in the middle. On a phone New is a plus.
+- **Settings is at the bottom of the sidebar**, apart from the pages people use every day.
+
+### Fixed
+- On a tablet with the side panel open, the Dashboard's Ask button is no longer cut off.
+
 ## [1.32.0] - 2026-12-31
 
 A calmer sidebar: one bar across the top, a panel that slides, and nothing that jumps

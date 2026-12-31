@@ -3,6 +3,7 @@
 // components. The DB-backed read/write helpers live in `settings-store.ts`.
 
 import { DEFAULT_DARK_STYLE, sanitizeDarkStyle, type DarkStyle } from "./dark-style";
+import { DEFAULT_LOGO_LOOK, isLogoLook, type LogoLook } from "./logo-look";
 
 export type DateFormat = "medium" | "long" | "iso" | "us" | "eu";
 export type TimeFormat = "12h" | "24h";
@@ -29,10 +30,14 @@ export type SecureCookieMode = "auto" | "always" | "never";
 export const SECURE_COOKIE_MODES: SecureCookieMode[] = ["auto", "always", "never"];
 
 export interface AppSettings {
-  /** Displayed in the sidebar, login screen, and browser title. */
+  /** Displayed in the bar across the top, login screen, and browser title. */
   company_name: string;
   /** Optional logo (an image URL or a data: URL). Empty → default compass mark. */
   logo_url: string;
+  /** How the logo sits in the bar across the top (1.33.0, lib/logo-look). */
+  logo_look: LogoLook;
+  /** The full word logo the bar can show in place of the name. "" = none. Set by its upload only (lib/brand-logo). */
+  wordmark_url: string;
   /** Workspace accent color (hex) — re-tints the whole compass palette. */
   accent_color: string;
   /**
@@ -97,6 +102,8 @@ export const BACKUP_KEEP_MAX = 90;
 export const SETTINGS_DEFAULTS: AppSettings = {
   company_name: "CompassDocs",
   logo_url: "",
+  logo_look: DEFAULT_LOGO_LOOK,
+  wordmark_url: "",
   accent_color: "#2e75bd",
   dark_style: DEFAULT_DARK_STYLE,
   // The fallback only: setup stores the zone of the browser the workspace
@@ -198,6 +205,8 @@ export function normalizeSettings(raw: Record<string, string>): AppSettings {
     backlinks_enabled: raw.backlinks_enabled === "1",
     company_name: (raw.company_name ?? "").trim() || SETTINGS_DEFAULTS.company_name,
     logo_url: (raw.logo_url ?? SETTINGS_DEFAULTS.logo_url).trim(),
+    logo_look: isLogoLook(raw.logo_look) ? raw.logo_look : SETTINGS_DEFAULTS.logo_look,
+    wordmark_url: (raw.wordmark_url ?? "").trim(),
     accent_color: /^#[0-9a-fA-F]{6}$/.test(raw.accent_color ?? "")
       ? raw.accent_color.toLowerCase()
       : SETTINGS_DEFAULTS.accent_color,

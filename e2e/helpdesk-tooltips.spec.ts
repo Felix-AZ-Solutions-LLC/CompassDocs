@@ -75,15 +75,16 @@ test.describe("tooltips stay on screen", () => {
       const pane = page.locator("article").first();
       await expect(pane.getByRole("button", { name: /^Solve/ })).toBeVisible({ timeout: 120_000 });
       // The row with Status, Follow, Solve and More: every tooltip in it is whole, inside the pane.
-      const seen = await expectTopTooltipsInside(page, pane, "ticket pane");
+      const seen = await expectTopTooltipsInside(page, pane, "ticket pane", 320);
       expect(seen).toEqual(expect.arrayContaining(["Status", "More"]));
-      // They opened below: there is no room above them under the pane's top edge.
-      const more = pane.locator('[data-tt="More"]').first();
-      await more.hover();
+      // The first one, on the line above the subject, opened below: there is no room over it under the pane's top edge.
+      const first = pane.locator("[data-tt]").first();
+      await first.hover();
       await page.waitForTimeout(500);
-      const b = await bubble(more);
+      const b = await bubble(first);
       expect(b.auto).toBe("bottom");
-      expect(b.top).toBeGreaterThan((await more.boundingBox())!.y);
+      expect(b.top).toBeGreaterThan((await first.boundingBox())!.y);
+      const more = pane.locator('[data-tt="More"]').first();
       // An explicit position still wins over the automatic one.
       await more.evaluate((e) => e.setAttribute("data-tt-pos", "bottom"));
       await page.mouse.move(0, 0);

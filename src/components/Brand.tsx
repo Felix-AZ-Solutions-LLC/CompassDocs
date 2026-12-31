@@ -1,3 +1,5 @@
+import { shownLook, type LogoLook } from "@/lib/logo-look";
+
 // Renders the workspace mark + name from the configured company_name / logo_url.
 // Falls back to the default compass emoji when no logo is set. Server-safe
 // (no client hooks) so it can be used directly in server components.
@@ -62,5 +64,36 @@ export function BrandTile({ logoUrl, className = "" }: { logoUrl?: string; class
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={logoUrl || "/brand/mark.png"} alt="" className="h-full w-full object-contain" />
     </span>
+  );
+}
+
+/**
+ * Whose workspace this is, in the bar across the top (1.33.0, AppBar) and in
+ * the settings page's previews of it: the logo in the look the workspace
+ * chose with the name beside it, or the full word logo in place of both. Its
+ * ink is the bar's.
+ */
+export function BarBrand({ name, logoUrl, wordUrl, look }: { name: string; logoUrl?: string; wordUrl?: string; look: LogoLook }) {
+  const shown = shownLook(look, wordUrl);
+  if (shown === "word" || shown === "wordbox") {
+    return (
+      <span className={`flex h-9 min-w-0 max-w-72 items-center ${shown === "wordbox" ? "rounded-xl bg-white px-2.5 py-1" : ""}`.trim()}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={wordUrl} alt={name} className="h-full min-w-0 max-w-full object-contain object-left" />
+      </span>
+    );
+  }
+  return (
+    <>
+      {shown === "white" ? (
+        <BrandTile logoUrl={logoUrl} className="h-9 w-9" />
+      ) : (
+        <span className={`grid h-9 w-9 shrink-0 place-items-center ${shown === "soft" ? "rounded-xl bg-white/15 p-1" : ""}`.trim()}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logoUrl || "/brand/mark.png"} alt="" className="h-full w-full object-contain" />
+        </span>
+      )}
+      <span className="min-w-0 truncate text-base font-bold tracking-tight">{name}</span>
+    </>
   );
 }

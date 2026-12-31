@@ -1,7 +1,7 @@
 // The sidebar in the browser (components/SidebarClient): the first paint is
 // what the server drew, the rail's names and that nothing in it moves, which
 // panel each section has, the ways to open and close it, what is remembered
-// and what isn't, the tray, the phone's drawer, the space's pages, and
+// and what isn't, the bar's buttons (components/AppBar), the phone's drawer, the space's pages, and
 // favorites with Undo.
 //
 // Run: npx tsx --tsconfig ./tsconfig.test.json --test test/sidebar-screen.test.ts
@@ -14,6 +14,7 @@ import React, { act } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { AppBar } from "../src/components/AppBar";
 import { SidebarClient } from "../src/components/SidebarClient";
 import { FavoritesProvider } from "../src/components/nav/Favorites";
 import { PlaceSetter } from "../src/components/nav/nav-place";
@@ -56,11 +57,10 @@ let root: Root | null = null;
 const box = () => document.body.firstElementChild as HTMLElement;
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
 
-async function arrive(url: string, opts: { cookie?: string; tree?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode; recents?: { id: number; title: string; draft: boolean }[]; unread?: number } = {}) {
+async function arrive(url: string, opts: { cookie?: string; tree?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode; recents?: { id: number; title: string; draft: boolean }[]; unread?: number; canWrite?: boolean } = {}) {
   leave();
   act(() => visit(url));
   const sidebar = React.createElement(SidebarClient, {
-    user: USER as never,
     spaces: SPACES,
     handbooks: [{ id: 5, title: "Employee Handbook", draft: false }],
     recents: opts.recents ?? [],
@@ -68,15 +68,14 @@ async function arrive(url: string, opts: { cookie?: string; tree?: string; favor
     prefs: readNavPrefs(opts.cookie),
     kept: readTreeOpen(opts.tree),
     allowed: opts.allowed ?? ALL,
-    unreadNotifications: opts.unread ?? 0,
     badges: { "/todo": { count: 2, label: "to do" }, "/help": { count: 1, label: "waiting on you" } },
-    isEditor: true,
     isAdmin: true,
   });
+  const bar = React.createElement(AppBar, { companyName: "Acme", logoLook: "white", user: USER as never, spaces: SPACES, canWrite: opts.canWrite ?? true, unreadNotifications: opts.unread ?? 0 });
   const page = React.createElement(
     AppRouterContext.Provider,
     { value: router as never },
-    React.createElement(Address, null, React.createElement(FavoritesProvider, { initial: opts.favorites ?? [] } as never, sidebar, opts.extra))
+    React.createElement(Address, null, React.createElement(FavoritesProvider, { initial: opts.favorites ?? [] } as never, bar, sidebar, opts.extra))
   );
   document.body.innerHTML = `<div>${renderToString(page)}</div>`;
   const mismatches: unknown[] = [];
@@ -139,12 +138,16 @@ describe("the rail", () => {
     assert.ok([...main.querySelectorAll("a, button")].every((e) => e.querySelector("svg") && e.textContent), "a picture and a word");
     assert.equal(one('nav[aria-label="Main"] a', "Dashboard").getAttribute("aria-current"), "page");
     assert.equal(main.querySelectorAll("[aria-current]").length, 1);
+    // Settings is last and apart: it stays at the foot while the rest scrolls.
+    assert.deepEqual([...main.querySelectorAll(".nav-rail-foot a")].map(nameOf), ["Settings"]);
+    assert.equal(main.querySelector(".nav-rail-list")!.textContent!.includes("Settings"), false);
   });
 
   test("only what the person may open", async () => {
     await arrive("/links", { allowed: ["/", "/search", "/directory", "/links", "/status"] });
     assert.deepEqual(all('nav[aria-label="Main"] :is(a, button)', /Handbooks|Get help|Desk|My work/), []);
     assert.deepEqual(landmarks(), ["Favorites", "Essentials"], "an empty group isn't drawn");
+    assert.equal(box().querySelector(".nav-rail-foot"), null, "no line at the foot with nothing under it");
   });
 
   test("nothing in the rail comes, goes or changes when the panel opens or closes", async () => {
@@ -368,7 +371,21 @@ describe("on a phone", () => {
   });
 });
 
-describe("the tray", () => {
+describe("the bar's buttons", () => {
+  test("New, the bell and the picture, in this order after Search; New only for who may write", async () => {
+    const bar = () => [...box().querySelectorAll("[data-app-bar] :is(a, button)")].map(nameOf);
+    await arrive("/");
+    assert.deepEqual(bar(), ["Acme", "Search", "New document", "Notifications", "Sam, account menu"]);
+    assert.equal(box().querySelectorAll('aside :is(a, button):is([aria-label="New document"], [aria-label^="Notifications"], [aria-label$="account menu"])').length, 0, "and nowhere else");
+    await arrive("/", { canWrite: false });
+    assert.deepEqual(bar(), ["Acme", "Search", "Notifications", "Sam, account menu"]);
+  });
+
+  test("New starts in the space you are in", async () => {
+    await arrive("/spaces/ops");
+    assert.equal(one("[data-app-bar] a", "New document").getAttribute("href"), "/doc/new?space=ops");
+  });
+
   test("something unread is a dot; the number is in its name and in the list", async () => {
     await arrive("/", { unread: 3 });
     const bell = one("button", "Notifications, 3 unread");

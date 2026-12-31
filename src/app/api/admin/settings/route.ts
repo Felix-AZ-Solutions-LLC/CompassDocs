@@ -5,6 +5,7 @@ import type { AppSettings } from "@/lib/settings";
 import { apiGuard, cloudRefusal } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { sanitizeDarkStyle } from "@/lib/dark-style";
+import { isLogoLook, LOGO_LOOKS } from "@/lib/logo-look";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,10 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "dark_style must be slate, graphite or black." }, { status: 400 });
   }
 
+  if (body?.logo_look !== undefined && !isLogoLook(body.logo_look)) {
+    return NextResponse.json({ error: `logo_look must be one of: ${LOGO_LOOKS.join(", ")}.` }, { status: 400 });
+  }
+
   // 1.21.0: the backup schedule is CompassDocs Cloud's in cloud mode (lib/cloud), refused before anything is written.
   if (body?.backup_frequency !== undefined || body?.backup_keep !== undefined) {
     const cloud = cloudRefusal("backups");
@@ -52,6 +57,7 @@ export async function PATCH(req: Request) {
   const keys: (keyof AppSettings)[] = [
     "company_name",
     "logo_url",
+    "logo_look",
     "accent_color",
     "dark_style",
     "timezone",

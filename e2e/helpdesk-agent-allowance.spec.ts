@@ -248,7 +248,9 @@ test.describe("helpdesk agent allowance", () => {
         if (route.request().method() !== "GET") return route.continue();
         const res = await route.fetch();
         const body = await res.json();
-        await route.fulfill({ response: res, json: { ...body, ...patch(body) } });
+        // A build licensed without a key has no details of its own to show.
+        const base = { ...body, license: body.license ?? { customer: "E2E", plan: "enterprise", seats: 0, agents: null, issued: "2026-01-01", expires: "2099-01-01" } };
+        await route.fulfill({ response: res, json: { ...base, ...patch(base) } });
       });
     };
     const open = async () => {
@@ -258,6 +260,7 @@ test.describe("helpdesk agent allowance", () => {
     const row = () => page.locator("dl > div").filter({ has: page.locator("dt", { hasText: "Helpdesk agents" }) });
 
     // Unlimited: the rig as it is.
+    await stubLicense(() => ({}));
     await open();
     const real = await api(page, "/api/admin/license");
     expect(real.body.features[0].key, "Helpdesk is the first feature").toBe("helpdesk");

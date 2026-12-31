@@ -82,7 +82,7 @@ test.describe("a space", () => {
 
   test("filters are in the address: Back and another layout keep them; New document starts here", async ({ page }) => {
     await page.goto(`/spaces/${space.slug}?view=table`);
-    await expect(page.locator("aside[data-app-sidebar]").getByRole("link", { name: "New document" })).toHaveAttribute("href", `/doc/new?space=${space.slug}`);
+    await expect(page.locator("[data-app-bar]").getByRole("link", { name: "New document" })).toHaveAttribute("href", `/doc/new?space=${space.slug}`);
     const filters = page.getByRole("group", { name: "Filter documents" });
     await filters.getByRole("button", { name: /^Drafts/ }).click();
     await see(page).toHaveURL(/show=drafts/);

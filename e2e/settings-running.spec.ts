@@ -112,6 +112,58 @@ test("the logo: uploaded, shown on light and dark, removed and back with Undo", 
   }
 });
 
+test("the word logo: in the bar in place of the name, with a box when it would be lost; the looks; Undo", async ({ page }) => {
+  await login(page, ADMIN);
+  const before = (await api(page, "/api/admin/settings")).body?.settings?.logo_look ?? "white";
+  await page.goto("/admin/workspace#branding");
+  const area = page.getByTestId("word-logo-drop");
+  await expect(area.getByRole("button", { name: "Upload word logo…" })).toBeVisible();
+  const bar = page.locator("[data-app-bar]");
+  const word = bar.locator('img[src*="which=word"]');
+  const look = (name: string) => page.getByRole("radio", { name, exact: true });
+  // One flat color, wider than high: drawn by the browser, so it is a real picture.
+  const picture = (color: string) =>
+    page.evaluate((c) => {
+      const el = document.createElement("canvas");
+      [el.width, el.height] = [320, 80];
+      const ctx = el.getContext("2d")!;
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, 320, 80);
+      return el.toDataURL("image/png").split(",")[1];
+    }, color);
+  const upload = async (color: string) => area.locator('input[type="file"]').setInputFiles({ name: "word.png", mimeType: "image/png", buffer: Buffer.from(await picture(color), "base64") });
+  try {
+    await expect(look("Word logo")).toBeDisabled();
+    // Dark on the bar would be lost: it comes with the white box.
+    await upload("#14284f");
+    await expect(look("Word logo in a white box")).toBeChecked();
+    await expect(word).toBeVisible();
+    await expect(bar.getByRole("link").first()).toHaveAccessibleName(/./);
+    await expect(page.locator('[data-logo-look="word"]')).toContainText("Your logo is hard to see here.");
+    // Light: by itself.
+    await upload("#ffffff");
+    await expect(look("Word logo")).toBeChecked();
+    await expect(page.locator('[data-logo-look="wordbox"]')).toContainText("Your logo is hard to see here.");
+    // Another look is saved with the page.
+    await look("Soft box").check();
+    await page.getByRole("button", { name: /^Save/ }).click();
+    await expect(word).toHaveCount(0);
+    await look("Word logo").check();
+    await page.getByRole("button", { name: /^Save/ }).click();
+    await expect(word).toBeVisible();
+    // Removed: the name is back; Undo: the word logo is.
+    await area.getByRole("button", { name: "Remove word logo" }).click();
+    await expect(word).toHaveCount(0);
+    await expect(look("White box")).toBeChecked();
+    await page.getByRole("button", { name: "Undo" }).last().click();
+    await expect(word).toBeVisible();
+    await expect(look("Word logo")).toBeChecked();
+  } finally {
+    await api(page, "/api/admin/branding/logo?which=word", { method: "DELETE" });
+    await api(page, "/api/admin/settings", { method: "PATCH", body: { logo_look: before } });
+  }
+});
+
 test("the desk: a macro duplicated, deleted and put back; a rule tried; a form previewed and moved", async ({ page }) => {
   test.setTimeout(180_000);
   await login(page, ADMIN);

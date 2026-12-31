@@ -1,9 +1,9 @@
 "use client";
 
 // The app sidebar (STYLEGUIDE §The sidebar): a slim rail of icons, each with
-// its name under it, a tray at its foot (New document, the bell, your
-// picture), and a panel with what belongs to the section you're in
-// (nav/SidebarPanel) that slides out from behind the rail (1.32.0).
+// its name under it and Settings at its foot (1.33.0), and a panel with what
+// belongs to the section you're in (nav/SidebarPanel) that slides out from
+// behind the rail (1.32.0).
 //
 //   - Nothing in the rail moves, appears or goes when the panel opens or
 //     closes. One round handle on the panel's edge does both, and so do the
@@ -19,16 +19,12 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Blocks, BookOpen, BriefcaseBusiness, ChevronRight, FolderKanban, Headset, Home, LifeBuoy, Plus, Settings, Sparkles } from "lucide-react";
+import { Blocks, BookOpen, BriefcaseBusiness, ChevronRight, FolderKanban, Headset, Home, LifeBuoy, Settings, Sparkles } from "lucide-react";
 import { askLabel } from "@/lib/nav-items";
 import { NAV_GROUPS, navCookie, panelForSection, sectionForPath, type NavPrefs, type PanelKey } from "@/lib/nav-sections";
 import { readTreeOpen, treeCookie, turnBranch, type TreeOpen } from "@/lib/nav-tree";
-import type { SessionUser } from "@/lib/types";
-import { NotificationsBell, TRAY_BUTTON } from "./NotificationsBell";
-import { UserMenu } from "./UserMenu";
 import { LinkPending } from "./PendingLink";
 import { useModalOverlay } from "./overlay/useModalOverlay";
-import { useNewDocumentHref } from "./nav/new-document";
 import { onPanelToggle } from "./nav/panel-toggle";
 import { SidebarPanel, type NavBadges, type RecentDoc, type SpaceLite } from "./nav/SidebarPanel";
 
@@ -53,7 +49,6 @@ const railItem = (active: boolean, showing = false) =>
   `${RAIL_ITEM} ${active ? "bg-surface text-compass-700" : showing ? "bg-white/15 text-white" : "text-white/85 hover:bg-white/10 hover:text-white"}`;
 
 export function SidebarClient({
-  user,
   spaces,
   handbooks = [],
   recents: recentsAtFirst = [],
@@ -62,11 +57,8 @@ export function SidebarClient({
   kept: keptAtFirst,
   allowed,
   badges = {},
-  unreadNotifications = 0,
-  isEditor,
   isAdmin,
 }: {
-  user: SessionUser;
   spaces: SpaceLite[];
   /** The handbooks they may read, by title. */
   handbooks?: { id: number; title: string; draft: boolean }[];
@@ -81,9 +73,6 @@ export function SidebarClient({
   allowed: string[];
   /** Work waiting, by address. */
   badges?: NavBadges;
-  /** Unread inbox notifications: the bell's first badge. */
-  unreadNotifications?: number;
-  isEditor: boolean;
   isAdmin: boolean;
 }) {
   const pathname = usePathname();
@@ -99,7 +88,6 @@ export function SidebarClient({
   const [kept, setKept] = useState<TreeOpen>(keptAtFirst ?? readTreeOpen(null));
   // Turned by hand on this visit; what was opened is kept as well.
   const [turned, setTurned] = useState<Record<string, boolean>>({});
-  const newDocument = useNewDocumentHref(spaces);
   // null until the browser has said how wide it is.
   const [phone, setPhone] = useState<boolean | null>(null);
   if (at !== pathname) {
@@ -234,41 +222,37 @@ export function SidebarClient({
         }}
         className={`relative flex shrink-0 print:hidden ${overlay ? "z-40" : ""}`}
       >
-        <div className="nav-rail flex w-sidebar-rail shrink-0 flex-col items-center gap-2 bg-compass-800 px-0.5 pb-2 pt-1 md:w-nav-rail md:px-1 md:pt-2">
-          <nav aria-label="Main" className="nav-rail-list min-h-0 w-full flex-1 space-y-0.5 overflow-y-auto p-0.5">
-            <RailLink href="/" icon={<Home />} label="Dashboard" {...sectionProps("home")} badge={badges["/"]} />
-            <RailLink href="/search" icon={<Sparkles />} label="Ask" name={askLabel(companyName)} active={section === "ask"} />
-            <RailButton icon={<FolderKanban />} label="Spaces" {...sectionProps("spaces")} />
-            {has("/handbooks") && <RailLink href="/handbooks" icon={<BookOpen />} label="Handbooks" {...sectionProps("handbooks")} />}
-            <RailButton icon={<Blocks />} label="Essentials" {...sectionProps("essentials")} />
-            {NAV_GROUPS.some((g) => g.panel === "work" && g.hrefs.some(has)) && (
-              // The panel shows the numbers on their own rows, so the sum goes while it is out.
-              <RailButton icon={<BriefcaseBusiness />} label="My work" {...sectionProps("work")} badge={panel === "work" ? undefined : { count: waiting, label: "waiting for you" }} />
+        <div className="nav-rail flex w-sidebar-rail shrink-0 flex-col items-center bg-compass-800 px-0.5 pb-2 pt-1 md:w-nav-rail md:px-1 md:pt-2">
+          <nav aria-label="Main" className="flex min-h-0 w-full flex-1 flex-col">
+            <div className="nav-rail-list min-h-0 flex-1 space-y-0.5 overflow-y-auto p-0.5">
+              <RailLink href="/" icon={<Home />} label="Dashboard" {...sectionProps("home")} badge={badges["/"]} />
+              <RailLink href="/search" icon={<Sparkles />} label="Ask" name={askLabel(companyName)} active={section === "ask"} />
+              <RailButton icon={<FolderKanban />} label="Spaces" {...sectionProps("spaces")} />
+              {has("/handbooks") && <RailLink href="/handbooks" icon={<BookOpen />} label="Handbooks" {...sectionProps("handbooks")} />}
+              <RailButton icon={<Blocks />} label="Essentials" {...sectionProps("essentials")} />
+              {NAV_GROUPS.some((g) => g.panel === "work" && g.hrefs.some(has)) && (
+                // The panel shows the numbers on their own rows, so the sum goes while it is out.
+                <RailButton icon={<BriefcaseBusiness />} label="My work" {...sectionProps("work")} badge={panel === "work" ? undefined : { count: waiting, label: "waiting for you" }} />
+              )}
+              {has("/help") && <RailLink href="/help" icon={<LifeBuoy />} label="Get help" {...sectionProps("help")} badge={badges["/help"]} />}
+              {has("/desk") && (
+                // The desk is a workspace of its own that stays open beside
+                // CompassDocs: a plain anchor into a new tab, never a client
+                // navigation.
+                <a href="/desk" target="_blank" rel="noopener" className={railItem(false)}>
+                  <Headset className="h-5 w-5" aria-hidden />
+                  <span>
+                    Desk<span className="sr-only"> (opens in a new tab)</span>
+                  </span>
+                </a>
+              )}
+            </div>
+            {has("/admin") && (
+              <div className="nav-rail-foot shrink-0 border-t border-white/20 px-0.5 pt-1.5">
+                <RailLink href="/admin" icon={<Settings />} label="Settings" active={section === "settings"} />
+              </div>
             )}
-            {has("/help") && <RailLink href="/help" icon={<LifeBuoy />} label="Get help" {...sectionProps("help")} badge={badges["/help"]} />}
-            {has("/desk") && (
-              // The desk is a workspace of its own that stays open beside
-              // CompassDocs: a plain anchor into a new tab, never a client
-              // navigation.
-              <a href="/desk" target="_blank" rel="noopener" className={railItem(false)}>
-                <Headset className="h-5 w-5" aria-hidden />
-                <span>
-                  Desk<span className="sr-only"> (opens in a new tab)</span>
-                </span>
-              </a>
-            )}
-            {has("/admin") && <RailLink href="/admin" icon={<Settings />} label="Settings" active={section === "settings"} />}
           </nav>
-
-          <div className="nav-tray flex w-full shrink-0 flex-col items-center gap-0.5 rounded-2xl bg-black/20 py-1.5">
-            {isEditor && (
-              <Link href={newDocument} data-tt="New document" data-tt-pos="right" aria-label="New document" className={TRAY_BUTTON}>
-                <Plus className="h-4.5 w-4.5" aria-hidden />
-              </Link>
-            )}
-            <NotificationsBell initialUnread={unreadNotifications} />
-            <UserMenu user={user} />
-          </div>
         </div>
 
         <div className="nav-slide" data-open={shown ? "" : undefined} data-drawer={drawer ? "" : undefined}>

@@ -277,7 +277,7 @@ test.describe.serial("cloud mode: support access and the workspace export", () =
     // Reading works: an administrator's settings page.
     await staff.goto("/admin/users");
     await expect(staff.getByRole("heading", { level: 1, name: "Users" })).toBeVisible();
-    // Its own account (named in the sidebar) is not in the workspace's list of people.
+    // Its own account (named in the bar) is not in the workspace's list of people.
     await expect(staff.locator("main").getByText("CompassDocs support)")).toHaveCount(0);
     await expect(staff.getByTestId("support-banner")).toBeVisible();
 

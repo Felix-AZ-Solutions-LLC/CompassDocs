@@ -22,7 +22,7 @@ import { resolveDarkStyle } from "@/lib/dark-style";
 import { CommandPalette } from "@/components/palette/CommandPalette";
 import { navCapabilities } from "@/lib/nav-capabilities";
 import { spaceScopeFor } from "@/lib/access";
-import { listSpaces } from "@/lib/db";
+import { listSpaces, unreadNotificationCount } from "@/lib/db";
 import { WaitingFileTray } from "@/components/WaitingFileTray";
 import { waitingFilesFor } from "@/lib/file-requests";
 import { listFavorites } from "@/lib/favorites";
@@ -47,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // than race them: no point counting a review queue the user cannot open.
   const caps = await navCapabilities(user);
   const reachable = await reachableSettingsSections(user);
-  const [reviewCount, paletteSpaces, workspaceSettings, waitingFiles, favorites, handbooks] = await Promise.all([
+  const [reviewCount, paletteSpaces, workspaceSettings, waitingFiles, favorites, handbooks, unreadNotifications] = await Promise.all([
     // What this person may review, never the whole workspace's (1.29.13).
     caps.isApprover ? reviewWaiting(user).then((w) => w.changes.total + w.suggestions.total) : Promise.resolve(0),
     spaceScopeFor(user).then((scope) => listSpaces(scope)),
@@ -56,6 +56,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     user.support ? [] : waitingFilesFor(user.id).catch(() => []),
     listFavorites(user),
     caps.showHandbooks ? readableHandbookTitles(user) : Promise.resolve([]),
+    unreadNotificationCount(user.id),
   ]);
   // Workspace defaults with this user's own time zone (their choice, else
   // their browser's: lib/zone) and date format on top.
@@ -76,7 +77,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <BrowserZoneSync known={user.browser_timezone ?? ""} rendered={settings.timezone} />
       <DarkStyleSync style={resolveDarkStyle(user.dark_style, workspaceSettings.dark_style)} pref={user.dark_style ?? "workspace"} />
       <FavoritesProvider initial={favorites}>
-      <AppBar companyName={workspaceSettings.company_name} logoUrl={workspaceSettings.logo_url || undefined} />
+      <AppBar
+        companyName={workspaceSettings.company_name}
+        logoUrl={workspaceSettings.logo_url || undefined}
+        wordUrl={workspaceSettings.wordmark_url || undefined}
+        logoLook={workspaceSettings.logo_look}
+        user={user}
+        spaces={paletteSpaces.map((s) => ({ id: s.id, slug: s.slug }))}
+        canWrite={caps.isEditor}
+        unreadNotifications={unreadNotifications}
+      />
       <div className="flex min-h-0 flex-1">
       <Sidebar user={user} caps={caps} reviewCount={reviewCount} handbooks={handbooks} />
       {/* tabIndex -1 so the skip link really lands here; outline-none because

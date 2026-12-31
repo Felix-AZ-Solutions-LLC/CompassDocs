@@ -108,7 +108,7 @@ export function ProfileForm({
       <div className="rounded-xl border border-slate-200 bg-surface p-5 shadow-xs">
         <h3 className="mb-1 text-sm font-semibold text-slate-900">Photo</h3>
         <p className="mb-3 text-sm text-slate-500">
-          Shown in the sidebar and anywhere your initials appear today.
+          Shown at the top right and anywhere your initials appear today.
         </p>
         <div className="flex items-center gap-4">
           <UserAvatar name={name || username} avatar={avatar} size="lg" />

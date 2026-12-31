@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { buttonClass } from "@/components/Button";
 import { useRouter } from "next/navigation";
-import { LogoField } from "./LogoField";
+import { LogoField, WordLogoField } from "./LogoField";
+import { LogoLookPicker } from "./LogoLookPicker";
 import {
   DATE_FORMATS,
   DATE_FORMAT_LABEL,
@@ -39,7 +40,7 @@ export type WorkspaceScope = "branding" | "content";
 /** The settings each page owns; a save sends only its own keys, so the
  *  other page's fields are never reset by a stale copy. */
 const SCOPE_KEYS: Record<WorkspaceScope, (keyof AppSettings)[]> = {
-  branding: ["company_name", "logo_url", "accent_color", "dark_style", "timezone", "date_format", "time_format"],
+  branding: ["company_name", "logo_url", "logo_look", "accent_color", "dark_style", "timezone", "date_format", "time_format"],
   content: [
     "trash_retention_days",
     "max_attachment_mb",
@@ -129,6 +130,23 @@ export function WorkspaceSettings({ initial, scope }: { initial: AppSettings; sc
             onStored={(logo_url) => setS((prev) => ({ ...prev, logo_url }))}
             onType={(logo_url) => set("logo_url", logo_url)}
           />
+          <div className="mt-4">
+            <WordLogoField
+              value={s.wordmark_url}
+              accent={s.accent_color}
+              onStored={(wordmark_url, look) => setS((prev) => ({ ...prev, wordmark_url, logo_look: look ?? prev.logo_look }))}
+            />
+          </div>
+          <div className="mt-4">
+            <LogoLookPicker
+              name={s.company_name.trim() || "CompassDocs"}
+              logoUrl={s.logo_url || undefined}
+              wordUrl={s.wordmark_url || undefined}
+              accent={s.accent_color}
+              value={s.logo_look}
+              onChange={(v) => set("logo_look", v)}
+            />
+          </div>
         </div>
         <div className="mt-4 border-t border-slate-100 pt-3">
           <span className="mb-1 block text-xs font-medium text-slate-500">Accent color</span>

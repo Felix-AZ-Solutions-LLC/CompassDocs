@@ -66,7 +66,8 @@ test.describe("desk settings search and tabs (licensed)", () => {
     // No result: the empty line.
     await box.fill("zzqx");
     await expect(rail.getByText("No settings match “zzqx”.")).toBeVisible();
-    await box.fill("outlook");
+    // Enter opens the first result ("outlook" alone has the Outlook add-in before it).
+    await box.fill("o365");
     await expect(hit).toBeVisible();
     await expect(rail.getByRole("link").first()).toHaveAccessibleName(/Microsoft 365 mailboxes/);
     await box.press("Enter");

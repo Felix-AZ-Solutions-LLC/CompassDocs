@@ -85,6 +85,16 @@ export function solidAccent(hex: string): string {
   return out;
 }
 
+/** globals.css --compass-800, for the default accent (test/logo-look.test.ts keeps the two equal). */
+const DEFAULT_BAR = "#234f7c";
+
+/** The color of the bar across the top and the rail under it (compass-800) for an accent. */
+export function barColor(accent: string): string {
+  const hex = accent.toLowerCase();
+  if (!isHexColor(hex) || hex === DEFAULT_ACCENT) return DEFAULT_BAR;
+  return rgbToHex(mixRgb(hexToRgb(solidAccent(hex)), BLACK, 0.32));
+}
+
 /**
  * CSS overriding the compass palette for a custom accent. Returns "" for the
  * default accent (globals.css already carries the hand-tuned default ramp).

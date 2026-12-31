@@ -2,6 +2,28 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.33.0",
+      "date": "2026-12-31",
+      "title": "Your buttons, top right",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "New, notifications and your picture",
+          "text": "They moved from the bottom left to the top right. Your picture still opens your account, What's new, the theme and Sign out."
+        },
+        {
+          "for": "admins",
+          "title": "Settings is at the bottom left",
+          "text": "It has its own place at the foot of the sidebar."
+        },
+        {
+          "for": "admins",
+          "title": "Choose how your logo looks",
+          "text": "In Settings, under Workspace: a white box, a soft box, no box, or your full word logo in place of the company name. You see it on your own color first."
+        }
+      ]
+    },
+    {
       "version": "1.32.0",
       "date": "2026-12-31",
       "title": "A calmer sidebar",
