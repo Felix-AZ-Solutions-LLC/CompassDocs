@@ -1014,18 +1014,31 @@ table {
   transform: translate(calc(50% + 2.5rem), -0.25rem);
 }
 /* The app sidebar's rail and the bar across the top (components/SidebarClient,
- * AppBar) are compass-800 in light and dark. The tray's buttons take its white
+ * AppBar) are compass-800 in light and dark. The bar's icons take its white
  * ink; what they open (the bell's list, the account menu) is a surface of its
  * own and keeps the page's colours. White focus ring for the same reason. */
-.nav-rail :is(button, a)[data-tt]:not(.nav-rail [role="dialog"] *, .nav-rail [role="menu"] *) {
+.nav-rail :is(button, a)[data-tt]:not(.nav-new, .nav-rail [role="dialog"] *, .nav-rail [role="menu"] *) {
   color: rgb(255 255 255 / 0.85);
 }
-.nav-rail :is(button, a)[data-tt]:not(.nav-rail [role="dialog"] *, .nav-rail [role="menu"] *):hover {
+.nav-rail :is(button, a)[data-tt]:not(.nav-new, .nav-rail [role="dialog"] *, .nav-rail [role="menu"] *):hover {
   background-color: rgb(255 255 255 / 0.12);
   color: #fff;
 }
 .nav-rail :focus-visible:not(.nav-rail [role="dialog"] *, .nav-rail [role="menu"] *) {
   outline-color: #fff;
+}
+/* New, the one button in the bar with a color of its own: the bar's, near
+ * white, so it reads the same in light and dark and on any accent. */
+.nav-new {
+  background: color-mix(in srgb, rgb(var(--compass-800)) 14%, #fff);
+  color: color-mix(in srgb, rgb(var(--compass-800)) 70%, #000);
+}
+.nav-new:hover {
+  background: #fff;
+}
+/* What a button in the bar opens lies over the page, its sticky bars too. */
+.app-bar :is([role="dialog"], [role="menu"]) {
+  z-index: 45;
 }
 /* The search box in the bar: a darker well, and its key cap in white ink. */
 .nav-find {
@@ -1046,7 +1059,7 @@ table {
 .nav-dot {
   position: absolute;
   top: 0.4375rem;
-  right: 0.5625rem;
+  right: 0.4375rem;
   width: 0.5625rem;
   height: 0.5625rem;
   border-radius: 50%;
@@ -1157,8 +1170,8 @@ table {
 .nav-rail-list {
   scrollbar-width: none;
 }
-/* A short window (a laptop with a zoomed browser): tighter, so all nine sections and the tray still fit. */
-@media (max-height: 720px) {
+/* A short window (a laptop with a zoomed browser): tighter, so all nine sections still fit. */
+@media (max-height: 640px) {
   .nav-rail-list {
     padding-block: 0;
   }
@@ -1167,12 +1180,8 @@ table {
     padding-block: 0.1875rem;
     gap: 0;
   }
-  .nav-tray {
-    padding-block: 0.25rem;
-    gap: 0;
-  }
-  .nav-tray :is(button, a)[data-tt-pos] {
-    height: 2.25rem;
+  .nav-rail-foot {
+    padding-top: 0.25rem;
   }
 }
 /* Long labels (the editor's format painter) wrap instead of becoming a

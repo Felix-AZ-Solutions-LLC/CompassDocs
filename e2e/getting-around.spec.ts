@@ -104,7 +104,7 @@ test.describe("getting around", () => {
     await expect(page.getByRole("navigation", { name: "Recently opened" }).getByRole("link", { name: TITLE })).toBeVisible();
   });
 
-  test("every section and the tray fit in a short window, and the picture's menu has the rest", async () => {
+  test("every section and Settings fit in a short window, and the picture's menu has the rest", async () => {
     await page.setViewportSize({ width: 1280, height: 640 });
     try {
       await page.goto("/");

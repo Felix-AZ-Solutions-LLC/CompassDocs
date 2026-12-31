@@ -4,9 +4,10 @@
 // drop area showing the logo as it looks on light and on dark, with Upload,
 // Remove (and its Undo) and what the picture may be. It acts at once, apart
 // from the page's Save. A website's icon and a picture elsewhere are other
-// ways, folded away.
+// ways, folded away. The full word logo (1.33.0) is a second, smaller area
+// with the same rules; how both look in the bar is LogoLookPicker's.
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Globe, ImageUp, Trash2 } from "lucide-react";
 import { Button } from "@/components/Button";
@@ -16,9 +17,140 @@ import { useFileIntake } from "@/components/files/use-file-intake";
 import { toast } from "@/components/Toasts";
 import { toastUndo } from "@/components/toast-undo";
 import { LOGO_TYPES, logoProblem } from "@/lib/logo-rules";
+import { behindLogo, canBeSeen, type LogoLook } from "@/lib/logo-look";
 import { Brand } from "./Brand";
+import { readPixels } from "./logo-pixels";
 
 const URL_ = "/api/admin/branding/logo";
+
+type Busy = "" | "upload" | "remove" | "site";
+
+/** One stored picture: send it, remove it, and Undo. It acts at once and says so. */
+function useLogoFile({
+  url,
+  onStored,
+  said,
+  extra,
+}: {
+  url: string;
+  /** The server's answer: the picture's address, and for the word logo the look now in use. */
+  onStored: (logoUrl: string, look?: LogoLook) => void;
+  said: { set: string; removed: string; back: string };
+  /** Fields sent beside the file. */
+  extra?: (file: File) => Promise<Record<string, string>>;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<Busy>("");
+  const [error, setError] = useState("");
+
+  async function send(what: Busy, init: RequestInit, fallback: string): Promise<Record<string, unknown> | null> {
+    setBusy(what);
+    setError("");
+    const res = await fetch(url, init).catch(() => null);
+    const data = await res?.json().catch(() => ({}));
+    setBusy("");
+    if (res?.ok) return data;
+    setError(data?.error || fallback);
+    return null;
+  }
+
+  async function upload(files: File[]) {
+    if (busy || !files.length) return;
+    const problem = files.length > 1 ? "Drop one picture." : logoProblem(files[0]);
+    if (problem) return setError(problem);
+    const fd = new FormData();
+    fd.append("file", files[0]);
+    setBusy("upload");
+    for (const [k, v] of Object.entries((await extra?.(files[0])) ?? {})) fd.append(k, v);
+    const d = await send("upload", { method: "POST", body: fd }, "The upload failed.");
+    if (!d) return;
+    onStored(String(d.logo_url), d.logo_look as LogoLook | undefined);
+    toast("ok", said.set);
+    router.refresh();
+  }
+
+  async function remove() {
+    const d = await send("remove", { method: "DELETE" }, "Couldn't remove the logo.");
+    if (!d) return;
+    onStored("");
+    router.refresh();
+    if (typeof d.undo !== "string") return void toast("ok", said.removed);
+    toastUndo(
+      said.removed,
+      async () => {
+        const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ undo: d.undo }) });
+        if (res.ok) onStored(String((await res.clone().json()).logo_url));
+        return res;
+      },
+      { done: said.back, fallback: "Couldn't put the logo back." }
+    );
+  }
+
+  return { busy, error, setError, send, upload, remove };
+}
+
+/** Upload or Replace, Remove when there is one, and what the picture may be. */
+function LogoButtons({ what, has, busy, onFiles, onRemove, children }: { what: string; has: boolean; busy: Busy; onFiles: (files: File[]) => void; onRemove: () => void; children: ReactNode }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept={Object.keys(LOGO_TYPES).join(",")}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(e) => {
+          onFiles(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" size="sm" icon={<ImageUp />} busy={busy === "upload"} disabled={busy !== ""} onClick={() => input.current?.click()}>
+          {has ? `Replace ${what}…` : `Upload ${what}…`}
+        </Button>
+        {has && (
+          <Button variant="ghost" size="sm" icon={<Trash2 />} className="hover-danger" busy={busy === "remove"} disabled={busy !== ""} onClick={onRemove}>
+            Remove {what}
+          </Button>
+        )}
+      </div>
+      <p className="mt-2 text-xs text-slate-500">{children}</p>
+    </>
+  );
+}
+
+/**
+ * The full word logo (1.33.0). Uploading one shows it in the bar at once:
+ * by itself when it can be made out on the bar's color, else on a white box.
+ */
+export function WordLogoField({ value, accent, onStored }: { value: string; accent: string; onStored: (url: string, look?: LogoLook) => void }) {
+  const { busy, error, setError, upload, remove } = useLogoFile({
+    url: `${URL_}?which=word`,
+    onStored,
+    said: { set: "The word logo is in the bar, for everyone.", removed: "The word logo is removed. The company name shows instead.", back: "The word logo is back." },
+    extra: async (file) => {
+      const address = URL.createObjectURL(file);
+      const px = await readPixels(address);
+      URL.revokeObjectURL(address);
+      return { look: px && !canBeSeen(px, behindLogo("word", accent)) ? "wordbox" : "word" };
+    },
+  });
+  const intake = useFileIntake({ onFiles: (f) => void upload(f), onFolders: () => setError("Drop one picture, not a folder."), disabled: busy !== "" });
+  return (
+    <div>
+      <h4 className="mb-1 text-xs font-medium text-slate-500">Word logo (optional)</h4>
+      <div className="relative rounded-xl border border-dashed border-slate-300 p-3" data-testid="word-logo-drop" {...intake.zone}>
+        <DropVeil over={intake.over} label="Drop to use as the word logo" />
+        <LogoButtons what="word logo" has={!!value} busy={busy} onFiles={(f) => void upload(f)} onRemove={() => void remove()}>
+          Your full logo with its lettering, shown in the bar in place of the company name. A wide PNG with a clear background, 80 pixels high or more, up to 1 MB.
+        </LogoButtons>
+      </div>
+      <FormError>{error}</FormError>
+    </div>
+  );
+}
 
 export function LogoField({
   name,
@@ -35,57 +167,14 @@ export function LogoField({
   onType: (url: string) => void;
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<"" | "upload" | "remove" | "site">("");
-  const [error, setError] = useState("");
   const [site, setSite] = useState("");
-  const input = useRef<HTMLInputElement>(null);
   const siteId = useId();
 
-  async function send(what: typeof busy, init: RequestInit, fallback: string): Promise<Record<string, unknown> | null> {
-    setBusy(what);
-    setError("");
-    const res = await fetch(URL_, init).catch(() => null);
-    const data = await res?.json().catch(() => ({}));
-    setBusy("");
-    if (res?.ok) return data;
-    setError(data?.error || fallback);
-    return null;
-  }
-
-  async function upload(files: File[]) {
-    if (busy || !files.length) return;
-    const problem = files.length > 1 ? "Drop one picture." : logoProblem(files[0]);
-    if (problem) return setError(problem);
-    const fd = new FormData();
-    fd.append("file", files[0]);
-    const d = await send("upload", { method: "POST", body: fd }, "The upload failed.");
-    if (!d) return;
-    onStored(String(d.logo_url));
-    toast("ok", "The logo is set, for everyone.");
-    router.refresh();
-  }
-
-  async function remove() {
-    const d = await send("remove", { method: "DELETE" }, "Couldn't remove the logo.");
-    if (!d) return;
-    onStored("");
-    const text = "The logo is removed. The compass mark shows instead.";
-    if (typeof d.undo !== "string") {
-      toast("ok", text);
-      router.refresh();
-      return;
-    }
-    router.refresh();
-    toastUndo(
-      text,
-      async () => {
-        const res = await fetch(URL_, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ undo: d.undo }) });
-        if (res.ok) onStored(String((await res.clone().json()).logo_url));
-        return res;
-      },
-      { done: "The logo is back.", fallback: "Couldn't put the logo back." }
-    );
-  }
+  const { busy, error, setError, send, upload, remove } = useLogoFile({
+    url: URL_,
+    onStored: (url) => onStored(url),
+    said: { set: "The logo is set, for everyone.", removed: "The logo is removed. The compass mark shows instead.", back: "The logo is back." },
+  });
 
   async function fromSite() {
     if (!site.trim() || busy) return;
@@ -115,29 +204,9 @@ export function LogoField({
           ))}
         </div>
         <div className="min-w-0 flex-1 basis-56">
-          <input
-            ref={input}
-            type="file"
-            accept={Object.keys(LOGO_TYPES).join(",")}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden
-            onChange={(e) => {
-              void upload(Array.from(e.target.files ?? []));
-              e.target.value = "";
-            }}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" icon={<ImageUp />} busy={busy === "upload"} disabled={busy !== ""} onClick={() => input.current?.click()}>
-              {value ? "Replace logo…" : "Upload logo…"}
-            </Button>
-            {value && (
-              <Button variant="ghost" size="sm" icon={<Trash2 />} className="hover-danger" busy={busy === "remove"} disabled={busy !== ""} onClick={() => void remove()}>
-                Remove logo
-              </Button>
-            )}
-          </div>
-          <p className="mt-2 text-xs text-slate-500">Or drop or paste a picture here. PNG, JPEG, GIF, WebP or ICO, up to 1 MB. Square, 128 pixels or more, looks best.</p>
+          <LogoButtons what="logo" has={!!value} busy={busy} onFiles={(f) => void upload(f)} onRemove={() => void remove()}>
+            Or drop or paste a picture here. PNG, JPEG, GIF, WebP or ICO, up to 1 MB. Square, 128 pixels or more, looks best.
+          </LogoButtons>
         </div>
       </div>
       <FormError>{error}</FormError>

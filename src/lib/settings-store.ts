@@ -19,6 +19,7 @@ import {
 } from "./settings";
 import type { SecureCookieMode } from "./settings";
 import { sanitizeDarkStyle } from "./dark-style";
+import { isLogoLook } from "./logo-look";
 
 // DB-backed reads/writes for the appearance & workspace settings. Kept separate
 // from `settings.ts` (which stays import-safe for client components) because it
@@ -43,6 +44,9 @@ export async function updateAppSettings(patch: Partial<AppSettings>): Promise<Ap
   }
   if (patch.logo_url !== undefined) {
     await setSetting("logo_url", patch.logo_url.trim().slice(0, LOGO_MAX_LEN));
+  }
+  if (patch.logo_look !== undefined && isLogoLook(patch.logo_look)) {
+    await setSetting("logo_look", patch.logo_look);
   }
   if (patch.accent_color !== undefined && /^#[0-9a-fA-F]{6}$/.test(patch.accent_color)) {
     await setSetting("accent_color", patch.accent_color.toLowerCase());

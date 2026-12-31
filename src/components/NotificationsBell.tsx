@@ -1,6 +1,6 @@
 "use client";
 
-// The bell in the sidebar's tray: a dot while something is unread (the number
+// The bell in the bar across the top: a dot while something is unread (the number
 // is in the panel it opens, and in its name for a screen reader), a dropdown
 // of recent notifications, and mark-read plumbing. Polls the unread count once a minute; the full list
 // loads on open so the common case (no clicks) costs one tiny request. The
@@ -16,8 +16,8 @@ import { LoadingRow } from "./Spinner";
 import { announceWaitingFiles } from "@/lib/file-requests-shared";
 import { NotificationRow, type NotificationItem } from "./NotificationRow";
 
-/** A button in the sidebar's tray: finger-sized everywhere. Its white ink is `.nav-rail`'s. */
-export const TRAY_BUTTON = "relative grid h-10 w-11 place-items-center rounded-xl transition";
+/** An icon at the right of the bar: finger-sized everywhere. Its white ink is `.nav-rail`'s. */
+export const BAR_BUTTON = "relative grid h-10 w-10 place-items-center rounded-xl transition";
 
 export function NotificationsBell({ initialUnread }: { initialUnread: number }) {
   const [unread, setUnread] = useState(initialUnread);
@@ -98,11 +98,11 @@ export function NotificationsBell({ initialUnread }: { initialUnread: number }) 
         ref={btnRef}
         onClick={() => setOpen((v) => !v)}
         data-tt="Notifications"
-        data-tt-pos="right"
+        data-tt-pos="bottom"
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={TRAY_BUTTON}
+        className={BAR_BUTTON}
       >
         <Bell className="h-4.5 w-4.5" aria-hidden />
         {unread > 0 && <span className="nav-dot" data-testid="unread-dot" aria-hidden />}
@@ -114,8 +114,7 @@ export function NotificationsBell({ initialUnread }: { initialUnread: number }) 
         triggerRef={btnRef}
         role="dialog"
         label="Notifications"
-        align="start"
-        side="top"
+        align="end"
         width="w-80"
         padding="p-0"
         className="overflow-hidden rounded-xl"

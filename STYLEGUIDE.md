@@ -1174,7 +1174,10 @@ focus):
   the limit and the best size in one line. A wrong file is refused with that
   sentence before anything is sent. Remove needs no question here: the file is
   kept an hour, so it has Undo. Other ways to set it are in a closed
-  `details` under the area.
+  `details` under the area. The **word logo** (1.33.0, `WordLogoField`) is a
+  second area with the same rules; uploading one shows it in the bar at once,
+  on a white box when it would be lost without one, and the looks are radio
+  cards (`LogoLookPicker`) saved with the page.
 - **Finding in a long log** (1.29.14, the audit log): who (an `EntityPicker`
   that asks the server as one types, `onQuery`), words, category and dates
   narrow together, live in the address (`useListParam`), and the export
@@ -2173,10 +2176,29 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
 `NAV_ITEMS` by `test/nav-sections.test.ts`). The desk has its own shell.
 
 - **The bar** (1.32.0, `h-app-bar`, 3.5rem) is `bg-compass-800`, the rail's
-  color, in light and dark: the logo on its tile and the company's name in
-  one line, both leading to the Dashboard, and the search box (Ctrl K), an
-  icon alone on a phone. It says whose workspace this is and nothing else:
-  a page's own actions never go in it. It isn't printed.
+  color, in light and dark: whose workspace this is (`BarBrand`), leading
+  to the Dashboard, the search box (Ctrl K) in the middle, and at the right
+  **New**, the bell and the person's picture (1.33.0), always these and in
+  this order. A page's own actions never go in it. It isn't printed. On a
+  phone Search is its icon and New its plus.
+- **New** is the one button there with a color of its own (`.nav-new`, near
+  white from the bar's color, the same in light and dark), since it is the
+  one that starts something. The bell and the picture are `BAR_BUTTON`:
+  icon-only, so `data-tt` with `data-tt-pos="bottom"` and an `aria-label`,
+  and what they open hangs from their right edge (`align="end"`), over the
+  page's own sticky bars. Something unread is an amber dot (`.nav-dot`),
+  never a number: the number is in the bell's name and at the top of the
+  list it opens. The picture opens one menu (`UserMenu`): who you are, Your
+  account, What's new, the theme, Sign out. White ink and focus ring come
+  from `.nav-rail` in `globals.css`; don't color them by hand.
+- **The logo in the bar** has five looks (1.33.0, `lib/logo-look`): on a
+  white box (the default), a soft one (`bg-white/15`) or none, each with the
+  company's name beside it, or the full **word logo** in place of both, by
+  itself or on white. The word logo's picture carries the name as its `alt`.
+  Only the bar has looks: everywhere else (sign-in, email, the portal,
+  print) the logo is the square one. Settings shows each look on a piece of
+  the real bar and says "Your logo is hard to see here." where it would melt
+  into what is behind it (`canBeSeen`).
 - **The page is the window less the bar.** A full-height box on a page
   measures `var(--pane-h, 100vh)`, never `100vh` alone
   (`max-h-[calc(var(--pane-h,100vh)-3rem)]`), and code that asks "is this at
@@ -2184,23 +2206,15 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
 - **The rail** (`nav` "Main") is `bg-compass-800` too. An entry is a 1.25rem
   lucide icon over its **visible** name (`text-2xs`, `text-3xs` on a phone),
   never an icon alone: Dashboard, Ask (its accessible name is "Ask
-  {Company}"), Spaces, Handbooks, Essentials, My work, Get help, Desk,
-  Settings. The current one is a `bg-surface text-compass-700` tile with
+  {Company}"), Spaces, Handbooks, Essentials, My work, Get help, Desk, and
+  at the foot, under a hairline and never scrolled away, Settings (1.33.0;
+  no line for someone without it). The current one is a `bg-surface text-compass-700` tile with
   `aria-current`; one whose panel is out while you're elsewhere is
   `bg-white/15`. Spaces, Essentials and My work have no page of their own, so
   they are buttons with `aria-expanded`.
 - **Nothing in the rail or the bar moves, appears or goes when the panel
   opens or closes** (1.32.0; `test/sidebar-screen.test.ts`). A control that
   is only there in one state belongs in the panel.
-- **The tray** at the rail's foot is a `bg-black/20 rounded-2xl` box with New
-  document, the bell and the person's picture, always these and in this
-  order. Its buttons are `TRAY_BUTTON`: icon-only, so `data-tt` with
-  `data-tt-pos="right"` and an `aria-label`. Something unread is an amber
-  dot (`.nav-dot`), never a number: the number is in the bell's name and at
-  the top of the list it opens. The picture opens one menu (`UserMenu`):
-  who you are, Your account, What's new, the theme, Sign out. White ink and
-  focus ring come from `.nav-rail` in `globals.css`; don't color them by
-  hand.
 - **A badge on the rail** is a `bg-amber-400 text-black` circle at the icon's
   corner, "99+" past 99, with its noun for screen readers.
 - **Opening and closing** the panel is one round handle on its edge

@@ -6,7 +6,6 @@ import {
   listSpaces,
   listActiveAnnouncementsFor,
   listDashboardNewslettersFor,
-  unreadNotificationCount,
   listStatusProblems,
   listRecentlyViewedBy,
   countMyOpenTraining,
@@ -38,13 +37,12 @@ export async function Sidebar({
   handbooks: { id: number; title: string; draft: boolean }[];
 }) {
   const scope = await spaceScopeFor(user);
-  const [spaces, settings, announcements, freshNewsletters, unreadNotifications, statusProblems, helpCount, trainingCount, pendingAckCount, approvalCount, recents, jar] =
+  const [spaces, settings, announcements, freshNewsletters, statusProblems, helpCount, trainingCount, pendingAckCount, approvalCount, recents, jar] =
     await Promise.all([
       listSpaces(scope),
       getAppSettings(),
       listActiveAnnouncementsFor(user.id),
       listDashboardNewslettersFor(user.id),
-      unreadNotificationCount(user.id),
       listStatusProblems().catch(() => []),
       // Counted only when the item shows: approvals waiting for this person
       // plus their requests waiting on them; open assignments; the policies
@@ -61,7 +59,6 @@ export async function Sidebar({
 
   return (
     <SidebarClient
-      user={user}
       spaces={spaces.map((s) => ({ id: s.id, slug: s.slug, name: s.name, icon: s.icon }))}
       handbooks={handbooks}
       companyName={settings.company_name}
@@ -76,8 +73,6 @@ export async function Sidebar({
         "/todo": { count: trainingCount + pendingAckCount + approvalCount, label: "to do" },
         "/review": { count: reviewCount, label: "pending reviews" },
       }}
-      unreadNotifications={unreadNotifications}
-      isEditor={caps.isEditor}
       isAdmin={caps.isAdmin}
     />
   );

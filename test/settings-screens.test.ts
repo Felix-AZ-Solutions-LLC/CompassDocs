@@ -259,6 +259,21 @@ describe("workspace settings", () => {
     assert.equal(all('[data-testid="logo-drop"] img[src="/api/brand/logo?v=1"]').length, 2);
   });
 
+  test("the looks: without a word logo its two wait; with one they can be chosen, and what is stored shows", async () => {
+    const { LogoLookPicker } = await import("../src/components/LogoLookPicker");
+    const chosen: string[] = [];
+    const draw = (wordUrl: string | undefined, value: "word" | "soft") => arrive("/admin/workspace", React.createElement(LogoLookPicker, { name: "Acme", wordUrl, accent: "#2e75bd", value, onChange: (v: string) => void chosen.push(v) }));
+    const radio = (v: string) => document.querySelector<HTMLInputElement>(`[data-logo-look="${v}"] input`)!;
+    await draw(undefined, "word");
+    assert.deepEqual(["white", "soft", "none", "word", "wordbox"].map((v) => [radio(v).checked, radio(v).disabled]), [[true, false], [false, false], [false, false], [false, true], [false, true]]);
+    await click(document.querySelector<HTMLElement>('[data-logo-look="word"]')!);
+    assert.deepEqual(chosen, [], "nothing to choose yet");
+    await draw("/api/brand/logo?which=word&v=1", "word");
+    assert.equal(radio("word").checked, true);
+    await click(document.querySelector<HTMLElement>('[data-logo-look="wordbox"]')!);
+    assert.deepEqual(chosen, ["wordbox"], "the whole card takes a click");
+  });
+
   test("users: Disable asks first, one or several; the question names how many, the notice who was left alone, and Undo", async () => {
     const { UsersClient } = await import("../src/components/UsersClient");
     const u = (id: number, name: string, over: object = {}) => ({ id, username: name.toLowerCase(), name, email: "", role: "viewer", status: "active", auth_provider: "local", totp_enabled: 0, email_self_set: 0, ...over });

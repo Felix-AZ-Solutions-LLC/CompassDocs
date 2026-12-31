@@ -126,7 +126,7 @@ export default async function DashboardPage({
   return (
     <PageContainer>
       {/* Greeting + hero search */}
-      <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <header className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         {/* Edit dashboard sits on the date's line: the greeting's own box
             dissolves into this row (its h1 takes a line of its own), so the
             link follows the date however long the weekday is, and wraps
@@ -138,7 +138,7 @@ export default async function DashboardPage({
         {/* A real box (1.29.2). Enter, or the magnifier, only searches; Ask
             puts it to the AI as /search opens (1.29.6). The first submit
             button is the one Enter presses, so the magnifier comes first. */}
-        <form action="/search" role="search" className="flex w-full gap-2 sm:w-auto sm:min-w-80 sm:max-w-2xl sm:flex-1">
+        <form action="/search" role="search" className="flex w-full gap-2 lg:w-auto lg:min-w-80 lg:max-w-2xl lg:flex-1">
           <span className="relative min-w-0 flex-1">
             <button type="submit" aria-label="Search" data-tt="Search" className={iconButtonClass("quiet", "sm", "absolute left-2 top-1/2 z-10 -translate-y-1/2")}>
               <Search aria-hidden />

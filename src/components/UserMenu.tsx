@@ -1,6 +1,6 @@
 "use client";
 
-// The person at the foot of the sidebar's tray (1.32.0): their picture, and
+// The person at the end of the bar across the top (1.33.0): their picture, and
 // behind it one menu with their account, What's new, the theme and Sign out.
 
 import { useRef, useState } from "react";
@@ -10,7 +10,7 @@ import { Gift, LogOut, UserRound } from "lucide-react";
 import { MenuItem, MenuSeparator, Popover } from "./Popover";
 import { useThemePref } from "./ThemeToggle";
 import { UserAvatar } from "./UserAvatar";
-import { TRAY_BUTTON } from "./NotificationsBell";
+import { BAR_BUTTON } from "./NotificationsBell";
 import { ROLE_LABEL } from "@/lib/types";
 import type { SessionUser } from "@/lib/types";
 import { forgetOnSignOut } from "./drafts/sign-out";
@@ -54,12 +54,12 @@ export function UserMenu({ user }: { user: SessionUser }) {
         aria-expanded={open}
         aria-label={`${display}, account menu`}
         data-tt={display}
-        data-tt-pos="right"
-        className={TRAY_BUTTON}
+        data-tt-pos="bottom"
+        className={BAR_BUTTON}
       >
         <UserAvatar name={display} avatar={user.avatar} size="sm" />
       </button>
-      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label="Account menu" side="top" width="w-60">
+      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label="Account menu" align="end" width="w-60">
         <div role="presentation" className="px-2 pb-1.5 pt-1">
           <p className="break-words text-sm font-semibold text-slate-900">{display}</p>
           <p className="text-xs text-slate-500">{roleLine(user)}</p>
