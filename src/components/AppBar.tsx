@@ -1,6 +1,6 @@
 // The bar across the top of the app (1.32.0, STYLEGUIDE §The sidebar): whose
-// workspace this is, the search box and, at the right, New, the bell and your
-// picture (1.33.0). Nothing in it changes when the side panel opens or
+// workspace this is, the search box and, at the right, the Essentials pages
+// (1.34.0), New, the bell and your picture (1.33.0). Nothing in it changes when the side panel opens or
 // closes. Its color is the rail's, so the two read as one frame around the
 // page.
 
@@ -8,6 +8,7 @@ import Link from "next/link";
 import type { LogoLook } from "@/lib/logo-look";
 import type { SessionUser } from "@/lib/types";
 import { BarBrand } from "./Brand";
+import { EssentialsLinks } from "./nav/EssentialsLinks";
 import { NewDocumentButton } from "./nav/NewDocumentButton";
 import { NotificationsBell } from "./NotificationsBell";
 import { PaletteTrigger } from "./palette/PaletteTrigger";
@@ -20,6 +21,8 @@ export function AppBar({
   logoLook,
   user,
   spaces,
+  allowed,
+  serviceProblems = 0,
   canWrite,
   unreadNotifications = 0,
 }: {
@@ -31,6 +34,10 @@ export function AppBar({
   user: SessionUser;
   /** The spaces they may read: New starts in the one they are in. */
   spaces: { id: number; slug: string }[];
+  /** The addresses this person's navigation has (lib/nav-capabilities). */
+  allowed: string[];
+  /** Services with a problem right now: the dot on Status. */
+  serviceProblems?: number;
   canWrite: boolean;
   /** Unread inbox notifications: the bell's first dot. */
   unreadNotifications?: number;
@@ -45,6 +52,7 @@ export function AppBar({
       </div>
       <PaletteTrigger />
       <div className="flex shrink-0 items-center justify-end gap-0.5 md:flex-1 md:basis-0 md:gap-1.5">
+        <EssentialsLinks allowed={allowed} serviceProblems={serviceProblems} />
         {canWrite && <NewDocumentButton spaces={spaces} />}
         <NotificationsBell initialUnread={unreadNotifications} />
         <UserMenu user={user} />

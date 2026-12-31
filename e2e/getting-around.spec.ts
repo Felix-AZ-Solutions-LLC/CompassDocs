@@ -65,10 +65,22 @@ test.describe("getting around", () => {
     await ready(page);
     await expect(rail(page).getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
     await expect(rail(page).getByText("Spaces", { exact: true })).toBeVisible();
-    await rail(page).getByRole("button", { name: "Essentials" }).click();
-    await expect(sidebar(page).getByRole("link", { name: "Directory" })).toBeVisible();
+    // Directory, Links, News and Status are one click away in the bar, not on the rail.
+    await expect(rail(page).getByRole("button", { name: "Essentials" })).toBeHidden();
+    const essentials = page.locator("[data-app-bar]").getByRole("navigation", { name: "Essentials" });
+    for (const [name, address] of [["Directory", "directory"], ["Links", "links"], ["News", "news"], [/^Status/, "status"]] as const) {
+      await essentials.getByRole("link", { name }).click();
+      await page.waitForURL(`**/${address}`);
+      await expect(essentials.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+      await expect(essentials.locator("[aria-current]")).toHaveCount(1);
+    }
     await rail(page).getByRole("button", { name: /^My work/ }).click();
     await expect(sidebar(page).getByRole("link", { name: "My drafts" })).toBeVisible();
+    // Analytics and Trash are folded under My work.
+    await sidebar(page).getByRole("button", { name: "Manage", exact: true }).click();
+    await sidebar(page).getByRole("link", { name: "Trash" }).click();
+    await page.waitForURL("**/trash");
+    await expect(sidebar(page).getByRole("link", { name: "Trash" })).toHaveAttribute("aria-current", "page");
 
     // A space is one click further than it was, and its pages are right there.
     await rail(page).getByRole("button", { name: "Spaces" }).click();
@@ -266,6 +278,8 @@ test("on a phone the rail stays, and the panel is a drawer beside it", async ({ 
   expect(box.x + box.width).toBeLessThanOrEqual(375);
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
+  // The bar has no room for them here, so Essentials is on the rail.
+  await expect(page.locator("[data-app-bar]").getByRole("link", { name: "Directory" })).toBeHidden();
   await rail(page).getByRole("button", { name: "Essentials" }).click();
   await drawer.getByRole("link", { name: "Directory" }).click();
   await page.waitForURL("**/directory");

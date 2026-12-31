@@ -4,6 +4,18 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.34.0] - 2026-12-31
+
+Directory, Links, News and Status are one click away, at the top of every page.
+
+### Changed
+- **Directory, Links, News and Status are icons at the top right**, beside New. Point at one
+  to see its name; the one you're on is lit. They were two clicks away, under Essentials in
+  the sidebar. On a phone, where the bar has no room for them, Essentials is still there.
+- **Analytics and Trash are under My work**, folded into Manage as before.
+- Status shows a dot at the top of every page while a service has a problem.
+- On a tablet the search box is shorter, so there is room for your organization's name.
+
 ## [1.33.0] - 2026-12-31
 
 New, notifications and your picture are at the top right, Settings is at the bottom of the

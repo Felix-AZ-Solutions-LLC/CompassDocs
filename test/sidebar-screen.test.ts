@@ -57,7 +57,7 @@ let root: Root | null = null;
 const box = () => document.body.firstElementChild as HTMLElement;
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
 
-async function arrive(url: string, opts: { cookie?: string; tree?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode; recents?: { id: number; title: string; draft: boolean }[]; unread?: number; canWrite?: boolean } = {}) {
+async function arrive(url: string, opts: { cookie?: string; tree?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode; recents?: { id: number; title: string; draft: boolean }[]; unread?: number; canWrite?: boolean; problems?: number } = {}) {
   leave();
   act(() => visit(url));
   const sidebar = React.createElement(SidebarClient, {
@@ -71,7 +71,7 @@ async function arrive(url: string, opts: { cookie?: string; tree?: string; favor
     badges: { "/todo": { count: 2, label: "to do" }, "/help": { count: 1, label: "waiting on you" } },
     isAdmin: true,
   });
-  const bar = React.createElement(AppBar, { companyName: "Acme", logoLook: "white", user: USER as never, spaces: SPACES, canWrite: opts.canWrite ?? true, unreadNotifications: opts.unread ?? 0 });
+  const bar = React.createElement(AppBar, { companyName: "Acme", logoLook: "white", user: USER as never, spaces: SPACES, allowed: opts.allowed ?? ALL, serviceProblems: opts.problems ?? 0, canWrite: opts.canWrite ?? true, unreadNotifications: opts.unread ?? 0 });
   const page = React.createElement(
     AppRouterContext.Provider,
     { value: router as never },
@@ -146,7 +146,7 @@ describe("the rail", () => {
   test("only what the person may open", async () => {
     await arrive("/links", { allowed: ["/", "/search", "/directory", "/links", "/status"] });
     assert.deepEqual(all('nav[aria-label="Main"] :is(a, button)', /Handbooks|Get help|Desk|My work/), []);
-    assert.deepEqual(landmarks(), ["Favorites", "Essentials"], "an empty group isn't drawn");
+    assert.deepEqual([...box().querySelectorAll('[data-app-bar] nav[aria-label="Essentials"] a')].map(nameOf), ["Directory", "Links", "Status"]);
     assert.equal(box().querySelector(".nav-rail-foot"), null, "no line at the foot with nothing under it");
   });
 
@@ -161,12 +161,53 @@ describe("the rail", () => {
   });
 });
 
+describe("Essentials", () => {
+  const icons = () => [...box().querySelectorAll<HTMLElement>('[data-app-bar] nav[aria-label="Essentials"] a')];
+
+  test("are icons in the bar, each with its name; the one you're on is lit, and nothing on the rail is", async () => {
+    await arrive("/newsletter/3");
+    assert.deepEqual(icons().map((a) => [nameOf(a), a.getAttribute("data-tt"), a.getAttribute("href")]), [
+      ["Directory", "Directory", "/directory"],
+      ["Links", "Links", "/links"],
+      ["News", "News", "/news"],
+      ["Status", "Status", "/status"],
+    ]);
+    assert.deepEqual(icons().map((a) => a.getAttribute("aria-current")), [null, null, "true", null]);
+    const rail = one('nav[aria-label="Main"] button', "Essentials");
+    assert.ok(rail.classList.contains("md:hidden"), "on the rail on a phone alone");
+    await act(async () => visit("/links"));
+    assert.deepEqual(icons().map((a) => a.getAttribute("aria-current")), [null, "page", null, null]);
+  });
+
+  test("Status says when a service has a problem", async () => {
+    await arrive("/", { problems: 1 });
+    assert.equal(nameOf(icons()[3]), "Status, 1 service problem");
+    assert.ok(icons()[3].querySelector(".nav-dot"));
+    await arrive("/", { problems: 2 });
+    assert.equal(nameOf(icons()[3]), "Status, 2 service problems");
+    await arrive("/");
+    assert.equal(box().querySelector('[data-testid="status-dot"]'), null);
+  });
+
+  test("on a phone they are a section of the rail, with their list in the drawer", async () => {
+    phone = true;
+    await arrive("/links");
+    await click(one("button", OPEN));
+    assert.deepEqual(landmarks(), ["Favorites", "Essentials"], "the handle opens the section you're in");
+    await click(one("button", CLOSE));
+    await act(async () => visit("/"));
+    await click(one("button", "Essentials"));
+    assert.deepEqual(landmarks(), ["Favorites", "Essentials"]);
+  });
+});
+
 describe("the panel", () => {
   test("shows what belongs to the section, favorites first", async () => {
     for (const [url, names] of [
       ["/", ["Favorites", "Recently opened"]],
-      ["/directory", ["Favorites", "Essentials", "Manage"]],
-      ["/todo", ["Favorites", "My work"]],
+      ["/directory", ["Favorites", "Recently opened"]],
+      ["/todo", ["Favorites", "My work", "Manage"]],
+      ["/trash", ["Favorites", "My work", "Manage"]],
       ["/notifications", ["Favorites", "Recently opened"]],
       ["/spaces/ops", ["Favorites", "Spaces"]],
       ["/handbooks", ["Favorites", "Handbooks"]],
@@ -203,12 +244,12 @@ describe("the panel", () => {
     assert.match(document.cookie, /compass-nav=p0m0/);
     await click(home);
     assert.equal(out(), true);
-    await click(one("button", "Essentials"));
-    assert.deepEqual(landmarks(), ["Favorites", "Essentials", "Manage"]);
-    assert.equal(one("button", "Essentials").getAttribute("aria-expanded"), "true");
+    await click(one("button", /^My work/));
+    assert.deepEqual(landmarks(), ["Favorites", "My work", "Manage"]);
+    assert.equal(one("button", /^My work/).getAttribute("aria-expanded"), "true");
     assert.equal(home.getAttribute("aria-expanded"), "false");
     assert.match(document.cookie, /compass-nav=p1m0/);
-    await click(one("button", "Essentials"));
+    await click(one("button", /^My work/));
     assert.equal(out(), false, "put away again");
   });
 
@@ -257,7 +298,7 @@ describe("the panel", () => {
   });
 
   test("Manage is folded, remembered when opened, and never hides the page you're on", async () => {
-    await arrive("/links");
+    await arrive("/my-drafts");
     assert.deepEqual(all("#nav-panel a", "Trash"), []);
     const fold = one("#nav-panel button", "Manage");
     assert.equal(fold.getAttribute("aria-expanded"), "false");
@@ -372,13 +413,13 @@ describe("on a phone", () => {
 });
 
 describe("the bar's buttons", () => {
-  test("New, the bell and the picture, in this order after Search; New only for who may write", async () => {
+  test("the four Essentials, New, the bell and the picture, in this order after Search; New only for who may write", async () => {
     const bar = () => [...box().querySelectorAll("[data-app-bar] :is(a, button)")].map(nameOf);
     await arrive("/");
-    assert.deepEqual(bar(), ["Acme", "Search", "New document", "Notifications", "Sam, account menu"]);
+    assert.deepEqual(bar(), ["Acme", "Search", "Directory", "Links", "News", "Status", "New document", "Notifications", "Sam, account menu"]);
     assert.equal(box().querySelectorAll('aside :is(a, button):is([aria-label="New document"], [aria-label^="Notifications"], [aria-label$="account menu"])').length, 0, "and nowhere else");
     await arrive("/", { canWrite: false });
-    assert.deepEqual(bar(), ["Acme", "Search", "Notifications", "Sam, account menu"]);
+    assert.deepEqual(bar(), ["Acme", "Search", "Directory", "Links", "News", "Status", "Notifications", "Sam, account menu"]);
   });
 
   test("New starts in the space you are in", async () => {

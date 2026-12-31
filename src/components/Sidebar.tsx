@@ -6,7 +6,6 @@ import {
   listSpaces,
   listActiveAnnouncementsFor,
   listDashboardNewslettersFor,
-  listStatusProblems,
   listRecentlyViewedBy,
   countMyOpenTraining,
   countPendingAcksFor,
@@ -30,20 +29,22 @@ export async function Sidebar({
   caps,
   reviewCount,
   handbooks,
+  serviceProblems,
 }: {
   user: SessionUser;
   caps: NavCapabilities;
   reviewCount: number;
   handbooks: { id: number; title: string; draft: boolean }[];
+  /** Services with a problem right now (the bar shows them too). */
+  serviceProblems: number;
 }) {
   const scope = await spaceScopeFor(user);
-  const [spaces, settings, announcements, freshNewsletters, statusProblems, helpCount, trainingCount, pendingAckCount, approvalCount, recents, jar] =
+  const [spaces, settings, announcements, freshNewsletters, helpCount, trainingCount, pendingAckCount, approvalCount, recents, jar] =
     await Promise.all([
       listSpaces(scope),
       getAppSettings(),
       listActiveAnnouncementsFor(user.id),
       listDashboardNewslettersFor(user.id),
-      listStatusProblems().catch(() => []),
       // Counted only when the item shows: approvals waiting for this person
       // plus their requests waiting on them; open assignments; the policies
       // to confirm (B4).
@@ -68,7 +69,7 @@ export async function Sidebar({
       allowed={allowedNavHrefs(caps)}
       badges={{
         "/": { count: announcements.length + freshNewsletters.length, label: "new announcements" },
-        "/status": { count: statusProblems.length, label: "service problems" },
+        "/status": { count: serviceProblems, label: "service problems" },
         "/help": { count: helpCount, label: "waiting on you" },
         "/todo": { count: trainingCount + pendingAckCount + approvalCount, label: "to do" },
         "/review": { count: reviewCount, label: "pending reviews" },

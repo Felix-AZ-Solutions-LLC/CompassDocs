@@ -1017,10 +1017,10 @@ table {
  * AppBar) are compass-800 in light and dark. The bar's icons take its white
  * ink; what they open (the bell's list, the account menu) is a surface of its
  * own and keeps the page's colours. White focus ring for the same reason. */
-.nav-rail :is(button, a)[data-tt]:not(.nav-new, .nav-rail [role="dialog"] *, .nav-rail [role="menu"] *) {
+.nav-rail :is(button, a)[data-tt]:not(.nav-new, [aria-current], .nav-rail [role="dialog"] *, .nav-rail [role="menu"] *) {
   color: rgb(255 255 255 / 0.85);
 }
-.nav-rail :is(button, a)[data-tt]:not(.nav-new, .nav-rail [role="dialog"] *, .nav-rail [role="menu"] *):hover {
+.nav-rail :is(button, a)[data-tt]:not(.nav-new, [aria-current], .nav-rail [role="dialog"] *, .nav-rail [role="menu"] *):hover {
   background-color: rgb(255 255 255 / 0.12);
   color: #fff;
 }
@@ -1170,7 +1170,7 @@ table {
 .nav-rail-list {
   scrollbar-width: none;
 }
-/* A short window (a laptop with a zoomed browser): tighter, so all nine sections still fit. */
+/* A short window (a laptop with a zoomed browser): tighter, so every section still fits. */
 @media (max-height: 640px) {
   .nav-rail-list {
     padding-block: 0;
