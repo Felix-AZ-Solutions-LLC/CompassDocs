@@ -27,6 +27,7 @@ import {
   type PaletteKind,
   type PaletteMode,
 } from "@/lib/palette-types";
+import { toggleSidePanel } from "@/components/nav/panel-toggle";
 import { blockBareKey, blockModKey, CHORD_TIMEOUT_MS } from "@/lib/hotkeys";
 import { overlayOpen } from "@/lib/overlay-stack";
 import { useModalOverlay } from "@/components/overlay/useModalOverlay";
@@ -333,6 +334,10 @@ export function CommandPaletteClient({
         storeThemePref(next);
         return true;
       }
+      if (id === "panel.toggle") {
+        toggleSidePanel();
+        return true;
+      }
       if (id === "help.shortcuts") {
         setMode("help");
         setQuery("");
@@ -398,6 +403,10 @@ export function CommandPaletteClient({
         case "?":
           e.preventDefault();
           openPalette("help");
+          return;
+        case "[":
+          e.preventDefault();
+          toggleSidePanel();
           return;
         case "c":
           if (caps.canAuthor) {
@@ -476,7 +485,7 @@ export function CommandPaletteClient({
           const id = item.id.slice("command:".length);
           if (runCommandById(id)) {
             recordPick(userId, item.id);
-            if (id === "theme.toggle") close();
+            if (id !== "help.shortcuts") close();
             return;
           }
         }
@@ -639,7 +648,7 @@ export function CommandPaletteClient({
                           const id = item.id.slice("command:".length);
                           if (runCommandById(id)) {
                             recordPick(userId, item.id);
-                            if (id === "theme.toggle") close();
+                            if (id !== "help.shortcuts") close();
                             return;
                           }
                         }

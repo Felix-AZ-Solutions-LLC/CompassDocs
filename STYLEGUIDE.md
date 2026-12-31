@@ -639,7 +639,7 @@ focus):
   under a section without the `SettingsPage` header (email templates) renders
   that `h1` itself.
 - The settings rail is sticky and self-scrolling (`sm:sticky sm:top-6
-  sm:max-h-[calc(100vh-3rem)] sm:self-start sm:overflow-y-auto` on its
+  sm:max-h-[calc(var(--pane-h,100vh)-3rem)] sm:self-start sm:overflow-y-auto` on its
   wrapper in `admin/layout.tsx`): it stays put while a long page scrolls and
   fits a 900px-tall laptop by scrolling inside its own box. Its rows are the
   shared rail recipe below, in the dense size.
@@ -2123,7 +2123,8 @@ label truncates (`min-w-0 flex-1 truncate`); rows are `dense` (`py-1.5`). Group 
   `railIconClass(active)` because its rows also carry badges. Never write a
   fourth recipe.
 - Shell widths are tokens in `globals.css` (`--container-nav-rail` 4.5rem,
-  `--container-nav-panel` 15rem, `--container-sidebar-rail` 4rem for the
+  `--container-nav-panel` 15rem, `--spacing-app-bar` 3.5rem for the bar
+  across the top (`h-app-bar`), `--container-sidebar-rail` 4rem for the
   sidebar's rail on a phone and the desk's rail, `--container-rail` 13rem →
   `w-nav-rail`, `w-nav-panel`, `w-sidebar-rail`, `w-rail`, or
   `var(--container-rail)` in a grid template), so the sidebar and the rails
@@ -2160,49 +2161,80 @@ label truncates (`min-w-0 flex-1 truncate`); rows are `dense` (`py-1.5`). Group 
   events that haven't ended ("Calendar, 3 events left today"); see
   §Helpdesk: the event calendar.
 - Work waiting is never behind a fold: the sidebar's folded **Manage** group
-  holds no page that carries a badge, and a badge on a page behind **More**
-  is counted on the More icon while the panel is closed (§The sidebar).
+  holds no page that carries a badge, and what waits under **My work** is
+  counted on its icon while its panel isn't out (§The sidebar).
 
 ### The sidebar
 
-One slim **rail** of icons for the sections and, beside it, one **panel** with
-what belongs to the section you're in (1.29.2, `components/SidebarClient`,
+One **bar** across the top, one slim **rail** of icons for the sections under
+it and, beside the rail, one **panel** that slides out with what belongs to
+the section you're in (`components/AppBar`, `components/SidebarClient`,
 `components/nav/SidebarPanel`; the map is `lib/nav-sections`, held to
 `NAV_ITEMS` by `test/nav-sections.test.ts`). The desk has its own shell.
 
-- **The rail** (`nav` "Main") is `bg-compass-800` in light and dark. An entry
-  is a 1.25rem lucide icon over its **visible** name (`text-2xs`, `text-3xs`
-  on a phone), never an icon alone: Dashboard, Ask (its accessible name is
-  "Ask {Company}"), Spaces, Handbooks, Get help, Desk, More, Settings. The
-  current one is a `bg-surface text-compass-700` tile with `aria-current`.
-  Spaces and More have no page of their own, so they are buttons with
-  `aria-expanded`. Under them the bell and, only while the panel is closed,
-  New document, the avatar, the theme and Sign out: icon-only, so `data-tt`
-  with `data-tt-pos="right"` and an `aria-label`. Their white ink and focus
-  ring come from `.nav-rail` in `globals.css`; don't color them by hand.
+- **The bar** (1.32.0, `h-app-bar`, 3.5rem) is `bg-compass-800`, the rail's
+  color, in light and dark: the logo on its tile and the company's name in
+  one line, both leading to the Dashboard, and the search box (Ctrl K), an
+  icon alone on a phone. It says whose workspace this is and nothing else:
+  a page's own actions never go in it. It isn't printed.
+- **The page is the window less the bar.** A full-height box on a page
+  measures `var(--pane-h, 100vh)`, never `100vh` alone
+  (`max-h-[calc(var(--pane-h,100vh)-3rem)]`), and code that asks "is this at
+  the top" adds `paneTop()` (`lib/pane`).
+- **The rail** (`nav` "Main") is `bg-compass-800` too. An entry is a 1.25rem
+  lucide icon over its **visible** name (`text-2xs`, `text-3xs` on a phone),
+  never an icon alone: Dashboard, Ask (its accessible name is "Ask
+  {Company}"), Spaces, Handbooks, Essentials, My work, Get help, Desk,
+  Settings. The current one is a `bg-surface text-compass-700` tile with
+  `aria-current`; one whose panel is out while you're elsewhere is
+  `bg-white/15`. Spaces, Essentials and My work have no page of their own, so
+  they are buttons with `aria-expanded`.
+- **Nothing in the rail or the bar moves, appears or goes when the panel
+  opens or closes** (1.32.0; `test/sidebar-screen.test.ts`). A control that
+  is only there in one state belongs in the panel.
+- **The tray** at the rail's foot is a `bg-black/20 rounded-2xl` box with New
+  document, the bell and the person's picture, always these and in this
+  order. Its buttons are `TRAY_BUTTON`: icon-only, so `data-tt` with
+  `data-tt-pos="right"` and an `aria-label`. Something unread is an amber
+  dot (`.nav-dot`), never a number: the number is in the bell's name and at
+  the top of the list it opens. The picture opens one menu (`UserMenu`):
+  who you are, Your account, What's new, the theme, Sign out. White ink and
+  focus ring come from `.nav-rail` in `globals.css`; don't color them by
+  hand.
 - **A badge on the rail** is a `bg-amber-400 text-black` circle at the icon's
   corner, "99+" past 99, with its noun for screen readers.
-- **The panel** starts with the company's name in full (two lines at most),
-  the search box, then **Favorites**, then the section's own list: the pages
-  without an icon, grouped by what people do (Everyday, Your work (which
-  starts with My to-dos), and **Manage**, folded); the spaces, each opening its page tree; the handbooks;
-  or Get help's pages. Every list is a named `nav` with a `RAIL_GROUP_TEXT`
-  heading. Settings and Account have a list of their own on the page, so
-  they open without a panel.
+- **Opening and closing** the panel is one round handle on its edge
+  (`.nav-handle`, `ChevronRight` that turns), half on the bar, which rides
+  with the edge. The section you're in and "[" do the same. The panel slides
+  out from behind the rail and the page moves with it, 240ms on
+  `cubic-bezier(0.22, 0.8, 0.24, 1)` (`.nav-slide`), the one layout motion
+  longer than the usual 200ms; reduced motion collapses it. Shut, it is
+  hidden, not only clipped, so nothing in it can be reached.
+- **The panel** starts with **Favorites**, then the section's own list: on
+  the Dashboard what the person opened last (**Recently opened**, at most
+  six, no favorite twice); **Essentials** (Directory, Links, News, Status)
+  with **Manage** folded under it; **My work** (it starts with My to-dos);
+  the spaces, each opening its page tree; the handbooks; or Get help's
+  pages. Every list is a named `nav` with a `RAIL_GROUP_TEXT` heading. Ask
+  is one box, and Settings and Account have a list of their own on the page,
+  so they have no panel and no handle.
 - **A new page** goes in `NAV_ITEMS` and in exactly one place of
-  `lib/nav-sections`: a group, or the rail when people open it every day. The
-  rail stays at eight. When its pages live under more than one address, or
-  its address isn't the start of all of them, the item lists them in `at`
-  (My to-dos also stands for the deck being taken); `currentNavHref` lights
-  the longest that fits, so exactly one row is current.
+  `lib/nav-sections`: Essentials (something anyone looks up), My work
+  (something that waits on a person), or the rail when people open it every
+  day. The rail stays at nine, which is what fits in a 640px tall window.
+  When its pages live under more than one address, or its address isn't the
+  start of all of them, the item lists them in `at` (My to-dos also stands
+  for the deck being taken); `currentNavHref` lights the longest that fits,
+  so exactly one row is current.
 - **What is remembered** (the panel open or closed, Manage unfolded) is one
   cookie the server reads (`compass-nav`), so the first paint is right; never
-  read it in an effect. Only Collapse and Expand change it. A panel opened
-  from Spaces or More is there until the next page.
+  read it in an effect. Only the handle, "[" and the section you're in change
+  it. A panel opened from another section's button is there until the next
+  page.
 - **On a phone** (under `md`) the rail stays, and the panel is a drawer beside
   it over the scrim (`role="dialog"`, "Main navigation", `useModalOverlay`):
-  it closes on Escape, on the scrim and on arriving somewhere. Which of the
-  two is drawn is CSS (`hidden md:flex`), never a script.
+  it closes on the handle, on Escape, on the scrim and on arriving somewhere.
+  Which of the two is drawn is CSS (`.nav-slide`), never a script.
 - **The page tree** reads one level when it is opened, at most 100 rows, with
   "See all in {space}" under a longer one (`GET /api/spaces/[id]/tree`).
   Never load a whole space for the sidebar. A document's pages render
@@ -2396,7 +2428,8 @@ the editor body (`.tiptap`). Form controls also tint their border on focus
 ## Motion
 
 Default `transition` (150ms) for hover and color; `duration-200` for layout
-reveals (sidebar width, sticky bar); hand-written CSS uses 120ms. Spinners are
+reveals (sticky bar); the side panel alone takes 240ms (§The sidebar);
+hand-written CSS uses 120ms. Spinners are
 the only looping animation. Reduced motion is handled globally — one
 `prefers-reduced-motion` rule collapses every transition and animation except
 `.animate-spin` — and any JS-driven motion (`scrollIntoView({ behavior:

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireUser, reachableSettingsSections, currentPagePath } from "@/lib/auth";
 import { safeReturnPath } from "@/lib/return-to";
+import { AppBar } from "@/components/AppBar";
 import { Sidebar } from "@/components/Sidebar";
 import { ScrollPane } from "@/components/ScrollPane";
 import { WidthProvider } from "@/components/PageWidth";
@@ -63,7 +64,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const aiPlan = await (await import("@/lib/plan-usage")).aiPlanStatus(reachable.includes(PLAN_SECTION));
 
   return (
-    <div className="flex h-screen overflow-hidden print:h-auto print:overflow-visible">
+    <div className="flex h-screen flex-col overflow-hidden print:h-auto print:overflow-visible">
       {/* Keyboard users: jump past the sidebar straight to the page content. */}
       <a
         href="#main"
@@ -75,11 +76,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <BrowserZoneSync known={user.browser_timezone ?? ""} rendered={settings.timezone} />
       <DarkStyleSync style={resolveDarkStyle(user.dark_style, workspaceSettings.dark_style)} pref={user.dark_style ?? "workspace"} />
       <FavoritesProvider initial={favorites}>
+      <AppBar companyName={workspaceSettings.company_name} logoUrl={workspaceSettings.logo_url || undefined} />
+      <div className="flex min-h-0 flex-1">
       <Sidebar user={user} caps={caps} reviewCount={reviewCount} handbooks={handbooks} />
       {/* tabIndex -1 so the skip link really lands here; outline-none because
           a focused scroll container would otherwise ring the whole content
-          area in Safari. */}
-      <ScrollPane as="main" id="main" tabIndex={-1} className="flex-1 overflow-y-auto outline-none print:overflow-visible">
+          area in Safari; relative so text placed off screen (sr-only) stays
+          inside it instead of making the whole window scroll. */}
+      <ScrollPane as="main" id="main" tabIndex={-1} className="app-pane relative flex-1 overflow-y-auto outline-none print:overflow-visible">
         <SettingsProvider value={settings}>
         {/* 1.29.0: what they write is kept in this browser until it is saved (lib/drafts). */}
         <DraftOwner owner={accountDrafts(user.id)}>
@@ -96,6 +100,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </DraftOwner>
         </SettingsProvider>
       </ScrollPane>
+      </div>
       {!user.support && <WaitingFileTray initial={waitingFiles} />}
       <CommandPalette
         userId={user.id}

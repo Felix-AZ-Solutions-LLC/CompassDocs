@@ -18,6 +18,7 @@ import { SectionEmpty, TextInput } from "@/components/form";
 import { LoadingRow, busyClass } from "@/components/Spinner";
 import { FIND_MAX, placeHref, termMatcher, wordsToMark, type FoundDocument } from "@/lib/handbook-find";
 import { kindNoun, type HandbookNounKind } from "@/lib/handbook-shared";
+import { paneTop } from "@/lib/pane";
 
 export function HandbookFind({ handbookId, noun, children }: { handbookId: number; noun: HandbookNounKind; /** The contents, while nothing is looked for. */ children: ReactNode }) {
   const asked = useSearchParams()?.get("q") ?? "";
@@ -190,7 +191,7 @@ export function useFoundWords(docId: number | null) {
       heading?.scrollIntoView({ behavior: "instant" });
       const words = after ?? found[0];
       const box = words.getBoundingClientRect?.();
-      if (!heading || !box || box.top < 80 || box.bottom > window.innerHeight - 80) words.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "instant" });
+      if (!heading || !box || box.top < paneTop() + 80 || box.bottom > window.innerHeight - 80) words.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "instant" });
     });
     return () => {
       cancelAnimationFrame(frame);

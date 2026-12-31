@@ -1,7 +1,8 @@
-// The sidebar in the browser (1.29.2, components/SidebarClient): the first
-// paint is what the server drew, the rail's names, which panel each section
-// has, what is remembered and what isn't, the phone's drawer, the space's
-// pages, and favorites with Undo.
+// The sidebar in the browser (components/SidebarClient): the first paint is
+// what the server drew, the rail's names and that nothing in it moves, which
+// panel each section has, the ways to open and close it, what is remembered
+// and what isn't, the tray, the phone's drawer, the space's pages, and
+// favorites with Undo.
 //
 // Run: npx tsx --tsconfig ./tsconfig.test.json --test test/sidebar-screen.test.ts
 
@@ -16,6 +17,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { SidebarClient } from "../src/components/SidebarClient";
 import { FavoritesProvider } from "../src/components/nav/Favorites";
 import { PlaceSetter } from "../src/components/nav/nav-place";
+import { toggleSidePanel } from "../src/components/nav/panel-toggle";
 import { readNavPrefs } from "../src/lib/nav-sections";
 import { readTreeOpen } from "../src/lib/nav-tree";
 import type { Favorite } from "../src/lib/favorites-shared";
@@ -54,17 +56,19 @@ let root: Root | null = null;
 const box = () => document.body.firstElementChild as HTMLElement;
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
 
-async function arrive(url: string, opts: { cookie?: string; tree?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode } = {}) {
+async function arrive(url: string, opts: { cookie?: string; tree?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode; recents?: { id: number; title: string; draft: boolean }[]; unread?: number } = {}) {
   leave();
   act(() => visit(url));
   const sidebar = React.createElement(SidebarClient, {
     user: USER as never,
     spaces: SPACES,
     handbooks: [{ id: 5, title: "Employee Handbook", draft: false }],
+    recents: opts.recents ?? [],
     companyName: "CompassDocs of the Northern Territories",
     prefs: readNavPrefs(opts.cookie),
     kept: readTreeOpen(opts.tree),
     allowed: opts.allowed ?? ALL,
+    unreadNotifications: opts.unread ?? 0,
     badges: { "/todo": { count: 2, label: "to do" }, "/help": { count: 1, label: "waiting on you" } },
     isEditor: true,
     isAdmin: true,
@@ -98,6 +102,12 @@ const click = async (el: HTMLElement) => {
   await settle();
 };
 const panel = () => box().querySelector<HTMLElement>("#nav-panel");
+/** The panel is out: on a wide screen, or as a phone's drawer. */
+const out = () => box().querySelector(".nav-slide")!.hasAttribute(phone ? "data-drawer" : "data-open");
+/** Longer than the panel takes to slide away. */
+const slid = () => act(async () => void (await new Promise((r) => setTimeout(r, 340))));
+const OPEN = "Open the side panel";
+const CLOSE = "Close the side panel";
 const landmarks = () => [...(panel()?.querySelectorAll("nav") ?? [])].map((n) => n.getAttribute("aria-label"));
 
 beforeEach(() => {
@@ -120,9 +130,10 @@ describe("the rail", () => {
       "Ask CompassDocs of the Northern Territories",
       "Spaces",
       "Handbooks",
+      "Essentials",
+      "My work2 waiting for you",
       "Get help1 waiting on you",
       "Desk (opens in a new tab)",
-      "More2 waiting for you",
       "Settings",
     ]);
     assert.ok([...main.querySelectorAll("a, button")].every((e) => e.querySelector("svg") && e.textContent), "a picture and a word");
@@ -131,39 +142,95 @@ describe("the rail", () => {
   });
 
   test("only what the person may open", async () => {
-    await arrive("/", { allowed: ["/", "/search", "/directory", "/links", "/status"] });
-    assert.deepEqual(all('nav[aria-label="Main"] a', /Handbooks|Get help|Desk/), []);
-    assert.deepEqual(landmarks(), ["Favorites", "Everyday"], "an empty group isn't drawn");
+    await arrive("/links", { allowed: ["/", "/search", "/directory", "/links", "/status"] });
+    assert.deepEqual(all('nav[aria-label="Main"] :is(a, button)', /Handbooks|Get help|Desk|My work/), []);
+    assert.deepEqual(landmarks(), ["Favorites", "Essentials"], "an empty group isn't drawn");
   });
 
-  test("the company name is whole in the panel", async () => {
+  test("nothing in the rail comes, goes or changes when the panel opens or closes", async () => {
+    const rail = () => [...box().querySelectorAll(".nav-rail :is(a, button)")].map((e) => `${nameOf(e)} ${e.className}`);
     await arrive("/");
-    assert.match(panel()!.textContent!, /^CompassDocs of the Northern Territories/);
+    const before = rail();
+    assert.ok(before.some((x) => x.startsWith("New document ")) && before.some((x) => x.startsWith("Notifications ")) && before.some((x) => x.startsWith("Sam, account menu ")), before.join("\n"));
+    await click(one("button", CLOSE));
+    await slid();
+    assert.deepEqual(rail(), before);
   });
 });
 
 describe("the panel", () => {
   test("shows what belongs to the section, favorites first", async () => {
     for (const [url, names] of [
-      ["/", ["Favorites", "Everyday", "Your work", "Manage"]],
-      ["/directory", ["Favorites", "Everyday", "Your work", "Manage"]],
+      ["/", ["Favorites", "Recently opened"]],
+      ["/directory", ["Favorites", "Essentials", "Manage"]],
+      ["/todo", ["Favorites", "My work"]],
+      ["/notifications", ["Favorites", "Recently opened"]],
       ["/spaces/ops", ["Favorites", "Spaces"]],
       ["/handbooks", ["Favorites", "Handbooks"]],
       ["/help", ["Favorites", "Get help"]],
     ] as const) {
-      await arrive(url);
+      await arrive(url, { recents: [{ id: 9, title: "Travel", draft: false }] });
       assert.deepEqual(landmarks(), names, url);
     }
+    for (const url of ["/admin/users", "/account", "/search"]) {
+      await arrive(url);
+      assert.equal(panel(), null, url);
+      assert.ok(box().querySelector(".nav-handle")!.hasAttribute("data-none"), "and no handle for nothing");
+    }
+  });
+
+  test("what they opened last is on the Dashboard, without the favorites above it, and is asked again after reading on", async () => {
+    answers["GET /api/palette/bootstrap"] = { recent_docs: [{ id: 31, title: "Just read", status: "published" }] };
+    await arrive("/", { favorites: [FAV(1, "One")], recents: [{ id: 1, title: "One", draft: false }, { id: 2, title: "Two", draft: true }] });
+    const list = () => [...box().querySelectorAll('nav[aria-label="Recently opened"] a')].map(nameOf);
+    assert.deepEqual(list(), ["TwoDraft"]);
+    assert.equal(calls.length, 0, "the server's answer is new enough");
+    await act(async () => visit("/doc/31"));
+    await act(async () => visit("/"));
+    await settle();
+    assert.deepEqual(list(), ["Just read"]);
+  });
+
+  test("the section you're in opens and closes it, like the handle; another section's button only shows its own", async () => {
+    await arrive("/");
+    const home = one('nav[aria-label="Main"] a', "Dashboard");
+    assert.equal(home.getAttribute("aria-expanded"), "true");
+    await click(home);
+    assert.equal(out(), false);
+    assert.match(document.cookie, /compass-nav=p0m0/);
+    await click(home);
+    assert.equal(out(), true);
+    await click(one("button", "Essentials"));
+    assert.deepEqual(landmarks(), ["Favorites", "Essentials", "Manage"]);
+    assert.equal(one("button", "Essentials").getAttribute("aria-expanded"), "true");
+    assert.equal(home.getAttribute("aria-expanded"), "false");
+    assert.match(document.cookie, /compass-nav=p1m0/);
+    await click(one("button", "Essentials"));
+    assert.equal(out(), false, "put away again");
+  });
+
+  test("[ and Ctrl K open and close it", async () => {
+    await arrive("/");
+    await act(async () => toggleSidePanel());
+    assert.equal(out(), false);
+    await act(async () => toggleSidePanel());
+    assert.equal(out(), true);
     await arrive("/admin/users");
-    assert.equal(panel(), null, "Settings has a list of its own");
+    await act(async () => toggleSidePanel());
+    assert.equal(out(), false, "nothing to open there");
+    assert.match(document.cookie, /compass-nav=p1m0/);
   });
 
   test("closing it is remembered, for the server's next first paint; a section button isn't", async () => {
     await arrive("/");
-    await click(one("#nav-panel button", "Collapse sidebar"));
+    one("button", CLOSE).focus();
+    await click(one("button", CLOSE));
+    assert.equal(out(), false);
+    assert.ok(panel(), "still drawn while it slides away");
+    await slid();
     assert.equal(panel(), null);
     assert.match(document.cookie, /compass-nav=p0m0/);
-    assert.equal(document.activeElement, one("button", "Expand sidebar"), "the focus moves to the button that brings it back");
+    assert.equal(document.activeElement, one("button", OPEN), "the same button brings it back");
 
     await arrive("/", { cookie: "p0m0" });
     assert.equal(panel(), null, "drawn closed from the start");
@@ -171,9 +238,9 @@ describe("the panel", () => {
     assert.deepEqual(landmarks(), ["Favorites", "Spaces"]);
     assert.match(document.cookie, /compass-nav=p0m0/, "only opened for now");
     await act(async () => visit("/links"));
-    assert.equal(panel(), null, "and gone on the next page");
+    assert.equal(out(), false, "and gone on the next page");
 
-    await click(one("button", "Expand sidebar"));
+    await click(one("button", OPEN));
     assert.match(document.cookie, /compass-nav=p1m0/);
     assert.deepEqual(landmarks()[0], "Favorites");
   });
@@ -181,13 +248,13 @@ describe("the panel", () => {
   test("a sidebar folded away before this version stays folded", async () => {
     localStorage.setItem("compass_sidebar_collapsed", "1");
     await arrive("/");
-    assert.equal(panel(), null);
+    assert.equal(out(), false);
     assert.match(document.cookie, /compass-nav=p0m0/);
     assert.equal(localStorage.getItem("compass_sidebar_collapsed"), null);
   });
 
   test("Manage is folded, remembered when opened, and never hides the page you're on", async () => {
-    await arrive("/");
+    await arrive("/links");
     assert.deepEqual(all("#nav-panel a", "Trash"), []);
     const fold = one("#nav-panel button", "Manage");
     assert.equal(fold.getAttribute("aria-expanded"), "false");
@@ -261,11 +328,11 @@ describe("where you are (1.29.5)", () => {
 
   test("New document starts in the space on screen", async () => {
     await arrive("/spaces/ops");
-    assert.equal(one("#nav-panel a", "New document").getAttribute("href"), "/doc/new?space=ops");
+    assert.equal(one(".nav-rail a", "New document").getAttribute("href"), "/doc/new?space=ops");
     await arrive("/doc/12", { extra: reading(12) });
-    assert.equal(one("#nav-panel a", "New document").getAttribute("href"), "/doc/new?space=ops");
+    assert.equal(one(".nav-rail a", "New document").getAttribute("href"), "/doc/new?space=ops");
     await arrive("/links");
-    assert.equal(one("#nav-panel a", "New document").getAttribute("href"), "/doc/new");
+    assert.equal(one(".nav-rail a", "New document").getAttribute("href"), "/doc/new");
   });
 });
 
@@ -274,12 +341,12 @@ describe("on a phone", () => {
     phone = true;
     await arrive("/");
     const aside = box().querySelector("aside")!;
-    assert.match(panel()!.className, /\bhidden md:flex\b/, "drawn, but only for wider screens");
+    assert.equal(out(), false, "drawn for wider screens only (globals.css .nav-slide)");
     assert.equal(aside.getAttribute("role"), null);
-    await click(one("button", "Expand sidebar"));
+    await click(one("button", OPEN));
     assert.equal(aside.getAttribute("role"), "dialog");
     assert.equal(aside.getAttribute("aria-label"), "Main navigation");
-    assert.match(panel()!.className, /\babsolute\b/);
+    assert.equal(out(), true);
     assert.equal(document.cookie.includes("compass-nav"), false, "a drawer isn't a choice to remember");
     await act(async () => void document.dispatchEvent(new (dom.window as any).KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await settle();
@@ -290,15 +357,39 @@ describe("on a phone", () => {
     assert.equal(aside.getAttribute("role"), null, "arriving somewhere closes it");
   });
 
-  test("Sign out and the theme are in one place at a time", async () => {
+  test("the way out of the panel is the handle, and a section without one has no handle", async () => {
     phone = true;
     await arrive("/");
-    assert.equal(all("button", "Sign out").length, 1);
-    await click(one("button", "Expand sidebar"));
-    assert.equal(all("button", "Sign out").length, 1);
-    phone = false;
+    await click(one("button", OPEN));
+    await click(one("button", CLOSE));
+    assert.equal(out(), false);
+    await act(async () => visit("/search"));
+    assert.ok(box().querySelector(".nav-handle")!.hasAttribute("data-none"));
+  });
+});
+
+describe("the tray", () => {
+  test("something unread is a dot; the number is in its name and in the list", async () => {
+    await arrive("/", { unread: 3 });
+    const bell = one("button", "Notifications, 3 unread");
+    assert.equal(bell.textContent, "", "no number on it");
+    assert.ok(bell.querySelector(".nav-dot"));
+    await click(bell);
+    assert.match(box().querySelector('[role="dialog"][aria-label="Notifications"]')!.textContent!, /^Notifications · 3 unread/);
     await arrive("/");
-    assert.equal(all("button", "Sign out").length, 1);
+    assert.equal(one("button", "Notifications").querySelector(".nav-dot"), null);
+  });
+
+  test("the picture opens one menu: account, What's new, the theme, Sign out", async () => {
+    await arrive("/");
+    assert.deepEqual(all("button", "Sign out"), []);
+    await click(one("button", "Sam, account menu"));
+    const menu = box().querySelector('[role="menu"]')!;
+    assert.match(menu.textContent!, /^SamAdmin/);
+    assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(nameOf), ["Your account", "What's new", "Theme: Auto. Change to Light", "Sign out"]);
+    await click(one('[role="menuitem"]', /^Theme/));
+    assert.ok(one('[role="menuitem"]', "Theme: Light. Change to Dark"), "it stays open and says what is on now");
+    assert.deepEqual(calls.filter((c) => c.method === "PATCH").map((c) => c.url), ["/api/account/preferences"]);
   });
 });
 

@@ -65,7 +65,8 @@ describe("trying a rule", () => {
     const b = await ticket(`${S} B ${word}`, teamB);
     const binned = await ticket(`${S} binned ${word}`, teamA);
     await q("UPDATE hd_tickets SET deleted_at = now() WHERE id = $1", [binned.id]);
-    const state = async () => JSON.stringify([await q("SELECT * FROM hd_tickets WHERE subject LIKE $1 ORDER BY id", [`%${S}%`]), (await q("SELECT count(*)::int AS n FROM hd_messages"))[0], (await q("SELECT count(*)::int AS n FROM hd_automations"))[0]]);
+    // This run's own rows only: the other test files write to the same tables at the same time.
+    const state = async () => JSON.stringify([await q("SELECT * FROM hd_tickets WHERE subject LIKE $1 ORDER BY id", [`%${S}%`]), await q("SELECT m.* FROM hd_messages m JOIN hd_tickets t ON t.id = m.ticket_id WHERE t.subject LIKE $1 ORDER BY m.id", [`%${S}%`]), await q("SELECT * FROM hd_automations WHERE conditions::text LIKE $1", [`%${word}%`])]);
     const was = await state();
 
     const all = await attempt(admin, rule());

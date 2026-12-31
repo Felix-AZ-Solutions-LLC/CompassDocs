@@ -18,6 +18,7 @@ import { chipClass } from "@/components/Chip";
 import { ChevronRight, TableOfContents } from "lucide-react";
 import { headingIds } from "@/lib/heading-slug";
 import { usePanelCollapse } from "@/lib/use-panel-collapse";
+import { paneTop } from "@/lib/pane";
 
 interface Item {
   id: string;
@@ -90,10 +91,11 @@ function useHeadings(title?: string): { items: Item[]; active: string } {
     const update = () => {
       frame = 0;
       let current = items[0].id;
+      const top = paneTop() + TOP_OFFSET_PX;
       for (const it of items) {
         const el = document.getElementById(it.id);
         if (!el) continue;
-        if (el.getBoundingClientRect().top <= TOP_OFFSET_PX) current = it.id;
+        if (el.getBoundingClientRect().top <= top) current = it.id;
         else break;
       }
       // When the end of the article is on screen the last heading may never

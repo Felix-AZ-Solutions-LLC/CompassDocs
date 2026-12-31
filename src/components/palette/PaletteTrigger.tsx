@@ -1,37 +1,27 @@
 "use client";
 
-// The search affordance in the sidebar. A button, not an input: clicking it
-// opens the palette overlay rather than typing in place, which is what makes
-// search work identically from a collapsed rail, a phone, or the keyboard.
+// The search box in the bar across the top (AppBar). A button, not an input:
+// clicking it opens the palette overlay rather than typing in place, which is
+// what makes search work identically from a click, a phone or the keyboard.
+// On a phone it is its icon.
 
 import { Search } from "lucide-react";
 import { openPalette } from "./palette-store";
 import { Kbd } from "./Kbd";
 
-export function PaletteTrigger({ collapsed = false }: { collapsed?: boolean }) {
-  if (collapsed) {
-    return (
-      <button
-        onClick={() => openPalette()}
-        // The chord is shown in the expanded trigger; "Mod" is not a key
-        // anyone has, and resolving it at render would mismatch hydration.
-        data-tt="Search"
-        data-tt-pos="right"
-        aria-label="Search"
-        className="flex w-full items-center justify-center rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
-      >
-        <Search className="h-4 w-4" aria-hidden />
-      </button>
-    );
-  }
+export function PaletteTrigger() {
   return (
     <button
+      type="button"
       onClick={() => openPalette()}
-      className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500 transition hover:border-compass-300 hover:text-slate-600"
+      aria-label="Search"
+      className="nav-find flex h-10 w-10 shrink-0 items-center justify-center gap-2.5 rounded-lg text-sm transition md:h-9 md:w-[clamp(14rem,30vw,22.5rem)] md:justify-start md:px-3"
     >
-      <Search className="h-4 w-4 shrink-0" aria-hidden />
-      <span className="flex-1 truncate text-left">Search</span>
-      <Kbd keys={["Mod", "K"]} />
+      <Search className="h-4.5 w-4.5 shrink-0" aria-hidden />
+      <span className="hidden flex-1 truncate text-left md:block">Search</span>
+      <span className="hidden md:block">
+        <Kbd keys={["Mod", "K"]} />
+      </span>
     </button>
   );
 }

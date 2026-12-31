@@ -117,7 +117,8 @@ test("signing out removes what was kept", async ({ page }) => {
     await see(page.getByTestId("draft-kept-at")).toBeVisible();
     await page.goto("/");
     expect(await kept()).toContain("Private words");
-    await page.getByRole("button", { name: "Sign out" }).first().click();
+    await page.getByRole("button", { name: /, account menu$/ }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
     await page.waitForURL(/\/login/);
     expect(await kept()).toBe("");
   } finally {

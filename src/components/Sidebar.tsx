@@ -8,11 +8,13 @@ import {
   listDashboardNewslettersFor,
   unreadNotificationCount,
   listStatusProblems,
+  listRecentlyViewedBy,
   countMyOpenTraining,
   countPendingAcksFor,
 } from "@/lib/db";
 import { countMyPendingApprovals } from "@/lib/helpdesk/approvals";
-import { spaceScopeFor } from "@/lib/access";
+import { draftScopeFor, spaceScopeFor } from "@/lib/access";
+import { findScopeFor } from "@/lib/handbook-visibility";
 import { getAppSettings } from "@/lib/settings-store";
 import { allowedNavHrefs, type NavCapabilities } from "@/lib/nav-capabilities";
 import { NAV_COOKIE, readNavPrefs } from "@/lib/nav-sections";
@@ -36,7 +38,7 @@ export async function Sidebar({
   handbooks: { id: number; title: string; draft: boolean }[];
 }) {
   const scope = await spaceScopeFor(user);
-  const [spaces, settings, announcements, freshNewsletters, unreadNotifications, statusProblems, helpCount, trainingCount, pendingAckCount, approvalCount, jar] =
+  const [spaces, settings, announcements, freshNewsletters, unreadNotifications, statusProblems, helpCount, trainingCount, pendingAckCount, approvalCount, recents, jar] =
     await Promise.all([
       listSpaces(scope),
       getAppSettings(),
@@ -52,6 +54,8 @@ export async function Sidebar({
       caps.hasPolicies ? countPendingAcksFor(user.id, scope) : 0,
       // The To do list names them too, so its badge counts them (1.29.10).
       caps.showTodo && caps.showHelp ? countMyPendingApprovals(user).catch(() => 0) : 0,
+      // The Dashboard's panel: a favorite among them is left out, so a few more than it shows.
+      Promise.all([draftScopeFor(user), findScopeFor(user)]).then(([drafts, find]) => listRecentlyViewedBy(user.id, scope, drafts, 8, find)),
       cookies(),
     ]);
 
@@ -61,7 +65,7 @@ export async function Sidebar({
       spaces={spaces.map((s) => ({ id: s.id, slug: s.slug, name: s.name, icon: s.icon }))}
       handbooks={handbooks}
       companyName={settings.company_name}
-      logoUrl={settings.logo_url || undefined}
+      recents={recents.map((d) => ({ id: d.id, title: d.title, draft: d.status === "draft" }))}
       prefs={readNavPrefs(jar.get(NAV_COOKIE)?.value)}
       kept={readTreeOpen(jar.get(TREE_COOKIE)?.value)}
       allowed={allowedNavHrefs(caps)}

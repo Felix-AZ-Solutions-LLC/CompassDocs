@@ -149,7 +149,7 @@ export function PersonPane({
       data-person-pane=""
       tabIndex={-1}
       aria-label={name}
-      className={`hidden rounded-xl border border-slate-200 bg-surface p-4 shadow-xs outline-none lg:sticky lg:top-6 lg:block lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto print:hidden ${className}`}
+      className={`hidden rounded-xl border border-slate-200 bg-surface p-4 shadow-xs outline-none lg:sticky lg:top-6 lg:block lg:max-h-[calc(var(--pane-h,100vh)-3rem)] lg:self-start lg:overflow-y-auto print:hidden ${className}`}
     >
       {body}
     </aside>

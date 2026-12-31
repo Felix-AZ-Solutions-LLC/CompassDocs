@@ -13,17 +13,20 @@
 //              addresses, connects Microsoft 365, sets the inbound address):
 //              helpdesk-mailboxes, helpdesk-m365-mail, helpdesk-review-fixes-s2,
 //              helpdesk-share.
-//   shared     every other file that installs a helpdesk mail transport
-//              (setHelpdeskTransportForTests) and so sends, or receives, mail
-//              through whatever configuration the workspace has.
+//   shared     every other file that sends, or receives, helpdesk mail through
+//              whatever configuration the workspace has: it installs a mail
+//              transport (setHelpdeskTransportForTests; test/mail-lock-guard
+//              holds those to the lock), or it only makes tickets, whose
+//              notices are mail all the same.
 //
 // Without it a reader's ticket mail went out under a writer's default help
 // address: it cleared the refusal the writer had just recorded, or tried
 // Microsoft 365 with the writer's tenant (and the real login.microsoftonline.com,
 // since only the writer points Graph at its fake) and stamped a refusal on the
 // writer's link; and the writer's configuration changed what the reader's
-// mail looked like. A file without a transport sends nothing (no SMTP is set
-// in the test database), so it needs no lock.
+// mail looked like. A file without a transport sends too while a writer has
+// SMTP set up: its first mail fixes the domain of every thread's ids
+// (mail_thread_domain), which broke mail-outbox's threading test once in CI.
 //
 // The lock is 728351, the key the writers already used among themselves.
 // It is taken on a connection of its own, outside lib/db's pool, so a file

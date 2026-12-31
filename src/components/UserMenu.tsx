@@ -1,21 +1,22 @@
 "use client";
 
+// The person at the foot of the sidebar's tray (1.32.0): their picture, and
+// behind it one menu with their account, What's new, the theme and Sign out.
+
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { LogOut } from "lucide-react";
-import { ThemeToggle } from "./ThemeToggle";
+import { Gift, LogOut, UserRound } from "lucide-react";
+import { MenuItem, MenuSeparator, Popover } from "./Popover";
+import { useThemePref } from "./ThemeToggle";
 import { UserAvatar } from "./UserAvatar";
+import { TRAY_BUTTON } from "./NotificationsBell";
 import { ROLE_LABEL } from "@/lib/types";
 import type { SessionUser } from "@/lib/types";
 import { forgetOnSignOut } from "./drafts/sign-out";
 
-// Sidebar footer: one identity link (avatar + name + role → Manage account)
-// plus the theme toggle and sign out. It used to offer three tab stops to the
-// same /account page (avatar, name, a cog icon) in a 232px row, which also
-// pushed long names into the icons.
-
 /**
- * The footer's second line: the person's role, or, in a CompassDocs support
+ * The menu's second line: the person's role, or, in a CompassDocs support
  * session (1.21.4), what that session may do. A read-only support session
  * runs on an administrator-shaped account but can change nothing, so
  * "Admin" there would mislead.
@@ -25,8 +26,14 @@ export function roleLine(user: Pick<SessionUser, "role" | "support">): string {
   return ROLE_LABEL[user.role];
 }
 
-export function UserMenu({ user, collapsed = false }: { user: SessionUser; collapsed?: boolean }) {
+const MENU_LINK = "flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50 [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:text-slate-400";
+
+export function UserMenu({ user }: { user: SessionUser }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  // Here and not in the menu: the account's theme applies whether or not it is ever opened.
+  const theme = useThemePref(user.theme, open);
   const display = user.name || user.username;
 
   async function logout() {
@@ -37,46 +44,42 @@ export function UserMenu({ user, collapsed = false }: { user: SessionUser; colla
     router.refresh();
   }
 
-  const iconBtn = "rounded-md p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700";
-
-  if (collapsed) {
-    return (
-      <div className="flex flex-col items-center gap-1 pt-1">
-        <Link
-          href="/account"
-          data-tt="Manage account"
-          aria-label={`${display} — manage account`}
-          className="shrink-0 rounded-full transition hover:ring-2 hover:ring-compass-300"
-        >
-          <UserAvatar name={display} avatar={user.avatar} size="sm" />
-        </Link>
-        <ThemeToggle accountPref={user.theme} />
-        <button onClick={logout} data-tt="Sign out" aria-label="Sign out" className={iconBtn}>
-          <LogOut className="h-4 w-4" />
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex items-center gap-2 border-t border-slate-100 p-3">
-      <Link
-        href="/account"
-        data-tt="Manage account"
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-md transition hover:text-compass-700"
+    <div className="relative">
+      <button
+        ref={btn}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${display}, account menu`}
+        data-tt={display}
+        data-tt-pos="right"
+        className={TRAY_BUTTON}
       >
         <UserAvatar name={display} avatar={user.avatar} size="sm" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-slate-800">{display}</span>
-          <span className="block truncate text-xs text-slate-500">{roleLine(user)}</span>
-        </span>
-      </Link>
-      <div className="flex shrink-0 items-center">
-        <ThemeToggle accountPref={user.theme} />
-        <button onClick={logout} data-tt="Sign out" aria-label="Sign out" className={iconBtn}>
-          <LogOut className="h-4 w-4" />
-        </button>
-      </div>
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label="Account menu" side="top" width="w-60">
+        <div role="presentation" className="px-2 pb-1.5 pt-1">
+          <p className="break-words text-sm font-semibold text-slate-900">{display}</p>
+          <p className="text-xs text-slate-500">{roleLine(user)}</p>
+        </div>
+        <MenuSeparator />
+        <Link href="/account" role="menuitem" onClick={() => setOpen(false)} className={MENU_LINK}>
+          <UserRound aria-hidden /> Your account
+        </Link>
+        <Link href="/whats-new" role="menuitem" onClick={() => setOpen(false)} className={MENU_LINK}>
+          <Gift aria-hidden /> What's new
+        </Link>
+        {/* It stays open: each press shows the next one at work. */}
+        <MenuItem icon={<theme.Icon />} onClick={theme.cycle} aria-label={`Theme: ${theme.label}. Change to ${theme.nextLabel}`}>
+          Theme <span className="text-slate-500">· {theme.label}</span>
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem icon={<LogOut />} onClick={logout}>
+          Sign out
+        </MenuItem>
+      </Popover>
     </div>
   );
 }

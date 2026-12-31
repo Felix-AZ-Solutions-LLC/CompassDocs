@@ -20,7 +20,7 @@ import { bindEscapeDispatcher, pushOverlay } from "@/lib/overlay-stack";
  * Background regions taken out of the tab order, the pointer, and the
  * accessibility tree while an overlay is open.
  */
-const DEFAULT_INERT_SELECTORS = ["#main", "[data-app-sidebar]"];
+const DEFAULT_INERT_SELECTORS = ["#main", "[data-app-sidebar]", "[data-app-bar]"];
 
 export interface ModalOverlayOptions {
   /**
@@ -28,7 +28,7 @@ export interface ModalOverlayOptions {
    * so an overlay rendered inside #main doesn't make itself inert.
    */
   panelRef?: React.RefObject<HTMLElement | null>;
-  /** Background regions to make inert. Defaults to #main + the app sidebar. */
+  /** Background regions to make inert. Defaults to #main, the app sidebar and the bar above them. */
   inertSelectors?: string[];
 }
 

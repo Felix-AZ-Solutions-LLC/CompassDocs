@@ -169,7 +169,8 @@ test("the Settings tab: the three cards save through one Save row; a past next d
     await page.getByRole("switch", { name: "Require typed signature" }).click();
     await save.click();
     await expect(page.locator('[role="status"]').getByText("Settings saved.").last()).toBeVisible();
-    expect((await api(page, `/api/documents/${docId}/ack-settings`)).body?.signature).toBe(false);
+    // The notice of the save before may still be up, so the answer is what is waited for.
+    await expect.poll(async () => (await api(page, `/api/documents/${docId}/ack-settings`)).body?.signature).toBe(false);
 
     // The Re-confirmation card: Never shows no date field; choosing an
     // interval shows "Next re-confirmation" prefilled with the marker plus

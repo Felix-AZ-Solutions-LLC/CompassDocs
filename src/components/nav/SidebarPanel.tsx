@@ -1,12 +1,12 @@
 "use client";
 
-// The panel beside the rail (1.29.2, STYLEGUIDE §The sidebar): what belongs
+// The panel that slides out beside the rail (STYLEGUIDE §The sidebar): what belongs
 // to the section you're in, with your favorites on top.
 
 import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, ChevronRight, Inbox, LifeBuoy, Plus, Send, ShieldCheck, UserRound, X } from "lucide-react";
+import { BookOpen, ChevronRight, FileText, Inbox, LifeBuoy, Plus, Send, ShieldCheck, UserRound, X } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
 import { SectionEmpty } from "@/components/form";
@@ -28,12 +28,21 @@ export interface SpaceLite {
 /** Work waiting on a page, by its address: the number and what it counts. */
 export type NavBadges = Record<string, { count: number; label: string } | undefined>;
 
+/** A document they opened lately. */
+export interface RecentDoc {
+  id: number;
+  title: string;
+  draft: boolean;
+}
+
 export function SidebarPanel({
   show,
   allowed,
   badges,
   spaces,
   handbooks,
+  recents,
+  recentShown,
   isAdmin,
   manageOpen,
   onManage,
@@ -45,6 +54,9 @@ export function SidebarPanel({
   badges: NavBadges;
   spaces: SpaceLite[];
   handbooks: { id: number; title: string; draft: boolean }[];
+  recents: RecentDoc[];
+  /** At most this many of them. */
+  recentShown: number;
   isAdmin: boolean;
   manageOpen: boolean;
   onManage: (open: boolean) => void;
@@ -54,7 +66,8 @@ export function SidebarPanel({
   return (
     <>
       <FavoritesList />
-      {show === "browse" && NAV_GROUPS.map((g) => <Group key={g.id} group={g} {...{ allowed, badges, manageOpen, onManage }} />)}
+      {show === "home" && <Recent recents={recents} most={recentShown} />}
+      {NAV_GROUPS.filter((g) => g.panel === show).map((g) => <Group key={g.id} group={g} {...{ allowed, badges, manageOpen, onManage }} />)}
       {show === "spaces" && <Spaces {...{ spaces, isAdmin, tree }} />}
       {show === "handbooks" && <Handbooks handbooks={handbooks} />}
       {show === "help" && (
@@ -292,6 +305,22 @@ function Spaces({
           );
         })}
       </ul>
+    </PanelNav>
+  );
+}
+
+/** What they read last, for the way back. A favorite is already above, so it isn't listed twice. */
+function Recent({ recents, most }: { recents: RecentDoc[]; most: number }) {
+  const { has } = useFavorites();
+  const list = recents.filter((d) => !has("doc", d.id)).slice(0, most);
+  if (list.length === 0) return null;
+  return (
+    <PanelNav label="Recently opened" title="Recently opened">
+      {list.map((d) => (
+        <PanelRow key={d.id} href={`/doc/${d.id}`} icon={<FileText />} label={d.title} wrap>
+          {d.draft && <span className={chipClass("neutral", "sm")}>Draft</span>}
+        </PanelRow>
+      ))}
     </PanelNav>
   );
 }

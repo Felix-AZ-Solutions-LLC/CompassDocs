@@ -21,6 +21,7 @@
 
 import { test, before, beforeEach, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import Module from "node:module";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
@@ -267,7 +268,11 @@ const auditOf = async (action: string, who: string) =>
 const PROXY_KEYS = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "COMPASSDOCS_FETCH_ALLOW_PRIVATE"];
 const savedEnv: Record<string, string | undefined> = {};
 
+let mailLock: WorkspaceMailLock | null = null;
+
 before(async () => {
+  // This file's tickets send helpdesk mail through the workspace's mail configuration (test/support/mail-lock).
+  mailLock = await lockWorkspaceMail("shared");
   for (const k of PROXY_KEYS) {
     savedEnv[k] = process.env[k];
     delete process.env[k];
@@ -318,6 +323,7 @@ after(async () => {
   await pool().query("DELETE FROM sessions WHERE user_id = ANY($1)", [userIds]);
   await fixtureQuery("DELETE FROM users WHERE id = ANY($1)", [userIds]);
   await rm(uploads, { recursive: true, force: true });
+  await mailLock?.release(require("../src/lib/helpdesk/email"));
   await pool().end();
 });
 

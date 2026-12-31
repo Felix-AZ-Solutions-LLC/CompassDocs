@@ -209,7 +209,7 @@ test.describe("handbook editor", () => {
     await page.goto(`/handbooks/${id}/edit`);
     await expect(page.getByRole("heading", { name: /^Contents/ })).toBeVisible();
     // On a phone the shell is the sidebar's rail alone…
-    await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open the side panel" })).toBeVisible();
     // …and nothing of its panel takes room.
     await expect.poll(() => page.locator("aside[data-app-sidebar]").evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(80);
     const spill = await page.evaluate(() => {

@@ -1,34 +1,36 @@
 "use client";
 
-// The app sidebar (1.29.2, STYLEGUIDE §The sidebar): a slim rail of icons,
-// each with its name under it, and beside it a panel with what belongs to
-// the section you're in (nav/SidebarPanel).
+// The app sidebar (STYLEGUIDE §The sidebar): a slim rail of icons, each with
+// its name under it, a tray at its foot (New document, the bell, your
+// picture), and a panel with what belongs to the section you're in
+// (nav/SidebarPanel) that slides out from behind the rail (1.32.0).
 //
+//   - Nothing in the rail moves, appears or goes when the panel opens or
+//     closes. One round handle on the panel's edge does both, and so do the
+//     section you're in and "[".
 //   - Whether the panel is open is remembered per browser, in a cookie the
 //     server reads, so the first paint is already right.
-//   - Spaces and More open their panel in place, until the next page; that
-//     never changes what is remembered. Settings and Account have a list of
-//     their own on the page, so they have no panel.
+//   - Another section's button (Spaces, Essentials, My work) shows its panel
+//     until the next page; that never changes what is remembered. Ask,
+//     Settings and Account have no panel, so no handle either.
 //   - On a phone the rail stays and the panel is a drawer over the page.
 //     Both widths are drawn by CSS (md), never by a script, so nothing jumps.
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, FolderKanban, Headset, Home, LifeBuoy, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, Settings, Sparkles } from "lucide-react";
-import { buttonClass, iconButtonClass } from "@/components/Button";
+import { Blocks, BookOpen, BriefcaseBusiness, ChevronRight, FolderKanban, Headset, Home, LifeBuoy, Plus, Settings, Sparkles } from "lucide-react";
 import { askLabel } from "@/lib/nav-items";
-import { navCookie, panelForSection, sectionForPath, type NavPrefs, type PanelKey } from "@/lib/nav-sections";
+import { NAV_GROUPS, navCookie, panelForSection, sectionForPath, type NavPrefs, type PanelKey } from "@/lib/nav-sections";
 import { readTreeOpen, treeCookie, turnBranch, type TreeOpen } from "@/lib/nav-tree";
 import type { SessionUser } from "@/lib/types";
-import { PaletteTrigger } from "./palette/PaletteTrigger";
-import { NotificationsBell } from "./NotificationsBell";
+import { NotificationsBell, TRAY_BUTTON } from "./NotificationsBell";
 import { UserMenu } from "./UserMenu";
-import { BrandTile } from "./Brand";
 import { LinkPending } from "./PendingLink";
 import { useModalOverlay } from "./overlay/useModalOverlay";
 import { useNewDocumentHref } from "./nav/new-document";
-import { SidebarPanel, type NavBadges, type SpaceLite } from "./nav/SidebarPanel";
+import { onPanelToggle } from "./nav/panel-toggle";
+import { SidebarPanel, type NavBadges, type RecentDoc, type SpaceLite } from "./nav/SidebarPanel";
 
 /** Where the choice was kept before 1.29.2 (read once, then dropped). */
 const OLD_COLLAPSED = "compass_sidebar_collapsed";
@@ -40,15 +42,22 @@ const OLD_MORE = "compass_sidebar_more";
 // moves when the interface scales (STYLEGUIDE §Scaling).
 const PHONE = "(max-width: 767px)";
 
+/** Longer than the slide (globals.css --nav-slide), so what is leaving is drawn until it is out of sight. */
+const SLIDE_MS = 300;
+/** The Dashboard's panel lists this many of what they opened last. */
+const RECENT_SHOWN = 6;
+
 const RAIL_ITEM = "relative flex w-full flex-col items-center gap-0.5 rounded-lg py-1.5 text-center text-3xs font-medium leading-tight tracking-tight transition md:text-2xs";
-const railItem = (active: boolean) => `${RAIL_ITEM} ${active ? "bg-surface text-compass-700" : "text-white/85 hover:bg-white/10 hover:text-white"}`;
+/** `showing`: its panel is out while another section is the current one. */
+const railItem = (active: boolean, showing = false) =>
+  `${RAIL_ITEM} ${active ? "bg-surface text-compass-700" : showing ? "bg-white/15 text-white" : "text-white/85 hover:bg-white/10 hover:text-white"}`;
 
 export function SidebarClient({
   user,
   spaces,
   handbooks = [],
+  recents: recentsAtFirst = [],
   companyName,
-  logoUrl,
   prefs,
   kept: keptAtFirst,
   allowed,
@@ -61,8 +70,9 @@ export function SidebarClient({
   spaces: SpaceLite[];
   /** The handbooks they may read, by title. */
   handbooks?: { id: number; title: string; draft: boolean }[];
+  /** What they opened last, newest first. */
+  recents?: RecentDoc[];
   companyName: string;
-  logoUrl?: string;
   /** What this browser remembers (lib/nav-sections NAV_COOKIE); null when nothing yet. */
   prefs: NavPrefs | null;
   /** The branches of the tree this browser keeps open (lib/nav-tree). */
@@ -79,8 +89,6 @@ export function SidebarClient({
   const pathname = usePathname();
   const section = sectionForPath(pathname);
   const asideRef = useRef<HTMLElement>(null);
-  const openBtn = useRef<HTMLButtonElement>(null);
-  const closeBtn = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(prefs?.panel ?? true);
   const [manage, setManage] = useState(prefs?.manage ?? false);
   // A panel opened (or put away) for this page only.
@@ -102,7 +110,38 @@ export function SidebarClient({
 
   const own = panelForSection(section);
   const shown: PanelKey | null = peek === "none" ? null : (peek ?? (open ? own : null));
-  const panel = drawer ?? shown;
+  const panel = phone ? drawer : shown;
+
+  // What is drawn: the panel showing, and the last one while it slides away.
+  const [drawn, setDrawn] = useState(panel);
+  const [swapped, setSwapped] = useState(false);
+  if (panel && panel !== drawn) {
+    setDrawn(panel);
+    setSwapped(drawn !== null);
+  }
+  useEffect(() => {
+    if (panel || !drawn) return;
+    const t = setTimeout(() => setDrawn(null), SLIDE_MS);
+    return () => clearTimeout(t);
+  }, [panel, drawn]);
+
+  // What they opened last: the server's answer on arrival, asked again when
+  // the list comes back into view, since they have read something since.
+  const [recents, setRecents] = useState(recentsAtFirst);
+  const arrived = useRef(false);
+  useEffect(() => {
+    const first = !arrived.current;
+    arrived.current = true;
+    if (first || panel !== "home") return;
+    const ac = new AbortController();
+    fetch("/api/palette/bootstrap?limit=8", { cache: "no-store", signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.recent_docs)) setRecents(d.recent_docs.map((x: { id: number; title: string; status: string }) => ({ id: x.id, title: x.title, draft: x.status === "draft" })));
+      })
+      .catch(() => {});
+    return () => ac.abort();
+  }, [panel, pathname]);
 
   useEffect(() => {
     const mq = window.matchMedia(PHONE);
@@ -142,27 +181,24 @@ export function SidebarClient({
   }, []);
 
   const isPhone = () => window.matchMedia(PHONE).matches;
-  /** A section button: its panel, or away with it when it is the one showing. */
-  function turn(key: PanelKey) {
-    if (isPhone()) setDrawer((d) => (d === key ? null : key));
-    else setPeek(shown === key ? "none" : key);
-  }
-  /** The button goes away with the click, so the focus moves to the one that takes its place. */
-  const focusSoon = (ref: RefObject<HTMLButtonElement | null>) => requestAnimationFrame(() => ref.current?.focus());
-  function expand() {
-    if (isPhone()) {
-      setDrawer((d) => (d ? null : (own ?? "browse")));
-      return;
-    }
-    if (own) remember({ panel: true, manage });
-    setPeek(own ? null : "browse");
-    focusSoon(closeBtn);
-  }
-  function collapse() {
-    if (own) remember({ panel: false, manage });
+  /** The handle, "[" and the section you're in: open or closed, and remembered. */
+  function toggle() {
+    if (isPhone()) return setDrawer((d) => (d ? null : own));
+    if (own) remember({ panel: !shown, manage });
     setPeek(null);
-    focusSoon(openBtn);
   }
+  /** A section on the rail: its panel, or away with it when it is the one showing. */
+  function turn(key: PanelKey) {
+    if (isPhone()) return setDrawer((d) => (d === key ? null : key));
+    if (key !== own) return setPeek(shown === key ? "none" : key);
+    remember({ panel: shown !== key, manage });
+    setPeek(null);
+  }
+  const toggler = useRef(toggle);
+  useEffect(() => {
+    toggler.current = toggle;
+  });
+  useEffect(() => onPanelToggle(() => toggler.current()), []);
 
   // Over the page on a phone the panel is a modal, so it owes the page
   // everything useModalOverlay hands out (inert background, scroll lock,
@@ -172,14 +208,11 @@ export function SidebarClient({
   const overlay = drawer !== null;
   useModalOverlay(overlay, () => setDrawer(null), { panelRef: asideRef });
 
-  /** In the rail only while the panel, which has it too, isn't showing. */
-  const railOnly = drawer ? "hidden" : shown ? "md:hidden" : "";
-  // Sign out and the theme live in one place at a time, once the width is known.
-  const railUser = !drawer && (phone !== false || !shown);
   const has = (href: string) => allowed.includes(href);
-  const waiting = Object.entries(badges).reduce((n, [href, b]) => n + (href === "/" || href === "/help" || href === "/status" ? 0 : (b?.count ?? 0)), 0);
-  const DrawerIcon = drawer ? PanelLeftClose : PanelLeftOpen;
-  const drawerLabel = drawer ? "Collapse sidebar" : "Expand sidebar";
+  const waiting = NAV_GROUPS.filter((g) => g.panel === "work").flatMap((g) => g.hrefs).reduce((n, href) => n + (badges[href]?.count ?? 0), 0);
+  const sectionProps = (key: PanelKey) => ({ active: section === key, showing: panel === key, onTurn: () => turn(key) });
+  const handle = own !== null || panel !== null;
+  const handleLabel = panel ? "Close the side panel" : "Open the side panel";
 
   return (
     <>
@@ -191,40 +224,28 @@ export function SidebarClient({
       <aside
         ref={asideRef}
         data-app-sidebar
+        data-live={phone === null ? undefined : ""}
         role={overlay ? "dialog" : undefined}
         aria-modal={overlay ? true : undefined}
         aria-label={overlay ? "Main navigation" : "Sidebar"}
         onClickCapture={(e) => {
           // Going somewhere from the drawer also closes it (the address may be the one we're on).
-          if (overlay && (e.target as HTMLElement).closest("a")) setDrawer(null);
+          if (overlay && (e.target as HTMLElement).closest("a[href]:not([aria-expanded])")) setDrawer(null);
         }}
-        className={`flex shrink-0 print:hidden ${overlay ? "relative z-40" : ""}`}
+        className={`relative flex shrink-0 print:hidden ${overlay ? "z-40" : ""}`}
       >
-        <div className="nav-rail flex w-sidebar-rail shrink-0 flex-col items-center gap-1 bg-compass-800 px-0.5 py-2 md:w-nav-rail md:px-1">
-          <Link href="/" data-tt={companyName} data-tt-pos="right" aria-label={companyName} className="mb-1 rounded-xl">
-            <BrandTile logoUrl={logoUrl} className="h-9 w-9" />
-          </Link>
-          <button
-            ref={openBtn}
-            type="button"
-            onClick={expand}
-            data-tt={drawerLabel}
-            data-tt-pos="right"
-            aria-label={drawerLabel}
-            className={`rounded-md p-2.5 md:p-2 ${shown && !drawer ? "md:hidden" : ""}`}
-          >
-            <DrawerIcon className="h-4 w-4" aria-hidden />
-          </button>
-          <div className={railOnly}>
-            <PaletteTrigger collapsed />
-          </div>
-
+        <div className="nav-rail flex w-sidebar-rail shrink-0 flex-col items-center gap-2 bg-compass-800 px-0.5 pb-2 pt-1 md:w-nav-rail md:px-1 md:pt-2">
           <nav aria-label="Main" className="nav-rail-list min-h-0 w-full flex-1 space-y-0.5 overflow-y-auto p-0.5">
-            <RailLink href="/" icon={<Home />} label="Dashboard" active={section === "home"} badge={badges["/"]} />
+            <RailLink href="/" icon={<Home />} label="Dashboard" {...sectionProps("home")} badge={badges["/"]} />
             <RailLink href="/search" icon={<Sparkles />} label="Ask" name={askLabel(companyName)} active={section === "ask"} />
-            <RailButton icon={<FolderKanban />} label="Spaces" active={section === "spaces"} expanded={panel === "spaces"} onClick={() => turn("spaces")} />
-            {has("/handbooks") && <RailLink href="/handbooks" icon={<BookOpen />} label="Handbooks" active={section === "handbooks"} />}
-            {has("/help") && <RailLink href="/help" icon={<LifeBuoy />} label="Get help" active={section === "help"} badge={badges["/help"]} />}
+            <RailButton icon={<FolderKanban />} label="Spaces" {...sectionProps("spaces")} />
+            {has("/handbooks") && <RailLink href="/handbooks" icon={<BookOpen />} label="Handbooks" {...sectionProps("handbooks")} />}
+            <RailButton icon={<Blocks />} label="Essentials" {...sectionProps("essentials")} />
+            {NAV_GROUPS.some((g) => g.panel === "work" && g.hrefs.some(has)) && (
+              // The panel shows the numbers on their own rows, so the sum goes while it is out.
+              <RailButton icon={<BriefcaseBusiness />} label="My work" {...sectionProps("work")} badge={panel === "work" ? undefined : { count: waiting, label: "waiting for you" }} />
+            )}
+            {has("/help") && <RailLink href="/help" icon={<LifeBuoy />} label="Get help" {...sectionProps("help")} badge={badges["/help"]} />}
             {has("/desk") && (
               // The desk is a workspace of its own that stays open beside
               // CompassDocs: a plain anchor into a new tab, never a client
@@ -236,80 +257,56 @@ export function SidebarClient({
                 </span>
               </a>
             )}
-            <RailButton
-              icon={<MoreHorizontal />}
-              label="More"
-              active={section === "more"}
-              expanded={panel === "browse"}
-              onClick={() => turn("browse")}
-              // The panel shows these on their own rows.
-              badge={drawer === "browse" || waiting === 0 ? undefined : { count: waiting, label: "waiting for you", className: shown === "browse" ? "md:hidden" : "" }}
-            />
             {has("/admin") && <RailLink href="/admin" icon={<Settings />} label="Settings" active={section === "settings"} />}
           </nav>
 
-          {isEditor && (
-            <Link href={newDocument} data-tt="New document" data-tt-pos="right" aria-label="New document" className={`rounded-lg border border-white/40 p-2 ${railOnly}`}>
-              <Plus className="h-4 w-4" aria-hidden />
-            </Link>
-          )}
-          <NotificationsBell initialUnread={unreadNotifications} tip="right" />
-          {railUser && (
-            <div className={shown ? "md:hidden" : ""}>
-              <UserMenu user={user} collapsed />
+          <div className="nav-tray flex w-full shrink-0 flex-col items-center gap-0.5 rounded-2xl bg-black/20 py-1.5">
+            {isEditor && (
+              <Link href={newDocument} data-tt="New document" data-tt-pos="right" aria-label="New document" className={TRAY_BUTTON}>
+                <Plus className="h-4.5 w-4.5" aria-hidden />
+              </Link>
+            )}
+            <NotificationsBell initialUnread={unreadNotifications} />
+            <UserMenu user={user} />
+          </div>
+        </div>
+
+        <div className="nav-slide" data-open={shown ? "" : undefined} data-drawer={drawer ? "" : undefined}>
+          {drawn && (
+            <div id="nav-panel" className="absolute inset-y-0 right-0 flex w-nav-panel max-w-[calc(100vw-5rem)] flex-col border-r border-slate-200 bg-surface">
+              <div key={drawn} className={`min-h-0 flex-1 overflow-y-auto pt-4 ${swapped ? "nav-swap" : ""}`}>
+                <SidebarPanel
+                  show={drawn}
+                  allowed={allowed}
+                  badges={badges}
+                  spaces={spaces}
+                  handbooks={handbooks}
+                  recents={recents}
+                  recentShown={RECENT_SHOWN}
+                  isAdmin={isAdmin}
+                  manageOpen={manage}
+                  onManage={(m) => remember({ panel: open, manage: m })}
+                  tree={{ isOpen: (kind, id, here) => turned[`${kind}${id}`] ?? (here || kept[kind].includes(id)), turn: turnBranchOf }}
+                />
+              </div>
             </div>
           )}
         </div>
 
-        {panel && (
-          <div
-            id="nav-panel"
-            className={`w-nav-panel min-h-0 flex-col border-r border-slate-200 bg-surface ${
-              drawer ? "absolute inset-y-0 left-full flex max-w-[calc(100vw-5rem)] shadow-2xl" : "hidden md:flex"
-            }`}
-          >
-            <div className="flex items-start justify-between gap-1 px-5 pb-3 pt-4">
-              <p className="line-clamp-2 min-w-0 break-words text-base font-bold leading-snug tracking-tight text-slate-900">{companyName}</p>
-              {!drawer && (
-                <button
-                  ref={closeBtn}
-                  type="button"
-                  onClick={collapse}
-                  data-tt="Collapse sidebar"
-                  data-tt-pos="bottom"
-                  aria-label="Collapse sidebar"
-                  className={iconButtonClass("quiet", "sm", "-mr-2")}
-                >
-                  <PanelLeftClose aria-hidden />
-                </button>
-              )}
-            </div>
-            <div className="px-3 pb-3">
-              <PaletteTrigger />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <SidebarPanel
-                show={panel}
-                allowed={allowed}
-                badges={badges}
-                spaces={spaces}
-                handbooks={handbooks}
-                isAdmin={isAdmin}
-                manageOpen={manage}
-                onManage={(m) => remember({ panel: open, manage: m })}
-                tree={{ isOpen: (kind, id, here) => turned[`${kind}${id}`] ?? (here || kept[kind].includes(id)), turn: turnBranchOf }}
-              />
-            </div>
-            {isEditor && (
-              <div className="border-t border-slate-100 p-3">
-                <Link href={newDocument} className={buttonClass("primary", "md", "w-full")}>
-                  <Plus className="h-4 w-4" aria-hidden /> New document
-                </Link>
-              </div>
-            )}
-            {(drawer || phone !== true) && <UserMenu user={user} />}
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={toggle}
+          data-open={shown ? "" : undefined}
+          data-drawer={drawer ? "" : undefined}
+          data-none={handle ? undefined : ""}
+          aria-expanded={panel !== null}
+          aria-label={handleLabel}
+          data-tt={handleLabel}
+          data-tt-pos="bottom"
+          className="nav-handle"
+        >
+          <ChevronRight aria-hidden />
+        </button>
       </aside>
     </>
   );
@@ -318,7 +315,6 @@ export function SidebarClient({
 interface RailBadge {
   count: number;
   label: string;
-  className?: string;
 }
 
 /** Icon, name, and the work waiting there (said after the name to a screen reader). */
@@ -330,7 +326,7 @@ function RailFace({ icon, label, badge }: { icon: ReactNode; label: string; badg
       </span>
       <span className="max-w-full break-words">{label}</span>
       {badge && badge.count > 0 && (
-        <span className={`absolute right-1 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-amber-400 px-1 text-3xs font-bold leading-none text-black ${badge.className ?? ""}`}>
+        <span className="absolute right-1 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-amber-400 px-1 text-3xs font-bold leading-none text-black">
           {badge.count > 99 ? "99+" : badge.count}
           <span className="sr-only"> {badge.label}</span>
         </span>
@@ -339,10 +335,28 @@ function RailFace({ icon, label, badge }: { icon: ReactNode; label: string; badg
   );
 }
 
-function RailLink({ href, icon, label, name, active, badge }: { href: string; icon: ReactNode; label: string; /** The accessible name when it says more than the label. */ name?: string; active: boolean; badge?: RailBadge }) {
+interface RailItemProps {
+  icon: ReactNode;
+  label: string;
+  active: boolean;
+  /** Its panel is the one that is out. */
+  showing?: boolean;
+  /** Open its panel, or put it away. */
+  onTurn?: () => void;
+  badge?: RailBadge;
+}
+
+function RailLink({ href, icon, label, name, active, showing = false, onTurn, badge }: RailItemProps & { href: string; /** The accessible name when it says more than the label. */ name?: string }) {
   const exact = usePathname() === href;
+  // Already on it: there is nowhere to go, so it opens and closes its panel, as the buttons do.
+  const turns = exact && onTurn !== undefined;
+  function onClick(e: MouseEvent) {
+    if (!turns || window.location.search || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onTurn();
+  }
   return (
-    <Link href={href} aria-label={name} aria-current={active ? (exact ? "page" : "true") : undefined} className={railItem(active)}>
+    <Link href={href} onClick={onClick} aria-label={name} aria-current={active ? (exact ? "page" : "true") : undefined} aria-expanded={turns ? showing : undefined} className={railItem(active)}>
       <RailFace icon={icon} label={label} badge={badge} />
       <LinkPending className="absolute bottom-0.5 right-0.5" />
     </Link>
@@ -350,9 +364,9 @@ function RailLink({ href, icon, label, name, active, badge }: { href: string; ic
 }
 
 /** A section without a page of its own: it opens its panel. */
-function RailButton({ icon, label, active, expanded, onClick, badge }: { icon: ReactNode; label: string; active: boolean; expanded: boolean; onClick: () => void; badge?: RailBadge }) {
+function RailButton({ icon, label, active, showing = false, onTurn, badge }: RailItemProps) {
   return (
-    <button type="button" onClick={onClick} aria-expanded={expanded} aria-current={active ? "true" : undefined} className={railItem(active)}>
+    <button type="button" onClick={onTurn} aria-expanded={showing} aria-current={active ? "true" : undefined} className={railItem(active, showing)}>
       <RailFace icon={icon} label={label} badge={badge} />
     </button>
   );

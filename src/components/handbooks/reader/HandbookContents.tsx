@@ -29,6 +29,7 @@ import type { DocType } from "@/lib/types";
 import { handbookKind, handbookPositionLabel, handbookTypeCounts, itemKind, kindNoun, kindNounTitle } from "@/lib/handbook-shared";
 import { HandbookFind, useFoundWords } from "./HandbookFind";
 import { useKeptPlace } from "./use-kept-place";
+import { paneTop } from "@/lib/pane";
 
 export interface ContentsItem {
   docId: number;
@@ -104,10 +105,11 @@ function usePolicyHeadings(key: number | null): { items: Heading[]; active: stri
     const update = () => {
       frame = 0;
       let current = "";
+      const top = paneTop() + TOP_OFFSET_PX;
       for (const it of items) {
         const el = document.getElementById(it.id);
         if (!el) continue;
-        if (el.getBoundingClientRect().top <= TOP_OFFSET_PX) current = it.id;
+        if (el.getBoundingClientRect().top <= top) current = it.id;
         else break;
       }
       const article = document.querySelector("article.doc-read");
@@ -174,7 +176,7 @@ export function HandbookContents({
   const close = () => setOpen(false);
 
   return (
-    <nav aria-label="Handbook contents" className={`${CARD_CLASS} px-2 py-3 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto print:hidden`}>
+    <nav aria-label="Handbook contents" className={`${CARD_CLASS} px-2 py-3 lg:sticky lg:top-6 lg:max-h-[calc(var(--pane-h,100vh)-3rem)] lg:overflow-y-auto print:hidden`}>
       <HandbookFind handbookId={handbookId} noun={handbookKind(mix)}>
         <button
           type="button"

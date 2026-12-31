@@ -16,6 +16,7 @@
 
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import Module from "node:module";
 import path from "node:path";
 import { pool, getSetting } from "../src/lib/db";
@@ -226,7 +227,11 @@ async function raise(typeId: number, startDate: string) {
   return fresh;
 }
 
+let mailLock: WorkspaceMailLock | null = null;
+
 before(async () => {
+  // This file's tickets send helpdesk mail through the workspace's mail configuration (test/support/mail-lock).
+  mailLock = await lockWorkspaceMail("shared");
   await getSetting("__schema_bootstrap__");
   const u = await fixtureQuery(`INSERT INTO users (username, name, email, role, status) VALUES ($1, 'Bea Business', $2, 'viewer', 'active') RETURNING id`, [
     `${STAMP}-req`,
@@ -254,6 +259,7 @@ after(async () => {
   if (calId) await calendars.deleteCalendar(calId).catch(() => undefined);
   if (setId) await calendars.deleteHolidaySet(setId).catch(() => undefined);
   if (userId) await fixtureQuery("DELETE FROM users WHERE id = $1", [userId]);
+  await mailLock?.release(require("../src/lib/helpdesk/email"));
   await pool().end();
 });
 

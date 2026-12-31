@@ -17,6 +17,7 @@
 
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import Module from "node:module";
 import path from "node:path";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
@@ -152,7 +153,11 @@ let uploadDirectory = "";
 const createdTeams: number[] = [];
 const jobIds: number[] = [];
 
+let mailLock: WorkspaceMailLock | null = null;
+
 before(async () => {
+  // This file's tickets send helpdesk mail through the workspace's mail configuration (test/support/mail-lock).
+  mailLock = await lockWorkspaceMail("shared");
   await getSetting("__schema_bootstrap__");
   uploadDirectory = await mkdtemp(path.join(tmpdir(), "compass-hdimport-"));
   process.env.COMPASSDOCS_UPLOAD_DIR = uploadDirectory;
@@ -218,6 +223,7 @@ after(async () => {
   await pool().query("DELETE FROM hd_agent_prefs WHERE user_id = ANY($1)", [userIds]);
   await fixtureQuery("DELETE FROM users WHERE id = ANY($1)", [userIds]);
   if (uploadDirectory) await rm(uploadDirectory, { recursive: true, force: true });
+  await mailLock?.release(require("../src/lib/helpdesk/email"));
   await pool().end();
 });
 

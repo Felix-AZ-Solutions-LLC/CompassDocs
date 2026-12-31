@@ -715,7 +715,7 @@ describe("routes and stats", () => {
   });
 
   test("the request form's subject: POST only, same-origin, answered but never stored or counted", async () => {
-    const before = Number((await pool().query("SELECT count(*) AS n FROM hd_hc_searches")).rows[0].n);
+    const before = Number((await pool().query("SELECT count(*) AS n FROM hd_hc_searches WHERE q LIKE $1 OR journey LIKE $2", [`%${WORD}%`, `${STAMP}formjourney%`])).rows[0].n);
     const subject = `Payroll error for Priya Shah export ${WORD}`;
     const ok = await call(searchRoute.POST, "/support/api/help/search", { origin: ORIGIN, json: { q: subject } });
     assert.equal(ok.status, 200);
@@ -723,7 +723,7 @@ describe("routes and stats", () => {
     assert.equal((await call(searchRoute.POST, "/support/api/help/search", { origin: "http://evil.example", json: { q: subject } })).status, 403);
     // The old address form with src=form is answered but not counted either.
     await call(searchRoute.GET, `/support/api/help/search?src=form&q=${encodeURIComponent(subject)}&j=${STAMP}formjourney00`, { secFetch: "same-origin" });
-    const after = Number((await pool().query("SELECT count(*) AS n FROM hd_hc_searches")).rows[0].n);
+    const after = Number((await pool().query("SELECT count(*) AS n FROM hd_hc_searches WHERE q LIKE $1 OR journey LIKE $2", [`%${WORD}%`, `${STAMP}formjourney%`])).rows[0].n);
     assert.equal(after, before, "nothing stored");
     assert.equal((await pool().query("SELECT count(*)::int AS n FROM hd_hc_searches WHERE q LIKE '%priya%'")).rows[0].n, 0);
     const src = readFileSync(path.join(process.cwd(), "src/components/helpdesk/portal/help/RequestSuggestions.tsx"), "utf8");

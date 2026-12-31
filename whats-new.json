@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.32.0",
+      "date": "2026-12-31",
+      "title": "A calmer sidebar",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "A side panel that slides",
+          "text": "Use the round handle on its edge to open or close it, choose the section you're in, or press [. Nothing else moves."
+        },
+        {
+          "for": "everyone",
+          "title": "Essentials and My work",
+          "text": "More is gone. Directory, Links, News and Status are in Essentials. Your to-dos, drafts, reviews and training are in My work."
+        },
+        {
+          "for": "everyone",
+          "title": "Search is always at the top",
+          "text": "One bar has your company's name and the search box on every page."
+        },
+        {
+          "for": "everyone",
+          "title": "Your picture has the menu",
+          "text": "At the bottom left: your account, What's new, the theme and Sign out. A dot on the bell means something is unread."
+        }
+      ]
+    },
+    {
       "version": "1.31.0",
       "date": "2026-12-30",
       "title": "Diagnostics",

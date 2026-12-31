@@ -719,6 +719,7 @@ test("a viewer with a policy in scope sees My to-dos with its badge and no Compl
 
       // The sidebar shows My to-dos with what waits, and no program page
       // (no section grant).
+      await vpage.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^My work/ }).click();
       await expect(sidebarRow(vpage)).toBeVisible();
       await expect(sidebarRow(vpage)).toHaveAccessibleName(/^My to-dos \d+ to do$/);
       await expect(vpage.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Compliance", exact: true })).toHaveCount(0);

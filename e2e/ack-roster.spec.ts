@@ -189,6 +189,8 @@ test("the Record tab: Due and Exemption columns, the Overdue and Exempt filters,
     const extendDialog = page.getByRole("dialog", { name: "Extend due date" });
     await expect(extendDialog).toBeVisible();
     await expect(extendDialog.getByLabel("Days")).toHaveValue("7");
+    // The dialog puts the cursor in its first field a frame after it is drawn: typing before that lands there.
+    await expect(extendDialog.getByLabel("Days")).toBeFocused();
     await extendDialog.getByLabel("Reason (optional)").fill("Audit week");
     await extendDialog.getByRole("button", { name: "Extend", exact: true }).click();
     await expect(extendDialog).toHaveCount(0);

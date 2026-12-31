@@ -5,6 +5,7 @@
 
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
+import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import Module from "node:module";
 import path from "node:path";
 import { pool, getSetting, createSession } from "../src/lib/db";
@@ -175,7 +176,11 @@ const customer = (id: number, body = "Still broken here.") =>
 const countMessages = async (ticketId: number) => Number((await pool().query("SELECT count(*)::int AS n FROM hd_messages WHERE ticket_id = $1", [ticketId])).rows[0].n);
 const lastId = async (ticketId: number) => Number((await pool().query("SELECT max(id) AS id FROM hd_messages WHERE ticket_id = $1", [ticketId])).rows[0].id);
 
+let mailLock: WorkspaceMailLock | null = null;
+
 before(async () => {
+  // This file's tickets send helpdesk mail through the workspace's mail configuration (test/support/mail-lock).
+  mailLock = await lockWorkspaceMail("shared");
   await getSetting("__schema_bootstrap__");
   await pool().query(roles.HD_ROLES_SCHEMA);
   for (const [k, n] of [
@@ -221,6 +226,7 @@ after(async () => {
   await pool().query("DELETE FROM role_assignments WHERE user_id = ANY($1)", [personIds]);
   await pool().query("DELETE FROM roles WHERE id = ANY($1)", [roleIds]);
   await pool().query("DELETE FROM users WHERE id = ANY($1)", [personIds]);
+  await mailLock?.release(email);
   await pool().end();
 });
 
