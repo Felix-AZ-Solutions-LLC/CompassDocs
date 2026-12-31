@@ -23,7 +23,9 @@
 import { test, before, after, describe } from "node:test";
 import assert from "node:assert/strict";
 import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
+import { mkdtemp, rm } from "node:fs/promises";
 import Module from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pool, getSetting, createApiToken, createSession } from "../src/lib/db";
 import { newToken } from "../src/lib/password";
@@ -517,7 +519,16 @@ describe("agent tools", () => {
     assert.equal(o.text.replace(String(t.number), "N"), none.text.replace("999999999", "N"), "a hidden ticket reads like a missing one");
   });
 
-  test("hd_read_attachment: a text file of a ticket the agent works, in parts; hd_queue finds tickets by their files", async () => {
+  test("hd_read_attachment: a text file of a ticket the agent works, in parts; hd_queue finds tickets by their files", async (ctx) => {
+    // The files go in a folder of this test's own.
+    const was = process.env.COMPASSDOCS_UPLOAD_DIR;
+    const dir = await mkdtemp(path.join(tmpdir(), "mcp-hd-files-"));
+    process.env.COMPASSDOCS_UPLOAD_DIR = dir;
+    ctx.after(async () => {
+      if (was === undefined) delete process.env.COMPASSDOCS_UPLOAD_DIR;
+      else process.env.COMPASSDOCS_UPLOAD_DIR = was;
+      await rm(dir, { recursive: true, force: true });
+    });
     const files = await import("../src/lib/helpdesk/attachments");
     const name = `${STAMP}-report.json`;
     const long = JSON.stringify({ pad: "x".repeat(199_990), who: "😀 Zoë" });
