@@ -206,6 +206,7 @@ jobs:
       COMPASSDOCS_ADMIN_USER: e2e_admin
       COMPASSDOCS_ADMIN_PASSWORD: E2eAdmin!12345
       PORT: 3998
+      E2E_BASE_URL: http://127.0.0.1:3998
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -237,7 +238,13 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/uploads"
           openssl rand -hex 32 > "$RUNNER_TEMP/uploads/.secret.key"
-          [ ! -f .next/standalone/test-licence ] || export COMPASSDOCS_LICENSE_KEY="$(cat .next/standalone/test-licence)"
+          if [ -f .next/standalone/test-licence ]; then
+            export COMPASSDOCS_LICENSE_KEY="$(cat .next/standalone/test-licence)"
+            # Claude in the desk, against a pretend Messages API the specs start themselves
+            # (test/support/fake-anthropic). Loopback only; nothing here can reach Anthropic.
+            export COMPASSDOCS_ANTHROPIC_BASE_URL=http://127.0.0.1:4917
+            echo "E2E_FAKE_ANTHROPIC=1" >> "$GITHUB_ENV"
+          fi
           # 1.26.0: the test seam for Microsoft 365 email (lib/helpdesk/m365/graph):
           # Graph and the Microsoft sign-in are a fake on this machine, which
           # e2e/workspace-mail-m365 and e2e/workspace-mail-outbox start on this
