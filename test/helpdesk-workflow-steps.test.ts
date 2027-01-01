@@ -492,3 +492,11 @@ test("the test run: who does it, a late start, and each warning once", async () 
   const none = await run({});
   assert.equal(none.warnings.length, new Set(none.warnings).size);
 });
+
+test("the test run says when a team shares nothing out, and only then", async () => {
+  const { workflowId } = await start([task("a", "byhand"), task("b", "byhand", { assign: { kind: "user", user_id: p.ann.id } }), task("c", "it")]);
+  const r = await workflows.simulateWorkflow((await workflows.getWorkflow(workflowId))!.definition, { answers: {}, requester_id: p.req.id, now: new Date() }, p.hana);
+  assert.ok(r.ok, JSON.stringify(r));
+  const waits = r.ok ? r.value.steps.slice(0, 3).map((s) => s.warnings.some((w) => w.includes("doesn't share its tickets out"))) : [];
+  assert.deepEqual(waits, [true, false, false]);
+});

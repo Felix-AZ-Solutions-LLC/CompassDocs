@@ -7,6 +7,7 @@
 // the team's tickets; the task then says so in an internal line. A named
 // person who isn't in the team is said here, while it can still be changed.
 
+import Link from "next/link";
 import { EntityPicker } from "@/components/EntityPicker";
 import { Field, Select } from "@/components/form";
 import { HD_TASK_ASSIGN_KINDS, HD_TASK_ASSIGN_LABEL } from "@/lib/helpdesk/workflow-steps-shared";
@@ -19,6 +20,8 @@ export interface TeamWithPeople {
   name: string;
   /** Who is in it (absent where the list doesn't say). */
   member_ids?: number[];
+  /** Its tickets wait until someone takes them (assignment mode Manual). */
+  manual?: boolean;
 }
 
 type Kind = (typeof HD_TASK_ASSIGN_KINDS)[number];
@@ -74,6 +77,16 @@ export function WhoDoesIt({
           ))}
         </Select>
       </Field>
+      {/* Any choice but a person can end at the team's own way, so this is said for the default alone: that's where it is a surprise. */}
+      {kind === "team" && team?.manual && (
+        <p className="text-xs ink-warn" role="status">
+          {team.name} doesn&apos;t share its tickets out, so this step waits until someone takes it. Choose a person here, or{" "}
+          <Link href="/desk/settings/assignment" className="link">
+            change how {team.name} shares tickets
+          </Link>
+          .
+        </p>
+      )}
       {a?.kind === "user" && (
         <div>
           <p className="mb-1 text-sm font-medium text-slate-700">{name ? `Person: ${name}` : a.user_id ? "Person: no longer an active account" : "Person"}</p>

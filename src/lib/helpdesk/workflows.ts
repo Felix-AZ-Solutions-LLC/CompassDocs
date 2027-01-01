@@ -1115,7 +1115,11 @@ export async function simulateWorkflow(
   /** 1.40.0: ", done by Ann Lee", with a warning when that person couldn't take it. */
   const whoDoes = async (t: HdTaskStepDefB, teamId: number, w: string[]): Promise<string> => {
     const a = t.assign;
-    if (!a) return "";
+    if (!a) {
+      const { getTeamAssignment } = await import("./assignment/store");
+      if ((await getTeamAssignment(teamId)).mode === "manual") w.push(`${team(teamId)} doesn't share its tickets out, so this waits until someone takes it.`);
+      return "";
+    }
     if (a.kind === "user") {
       const name = await nameOfUser(a.user_id);
       const { assignable } = await import("./tickets");

@@ -119,6 +119,8 @@ export interface HdTeamWithMembers extends HdTeam {
   open_tickets?: number;
   /** 1.20.2: the first help address mapped to the team (lib/helpdesk/mailboxes); null when none. */
   mailbox_address?: string | null;
+  /** 1.40.0: how it shares its tickets out (lib/helpdesk/assignment); "manual" = nobody gets one until they take it. */
+  assignment_mode?: string;
 }
 
 // --- Request types and forms ---------------------------------------------------

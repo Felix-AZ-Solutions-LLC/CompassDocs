@@ -133,7 +133,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
     }
   }, [listRow, wf?.id, load]);
 
-  const teamOptions = useMemo(() => (teams ?? []).map((t) => ({ id: t.id, name: t.name, member_ids: t.members.map((m) => m.user_id) })), [teams]);
+  const teamOptions = useMemo(() => (teams ?? []).map((t) => ({ id: t.id, name: t.name, member_ids: t.members.map((m) => m.user_id), manual: t.assignment_mode === "manual" })), [teams]);
   const trigger = types?.find((t) => t.id === def?.trigger.request_type_id) ?? types?.find((t) => t.workflow_id === wf?.id) ?? null;
   const form: HdFormField[] = trigger?.form ?? [];
   const names = {
