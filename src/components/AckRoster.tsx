@@ -973,7 +973,7 @@ export function AckRoster({
             noun="people"
             shown={visible.length}
             total={base.length}
-            className="min-w-0 flex-1"
+            className="flex-1"
           />
         </div>
       )}

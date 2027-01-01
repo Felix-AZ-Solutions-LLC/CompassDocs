@@ -6,6 +6,9 @@ it.
 
 ## 0. Preconditions
 
+- Every line of [RELEASE-TESTING.md](RELEASE-TESTING.md) that has a test
+  passes. It lists what has to work before a release, and what nothing
+  tests yet.
 - `main` is green (e2e, security, tls-smoke workflows). PRs to `main` need
   the checks in the **Protect main** ruleset (`.github/rulesets/`; the
   same holds in compassdocs-ee and compassdocs-licensing).
@@ -108,8 +111,12 @@ it.
 
    The e2e job and release.yml run it too. Links and dates are checked;
    whether it reads well is yours to judge.
-5. Open a PR from a working branch. Wait for checks to finish (~9 minutes;
-   don't merge early — the e2e suite is the slow one).
+5. Open a PR from a working branch and wait for the checks. `e2e` is the last
+   to report: it goes green only when every data test, both builds and every
+   browser test passed, in the community and the licensed copy. Its jobs run
+   side by side and none waits for another's result, so read **all** the red
+   ones before fixing anything. A test that fails and passes on a second try
+   is broken: fix it, don't re-run it.
 6. **Squash-merge** with the title format the changelog automation expects:
 
    ```

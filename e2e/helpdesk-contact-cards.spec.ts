@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ADMIN, login, api } from "./helpers";
+import { ADMIN, login, api, starterSet } from "./helpers";
 
 // 1.19.0 Helpdesk, contact cards (agent O): the requester on the desk's
 // ticket (since 1.20.3 the strip under the header, e2e/helpdesk-requester-strip),
@@ -23,8 +23,7 @@ test.describe("Helpdesk contact cards", () => {
   test("the desk shows the requester's card; Get help says who is on it; access is per ticket", async ({ page }) => {
     await login(page, ADMIN);
     test.skip(!(await licensed(page)), "community build: the helpdesk answers 402");
-    const starter = await api(page, "/api/helpdesk/admin/setup/starter", { method: "POST", body: {} });
-    expect([200, 201, 409]).toContain(starter.status);
+    await starterSet(page);
 
     const subject = `Contact card check ${stamp()}`;
     const made = await api(page, "/api/helpdesk/requests", { method: "POST", body: { subject, body: "The VPN drops every hour." } });

@@ -1192,7 +1192,9 @@ describe("second review: recurring by department, the trigger's own workflow, an
     assert.equal(viaRoute.status, 200, "a live department: saved and moved together");
     const row = (await pool().query("SELECT name, desk_department_id AS d FROM hd_automations WHERE id = $1", [rule.id])).rows[0];
     assert.deepEqual([row.name, row.d], [`${STAMP} n4 via route`, D.HR]);
-    assert.equal((await auditRows("helpdesk.desk_department.item_moved", rule.id)).length, 1, "audited once");
+    // By kind as well as number: a workflow or a request type this file moved can have the rule's number.
+    const moves = (await auditRows("helpdesk.desk_department.item_moved", rule.id)).filter((r) => r.details.kind === "automations");
+    assert.equal(moves.length, 1, "audited once");
   });
 });
 

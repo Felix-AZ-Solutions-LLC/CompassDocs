@@ -1114,7 +1114,7 @@ test("a live row links to the policy's Settings tab, counts the people enrolled 
 // Exempt), which a Segmented cannot wrap, so the toolbar above the table
 // (View / Show / Filter people) must fit inside the card at the tightest
 // common width; the table itself scrolls inside its own wrapper, by design.
-test("at 375px the expanded policy row's roster toolbar fits without sideways scroll", async ({ browser }) => {
+test("on any phone or small tablet the expanded policy row's roster toolbar fits without sideways scroll", async ({ browser }) => {
   test.setTimeout(90_000);
   const ctx = await browser.newContext({ viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
@@ -1136,10 +1136,14 @@ test("at 375px the expanded policy row's roster toolbar fits without sideways sc
     const show = roster.getByRole("radiogroup", { name: "Show" });
     await expect(show.getByRole("radio", { name: "Exempt", exact: true })).toBeVisible();
     const toolbar = show.locator("..");
-    const overflow = await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth);
-    expect(overflow, "the roster toolbar does not scroll sideways").toBeLessThanOrEqual(0);
-    const spill = await show.evaluate((el) => el.getBoundingClientRect().right - el.closest("[data-roster]")!.getBoundingClientRect().right);
-    expect(spill, "the Show control stays inside the roster's box").toBeLessThanOrEqual(0);
+    // Real widths, not one: the search box stuck out from 377 to 566px and from 773, and 375 alone never showed it.
+    for (const width of [320, 360, 375, 390, 412, 430, 540, 768, 800, 834]) {
+      await page.setViewportSize({ width, height: 740 });
+      const overflow = await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow, `the roster toolbar does not scroll sideways at ${width}px`).toBeLessThanOrEqual(0);
+      const spill = await show.evaluate((el) => el.getBoundingClientRect().right - el.closest("[data-roster]")!.getBoundingClientRect().right);
+      expect(spill, `the Show control stays inside the roster's box at ${width}px`).toBeLessThanOrEqual(0);
+    }
   } finally {
     if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
     await ctx.close();

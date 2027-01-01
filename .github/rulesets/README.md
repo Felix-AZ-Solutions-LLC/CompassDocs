@@ -51,7 +51,7 @@ unset, so a check of that name from any source counts.
 
 | Check | From | Runs |
 | --- | --- | --- |
-| `e2e` | `.github/workflows/e2e.yml` | every PR |
+| `e2e` | `.github/workflows/e2e.yml`, its last job: passes only when every other job in the file did | every PR |
 | `Trivy scan (vulns + secrets)` | `.github/workflows/security.yml` | every PR |
 | `npm audit (prod deps, high+)` | `.github/workflows/security.yml` | every PR |
 | `Analyze (javascript-typescript)` | CodeQL default setup (Settings → Code security; no workflow file) | every PR to `main` |

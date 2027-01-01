@@ -17,7 +17,7 @@ import { ADMIN, login, api } from "./helpers";
 
 const slow = expect.configure({ timeout: 60_000 });
 const DB = process.env.DATABASE_URL || "postgresql://postgres@127.0.0.1:5599/compass_e2e";
-const BASE = process.env.E2E_BASE_URL || "http://localhost:3993";
+const BASE = process.env.E2E_BASE_URL || "http://127.0.0.1:3998";
 
 async function licensed(page: Page): Promise<boolean> {
   return (await api(page, "/api/helpdesk/admin/api")).status !== 402;

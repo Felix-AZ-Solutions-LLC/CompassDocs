@@ -489,7 +489,7 @@ export function PortalPolicies({ licensed, canManageLicense = false }: PortalPag
                 noun="policies"
                 shown={shownRows.length}
                 total={inSetRows.length}
-                className="min-w-0 flex-1"
+                className="flex-1"
               />
             </div>
             {can.manage && selection.size > 0 && (

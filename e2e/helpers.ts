@@ -139,3 +139,18 @@ export async function withPerson(page: Page, run: () => Promise<void>): Promise<
     await api(page, `/api/admin/directory/people/${made.body.person.id}`, { method: "DELETE" });
   }
 }
+
+/**
+ * The helpdesk's starter set (teams, request types, workflows); a second run adds nothing.
+ * Its "VPN and network" rule is then switched off: every later spec shares this database, and
+ * the rule moves any ticket that says VPN or Wi-Fi out of the team the spec made it in.
+ */
+export async function starterSet(page: Page): Promise<void> {
+  const made = await api(page, "/api/helpdesk/admin/setup/starter", { method: "POST", body: {} });
+  expect([200, 201, 409], "starter set").toContain(made.status);
+  const list = await api(page, "/api/helpdesk/admin/automations");
+  const rule = (list.body.automations as { id: number; name: string; active: number }[]).find((a) => a.name === "VPN and network");
+  if (!rule?.active) return;
+  const off = await api(page, `/api/helpdesk/admin/automations/${rule.id}`, { method: "PATCH", body: { active: 0 } });
+  expect(off.status, JSON.stringify(off.body)).toBe(200);
+}
