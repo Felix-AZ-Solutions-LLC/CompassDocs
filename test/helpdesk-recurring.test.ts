@@ -312,7 +312,7 @@ async function person(key: string, deskRole: string | null) {
   P[key] = { id, session };
 }
 
-const NEXT_YEAR = new Date().getUTCFullYear() + 1;
+const THIS_YEAR = new Date().getUTCFullYear();
 
 let mailLock: WorkspaceMailLock | null = null;
 
@@ -325,10 +325,12 @@ before(async () => {
   calId = cal.rows[0].id;
   const set = await pool().query("INSERT INTO hd_holiday_sets (name) VALUES ($1) RETURNING id", [`${STAMP} holidays`]);
   setId = set.rows[0].id;
-  // May Day next year: the first Monday of May.
-  const may1 = new Date(Date.UTC(NEXT_YEAR, 4, 1));
-  const firstMon = 1 + ((8 - (may1.getUTCDay() || 7)) % 7);
-  await pool().query("INSERT INTO hd_holidays (set_id, date, name) VALUES ($1, $2, 'May Day')", [setId, `${NEXT_YEAR}-05-${String(firstMon).padStart(2, "0")}`]);
+  // May Day, the first Monday of May: this year's and next year's, as the next one is this year's until May.
+  for (const year of [THIS_YEAR, THIS_YEAR + 1]) {
+    const may1 = new Date(Date.UTC(year, 4, 1));
+    const firstMon = 1 + ((8 - (may1.getUTCDay() || 7)) % 7);
+    await pool().query("INSERT INTO hd_holidays (set_id, date, name) VALUES ($1, $2, 'May Day')", [setId, `${year}-05-${String(firstMon).padStart(2, "0")}`]);
+  }
   await pool().query("INSERT INTO hd_calendar_holiday_sets (calendar_id, set_id) VALUES ($1, $2)", [calId, setId]);
   for (const k of ["A", "B"]) {
     const r = await fixtureQuery("INSERT INTO hd_teams (name, position, calendar_id) VALUES ($1, 9300, $2) RETURNING id", [`${STAMP} ${k}`, calId]);
