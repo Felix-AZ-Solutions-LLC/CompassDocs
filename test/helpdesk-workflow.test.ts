@@ -516,12 +516,12 @@ describe("lifecycle", () => {
       ],
       { team: hrTeam }
     );
-    const t = await raise(people.req, typeId, { starter_name: "Kim", start_date: "2026-12-10" });
+    const t = await raise(people.req, typeId, { starter_name: "Kim", start_date: "2046-12-10" });
     const kids = await children(t.id);
     assert.equal(kids.length, 2, "both tasks start together");
     const it = kids.find((k) => k.team_id === itTeam);
     const fac = kids.find((k) => k.team_id === facTeam);
-    assert.equal(new Date(it.resolve_due).toISOString().slice(0, 10), "2026-12-07", "three days before the start date");
+    assert.equal(new Date(it.resolve_due).toISOString().slice(0, 10), "2046-12-07", "three days before the start date");
     await solve(fac.id, people.fac);
     assert.equal((await run(t.id)).state, "running", "one of two is not enough");
     const mid = await engine.getWorkflowProgress(t.id, "agent");

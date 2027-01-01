@@ -48,6 +48,11 @@ interface Entry {
   error: string;
   subs: Set<() => void>;
   loading: Promise<void> | null;
+  /** Changes sent and answered, so a read from before one never replaces its answer. */
+  sent: number;
+  /** 1.40.0: tell the ticket something changed (its conversation has a line for it), once the clicking pauses. */
+  changed?: () => void;
+  later?: ReturnType<typeof setTimeout>;
 }
 
 const stores = new Map<number, Entry>();
@@ -55,7 +60,7 @@ const stores = new Map<number, Entry>();
 function entry(n: number): Entry {
   let e = stores.get(n);
   if (!e) {
-    e = { view: null, error: "", subs: new Set(), loading: null };
+    e = { view: null, error: "", subs: new Set(), loading: null, sent: 0 };
     stores.set(n, e);
   }
   return e;
@@ -71,8 +76,10 @@ function publish(n: number, view: View | null, error = "") {
 function reload(n: number): Promise<void> {
   const e = entry(n);
   if (e.loading) return e.loading;
+  const sent = e.sent;
   e.loading = getJson<View>(`/api/helpdesk/tickets/${n}/checklists`, "Couldn't load the checklists.")
-    .then((v) => publish(n, v))
+    // 1.40.0: read before a tick that was sent meanwhile: that tick's own answer is the newer one.
+    .then((v) => void (e.sent === sent && publish(n, v)))
     .catch((err: Error) => publish(n, e.view, err.message))
     .finally(() => {
       e.loading = null;
@@ -97,8 +104,14 @@ function useChecklists(n: number, refreshKey?: unknown) {
   /** Send a change; the answer is the new view. */
   const send = useCallback(
     async (url: string, method: "POST" | "PATCH" | "DELETE", body: unknown, fallback: string): Promise<boolean> => {
+      const e = entry(n);
+      e.sent++;
       try {
-        publish(n, await sendJson<View>(url, method, body, fallback));
+        const v = await sendJson<View>(url, method, body, fallback);
+        e.sent++;
+        publish(n, v);
+        clearTimeout(e.later);
+        e.later = setTimeout(() => e.changed?.(), 300);
         return true;
       } catch (e) {
         toast("error", (e as Error).message);
@@ -144,8 +157,15 @@ export async function checklistsHoldSolve(n: number): Promise<boolean> {
 
 // --- Main column ----------------------------------------------------------------------
 
-export function TicketChecklists({ number, refreshKey }: { number: number; refreshKey?: unknown }) {
+export function TicketChecklists({ number, refreshKey, onChanged }: { number: number; refreshKey?: unknown; /** 1.40.0: something was ticked, added or removed, a moment ago: the conversation has a line for it. */ onChanged?: () => void }) {
   const { view, send } = useChecklists(number, refreshKey);
+  useEffect(() => {
+    const e = entry(number);
+    e.changed = onChanged;
+    return () => {
+      if (e.changed === onChanged) e.changed = undefined;
+    };
+  }, [number, onChanged]);
   const can$ = useCan();
   if (!view || view.checklists.length === 0) return null;
   const base = `/api/helpdesk/tickets/${number}/checklists`;

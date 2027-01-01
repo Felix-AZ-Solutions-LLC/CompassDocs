@@ -4,6 +4,49 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.40.0] - 2027-01-01
+
+Workflows, rules and checklists: a full review, and the faults it found.
+
+### Workflows
+- **Every step gets an owner.** A step's ticket went to its team with nobody on it, whatever the team's
+  assignment settings said. It now goes out the team's usual way, or to who the step names: a person,
+  the request's owner, or whoever did an earlier step ("Who does it" in the builder). The builder and
+  the test run say when a team shares nothing out (Manual), so its steps wait until someone takes them.
+- **Solving a request with steps still open asks first**, then closes them and tells whoever had them.
+  A bulk edit, a macro, the API and Claude do the same without asking. "Cancel workflow" closes them
+  too, as its question always said. Taking back "This is sorted" opens them again.
+- **A step is never due before it starts.** When a request comes in late, its step is due at the end
+  of that working day and says "Started late".
+- **A step says where it belongs:** "Step 4 of 16 of #1003" on its card and its ticket. Searching for a
+  request's number finds its steps. A stopped workflow says "Stopped" in the queue.
+- **A step's ticket opens on an internal note**, shows who asked, and has "Ask the requester". A reply
+  on it reached nobody.
+- **The builder:** any number of days or hours, names for groups, Undo on Remove, and each card shows
+  its rules, who does it and its checklists. Dates in a step's text follow the workspace's format.
+- **Rules and webhooks see steps.** A rule that ticks Workflow under "Came in through" runs when a
+  step starts; no other rule touches one. `ticket.created` is sent for steps, and their `ticket`
+  carries `parent` (`number`, `step`).
+
+### Rules
+- **A rule that moves a ticket and names someone outside that team** now moves it, leaves the person
+  out, and says so on the ticket. It did neither, and said nothing. The editor warns you first.
+- **A ticket moved to a team that shares out its tickets gets an owner,** whoever or whatever moved it.
+  An open ticket whose owner can't work in the new team is no longer left with them.
+- **The list says what each rule does** in one sentence, when it last ran, how often in the last seven
+  days, and why it couldn't finish.
+- "Notify the owner" tells the team when a ticket has no owner. If there is nobody to tell, or a rule
+  can't solve a ticket, the ticket says so. Rules for missed targets say which target was missed.
+- Move a rule to the top, the bottom or a position.
+
+### Checklists
+- **Paste a list** and each line becomes an item. **Select several items** to set their team, due date
+  or Required together. Duplicate a checklist, and put a deleted one back within 30 days.
+- **Ticks are short lines** in the conversation, several in a row fold into one, and they show at once.
+
+### Notices
+- **One thing that happens tells each person once,** with the most important notice.
+
 ## [1.39.3] - 2027-01-01
 
 Five small faults on the desk and in search.

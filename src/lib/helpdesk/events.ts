@@ -58,7 +58,12 @@ async function rules(event: "ticket_created" | "ticket_updated" | "requester_mes
   });
 }
 
-export async function afterTicketCreated(
+/** 1.40.0: what this event sets off tells each person once (lib/helpdesk/notify oneNoticeEach). */
+export async function afterTicketCreated(...args: Parameters<typeof onTicketCreated>): Promise<void> {
+  await (await import("./notify")).oneNoticeEach(() => onTicketCreated(...args));
+}
+
+async function onTicketCreated(
   ticket: { id: number; request_type_id: number | null; source: string; parent_ticket_id: number | null },
   ctx: HdHookContext = {}
 ): Promise<void> {
@@ -107,7 +112,57 @@ export async function afterTicketCreated(
   }
 }
 
-export async function afterMessageAdded(
+/**
+ * 1.40.0: a workflow step's own ticket started (lib/helpdesk/engine, after the run's commit). A step had none of this:
+ * no webhook, no rule could see it, and no owner however its team shares tickets out. The order: the webhook; the
+ * ticket_created rules that say "Came in through: Workflow" (no others: a rule written for requests must not move a step
+ * its author gave to a team); then, when neither the step nor a rule named someone, the team's own way (never the
+ * assignment rules, for the same reason). One notice: to the owner, or to the whole team when nobody got it.
+ */
+export async function afterTaskStarted(...args: Parameters<typeof onTaskStarted>): Promise<void> {
+  await (await import("./notify")).oneNoticeEach(() => onTaskStarted(...args));
+}
+
+async function onTaskStarted(ticketId: number, info: { dueLabel?: string } = {}): Promise<void> {
+  const { hqOne } = await import("./db-core");
+  const owner = async () => (await hqOne<{ assignee_id: number | null }>("SELECT assignee_id FROM hd_tickets WHERE id = $1", [ticketId]))?.assignee_id ?? null;
+  const named = await owner();
+  await safely("webhooks.taskStarted", async () => (await import("./webhooks")).emitHelpdeskWebhookEvent("ticket.created", { ticketId, actor: { name: "Workflow" } }));
+  await safely("automations.task_started", async () => (await import("./automations")).runAutomations("ticket_created", ticketId, { onlySource: "workflow" }));
+  const byRule = await owner();
+  if (byRule && byRule !== named) return; // told by the rule's own change
+  if (byRule) {
+    await safely("assignment.task_named", async () => {
+      const t = await hqOne<{ team_id: number | null }>("SELECT team_id FROM hd_tickets WHERE id = $1", [ticketId]);
+      await (await import("./assignment/engine")).recordManualAssignment(ticketId, { fromUserId: null, toUserId: byRule, teamId: t?.team_id ?? null, actorId: null, method: "automation" });
+    });
+  } else {
+    // "team_changed": the team's mode alone, for a ticket nobody owns.
+    const { assignTicket } = await import("./assignment/engine");
+    const got = await assignTicket(ticketId, { trigger: "team_changed" });
+    if (got.outcome === "assigned") return; // told by the assignment
+  }
+  await safely("notify.taskStarted", async () => (await import("./notify")).notifyTaskAssigned(ticketId, { dueLabel: info.dueLabel }));
+}
+
+/** 1.40.0: a step's ticket closed because its request was solved, or its workflow stopped, first (engine cancelRun, after its commit). */
+export async function afterTaskCalledOff(ticketId: number, ctx: HdHookContext = {}): Promise<void> {
+  await safely("webhooks.taskCalledOff", async () => (await import("./webhooks")).emitHelpdeskWebhookEvent("ticket.updated", { ticketId, changed: ["status"], actor: { id: ctx.actorId, name: ctx.actorName } }));
+  await safely("notify.taskCalledOff", async () => (await import("./notify")).notifyTaskCalledOff(ticketId, ctx));
+}
+
+/** 1.40.0: the request's "This is sorted" was taken back, so its steps are open again (engine resumeRun). */
+export async function afterTaskReopened(ticketId: number): Promise<void> {
+  await safely("webhooks.taskReopened", async () => (await import("./webhooks")).emitHelpdeskWebhookEvent("ticket.updated", { ticketId, changed: ["status"], actor: { name: "Workflow" } }));
+  await safely("notify.taskReopened", async () => (await import("./notify")).notifyTaskAssigned(ticketId));
+}
+
+/** 1.40.0: what this event sets off tells each person once (lib/helpdesk/notify oneNoticeEach). */
+export async function afterMessageAdded(...args: Parameters<typeof onMessageAdded>): Promise<void> {
+  await (await import("./notify")).oneNoticeEach(() => onMessageAdded(...args));
+}
+
+async function onMessageAdded(
   ticketId: number,
   messageId: number,
   info: { kind: string; fromRequester: boolean; reopened: boolean },
@@ -138,7 +193,12 @@ export async function afterMessageAdded(
   );
 }
 
-export async function afterTicketUpdated(
+/** 1.40.0: what this event sets off tells each person once (lib/helpdesk/notify oneNoticeEach). */
+export async function afterTicketUpdated(...args: Parameters<typeof onTicketUpdated>): Promise<void> {
+  await (await import("./notify")).oneNoticeEach(() => onTicketUpdated(...args));
+}
+
+async function onTicketUpdated(
   ticketId: number,
   change: {
     assigneeChangedTo: number | null | undefined;
@@ -203,7 +263,7 @@ export async function afterTicketSolved(ticketId: number, ctx: HdHookContext = {
   await safely("incidents.ended", async () => (await import("./incidents")).onIncidentTicketEnded(ticketId, ctx.actorName));
   await safely("engine.onTicketSolved", async () => {
     const { onTicketSolved } = await import("./engine");
-    await onTicketSolved(ticketId);
+    await onTicketSolved(ticketId, { actorId: ctx.actorId, actorName: ctx.actorName });
   });
   if (!ctx.silent && ctx.sortedByRequester) {
     await safely("notify.sorted", async () => (await import("./notify")).notifySorted(ticketId, false, { origin: ctx.origin, actorId: ctx.actorId, actorName: ctx.actorName }));

@@ -125,6 +125,10 @@ export const Composer = forwardRef<
     forReview?: boolean;
     /** The desk role may add internal notes (tickets.internal_note). */
     allowNotes?: boolean;
+    /** 1.40.0: false on a ticket nobody would read a reply on (a workflow step's): notes only. Needs allowNotes. */
+    allowPublic?: boolean;
+    /** 1.40.0: asked first when the send also solves (steps still open, workflow-multi/open-steps); false sends nothing. */
+    askFirst?: (status: HdStatus | null) => Promise<boolean>;
     /** 1.30.0: offer Log contact (the pane, for an agent who may both add notes and answer). */
     allowContact?: boolean;
     /** Where the composer starts: an automated ticket (no human requester) opens on the internal note. */
@@ -156,7 +160,7 @@ export const Composer = forwardRef<
     /** 1.20.18: the server refused the send for good (e.g. "other_user": someone else is signed in now). */
     onRefused?: (code: string) => void;
   }
->(function Composer({ number, subject, requesterName, agentName, suggestions, onSent, disabled, forReview = false, allowNotes = true, allowContact = false, defaultMode = "public", automated = false, latestMessageId, onNewer, ccCount = 0, beforeSolve = false, handoff, onPopOut, onTyping, canSend, onBusy, onRefused }, ref) {
+>(function Composer({ number, subject, requesterName, agentName, suggestions, onSent, disabled, forReview = false, allowNotes = true, allowPublic = true, askFirst, allowContact = false, defaultMode = "public", automated = false, latestMessageId, onNewer, ccCount = 0, beforeSolve = false, handoff, onPopOut, onTyping, canSend, onBusy, onRefused }, ref) {
   const me = useDeskMe();
   const uid = me.id;
   const router = useRouter();
@@ -164,9 +168,11 @@ export const Composer = forwardRef<
   const [start] = useState(() => (handoff ? readHandoff(uid, number) : null));
   // 1.20.18: this send's idempotency key, kept (and handed over) until the send goes through.
   const sendId = useRef<string | null>(start?.send_id ?? null);
-  const [mode, setMode] = useState<ComposerMode>(() =>
+  const [picked, setMode] = useState<ComposerMode>(() =>
     start && (start.mode === "public" || allowNotes) ? start.mode : allowNotes ? defaultMode : "public"
   );
+  // Whatever asked for a reply (Claude's draft, a macro, a kept one) is a note where nobody would get the reply.
+  const mode: ComposerMode = !allowPublic && picked === "public" ? "internal" : picked;
   // A new ticket (or a change of role) resets the message type; the first run keeps the hand-off's.
   const modeKey = useRef(`${number}:${defaultMode}:${allowNotes}`);
   useEffect(() => {
@@ -487,6 +493,7 @@ export const Composer = forwardRef<
     // forced resend after a collision warning was already asked.
     // 1.19.3: a linked asset may log a maintenance record once solved (assets/SolveMaintenance);
     // a forced resend keeps what was chosen the first time.
+    if (!force && askFirst && !(await askFirst(status))) return;
     if (status === "solved" && !force) {
       const plan = await askMaintenanceOnSolve(number, subject);
       if (plan === false) return;
@@ -620,7 +627,7 @@ export const Composer = forwardRef<
           value={mode}
           onChange={setMode}
           options={[
-            { value: "public", label: replyLabel(requesterName && !automated ? firstName(requesterName) : "", ccCount), icon: Reply },
+            ...(allowPublic ? [{ value: "public" as const, label: replyLabel(requesterName && !automated ? firstName(requesterName) : "", ccCount), icon: Reply }] : []),
             ...(allowNotes ? [{ value: "internal" as const, label: "Internal note", icon: Lock }] : []),
             ...(allowNotes && allowContact ? [{ value: "contact" as const, label: "Log contact", icon: PhoneCall }] : []),
           ]}

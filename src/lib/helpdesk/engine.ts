@@ -64,9 +64,10 @@ import type { HdQueryable } from "./db-core";
 import { mdInline } from "./md-inline";
 import { resolveManager, spaceOwner, teamLeadIds } from "./approvals";
 import { answerText } from "./request-types";
-import { insertTicketTx, updateTicket } from "./tickets";
+import { dayText, type DayText } from "./day-text";
+import { assignable, insertTicketTx, updateTicket } from "./tickets";
 import { bankPausedBusiness, hoursForTeam } from "./calendars";
-import { countedTaskDue, countedWaitUntil, countMode } from "./business-waits-shared";
+import { countedTaskDue, countedWaitUntil, countMode, lateStartDue } from "./business-waits-shared";
 import {
   evaluateWhen,
   outputDefsOf,
@@ -149,6 +150,8 @@ interface Ctx {
   rows: Map<string, Row>;
   effects: Effect[];
   now: Date;
+  /** 1.40.0: how a day is written (./day-text). */
+  day: DayText;
   actor: AuditActor | null;
   state: RunState;
   facts?: FactSource;
@@ -198,7 +201,6 @@ async function runEffects(effects: Effect[]): Promise<void> {
   }
 }
 
-const dayText = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 async function sysMsg(client: PoolClient, ticketId: number, body: string, kind: "system" | "internal" = "system"): Promise<void> {
   await client.query(
@@ -350,7 +352,7 @@ async function templateParts(
 ): Promise<{ vars: Record<string, string>; answers: Record<string, string>; outputs: Record<string, Record<string, string>> }> {
   const f = await factsOf(c);
   const answers: Record<string, string> = {};
-  for (const field of f.form) answers[field.key] = esc(answerText(field, f.answers[field.key], f.names));
+  for (const field of f.form) answers[field.key] = esc(answerText(field, f.answers[field.key], f.names, c.day.ymd));
   const outputs: Record<string, Record<string, string>> = {};
   for (const [step, values] of Object.entries(f.outputs)) {
     const defs = f.outputDefs.get(step) ?? [];
@@ -513,10 +515,10 @@ async function evalApproval(c: Ctx, s: HdApprovalStepDef): Promise<"advance" | "
 // Text inside the Markdown lists of an internal note (1.19.4 review: was a strip of * _ `).
 const md = mdInline;
 
-function answersMarkdown(form: HdFormField[] | null, answers: HdFormAnswers, names?: Map<number, string>): string {
+function answersMarkdown(form: HdFormField[] | null, answers: HdFormAnswers, names?: Map<number, string>, day?: (ymd: string) => string): string {
   const lines: string[] = [];
   for (const f of form ?? []) {
-    const v = answerText(f, answers[f.key], names);
+    const v = answerText(f, answers[f.key], names, day);
     if (v) lines.push(`- **${md(f.label)}**: ${md(v.replace(/\s+/g, " ").slice(0, 500))}`);
   }
   return lines.join("\n");
@@ -559,6 +561,31 @@ function tasksSummary(c: Ctx, esc: (s: string) => string = (s) => s): string {
 }
 
 /**
+ * 1.40.0: the person a task's step names, when they can take its team's tickets; else null and, for an agent to read,
+ * why the team's usual way decided instead. An earlier step's person is who finished it, else who it was with.
+ */
+async function whoDoesTx(c: Ctx, t: HdTaskStepDefB, teamId: number | null, team: string | null): Promise<{ id: number | null; why: string }> {
+  const a = t.assign;
+  if (!a) return { id: null, why: "" };
+  const instead = "so the team's usual way decides who does it.";
+  let id: number | null = null;
+  if (a.kind === "user") id = a.user_id;
+  else if (a.kind === "request_owner") {
+    id = c.ticket.assignee_id;
+    if (!id) return { id: null, why: `Nobody owns the request yet, ${instead}` };
+  } else {
+    const row = c.rows.get(a.step_key);
+    const held = row?.task_ticket_id ? await hqOne<{ assignee_id: number | null }>("SELECT assignee_id FROM hd_tickets WHERE id = $1", [row.task_ticket_id], c.client) : undefined;
+    id = (row?.result?.solved_by_id as number | null | undefined) ?? held?.assignee_id ?? null;
+    if (!id) return { id: null, why: `Nobody did "${mdInline(taskDef(c.cursor.definition, a.step_key)?.title ?? a.step_key)}", ${instead}` };
+  }
+  const who = await userName(c.client, id);
+  if (!who) return { id: null, why: `The person this step goes to no longer has an active account, ${instead}` };
+  if (!(await assignable(id, teamId, c.client))) return { id: null, why: `${mdInline(who)} isn't in ${team ? mdInline(team) : "the team"}, ${instead}` };
+  return { id, why: "" };
+}
+
+/**
  * Start a task: its team (routed when the task routes), its child ticket
  * and the step row (inserted, or, on a retry, the existing row reused).
  */
@@ -568,7 +595,19 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
   const routed = keepTeam ? { team_id: keepTeam, reason: "", routed: false } : pickRouteTeam(t.route, facts, t.team_id);
   const name = await teamName(c.client, routed.team_id);
   const teamId = name ? routed.team_id : null;
-  const due = await countedTime(c, t, teamId, (mode, hours) => countedTaskDue(t.due, c.ticket.form_answers ?? {}, c.now, mode, hours));
+  let zone = t.due && "after_hours" in t.due ? c.day.zone : "UTC";
+  const planned = await countedTime(c, t, teamId, (mode, hours) => {
+    if (hours) zone = hours.timezone;
+    return countedTaskDue(t.due, c.ticket.form_answers ?? {}, c.now, mode, hours);
+  });
+  const wasDue = planned ? c.day.text(planned, zone) : "";
+  // 1.40.0: a request sent late began with steps already overdue: never due before it starts.
+  const late = planned !== null && planned < c.now;
+  const lateHours = late ? await hoursForTeam(teamId, c.client) : null;
+  const due = lateHours ? lateStartDue(c.now, lateHours) : planned;
+  if (lateHours) zone = lateHours.timezone;
+  // 1.40.0: who does it, when the step says so (lib/helpdesk/workflow-steps-shared). Nobody: the team's usual way, after the commit.
+  const person = await whoDoesTx(c, t, teamId, name);
   const subject = `${t.title}: ${c.ticket.subject}`.slice(0, 300);
   // The core's own insert (number, SLA policy, reply token), inside this
   // transaction; no hooks run for a task ticket (no acknowledgement to a
@@ -582,6 +621,7 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
     category: c.ticket.category,
     // 1.20.6: a task carries its request's sub-category too (lib/helpdesk/categories).
     subcategory: c.ticket.subcategory ?? "",
+    ...(person.id ? { assignee_id: person.id, status: "new" as const } : {}),
     source: "workflow",
     source_ref: { parent_number: c.ticket.number, run_id: c.run.id, step_key: t.key },
     parent_ticket_id: c.ticket.id,
@@ -596,6 +636,8 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
     team_name: name,
     on_cant_do: t.on_cant_do ?? "stop",
     route_reason: t.route ? routed.reason : null,
+    ...(due && zone !== "UTC" ? { day_zone: zone } : {}),
+    ...(late ? { late_start: true, planned_due: planned!.toISOString() } : {}),
   };
   if (retryRow) {
     const attempts = Number(retryRow.result?.attempts ?? 1) + 1;
@@ -626,16 +668,19 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
     child.id,
     `Task from the ${c.cursor.workflow_title} workflow for request #${c.ticket.number} (${c.ticket.subject}). Record the outcome (or solve this ticket) when it's done; the workflow then moves on.`
   );
-  const answers = answersMarkdown(c.ticket.rt_form, c.ticket.form_answers ?? {}, facts.names);
+  const answers = answersMarkdown(c.ticket.rt_form, c.ticket.form_answers ?? {}, facts.names, c.day.ymd);
   const outputsAsked = t.outputs?.length ? `**Hand back when done**\n\n${t.outputs.map((o) => `- ${md(o.label)}${o.required ? " (required)" : ""}`).join("\n")}` : "";
   const note = [description, answers ? `**Answers on the request**\n\n${answers}` : "", handoffsSoFar(c), outputsAsked].filter(Boolean).join("\n\n");
   if (note) await sysMsg(c.client, child.id, note, "internal");
+  if (person.why) await sysMsg(c.client, child.id, person.why, "internal");
+  if (late) await sysMsg(c.client, child.id, `Started late: it was due ${wasDue}, before this step could start, so it is due ${c.day.text(due!, zone)} instead.`, "internal");
   if (t.route && name) await sysMsg(c.client, c.ticket.id, `Routed to ${name} (${routed.reason}): ${t.title}.`);
   await sysMsg(c.client, c.ticket.id, retryRow ? `Trying again: ${t.title}${name ? ` (${name})` : ""}.` : name ? `${name} is on it: ${t.title}.` : `Task started: ${t.title}.`);
   if (!name) await sysMsg(c.client, c.ticket.id, `The team for "${mdInline(t.title)}" no longer exists, so its task is in no queue yet.`, "internal");
   const childId = child.id;
-  const dueLabel = due ? dayText(due) : undefined;
-  c.effects.push(async () => (await notifyMod()).notifyTaskAssigned(childId, { dueLabel }));
+  const dueLabel = due ? c.day.text(due, zone) : undefined;
+  // 1.40.0: the same as any new ticket: the webhook, the rules that name workflow steps, an owner, one notice (lib/helpdesk/events).
+  c.effects.push(async () => (await import("./events")).afterTaskStarted(childId, { dueLabel }));
 }
 
 type TaskState = "done" | "open" | "stop";
@@ -781,9 +826,13 @@ async function countedTime<T>(
 async function evalWait(c: Ctx, s: HdWaitStepDef): Promise<"advance" | "waiting"> {
   let row = c.rows.get(s.key);
   if (!row) {
-    const until = await countedTime(c, s, null, (mode, hours) => countedWaitUntil(s.until, c.ticket.form_answers ?? {}, c.now, mode, hours));
-    row = await insertStep(c, s.key, "wait", "active", { title: s.title }, { wait_until: until });
-    if (until > c.now) await sysMsg(c.client, c.ticket.id, `Waiting until ${dayText(until)}: ${s.title}.`);
+    let zone = "after_hours" in s.until ? c.day.zone : "UTC";
+    const until = await countedTime(c, s, null, (mode, hours) => {
+      if (hours) zone = hours.timezone;
+      return countedWaitUntil(s.until, c.ticket.form_answers ?? {}, c.now, mode, hours);
+    });
+    row = await insertStep(c, s.key, "wait", "active", { title: s.title, ...(zone !== "UTC" ? { day_zone: zone } : {}) }, { wait_until: until });
+    if (until > c.now) await sysMsg(c.client, c.ticket.id, `Waiting until ${c.day.text(until, zone)}: ${s.title}.`);
   }
   if (row.state !== "active") return "advance";
   if (row.wait_until && new Date(row.wait_until) > c.now) return "waiting";
@@ -968,6 +1017,7 @@ export interface AdvanceOptions {
  */
 export async function advanceRun(runId: number, opts: AdvanceOptions = {}): Promise<RunState | undefined> {
   const effects: Effect[] = [];
+  const day = await dayText();
   const state = await withTx(async (client) => {
     const run = await hqOne<Run>("SELECT * FROM hd_workflow_runs WHERE id = $1 FOR UPDATE", [runId], client);
     if (!run) {
@@ -991,6 +1041,7 @@ export async function advanceRun(runId: number, opts: AdvanceOptions = {}): Prom
       rows: new Map(rows.map((r) => [r.step_key, r])),
       effects,
       now: opts.now ?? new Date(),
+      day,
       actor: opts.actor ?? null,
       state: run.state,
     };
@@ -1085,7 +1136,7 @@ export async function startWorkflowForRequest(
  * request whose run is still going (or blocked): the run stops
  * (cancelled), since someone finished it by hand. Anything else: nothing.
  */
-export async function onTicketSolved(ticketId: number, opts: { now?: Date } = {}): Promise<void> {
+export async function onTicketSolved(ticketId: number, opts: { now?: Date; actorId?: number | null; actorName?: string } = {}): Promise<void> {
   const t = await hqOne<{ status: string }>("SELECT status FROM hd_tickets WHERE id = $1", [ticketId]);
   if (!t || !DONE_TICKET.has(t.status)) return;
   const steps = await hq<{ run_id: number }>(
@@ -1095,7 +1146,7 @@ export async function onTicketSolved(ticketId: number, opts: { now?: Date } = {}
   );
   for (const s of steps) await advanceRun(s.run_id, { now: opts.now });
   const own = await hq<{ id: number }>("SELECT id FROM hd_workflow_runs WHERE ticket_id = $1 AND state IN ('running', 'waiting', 'blocked')", [ticketId]);
-  for (const r of own) await cancelRun(r.id, { reason: "solved", now: opts.now });
+  for (const r of own) await cancelRun(r.id, { reason: "solved", now: opts.now, actorId: opts.actorId, actorName: opts.actorName });
 }
 
 /**
@@ -1114,16 +1165,18 @@ export async function onTaskTicketDeleted(sourceRef: Record<string, unknown> | n
 
 /**
  * Stop a run (running, waiting or blocked): open steps cancelled, pending
- * approvals cancelled, a system message on the request. Task tickets
- * already created stay with their teams (an agent closes them if the work
- * is no longer wanted).
+ * approvals cancelled, a system message on the request. 1.40.0: its open
+ * task tickets are closed, each with a line saying why, and whoever had one
+ * is told. They used to stay open, though the desk's "Cancel the workflow?"
+ * said they would be closed.
  */
 export async function cancelRun(
   runId: number,
-  opts: { reason?: "solved" | "cancelled"; now?: Date; actorName?: string; note?: string } = {}
+  opts: { reason?: "solved" | "cancelled"; now?: Date; actorId?: number | null; actorName?: string; note?: string } = {}
 ): Promise<boolean> {
   const now = opts.now ?? new Date();
-  return withTx(async (client) => {
+  const closed: { id: number; number: number; assignee_id: number | null }[] = [];
+  const stopped = await withTx(async (client) => {
     const run = await hqOne<Run>("SELECT * FROM hd_workflow_runs WHERE id = $1 FOR UPDATE", [runId], client);
     if (!run || !LIVE_STATES.includes(run.state)) return false;
     // 1.29.7: stopped because its requester said it is sorted: what it was, so their Undo brings it back (lib/helpdesk/sorted).
@@ -1132,11 +1185,35 @@ export async function cancelRun(
         `UPDATE hd_request_sorted SET runs = runs || jsonb_build_array(jsonb_build_object(
             'id', r.id, 'state', r.state, 'current', r.current,
             'steps', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'state', s.state, 'finished_at', s.finished_at)), '[]'::jsonb) FROM hd_workflow_steps s WHERE s.run_id = r.id AND s.state IN ('pending', 'active')),
-            'approvals', (SELECT coalesce(jsonb_agg(a.id), '[]'::jsonb) FROM hd_approvals a WHERE a.run_id = r.id AND a.decision = 'pending')))
+            'approvals', (SELECT coalesce(jsonb_agg(a.id), '[]'::jsonb) FROM hd_approvals a WHERE a.run_id = r.id AND a.decision = 'pending'),
+            'tasks', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'status', t.status, 'sla_paused_at', t.sla_paused_at, 'sla_paused_ms', t.sla_paused_ms, 'sla_paused_business_ms', t.sla_paused_business_ms)), '[]'::jsonb) FROM hd_workflow_steps s JOIN hd_tickets t ON t.id = s.task_ticket_id WHERE s.run_id = r.id AND s.state = 'active' AND t.status NOT IN ('solved', 'closed') AND t.deleted_at IS NULL)))
            FROM hd_workflow_runs r
           WHERE r.id = $1 AND hd_request_sorted.ticket_id = r.ticket_id`,
         [runId]
       );
+    }
+    const request = await hqOne<{ number: number; status: string }>("SELECT number, status FROM hd_tickets WHERE id = $1", [run.ticket_id], client);
+    const why = opts.reason === "solved" ? `request #${request?.number ?? "?"} was ${request?.status === "closed" ? "closed" : "solved"}` : `the workflow of request #${request?.number ?? "?"} was stopped`;
+    const tasks = await hq<{ id: number; number: number; assignee_id: number | null }>(
+      `SELECT t.id, t.number, t.assignee_id FROM hd_workflow_steps s JOIN hd_tickets t ON t.id = s.task_ticket_id
+        WHERE s.run_id = $1 AND s.state = 'active' AND t.status NOT IN ('solved', 'closed') AND t.deleted_at IS NULL
+        ORDER BY t.id FOR UPDATE OF t`,
+      [runId],
+      client
+    );
+    for (const t of tasks) {
+      await bankPausedBusiness(client, t.id, now);
+      // Closed, not solved: nobody did it, so no report counts it as done (solved_at stays empty).
+      await client.query(
+        `UPDATE hd_tickets SET status = 'closed', closed_at = $2, updated_at = now(),
+                sla_paused_ms = sla_paused_ms + CASE WHEN sla_paused_at IS NULL THEN 0
+                                  ELSE greatest(0, floor(extract(epoch FROM ($2::timestamptz - sla_paused_at)) * 1000))::bigint END,
+                sla_paused_at = NULL, parked_until = NULL, parked_at = NULL, park_reason = ''
+          WHERE id = $1`,
+        [t.id, now]
+      );
+      await sysMsg(client, t.id, `Closed: ${why} before this step was done, so it isn't needed any more.`);
+      closed.push(t);
     }
     await client.query(`UPDATE hd_workflow_steps SET state = 'cancelled', finished_at = $2 WHERE run_id = $1 AND state IN ('pending', 'active')`, [runId, now]);
     await client.query(`UPDATE hd_approvals SET decision = 'cancelled' WHERE run_id = $1 AND decision = 'pending'`, [runId]);
@@ -1149,8 +1226,17 @@ export async function cancelRun(
       run.ticket_id,
       opts.reason === "solved" ? `The ${title} workflow stopped because the request was solved.` : `The ${title} workflow was stopped${by}.${note}`
     );
+    if (closed.length) {
+      await sysMsg(client, run.ticket_id, `Closed with it: ${closed.map((t) => `#${t.number}`).join(", ")}.`, "internal");
+    }
     return true;
   });
+  if (stopped) {
+    for (const t of closed) {
+      await (await import("./events")).afterTaskCalledOff(t.id, { actorId: opts.actorId ?? null, actorName: opts.actorName });
+    }
+  }
+  return stopped;
 }
 
 /** A run cancelRun stopped, as it was (hd_request_sorted.runs). */
@@ -1160,6 +1246,8 @@ export interface StoppedRun {
   current: unknown;
   steps: { id: number; state: string; finished_at: string | null }[];
   approvals: number[];
+  /** 1.40.0: the task tickets closed with it (absent on a run stopped before). */
+  tasks?: { id: number; status: string; sla_paused_at: string | null; sla_paused_ms: number; sla_paused_business_ms: number }[];
 }
 
 /**
@@ -1170,6 +1258,7 @@ export interface StoppedRun {
  * advance after it. False when the run is no longer the one that was stopped.
  */
 export async function resumeRun(r: StoppedRun, opts: { now?: Date } = {}): Promise<boolean> {
+  const opened: number[] = [];
   const ok = await withTx(async (client) => {
     const run = await hqOne<Run>("SELECT * FROM hd_workflow_runs WHERE id = $1 FOR UPDATE", [r.id], client);
     if (!run || run.state !== "cancelled") return false;
@@ -1181,11 +1270,25 @@ export async function resumeRun(r: StoppedRun, opts: { now?: Date } = {}): Promi
     );
     await client.query("UPDATE hd_approvals SET decision = 'pending' WHERE run_id = $1 AND id = ANY($2::int[]) AND decision = 'cancelled'", [r.id, r.approvals]);
     await client.query("UPDATE hd_workflow_runs SET state = $2, finished_at = NULL, current = $3::jsonb WHERE id = $1", [r.id, r.state, JSON.stringify(r.current)]);
+    // Its tasks open again as they were, before the advance below reads them (a closed one would count as done).
+    for (const t of r.tasks ?? []) {
+      const back = await client.query(
+        `UPDATE hd_tickets SET status = $2, closed_at = NULL, sla_paused_at = $3::timestamptz, sla_paused_ms = $4, sla_paused_business_ms = $5, updated_at = now()
+          WHERE id = $1 AND status = 'closed'`,
+        [t.id, t.status, t.sla_paused_at, t.sla_paused_ms, t.sla_paused_business_ms]
+      );
+      if (!back.rowCount) continue;
+      await sysMsg(client, t.id, "Open again: the request isn't sorted after all.");
+      opened.push(t.id);
+    }
     await sysMsg(client, run.ticket_id, `The ${cursorOf(run).workflow_title} workflow goes on.`);
     return true;
   });
-  if (ok) await advanceRun(r.id, { now: opts.now });
-  return ok;
+  if (!ok) return false;
+  await advanceRun(r.id, { now: opts.now });
+  // Whoever was told "not needed any more" hears that it is.
+  for (const id of opened) await (await import("./events")).afterTaskReopened(id);
+  return true;
 }
 
 /** The approval decision, applied under the run's lock (lib/helpdesk/approvals decideApproval calls this). */
@@ -1411,6 +1514,7 @@ export async function recordTaskOutcome(
   const child = await hqOne<{ status: string }>("SELECT status FROM hd_tickets WHERE id = $1", [childTicketId]);
   if (child && !DONE_TICKET.has(child.status)) {
     try {
+      // 1.40.0: nobody's until now: it was done by whoever says so (lib/helpdesk/tickets does it for every way of solving a task).
       await updateTicket(childTicketId, { status: "solved" }, { id: user.id, name }, { actorId: user.id, actorName: name, silent: true });
     } catch (e) {
       logEvent("error", "helpdesk.task_solve_failed", { ticket: childNumber, error: e instanceof Error ? e.message : String(e) });
@@ -1782,6 +1886,8 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   const stopped = !LIVE_STATES.includes(run.state);
   const agent = audience === "agent";
+  const day = await dayText();
+  const zoneOf = (r: Row) => (r.result?.day_zone as string | undefined) ?? "UTC";
 
   const line = (key: string, kind: HdRunStepKind, title: string, detail: (r: Row) => string): HdProgressStepB => {
     const r = byKey.get(key);
@@ -1814,7 +1920,7 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
       if (row.state === "failed") return [team, agent ? "can't be done" : "delayed"].filter(Boolean).join(" · ");
       if (row.state === "cancelled") return [team, "stopped"].filter(Boolean).join(" · ");
       const due = child?.resolve_due;
-      return [team, due ? `due ${dayText(new Date(due))}` : ""].filter(Boolean).join(" · ");
+      return [team, due ? `due ${day.text(new Date(due), zoneOf(row))}` : "", agent && row.result?.late_start ? "started late" : ""].filter(Boolean).join(" · ");
     });
     if (!r) return out;
     out.team_id = (r.result?.team_id as number | null | undefined) ?? null;
@@ -1887,7 +1993,7 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
         break;
       }
       case "wait":
-        steps.push(line(s.key, "wait", s.title, (r) => (r.wait_until ? `Until ${dayText(new Date(r.wait_until))}` : "")));
+        steps.push(line(s.key, "wait", s.title, (r) => (r.wait_until ? `Until ${day.text(new Date(r.wait_until), zoneOf(r))}` : "")));
         break;
       case "notify":
         steps.push(line(s.key, "notify", s.title, () => "Sent"));

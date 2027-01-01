@@ -54,6 +54,8 @@ import "server-only";
 import type { PoolClient } from "pg";
 import { hq, hqOne, withTx, type HdQueryable } from "./db-core";
 import { hoursForTeam } from "./calendars";
+import { HD_CHANGE_EVENT, HD_CHECKLIST_AUTHOR } from "./conversation-shared";
+import type { DeletedBy } from "./deleted-settings";
 import { shiftBusinessDays } from "./business-waits-shared";
 import { wallClock } from "./sla";
 import { HD_OPEN_STATUSES } from "./types";
@@ -378,7 +380,8 @@ export async function discardTemplateDraft(id: number, draftAt?: unknown): Promi
 }
 
 /** Delete a template. Refused while a workflow task adds it (409). Tickets keep their copies. */
-export async function deleteTemplate(id: number): Promise<HdChecklistTemplate | undefined> {
+/** 1.40.0: kept for 30 days (lib/helpdesk/deleted-settings); `kept` is the number to put it back by. */
+export async function deleteTemplate(id: number, by?: DeletedBy): Promise<(HdChecklistTemplate & { kept: number }) | undefined> {
   const t = await getTemplate(id);
   if (!t) return undefined;
   const use = (await workflowUses()).find((u) => u.ids.includes(id));
@@ -393,7 +396,11 @@ export async function deleteTemplate(id: number): Promise<HdChecklistTemplate | 
       409
     );
   }
-  return hqOne<HdChecklistTemplate>(`DELETE FROM hd_checklist_templates WHERE id = $1 RETURNING ${TEMPLATE_COLS}`, [id]);
+  return withTx(async (client) => {
+    const row = await getTemplate(id, client);
+    const kept = row ? await (await import("./deleted-settings")).deleteSettingTx(client, "checklist", id, by) : null;
+    return row && kept !== null ? { ...row, kept } : undefined;
+  });
 }
 
 /** The title of a live run's workflow whose pinned definition adds template `id`, or null. */
@@ -485,9 +492,11 @@ export async function ticketChecklists(ticketId: number, client?: HdQueryable): 
 }
 
 async function timeline(client: HdQueryable, ticketId: number, actor: ChecklistActor | null, body: string, now: Date): Promise<void> {
+  // 1.40.0: a quiet activity line (event 'change', lib/helpdesk/conversation-shared), not a note card each; one nobody
+  // wrote has a name to go by.
   await client.query(
-    `INSERT INTO hd_messages (ticket_id, author_id, author_name, kind, body, via, created_at) VALUES ($1, $2, $3, 'internal', $4, 'system', $5)`,
-    [ticketId, actor?.id ?? null, actor?.name ?? "", body.slice(0, 2000), now]
+    `INSERT INTO hd_messages (ticket_id, author_id, author_name, kind, body, via, created_at, event) VALUES ($1, $2, $3, 'internal', $4, 'system', $5, $6)`,
+    [ticketId, actor?.id ?? null, actor ? actor.name : HD_CHECKLIST_AUTHOR, body.slice(0, 2000), now, HD_CHANGE_EVENT]
   );
 }
 

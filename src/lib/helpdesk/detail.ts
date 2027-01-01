@@ -7,12 +7,12 @@
 
 import "server-only";
 import { hq, hqOne } from "./db-core";
-import { requesterSafe } from "./access";
+import { canWorkTicket, requesterSafe } from "./access";
 import { getHelpdeskSettings } from "./settings";
 import { listMessages } from "./messages";
 import { clockNote, hoursForTicket, slaPolicyForTicket, slaTargetNote } from "./calendars";
 import { clockState, formatDuration, HD_NO_OPEN_HOURS_DUE, resolveElapsedPercent } from "./sla";
-import { listChildTickets, requesterHistory } from "./tickets";
+import { getTicketById, listChildTickets, requesterHistory, taskPlaces } from "./tickets";
 import { suggestArticles } from "./suggest";
 import { HD_ACTIVE_RUN_STATES, HD_OPEN_STATUSES, HD_PAUSED_STATUSES } from "./types";
 import type {
@@ -170,7 +170,22 @@ export async function ticketDetail(user: { id: number; role: Role }, t: HdTicket
     ...(await customFields(t)),
     // 1.20.34 (lib/helpdesk/desk-calendar-park): its parking and prep window (the header's Parked chip reads it).
     ...(await parkingFields(t)),
+    ...(await taskStep(user, t)),
   };
+}
+
+/** 1.40.0: a workflow task: "Step 4 of 16 of #1003", and the request's requester (its own ticket has none). */
+async function taskStep(user: { id: number; role: Role }, t: HdTicket): Promise<Pick<HdTicketDetail, "step">> {
+  if (t.source !== "workflow" || !t.parent_ticket_id) return {};
+  try {
+    const [p, request] = await Promise.all([taskPlaces([t.id]).then((m) => m.get(t.id)), getTicketById(t.parent_ticket_id)]);
+    if (!p || !request) return {};
+    const live = p.run_state === "running" || p.run_state === "waiting" || p.run_state === "blocked";
+    return { step: { n: p.n, of: p.of, parent: p.parent, live, requester_name: request.requester_name || request.requester_email || "", can_work_request: await canWorkTicket(user, request) } };
+  } catch (e) {
+    console.error("[helpdesk] task step:", e);
+    return {};
+  }
 }
 
 async function parkingFields(t: HdTicket): Promise<Pick<HdTicketDetail, "parking">> {

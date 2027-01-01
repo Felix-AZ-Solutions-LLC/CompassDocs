@@ -1,5 +1,5 @@
 // Deleted desk settings, for 30 days (1.29.14): macros, automations, request
-// types, workflows and canned responses.
+// types, workflows, canned responses and (1.40.0) checklists.
 //
 // Deleting still deletes: the row leaves its own table in the same
 // transaction, so nothing that runs, offers, searches or counts these can
@@ -31,6 +31,7 @@ const TABLE: Record<DeletedSettingKind, string> = {
   request_type: "hd_request_types",
   workflow: "hd_workflows",
   canned: "hd_canned_responses",
+  checklist: "hd_checklist_templates",
 };
 
 export interface DeletedBy {
@@ -47,6 +48,8 @@ interface Links {
   request_types?: number[];
   /** A canned response: who used it when, for its count. */
   uses?: [user: number | null, ticket: number | null, at: string][];
+  /** 1.40.0, a checklist: the copies on tickets that came from it, for its count. */
+  copies?: number[];
 }
 
 interface Row {
@@ -88,6 +91,8 @@ export async function deleteSettingTx(client: PoolClient, kind: DeletedSettingKi
   } else if (kind === "canned") {
     const uses = await hq<{ user_id: number | null; ticket_id: number | null; at: string }>("SELECT user_id, ticket_id, used_at AS at FROM hd_canned_uses WHERE canned_id = $1 ORDER BY used_at DESC LIMIT 2000", [id], client);
     links.uses = uses.map((u) => [u.user_id, u.ticket_id, u.at]);
+  } else if (kind === "checklist") {
+    links.copies = await idsOf(client, "SELECT id FROM hd_ticket_checklists WHERE template_id = $1 ORDER BY id DESC LIMIT 20000", [id]);
   }
   const kept = await hqOne<{ id: number }>(
     `INSERT INTO hd_deleted_settings (kind, item_id, title, data, links, owner_id, deleted_by, deleted_by_name)
@@ -122,7 +127,7 @@ export async function mayManageDeleted(user: SessionUser, row: Pick<Row, "kind" 
     const { mayManageCanned } = await import("./canned");
     return mayManageCanned(user, d, await deskDepartmentAccess(user, "canned"));
   }
-  const feature = row.kind === "automation" ? "automations" : row.kind === "request_type" ? "request_types" : "workflows";
+  const feature = row.kind === "automation" ? "automations" : row.kind === "request_type" ? "request_types" : row.kind === "checklist" ? "checklists" : "workflows";
   let may = await hdCan(user, "departments.manage");
   for (const cap of DESK_DEPARTMENT_FEATURE_CAPS[feature]) may ||= await hdCan(user, cap);
   return may && mayManageDept(await deskDepartmentAccess(user, feature), d.desk_department_id);
@@ -204,6 +209,12 @@ export async function restoreDeletedSetting(user: SessionUser, keptId: number, o
         if (data.slug !== base) slug = data.slug as string;
       }
 
+      // A checklist is added to new requests of the types it still may be: one deleted since, or moved to another
+      // desk department, is left out.
+      if (kind === "checklist" && Array.isArray(data.request_type_ids) && data.request_type_ids.length) {
+        data.request_type_ids = await idsOf(client, "SELECT id FROM hd_request_types WHERE id = ANY($1::int[]) AND ($2::int IS NULL OR desk_department_id IS NULL OR desk_department_id = $2)", [data.request_type_ids, data.desk_department_id ?? null]);
+      }
+
       // The columns the table has now that the copy has too; a column added since takes its default.
       const cols = (await hq<{ c: string }>("SELECT quote_ident(column_name) AS c, column_name AS n FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = ANY($2::text[]) ORDER BY ordinal_position", [table, Object.keys(data)], client)).map((c) => c.c);
       await client.query(`INSERT INTO ${table} (${cols.join(", ")}) OVERRIDING SYSTEM VALUE SELECT ${cols.join(", ")} FROM jsonb_populate_record(NULL::${table}, $1::jsonb)`, [JSON.stringify(data)]);
@@ -221,6 +232,8 @@ export async function restoreDeletedSetting(user: SessionUser, keptId: number, o
           [id, links.request_types ?? []]
         );
         await client.query("UPDATE hd_workflow_runs SET workflow_id = COALESCE(workflow_id, $1), former_workflow_id = NULL WHERE former_workflow_id = $1", [id]);
+      } else if (kind === "checklist") {
+        await client.query("UPDATE hd_ticket_checklists SET template_id = $1 WHERE id = ANY($2::int[]) AND template_id IS NULL", [id, links.copies ?? []]);
       } else if (kind === "canned" && links.uses?.length) {
         await client.query(
           `INSERT INTO hd_canned_uses (canned_id, user_id, ticket_id, used_at)

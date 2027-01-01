@@ -46,10 +46,13 @@ import {
   listAutomations,
   validateAutomationInput,
   automationsInWords,
+  automationRuns,
   type AutomationInput,
 } from "@/lib/helpdesk/automations";
 import { listDeskAgents } from "@/lib/helpdesk/roles-agents";
 import { hq } from "@/lib/helpdesk/db-core";
+import { hasAgentAll } from "@/lib/helpdesk/access";
+import type { Role } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -76,20 +79,38 @@ export async function GET(req: Request) {
   // 1.20.33: the people rules make the requester (by name, even one who is no desk agent), and the fields rules can copy into.
   const requesterIds = [...new Set(shapes.map((a) => a.actions?.requester_set?.user_id).filter((x): x is number => !!x))];
   const { listCustomFields } = await import("@/lib/helpdesk/custom-fields");
-  const [agents, macros, requesters, fields] = await Promise.all([
+  const [agents, runs, macros, requesters, fields] = await Promise.all([
     listDeskAgents(),
+    automationRuns(automations.map((a) => a.id)),
     macroIds.length ? hq<{ id: number; title: string; owner_id: number | null }>("SELECT id, title, owner_id FROM hd_macros WHERE id = ANY($1::int[])", [macroIds]) : [],
     requesterIds.length ? hq<{ id: number; name: string }>("SELECT id, COALESCE(NULLIF(name, ''), username) AS name FROM users WHERE id = ANY($1::int[]) AND status = 'active'", [requesterIds]) : [],
     listCustomFields(),
   ]);
   return NextResponse.json({
-    automations: withWords,
+    // 1.40.0: `runs`, whether and where each rule ran lately, and what it couldn't do; only to who may change the rule,
+    // as it names tickets a reader of it may not work.
+    automations: withWords.map((a) => ({ ...a, runs: a.can_edit ? (runs.get(a.id) ?? null) : null })),
     events: HD_AUTOMATION_EVENT_LABEL,
-    people: agents.filter((a) => a.role !== null).map((a) => ({ id: a.user_id, name: a.name || a.username })),
+    // 1.40.0: with the teams each may be given tickets of, so the editor can say when a rule's person isn't in the team it moves to.
+    people: await ruleAgents(agents),
     macros: macros.map((m) => ({ id: m.id, title: m.title, shared: m.owner_id === null })),
     requesters,
     fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options, all_teams: f.all_teams, team_ids: f.team_ids, archived: f.archived })),
   });
+}
+
+/** The desk agents a rule can name, each with their teams; `all_teams` when they work every team's tickets (lib/helpdesk/tickets assignable). */
+async function ruleAgents(agents: Awaited<ReturnType<typeof listDeskAgents>>) {
+  const desk = agents.filter((a) => a.role !== null);
+  const roles = new Map((desk.length ? await hq<{ id: number; role: Role }>("SELECT id, role FROM users WHERE id = ANY($1::int[])", [desk.map((a) => a.user_id)]) : []).map((u) => [u.id, u.role]));
+  return Promise.all(
+    desk.map(async (a) => ({
+      id: a.user_id,
+      name: a.name || a.username,
+      team_ids: a.team_ids,
+      all_teams: roles.has(a.user_id) ? await hasAgentAll({ id: a.user_id, role: roles.get(a.user_id)! }).catch(() => false) : false,
+    }))
+  );
 }
 
 async function postHandler(req: Request) {

@@ -129,6 +129,9 @@ interface TicketFacts {
   mailbox_id: number | null;
   mailbox_address: string | null;
   mailbox_name: string | null;
+  /** 1.40.0: a workflow task's request, and the step it is. */
+  parent_number: number | null;
+  step_key: string | null;
 }
 
 async function ticketFacts(ticketId: number): Promise<TicketFacts | undefined> {
@@ -138,8 +141,10 @@ async function ticketFacts(ticketId: number): Promise<TicketFacts | undefined> {
             t.requester_name, t.requester_email, t.tags, t.category, (to_jsonb(t) ->> 'subcategory') AS subcategory, t.source, ${RT_TITLE_SQL} AS request_type,
             t.created_at, t.updated_at, t.solved_at, (to_jsonb(t) ->> 'merged_into')::int AS merged_into,
             (to_jsonb(t) ->> 'deleted_at') AS deleted_at,
-            mb.id AS mailbox_id, mb.address AS mailbox_address, mb.name AS mailbox_name
+            mb.id AS mailbox_id, mb.address AS mailbox_address, mb.name AS mailbox_name,
+            CASE WHEN t.source = 'workflow' THEN pt.number END AS parent_number, t.source_ref ->> 'step_key' AS step_key
        FROM hd_tickets t
+       LEFT JOIN hd_tickets pt ON pt.id = t.parent_ticket_id
        LEFT JOIN hd_mailboxes mb ON mb.id = t.mailbox_id
        LEFT JOIN hd_teams tm ON tm.id = t.team_id
        LEFT JOIN users a ON a.id = t.assignee_id
@@ -171,6 +176,8 @@ function ticketOut(t: TicketFacts, origin: string) {
     updated_at: t.updated_at,
     solved_at: t.solved_at,
     ...(t.merged_into ? { merged: true } : {}),
+    // 1.40.0 (additive): a workflow task says whose step it is.
+    ...(t.parent_number ? { parent: { number: t.parent_number, step: t.step_key ?? "" } } : {}),
     url: origin ? `${origin}${path}` : path,
   };
 }

@@ -24,29 +24,39 @@
 // Admin's choice): the editor's Desk department field, the list's filter and
 // chip (settings/DeskDepartmentField). Agents add only their departments'
 // (and All departments') by hand. One the person can't change opens read-only.
+//
+// 1.40.0, for long lists: lines pasted into an item become items (with Undo),
+// Select items sets the team, due date and Required of several at once, and
+// the grip's menu moves one to the top, the bottom or a position. A checklist
+// can be duplicated, and a deleted one put back for 30 days.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Bot, GripVertical, ListChecks, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bot, Copy, GripVertical, ListChecks, ListOrdered, ListTodo, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { chipClass } from "@/components/Chip";
 import { EYEBROW_TEXT } from "@/components/Heading";
 import { EmptyState, Field, SectionEmpty, Select, TextInput, Toggle } from "@/components/form";
-import { MenuItem, Popover } from "@/components/Popover";
+import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
 import { RelativeTime } from "@/components/RelativeTime";
 import { LoadingRow } from "@/components/Spinner";
 import { Table, TABLE_HEAD_ROW, TD, TH } from "@/components/Table";
-import { confirmDialog } from "@/components/Dialog";
+import { confirmDialog, promptDialog } from "@/components/Dialog";
+import { MoreMenu } from "@/components/MoreMenu";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
+import { copyName } from "@/lib/copy-name";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import {
   CHECKLIST_LIMITS,
   DUE_DAY_CHOICES,
   dueDaysLabel,
   hasClaudeDraft,
+  moveTo,
   newItemKey,
+  pastedItems,
   type HdChecklistTemplate,
   type HdChecklistTemplateItem,
   type HdChecklistTemplateRow,
@@ -62,6 +72,7 @@ import {
   deskDepartmentsChanged,
   useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "../settings/DeskDepartmentField";
+import { DeletedSettings, toastDeletedSetting } from "../settings/DeletedSettings";
 import { deskDepartmentLabel, type HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
 
 interface View {
@@ -82,6 +93,8 @@ export function ChecklistSettings() {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState("");
   const [chosen, setChosen] = useState<number | "new" | null>(null);
+  /** 1.40.0: what a new checklist starts as (Duplicate). */
+  const [copy, setCopy] = useState<{ n: number; draft: Draft; dept: number | null } | null>(null);
   const depts = useDeskDepartmentChoices("checklists");
   const [deptFilter, setDeptFilter] = useDeskDepartmentFilter(depts);
 
@@ -108,13 +121,32 @@ export function ChecklistSettings() {
       .catch((e: Error) => setError(e.message));
   useEffect(() => void load(), []);
 
-  function open(id: number | "new") {
+  function open(id: number | "new", from: HdChecklistTemplateRow | null = null) {
+    // A copy is added to no request by itself: with the same types, each request would get both. Nothing is saved yet.
+    setCopy(
+      from
+        ? {
+            n: (copy?.n ?? 0) + 1,
+            draft: { name: copyName(from.name, (view?.templates ?? []).map((t) => t.name), CHECKLIST_LIMITS.name), items: from.items.map((i) => ({ ...i })), request_type_ids: [] },
+            dept: from.can_edit === false ? (depts?.default_id ?? null) : (from.desk_department_id ?? null),
+          }
+        : null
+    );
     setChosen(id);
     setTimeout(() => document.getElementById("checklist-editor")?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 60);
   }
 
   const current = typeof chosen === "number" ? view?.templates.find((t) => t.id === chosen) ?? null : null;
-  const editorKey = chosen === "new" ? "new" : current ? `t${current.id}-${current.updated_at}-${current.draft_at ?? ""}-${current.published}` : "none";
+  async function removeTemplate(t: HdChecklistTemplateRow) {
+    try {
+      const d = await sendJson<{ kept?: number }>(`/api/helpdesk/admin/checklists/${t.id}`, "DELETE", undefined, "Couldn't delete the checklist.");
+      toastDeletedSetting("checklist", t.name, d.kept, () => void load());
+      await load();
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  }
+  const editorKey = chosen === "new" ? `new${copy?.n ?? ""}` : current ? `t${current.id}-${current.updated_at}-${current.draft_at ?? ""}-${current.published}` : "none";
 
   return (
     <PageContainer>
@@ -165,6 +197,9 @@ export function ChecklistSettings() {
                 <th scope="col" className={`${TH} hidden w-28 sm:table-cell`}>
                   Used
                 </th>
+                <th scope="col" className={`${TH} w-14`}>
+                  <span className="sr-only">More</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -198,6 +233,16 @@ export function ChecklistSettings() {
                     <td className={`${TD} hidden tabular-nums text-slate-600 sm:table-cell`}>{t.items.length}</td>
                     <td className={`${TD} text-slate-500`}>{t.added_to.length ? t.added_to.join("; ") : "Nothing (added by hand)"}</td>
                     <td className={`${TD} hidden whitespace-nowrap text-slate-500 sm:table-cell`}>{usedLabel(t.used)}</td>
+                    {/* Above the row's own button, which covers the whole row. */}
+                    <td className={`${TD} relative z-10 text-right`}>
+                      <MoreMenu
+                        name={t.name}
+                        items={[
+                          { key: "copy", label: "Duplicate", icon: <Copy />, onClick: () => open("new", t) },
+                          t.can_edit !== false && { key: "delete", label: t.published ? "Delete" : "Discard draft", icon: <Trash2 />, danger: true, onClick: () => removeTemplate(t) },
+                        ]}
+                      />
+                    </td>
                   </tr>
                 );
               })}
@@ -209,6 +254,7 @@ export function ChecklistSettings() {
         <Editor
           key={editorKey}
           template={current}
+          start={chosen === "new" ? copy : null}
           teams={view.teams}
           types={view.request_types}
           workflowUses={current ? current.added_to.filter((a) => !a.startsWith("Request type ")) : []}
@@ -218,13 +264,20 @@ export function ChecklistSettings() {
             deskDepartmentsChanged();
             void load();
           }}
-          onDeleted={() => {
-            setChosen(null);
-            void load();
+          onDelete={async () => {
+            if (current) await removeTemplate(current);
           }}
           onCancelNew={() => setChosen(view.templates[0]?.id ?? null)}
         />
       )}
+      <DeletedSettings
+        kind="checklist"
+        when={view}
+        onBack={(id) => {
+          setChosen(id);
+          void load();
+        }}
+      />
     </PageContainer>
   );
 }
@@ -235,39 +288,46 @@ function usedLabel(n: number): string {
 
 function Editor({
   template,
+  start,
   teams,
   types,
   workflowUses,
   depts,
   onSaved,
-  onDeleted,
+  onDelete,
   onCancelNew,
 }: {
+  /** What a new one starts as: a copy of another. */
+  start: { draft: Draft; dept: number | null } | null;
   template: (HdChecklistTemplate & { can_edit?: boolean }) | null;
   teams: View["teams"];
   types: View["request_types"];
   workflowUses: string[];
   depts: HdDeskDepartmentChoices | null;
   onSaved: (t: HdChecklistTemplate) => void;
-  onDeleted: () => void;
+  onDelete: () => Promise<void>;
   onCancelNew: () => void;
 }) {
   // 1.20.14: changes Claude proposed are what the editor shows; publishing them is saving.
   const shown = template?.draft ?? template;
   const claude = template && hasClaudeDraft(template) ? template : null;
   const [draft, setDraft] = useState<Draft>(() =>
-    shown ? { name: shown.name, items: shown.items.map((i) => ({ ...i })), request_type_ids: [...shown.request_type_ids] } : EMPTY
+    shown ? { name: shown.name, items: shown.items.map((i) => ({ ...i })), request_type_ids: [...shown.request_type_ids] } : (start?.draft ?? EMPTY)
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // 1.20.23: its desk department; a new one starts in the person's starting department.
-  const [dept, setDept] = useState(deptValue(template ? template.desk_department_id : (depts?.default_id ?? null)));
+  const [dept, setDept] = useState(deptValue(template ? template.desk_department_id : start ? start.dept : (depts?.default_id ?? null)));
   const startDept = depts?.default_id ?? null;
   useEffect(() => {
-    if (!template) setDept(deptValue(startDept));
-  }, [template, startDept]);
+    if (!template && !start) setDept(deptValue(startDept));
+  }, [template, start, startDept]);
   const readOnly = template?.can_edit === false;
   const [drag, setDrag] = useState<string | null>(null);
+  // 1.40.0: several items at once; null when not choosing.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
   const titles = useRef(new Map<string, HTMLInputElement>());
   const grips = useRef(new Map<string, HTMLButtonElement>());
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(draft));
@@ -280,14 +340,10 @@ function Editor({
   };
   const setItem = (key: string, patch: Partial<HdChecklistTemplateItem>) =>
     change({ ...draft, items: draft.items.map((i) => (i.key === key ? clean({ ...i, ...patch }) : i)) });
-  const move = (key: string, by: number, focus = true) => {
+  const move = (key: string, j: number, focus = true) => {
     const i = draft.items.findIndex((x) => x.key === key);
-    const j = i + by;
-    if (i < 0 || j < 0 || j >= draft.items.length) return;
-    const items = [...draft.items];
-    const [it] = items.splice(i, 1);
-    items.splice(j, 0, it);
-    change({ ...draft, items });
+    if (i < 0 || j < 0 || j >= draft.items.length || j === i) return;
+    change({ ...draft, items: moveTo(draft.items, i, j) });
     if (focus) setTimeout(() => grips.current.get(key)?.focus(), 0);
   };
   const addItem = () => {
@@ -297,6 +353,48 @@ function Editor({
     setTimeout(() => titles.current.get(key)?.focus(), 0);
   };
   const removeItem = (key: string) => change({ ...draft, items: draft.items.filter((i) => i.key !== key) });
+
+  /** 1.40.0: lines pasted into an item: an empty one takes the first, the rest follow it. One line pastes as usual. */
+  const paste = (key: string, text: string): boolean => {
+    const lines = pastedItems(text);
+    if (lines.length < 2) return false;
+    const at = draft.items.findIndex((i) => i.key === key);
+    const into = draft.items[at];
+    const empty = !into.title.trim();
+    const room = CHECKLIST_LIMITS.items - draft.items.length + (empty ? 1 : 0);
+    const put = lines.slice(0, room);
+    const keys = draft.items.map((i) => i.key);
+    const made: HdChecklistTemplateItem[] = [];
+    for (const title of empty ? put.slice(1) : put) {
+      const k = newItemKey(keys);
+      keys.push(k);
+      made.push({ key: k, title });
+    }
+    const items = [...draft.items];
+    items.splice(at, 1, empty && put.length ? { ...into, title: put[0] } : into, ...made);
+    change({ ...draft, items });
+    const left = lines.length - put.length;
+    const most = `a checklist holds up to ${CHECKLIST_LIMITS.items}`;
+    if (!put.length) {
+      toast("error", `No items added: ${most}.`);
+      return true;
+    }
+    setTimeout(() => titles.current.get(made.at(-1)?.key ?? key)?.focus(), 0);
+    toastUndo(
+      `${put.length} ${put.length === 1 ? "item" : "items"} added.${left ? ` ${left} left out: ${most}.` : ""}`,
+      () => {
+        // Only what was pasted goes: anything typed since stays.
+        const gone = new Set(made.map((m) => m.key));
+        const now = draftNow.current;
+        change({ ...now, items: now.items.filter((i) => !gone.has(i.key)).map((i) => (empty && i.key === key && i.title === put[0] ? { ...i, title: into.title } : i)) });
+      },
+      { refresh: false }
+    );
+    return true;
+  };
+  /** 1.40.0: one change to every chosen item. */
+  const setPickedItems = (patch: Partial<HdChecklistTemplateItem>) => change({ ...draft, items: draft.items.map((i) => (picked?.has(i.key) ? clean({ ...i, ...patch }) : i)) });
+  const chosenCount = picked ? draft.items.filter((i) => picked.has(i.key)).length : 0;
 
   async function save(publish = false) {
     setError("");
@@ -333,26 +431,11 @@ function Editor({
 
   async function remove() {
     if (!template) return onCancelNew();
-    const unpublished = !template.published;
-    const ok = await confirmDialog(
-      unpublished
-        ? { title: `Discard the draft ${template.name}?`, body: "It was never published, so no ticket has it.", confirmLabel: "Discard draft", danger: true }
-        : {
-            title: `Delete ${template.name}?`,
-            body: "Tickets that already have it keep their copy. Request types stop adding it.",
-            confirmLabel: "Delete checklist",
-            danger: true,
-          }
-    );
-    if (ok !== true) return;
-    try {
-      await sendJson(`/api/helpdesk/admin/checklists/${template.id}`, "DELETE", undefined, unpublished ? "Couldn't discard the draft." : "Couldn't delete the checklist.");
-      markClean(JSON.stringify(draft));
-      toast("ok", unpublished ? "Draft discarded." : "Checklist deleted.");
-      onDeleted();
-    } catch (e) {
-      toast("error", (e as Error).message);
-    }
+    // 1.40.0: no question first, as for rules and macros: the notice has Undo, and it can be put back for 30 days.
+    // What was typed and not saved can't, so that is asked about.
+    if (dirty && (await confirmDialog({ title: `Delete ${template.name}?`, body: "You can put it back for 30 days, but not the changes you haven't saved.", confirmLabel: "Delete checklist", danger: true })) !== true) return;
+    markClean(JSON.stringify(draft));
+    await onDelete();
   }
 
   /** 1.20.14: drop the changes Claude proposed; the published checklist stays as it is. */
@@ -420,7 +503,58 @@ function Editor({
           disabled={readOnly}
         />
       </div>
-      <ol aria-label="Items" className="mt-3">
+      <div className={`mt-4 flex flex-wrap items-center gap-2 ${readOnly ? "hidden" : ""}`}>
+        <h3 className="text-sm font-semibold text-slate-800">Items</h3>
+        <span className="text-xs text-slate-500">Paste a list and each line becomes an item.</span>
+        {draft.items.length > 1 && (
+          <Button variant="ghost" size="sm" icon={<ListTodo />} className="ml-auto" aria-pressed={!!picked} onClick={() => setPicked(picked ? null : new Set())}>
+            {picked ? "Done selecting" : "Select items"}
+          </Button>
+        )}
+      </div>
+      {picked && (
+        <div role="group" aria-label="Change the selected items" data-testid="checklist-bulk" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+          <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={chosenCount === draft.items.length}
+              ref={(el) => {
+                if (el) el.indeterminate = chosenCount > 0 && chosenCount < draft.items.length;
+              }}
+              onChange={() => setPicked(chosenCount === draft.items.length ? new Set() : new Set(draft.items.map((i) => i.key)))}
+              className="h-4 w-4 accent-compass-600"
+            />
+            <span aria-live="polite">{chosenCount ? `${chosenCount} selected` : "All items"}</span>
+          </label>
+          {/* Each acts as it is picked, then shows its name again. */}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Select dense className="w-auto" aria-label="Owner team for the selected items" disabled={!chosenCount} value="" onChange={(e) => setPickedItems({ team_id: e.target.value === "none" ? undefined : Number(e.target.value) })}>
+              <option value="">Owner team</option>
+              <option value="none">No owner team</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+            <Select dense className="w-auto" aria-label="Due date for the selected items" disabled={!chosenCount} value="" onChange={(e) => setPickedItems({ due_days: e.target.value === "none" ? undefined : Number(e.target.value) })}>
+              <option value="">Due</option>
+              <option value="none">No due date</option>
+              {DUE_DAY_CHOICES.map((d) => (
+                <option key={d} value={d}>
+                  {dueDaysLabel(d)}
+                </option>
+              ))}
+            </Select>
+            <Select dense className="w-auto" aria-label="Required for the selected items" disabled={!chosenCount} value="" onChange={(e) => setPickedItems({ required: e.target.value === "yes" || undefined })}>
+              <option value="">Required</option>
+              <option value="yes">Required</option>
+              <option value="no">Not required</option>
+            </Select>
+          </div>
+        </div>
+      )}
+      <ol aria-label="Items" className="mt-2">
         {draft.items.map((it, i) => (
           <li
             key={it.key}
@@ -433,19 +567,32 @@ function Editor({
               if (!drag || drag === it.key) return;
               e.preventDefault();
               const from = draft.items.findIndex((x) => x.key === drag);
-              if (from >= 0 && from !== i) move(drag, i - from, false);
+              if (from >= 0 && from !== i) move(drag, i, false);
             }}
             onDragEnd={() => setDrag(null)}
             className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-100 py-1.5 ${drag === it.key ? "opacity-60" : ""}`}
           >
+            {picked && (
+              <input
+                type="checkbox"
+                checked={picked.has(it.key)}
+                onChange={() => {
+                  const next = new Set(picked);
+                  if (!next.delete(it.key)) next.add(it.key);
+                  setPicked(next);
+                }}
+                aria-label={`Select ${it.title || `item ${i + 1}`}`}
+                className="h-4 w-4 shrink-0 accent-compass-600"
+              />
+            )}
             <GripMenu
               label={it.title || `Item ${i + 1}`}
-              first={i === 0}
-              last={i === draft.items.length - 1}
+              at={i}
+              count={draft.items.length}
               buttonRef={(el) => (el ? grips.current.set(it.key, el) : grips.current.delete(it.key))}
               onPointerDown={() => setDrag(it.key)}
               onPointerUp={() => setDrag(null)}
-              onMove={(by) => move(it.key, by)}
+              onMove={(to) => move(it.key, to)}
             />
             <input
               ref={(el) => {
@@ -455,6 +602,9 @@ function Editor({
               value={it.title}
               maxLength={CHECKLIST_LIMITS.itemTitle}
               onChange={(e) => setItem(it.key, { title: e.target.value })}
+              onPaste={(e) => {
+                if (!readOnly && paste(it.key, e.clipboardData.getData("text/plain"))) e.preventDefault();
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -578,26 +728,32 @@ function shortDue(d: number): string {
   return d === 0 ? "Due same day" : `Due +${d} ${d === 1 ? "day" : "days"}`;
 }
 
-/** The grip: drags with a pointer; from the keyboard it opens Move up / Move down. */
+/** The grip: drags with a pointer; pressed, it opens the moves: a step, an end, or a position (1.40.0). */
 function GripMenu({
   label,
-  first,
-  last,
+  at,
+  count,
   buttonRef,
   onPointerDown,
   onPointerUp,
   onMove,
 }: {
   label: string;
-  first: boolean;
-  last: boolean;
+  /** Its place, from 0, of how many. */
+  at: number;
+  count: number;
   buttonRef: (el: HTMLButtonElement | null) => void;
   onPointerDown: () => void;
   onPointerUp: () => void;
-  onMove: (by: number) => void;
+  onMove: (to: number) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement | null>(null);
+  async function toPosition() {
+    setOpen(false);
+    const v = await promptDialog({ title: `Move ${label}`, label: "Position", type: "number", min: 1, max: count, initial: String(at + 1), help: `From 1 to ${count}.`, confirmLabel: "Move" });
+    if (v !== null) onMove(Math.round(Number(v)) - 1);
+  }
   return (
     <span className="relative">
       <button
@@ -609,7 +765,7 @@ function GripMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Move ${label}`}
-        data-tt="Drag to move, or click for Move up and Move down"
+        data-tt="Drag to move, or click for more ways"
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
         onClick={() => setOpen((o) => !o)}
@@ -618,12 +774,26 @@ function GripMenu({
         <GripVertical aria-hidden />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} triggerRef={ref} role="menu" label={`Move ${label}`} width="w-44">
-        <MenuItem icon={<ArrowUp />} disabled={first} onClick={() => (setOpen(false), onMove(-1))}>
+        <MenuItem icon={<ArrowUp />} disabled={at === 0} onClick={() => (setOpen(false), onMove(at - 1))}>
           Move up
         </MenuItem>
-        <MenuItem icon={<ArrowDown />} disabled={last} onClick={() => (setOpen(false), onMove(1))}>
+        <MenuItem icon={<ArrowDown />} disabled={at === count - 1} onClick={() => (setOpen(false), onMove(at + 1))}>
           Move down
         </MenuItem>
+        {count > 2 && (
+          <>
+            <MenuSeparator />
+            <MenuItem icon={<ArrowUpToLine />} disabled={at === 0} onClick={() => (setOpen(false), onMove(0))}>
+              Move to top
+            </MenuItem>
+            <MenuItem icon={<ArrowDownToLine />} disabled={at === count - 1} onClick={() => (setOpen(false), onMove(count - 1))}>
+              Move to bottom
+            </MenuItem>
+            <MenuItem icon={<ListOrdered />} onClick={toPosition}>
+              Move to position…
+            </MenuItem>
+          </>
+        )}
       </Popover>
     </span>
   );

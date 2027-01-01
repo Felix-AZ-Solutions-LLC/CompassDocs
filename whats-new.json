@@ -2,6 +2,38 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.40.0",
+      "date": "2027-01-01",
+      "title": "Workflow steps with an owner",
+      "items": [
+        {
+          "for": "agents",
+          "title": "Workflow steps come to a person",
+          "text": "Each step now goes to someone, says which step of which request it is, and shows who asked. Solve a request early and its open steps close too."
+        },
+        {
+          "for": "agents",
+          "title": "Quieter tickets",
+          "text": "Ticks on a checklist fold into one short line, and you get one notice for each thing that happens, not several."
+        },
+        {
+          "for": "admins",
+          "title": "Choose who does each step",
+          "text": "Name a person, or let the team share steps out. Teams set to Manual share nothing out: change that in Desk settings, Assignment."
+        },
+        {
+          "for": "admins",
+          "title": "Rules that explain themselves",
+          "text": "Each rule says in plain words what it does, when it last ran, and what it couldn't do."
+        },
+        {
+          "for": "admins",
+          "title": "Long checklists in seconds",
+          "text": "Paste a whole list, change several items at once, copy a checklist, or put a deleted one back."
+        }
+      ]
+    },
+    {
       "version": "1.39.3",
       "date": "2027-01-01",
       "title": "Small fixes for the desk and search",

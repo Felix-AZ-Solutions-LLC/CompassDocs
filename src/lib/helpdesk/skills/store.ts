@@ -143,7 +143,7 @@ async function forgetInQueuedDecisions(client: import("pg").PoolClient, what: { 
     const decision = left ? { ...r.decision, skills: { ...c, language, skill_ids } } : { ...r.decision, kind: "team_mode", skills: undefined };
     await client.query("UPDATE hd_assignment_ticket SET decision = $2, updated_at = now() WHERE ticket_id = $1", [r.ticket_id, JSON.stringify(decision)]);
     await client.query(
-      `INSERT INTO hd_messages (ticket_id, author_name, kind, body, via, created_at) VALUES ($1, $2, 'internal', $3, 'system', now())`,
+      `INSERT INTO hd_messages (ticket_id, author_name, kind, body, via, created_at, event) VALUES ($1, $2, 'internal', $3, 'system', now(), '${HD_CHANGE_EVENT}')`,
       [r.ticket_id, NOTE_AUTHOR, left ? `${cap(label)} was removed, so this ticket no longer needs it while it waits.` : `${cap(label)} was removed, so this ticket now waits for the team's turn.`]
     );
   }

@@ -50,8 +50,10 @@ import type {
   HdTicketRow,
   HdTicketSort,
   HdView,
+  HdWorkflowRunState,
 } from "./types";
 import type { Role } from "../types";
+import { stepPlaces } from "./workflow-steps-shared";
 import { CATEGORY_LIST_SHARED_LOCK_SQL, categoriesReady, checkCategoryPick } from "./categories";
 
 export const TICKET_LIMITS = {
@@ -250,6 +252,7 @@ export function listRow(t: HdTicket): HdTicketListRow {
     source: t.source,
     parent_ticket_id: t.parent_ticket_id,
     in_workflow: t.in_workflow,
+    ...(t.workflow_state === "blocked" ? { workflow_blocked: true } : {}),
     sla_state: t.sla_state,
     due_label: t.due_label,
     due_state: t.due_state,
@@ -528,6 +531,10 @@ export interface UpdateActor {
   via?: "mcp" | "api" | "claude_desk";
 }
 
+/** updateTicket's refusals of a person and of a team, which a rule peels off one at a time (lib/helpdesk/automations applyRule). */
+export const NOT_THEIR_AGENT = "That person is not an agent of this ticket's team.";
+export const NO_SUCH_TEAM = "That team does not exist.";
+
 /** May `userId` be assigned a ticket of `teamId`: active, and a member of that team (any team when none) or an agent_all holder. */
 export async function assignable(userId: number, teamId: number | null, client?: HdQueryable): Promise<boolean> {
   const u = await hqOne<{ id: number; role: Role }>("SELECT id, role FROM users WHERE id = $1 AND status = 'active'", [userId], client);
@@ -578,6 +585,11 @@ export async function updateTicket(
     const before = await getTicketRow(ticketId, client, true);
     if (!before) return undefined;
     if (patch.status !== undefined && patch.status !== before.status) await assertNotMergedTx(client, before);
+    // 1.40.0: a workflow step nobody owned is done by whoever finishes it, so it counts as theirs (lib/helpdesk/engine).
+    const finishes = (patch.status === "solved" || patch.status === "closed") && HD_OPEN_STATUSES.includes(before.status);
+    if (finishes && before.source === "workflow" && !before.assignee_id && patch.assignee_id === undefined && actor.id) {
+      if (await assignable(actor.id, patch.team_id ?? before.team_id, client)) patch = { ...patch, assignee_id: actor.id };
+    }
     const sets: string[] = [];
     const params: unknown[] = [ticketId];
     const set = (col: string, v: unknown) => {
@@ -598,10 +610,12 @@ export async function updateTicket(
       lines.push({ kind: "internal", body: `${whoMd} renamed the ticket from "${mdInline(before.subject)}"` });
     }
     let teamId = before.team_id;
+    let movedTo = "";
     if (patch.team_id !== undefined && patch.team_id !== before.team_id) {
       if (patch.team_id !== null) {
         const team = (await client.query<{ name: string }>("SELECT name FROM hd_teams WHERE id = $1", [patch.team_id])).rows[0];
-        if (!team) throw new HdTicketError("That team does not exist.");
+        if (!team) throw new HdTicketError(NO_SUCH_TEAM);
+        movedTo = team.name;
         lines.push({ kind: "internal", body: `${whoMd} moved the ticket to ${mdInline(team.name)}` });
       } else lines.push({ kind: "internal", body: `${whoMd} took the ticket out of its team` });
       set("team_id", patch.team_id);
@@ -609,10 +623,11 @@ export async function updateTicket(
       changed.push("team_id");
     }
     let assigneeChangedTo: number | null | undefined;
+    let ownerCleared = false;
     if (patch.assignee_id !== undefined && patch.assignee_id !== before.assignee_id) {
       if (patch.assignee_id !== null) {
         if (!(await assignable(patch.assignee_id, teamId, client))) {
-          throw new HdTicketError("That person is not an agent of this ticket's team.");
+          throw new HdTicketError(NOT_THEIR_AGENT);
         }
         const name = (await client.query<{ name: string }>("SELECT name FROM users WHERE id = $1", [patch.assignee_id])).rows[0]?.name ?? "";
         lines.push({
@@ -623,6 +638,16 @@ export async function updateTicket(
       set("assignee_id", patch.assignee_id);
       assigneeChangedTo = patch.assignee_id;
       changed.push("assignee_id");
+    } else if (movedTo && before.assignee_id !== null && HD_OPEN_STATUSES.includes(patch.status ?? before.status) && !(await assignable(before.assignee_id, teamId, client))) {
+      // 1.40.0: an owner who can't work the team an open ticket moves to would keep a ticket they may not even open, and
+      // the team would think someone has it. It is left without one, and then the team's own way of assigning applies
+      // (lib/helpdesk/events). One who can work it keeps it, and a solved ticket keeps who solved it.
+      const owner = (await client.query<{ name: string }>("SELECT COALESCE(NULLIF(name, ''), username) AS name FROM users WHERE id = $1", [before.assignee_id])).rows[0]?.name ?? "The owner";
+      lines.push({ kind: "internal", body: `${whoMd} unassigned the ticket, because ${before.assignee_id === actor.id ? "they aren't" : `${mdInline(owner)} isn't`} in ${mdInline(movedTo)}` });
+      set("assignee_id", null);
+      assigneeChangedTo = null;
+      changed.push("assignee_id");
+      ownerCleared = true;
     }
     // 1.20.6 (lib/helpdesk/categories): a category and a sub-category are picked from the admin's list. What is set
     // must be on it and not archived (400, naming the allowed values); a new category without a sub-category clears
@@ -822,7 +847,7 @@ export async function updateTicket(
       }
     }
     // 1.20.6: a change to custom fields alone sets no column of the ticket, but still stamps it and leaves its lines.
-    if (!sets.length && !changed.includes("custom_fields")) return { before, changed, assigneeChangedTo, solved: false, setupCompleted: false };
+    if (!sets.length && !changed.includes("custom_fields")) return { before, changed, assigneeChangedTo, ownerCleared, solved: false, setupCompleted: false };
     set("updated_at", now);
     await client.query(`UPDATE hd_tickets SET ${sets.join(", ")} WHERE id = $1`, params);
     if (parkingEnded) await client.query((await import("./desk-calendar-schema")).PARK_HISTORY_CLOSE_SQL, [ticketId, now]);
@@ -843,9 +868,13 @@ export async function updateTicket(
         ]
       );
     }
-    return { before, changed, assigneeChangedTo, solved, setupCompleted };
+    return { before, changed, assigneeChangedTo, ownerCleared, solved, setupCompleted };
   });
   if (!tx) return undefined;
+  if (tx.ownerCleared) {
+    // In the assignment record before anyone new is found, so the two stand in order.
+    await (await import("./assignment/engine")).recordManualAssignment(ticketId, { fromUserId: tx.before.assignee_id, toUserId: null, teamId: patch.team_id ?? null, actorId: actor.id, method: actor.id ? "manual" : "automation" });
+  }
   // 1.20.34: a parked ticket moved to another team counts its wake time in that team's calendar (lib/helpdesk/desk-calendar-park).
   if (tx.changed.includes("team_id") && tx.before.parked_until && !tx.changed.includes("status")) {
     await (await import("./desk-calendar-park")).recomputeParked({ kind: "team", ticketId }, { now, origin: ctx.origin });
@@ -867,7 +896,8 @@ export async function updateTicket(
       { actorId: actor.id, actorName: actor.name, ...ctx }
     );
   }
-  return { ticket: (await getTicketById(ticketId))!, changed: tx.changed, before: tx.before };
+  // An owner cleared by the move is recorded above: callers record the owners they were asked to set.
+  return { ticket: (await getTicketById(ticketId))!, changed: tx.ownerCleared ? tx.changed.filter((k) => k !== "assignee_id") : tx.changed, before: tx.before };
 }
 
 /** Delete a ticket (admin). Its messages, runs and approvals go with it. */
@@ -1109,7 +1139,8 @@ export async function ticketListWhere(user: { id: number; role: Role }, f: Ticke
       OR EXISTS (SELECT 1 FROM hd_messages m WHERE m.ticket_id = t.id AND m.kind <> 'system' AND m.body ILIKE ${like})`;
     if (num) {
       params.push(num);
-      clause += ` OR t.number = $${params.length}`;
+      // 1.40.0: a request's number finds its steps too: an agent of another team has the step, not the request.
+      clause += ` OR t.number = $${params.length} OR (t.source = 'workflow' AND t.parent_ticket_id = (SELECT pn.id FROM hd_tickets pn WHERE pn.number = $${params.length}))`;
     }
     where.push(clause + ")");
   }
@@ -1152,6 +1183,37 @@ export async function listTickets(
 }
 
 /** The list's rows, with what each shows beside its ticket (VIP, parked event, incident). */
+export interface TaskPlace {
+  n: number;
+  of: number;
+  /** The request's number. */
+  parent: number;
+  run_state: HdWorkflowRunState;
+}
+
+/** 1.40.0: each workflow task's place in the run that made it ("Step 4 of 16 of #1003"). None for a request in the recycle bin. */
+export async function taskPlaces(ids: number[]): Promise<Map<number, TaskPlace>> {
+  if (!ids.length) return new Map();
+  const rows = await hq<{ id: number; step_key: string; parent: number; state: HdWorkflowRunState; steps: { key: string; kind: string; steps?: { key: string }[] }[] }>(
+    // Only the steps' keys and kinds leave the database: a definition can be long, and a queue page holds many of its tasks.
+    `SELECT t.id, t.source_ref ->> 'step_key' AS step_key, p.number AS parent, r.state,
+            (SELECT coalesce(jsonb_agg(jsonb_build_object('key', s ->> 'key', 'kind', s ->> 'kind',
+                      'steps', (SELECT jsonb_agg(jsonb_build_object('key', x ->> 'key')) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s -> 'steps') = 'array' THEN s -> 'steps' ELSE '[]'::jsonb END) x)) ORDER BY o), '[]'::jsonb)
+               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.current #> '{definition,steps}') = 'array' THEN r.current #> '{definition,steps}' ELSE '[]'::jsonb END) WITH ORDINALITY AS d(s, o)) AS steps
+       FROM hd_tickets t
+       JOIN hd_tickets p ON p.id = t.parent_ticket_id AND p.deleted_at IS NULL
+       JOIN hd_workflow_runs r ON r.id = (t.source_ref ->> 'run_id')::int
+      WHERE t.id = ANY($1::int[]) AND t.source = 'workflow'`,
+    [ids]
+  );
+  const out = new Map<number, TaskPlace>();
+  for (const r of rows) {
+    const p = stepPlaces(r.steps).get(r.step_key);
+    if (p) out.set(r.id, { ...p, parent: r.parent, run_state: r.state });
+  }
+  return out;
+}
+
 async function listRows(rows: JoinedRow[]): Promise<HdTicketListRow[]> {
   const now = Date.now();
   const tz = await teamTimezones(rows);
@@ -1159,6 +1221,16 @@ async function listRows(rows: JoinedRow[]): Promise<HdTicketListRow[]> {
     rows,
     rows.map((r) => listRow(decorateTicket(r, tz(r.team_id), now)))
   );
+  // 1.40.0: a workflow task says which step of which request it is, one batch read.
+  try {
+    const places = await taskPlaces(out.filter((r) => r.source === "workflow" && r.parent_ticket_id).map((r) => r.id));
+    for (const r of out) {
+      const p = places.get(r.id);
+      if (p) r.step = { n: p.n, of: p.of, parent: p.parent };
+    }
+  } catch (e) {
+    console.error("[helpdesk] task steps:", e);
+  }
   // VIP requesters (agent O), one batch call.
   try {
     const { vipMap } = await import("./contact-cards");

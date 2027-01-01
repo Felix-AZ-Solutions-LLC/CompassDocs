@@ -1,6 +1,7 @@
 // GET  /api/helpdesk/admin/teams   every team with its members → { teams }. 1.20.2 (additive, for the Teams
 //        list): each team also carries open_tickets (live, not solved or closed) and mailbox_address
-//        (the first help address mapped to it, lib/helpdesk/mailboxes; null when none).
+//        (the first help address mapped to it, lib/helpdesk/mailboxes; null when none). 1.40.0: and
+//        assignment_mode, how it shares its tickets out (the workflow builder says when nobody would).
 // POST /api/helpdesk/admin/teams   { name, description?, icon?, email_alias?, position?, members?: [{user_id, role}],
 //        desk_department_id? } → 201 { team }   audited (helpdesk.team.created)
 //        1.20.23: every team carries desk_department_id. A new one goes into the default desk
@@ -13,6 +14,7 @@ import { NextResponse } from "next/server";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { readJson } from "@/lib/helpdesk/access";
 import { hq } from "@/lib/helpdesk/db-core";
+import { listTeamAssignments } from "@/lib/helpdesk/assignment/store";
 import { hdCan, hdCapGate } from "@/lib/helpdesk/roles";
 import {
   getDeskDepartment,
@@ -30,15 +32,17 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const gate = await hdCapGate("teams.manage");
   if (gate instanceof NextResponse) return gate;
-  const [teams, open, boxes] = await Promise.all([
+  const [teams, open, boxes, modes] = await Promise.all([
     listTeamsWithMembers(),
     hq<{ team_id: number; n: number }>(
       "SELECT team_id, count(*)::int AS n FROM hd_tickets WHERE team_id IS NOT NULL AND deleted_at IS NULL AND status NOT IN ('solved', 'closed') GROUP BY team_id"
     ),
     import("@/lib/helpdesk/mailboxes").then((m) => m.mailboxAddressByTeam()).catch(() => new Map<number, string>()),
+    listTeamAssignments(),
   ]);
+  const modeBy = new Map(modes.map((m) => [m.team_id, m.mode]));
   const openBy = new Map(open.map((r) => [r.team_id, r.n]));
-  return NextResponse.json({ teams: teams.map((t) => ({ ...t, open_tickets: openBy.get(t.id) ?? 0, mailbox_address: boxes.get(t.id) ?? null })) });
+  return NextResponse.json({ teams: teams.map((t) => ({ ...t, open_tickets: openBy.get(t.id) ?? 0, mailbox_address: boxes.get(t.id) ?? null, assignment_mode: modeBy.get(t.id) ?? "manual" })) });
 }
 
 async function postHandler(req: Request) {

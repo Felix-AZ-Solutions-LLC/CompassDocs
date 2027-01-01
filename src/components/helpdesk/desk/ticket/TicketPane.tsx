@@ -26,6 +26,7 @@ import { RelativeTime } from "@/components/RelativeTime";
 import { toast } from "@/components/Toasts";
 import {
   HD_IN_WORKFLOW_LABEL,
+  HD_WORKFLOW_STOPPED_LABEL,
   HD_STATUSES,
   HD_STATUS_LABEL,
   type HdMacro,
@@ -61,7 +62,10 @@ import { VipChip } from "@/components/helpdesk/contacts/VipChip";
 import { AutomatedChip } from "../intake/AutomatedChip";
 import { OutsideCustomerChip, isPortalTicket } from "../OutsideCustomerChip";
 import { BlockedRunBanner } from "../workflow-multi/BlockedRunBanner";
-import { TaskOutcomeBar, openTaskOutcome } from "../workflow-multi/TaskOutcome";
+import { TaskOutcomeBar, isTaskTicket, openTaskOutcome } from "../workflow-multi/TaskOutcome";
+import { askOpenSteps } from "../workflow-multi/open-steps";
+import { requestViewHref } from "../workflow-multi/RequestPanels";
+import { REPLY_HASH, TaskRequester } from "../workflow-multi/TaskRequester";
 import { GitMerge } from "lucide-react";
 import { MergeDialog, type MergeCandidate } from "../merge/MergeDialog";
 import { MergedComposerLock, MergedNotice } from "../merge/MergeCards";
@@ -189,6 +193,8 @@ export function TicketPane({ number }: { number: number }) {
   // Returns whether the change went through (1.20.0: Claude's Apply cards read it).
   const patch = useCallback(
     async (p: HdTicketPatch & { via?: "claude_desk" }, ok?: string): Promise<boolean> => {
+      // 1.40.0: a request whose workflow has steps still open (workflow-multi/open-steps); keeping it open changes nothing.
+      if (!(await askOpenSteps(d?.workflow, p.status))) return false;
       // 1.19.3: a linked asset may log a maintenance record once solved (lib/helpdesk/assets); cancelling keeps it open.
       let maintenance: MaintenancePlan | null = null;
       if (p.status === "solved") {
@@ -253,8 +259,16 @@ export function TicketPane({ number }: { number: number }) {
         setBusy(false);
       }
     },
-    [number, load, refreshQueue, d?.parent, d?.ticket.subject, d?.before_solve, me.id, router, qs]
+    [number, load, refreshQueue, d?.parent, d?.workflow, d?.ticket.subject, d?.before_solve, me.id, router, qs]
   );
+
+  // 1.40.0: opened by "Ask the requester" on one of its steps (workflow-multi/TaskRequester): the cursor goes to the reply, once.
+  const loaded = d?.ticket.number === number;
+  useEffect(() => {
+    if (!loaded || window.location.hash !== REPLY_HASH) return;
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    requestAnimationFrame(() => composer.current?.focus("public"));
+  }, [loaded, number]);
 
   // Claude in the desk (1.20.0): the panel works on this ticket while it is open here.
   useClaudeTicket(
@@ -352,6 +366,8 @@ export function TicketPane({ number }: { number: number }) {
     );
   }
 
+  // 1.40.0: a workflow step's own ticket has nobody to reply to (unless someone was added to it): notes only, and its request's requester above.
+  const noReply = isTaskTicket(d) && !t.requester_id && !t.requester_email;
   // 1.39.3: a reply on its way out waits where it will land, so the box doesn't move when it goes: under the box when the
   // newest is on top, above it when the oldest is (and KeepBox makes up the difference).
   const waiting = can && d.pending_sends ? <PendingSends list={d.pending_sends} onChanged={() => void load(true).then(refreshQueue)} /> : null;
@@ -371,9 +387,9 @@ export function TicketPane({ number }: { number: number }) {
           onTakeBack={elsewhere.takeBackAnyway}
           onKeepWaiting={elsewhere.keepWaiting}
         />
-      ) : can ? (
+      ) : can && noReply && !can$("tickets.internal_note") ? null : can ? (
         <>
-          {!t.requester_id && !t.requester_email && t.automated !== 1 && t.requester_name && (
+          {!noReply && !t.requester_id && !t.requester_email && t.automated !== 1 && t.requester_name && (
             <p className="notice-info mb-2 rounded-lg border px-3 py-2 text-sm" data-testid="no-address">
               {t.requester_name} left no email address, so a reply isn&apos;t emailed to anyone.
             </p>
@@ -392,8 +408,10 @@ export function TicketPane({ number }: { number: number }) {
               onSent={afterSend}
               forReview={!can$("tickets.reply_public")}
               allowNotes={can$("tickets.internal_note")}
-              allowContact={canLog}
-              defaultMode={t.automated === 1 ? "internal" : "public"}
+              allowPublic={!noReply}
+              askFirst={(s) => askOpenSteps(d.workflow, s)}
+              allowContact={canLog && !noReply}
+              defaultMode={t.automated === 1 || noReply ? "internal" : "public"}
               automated={t.automated === 1}
               latestMessageId={latestMessageId(d.messages)}
               onNewer={() => void load(true)}
@@ -411,6 +429,7 @@ export function TicketPane({ number }: { number: number }) {
   );
 
   const chip = statusChip(t);
+  const stopped = t.workflow_state === "blocked";
   const reached = latestContact(d.messages);
   // Agent O's contact cards: the requester's card says whether they are VIP.
   const vip = (d.requester as typeof d.requester & { card?: { vip?: { vip: boolean; reason: string } } }).card?.vip;
@@ -449,17 +468,18 @@ export function TicketPane({ number }: { number: number }) {
               <span className="whitespace-nowrap">
                 opened <RelativeTime value={t.created_at} />
               </span>{" "}
-              by {t.requester_name || t.requester_email}
+              {noReply ? `for ${d.step?.requester_name || t.requester_name || "a request"}` : `by ${t.requester_name || t.requester_email}`}
               {/* 1.20.2: the help address it came in on, while more than one is listed (lib/helpdesk/mailboxes). */}
               {d.mailboxes && t.mailbox_address && <span data-testid="ticket-address"> · to {t.mailbox_address}</span>}
               {d.parent && (
                 <>
-                  {" "}· task of{" "}
+                  {" "}·{" "}
+                  {d.step ? `Step ${d.step.n} of ${d.step.of} of` : "task of"}{" "}
                   {/* 1.19.4 (C7): a request in the recycle bin is never named. */}
                   {d.parent.deleted ? (
                     "a deleted ticket"
                   ) : (
-                    <Link href={`/desk/tickets/${d.parent.number}${qs}`} className="link">
+                    <Link href={d.step && !d.step.can_work_request ? requestViewHref(d.parent.number, t.number) : `/desk/tickets/${d.parent.number}${qs}`} className="link">
                       #{d.parent.number} {d.parent.subject}
                     </Link>
                   )}
@@ -472,7 +492,7 @@ export function TicketPane({ number }: { number: number }) {
             {/* 1.20.27: the workflow state sits with the subject's other chips, not beside the status pill as a second status. */}
             {t.in_workflow && !closed && (
               <span className="mt-1.5 inline-flex">
-                <span className={chipClass("accent")}>{HD_IN_WORKFLOW_LABEL}</span>
+                <span className={chipClass(stopped ? "warn" : "accent")}>{stopped ? HD_WORKFLOW_STOPPED_LABEL : HD_IN_WORKFLOW_LABEL}</span>
               </span>
             )}
             {/* 1.20.34: parked until its event (lib/helpdesk/desk-calendar-park): the chip, with Wake now and Change prep window beside it. */}
@@ -590,6 +610,9 @@ export function TicketPane({ number }: { number: number }) {
         </div>
 
         {/* The requester strip (1.20.3): full pane width, above the conversation and the side column. */}
+        {noReply && d.step ? (
+          <TaskRequester number={t.number} step={d.step} />
+        ) : (
         <RequesterStrip
           number={t.number}
           canWork={can}
@@ -597,6 +620,7 @@ export function TicketPane({ number }: { number: number }) {
           onReply={can && !merged ? () => (elsewhere.away ? elsewhere.show() : composer.current?.focus("public")) : undefined}
           onRequesterChanged={can && !merged && !t.deleted_at ? () => void load(true).then(() => { refreshQueue(); people.reload(); }) : undefined}
         />
+        )}
 
         {/* One column: the grid is plain flow inside the article's scroll. Two (@2xl): it takes the
             height the header leaves (never less than 20rem; a short window then scrolls the article a
@@ -615,7 +639,7 @@ export function TicketPane({ number }: { number: number }) {
             {/* A major incident's updates and linked tickets (1.19.2, agent W1). */}
             {can && <IncidentPanel number={t.number} refreshKey={t.updated_at} onChanged={() => void load(true).then(refreshQueue)} />}
             {/* Checklists (1.19.2, agent W3); refreshed as the timeline moves. */}
-            {can && <TicketChecklists number={t.number} refreshKey={d.messages.length} />}
+            {can && <TicketChecklists number={t.number} refreshKey={d.messages.length} onChanged={() => void load(true)} />}
             {/* 1.20.28: each agent's order (lib/helpdesk/conversation-shared): newest first with the reply box on top
                 (the default), or oldest first with it at the bottom. The reply box is the same element either way. */}
             <ConversationOrder order={order} />

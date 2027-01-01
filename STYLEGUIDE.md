@@ -5379,7 +5379,9 @@ open in its own tab beside CompassDocs. Components live in
 - **Status chips** are a closed set: New `info`, Open `accent`, Waiting on
   requester `warn` ("Waiting" in the list's narrow column), On hold
   `neutral`, Solved `ok`, Closed `neutral`, and the derived **In
-  workflow** `accent` while a request's run is going. On the ticket the
+  workflow** `accent` while a request's run is going, or **Stopped** `warn`
+  while it waits for the team to retry, skip or cancel a step that can't be
+  done (1.40.0). On the ticket the
   status is changed through a **status pill menu** (a `PickMenu`
   trigger tinted with the status tone, with a `ChevronDown`, §Status
   chips "A choice is a pill menu button"), never a `<select>`; Solve is
@@ -5478,6 +5480,19 @@ open in its own tab beside CompassDocs. Components live in
   change's text is the server's own Markdown shown as plain text (the
   `mdInline` escapes undone, never parsed). The icon is picked from the verb
   after the name; what the line *is* comes from its marker, never its words.
+  Checklist lines (`ListChecks`: a tick, a checklist or an item added or
+  removed) and the assignment's own ("Assigned to Ali in turn", "No one
+  available; waiting in the queue") are activity lines since 1.40.0. What no
+  person did has no actor in bold: the sentence says what did ("The request
+  type New starter added the checklist …"). So is what a rule couldn't do
+  ("**Payroll** couldn't assign it to Jon: they aren't in Payroll"), written
+  once per ticket and reason.
+  **A run of ticks** (1.40.0, `foldTicks`, `TickRunLine`): two or more ticks
+  by one person with nothing between them are one line, "**Sara** ticked 12
+  items in New starter · 2h ago", a button (`aria-expanded`) with a
+  `ChevronRight` that turns. Open, the items are an indented `border-l` list,
+  each with its own time; print shows them all. Any other line, message or
+  person ends the run. Fold a run only where each entry is small and alike.
   A note a person or an automation wrote (an automation's "Add an internal
   note") stays a note card; an automation's note is the compact card (`p-3`,
   `Bot` in the amber avatar, the rule's name).
@@ -5719,6 +5734,11 @@ open in its own tab beside CompassDocs. Components live in
   auto-fit grid. Between steps a dashed 28px `+` opens the step menu.
   **Moving is a menu**, not drag and drop: each card's `GripVertical`
   button opens Move up, Move down (left and right inside a group), Remove.
+  Remove asks nothing: the step goes and the notice has **Undo**
+  (`toastUndo`, 1.40.0). A group may have a name, shown before "at the same
+  time". A new task takes the team of the task before it; with none before
+  it, its Team is empty and says "Choose the team that does this." Never
+  fill in the first team on the list.
   Save draft appears only while dirty (`useUnsavedChanges`, the leave
   guard); **Publish changes** asks first and says that running requests
   keep their version.
@@ -6063,6 +6083,19 @@ when it can't do its task, and what it hands on. Components live in
 - **Can't-do choice** is `RadioCards`, two cards: "Stop and hand back to
   {coordinating team}" (the request type's team, by name) and "Carry on",
   each with one sentence saying what happens next.
+- **How long and how many days** (1.40.0, `workflows/AmountFields`): a
+  number box (`w-24`) with a `Select` beside it for the unit ("hours",
+  "days", or "business hours", "business days") or the direction ("days
+  before", "on the day of", "days after"). Never a list of ready-made
+  amounts: a stored amount that isn't on the list reads as another one. The
+  box keeps what is typed; an empty or impossible number says so under it
+  and leaves the step as it was. Changing what is counted keeps the number
+  of days.
+- **Who does it** (1.40.0, `WhoDoesIt`) is a `Select` under a task's Team:
+  The team's usual way (the default), A named person (`EntityPicker`, the
+  team's own people first), The request's owner, Same person as an earlier
+  step. The help line says what happens when that person can't take the
+  team's tickets: the team's usual way, and the task's ticket says why.
 - **Hand-off fields** show each field's message placeholder in
   `font-mono text-2xs`: `{{outputs.<step>.<key>}}`. A key follows its
   label only while the field is new in this sitting. Once saved, a later
@@ -6070,9 +6103,11 @@ when it can't do its task, and what it hands on. Components live in
 - **Step card chips** (`StepBadges`) sit under the card's sub-line, `sm`,
   each `tabIndex={0}` with the full sentence as `data-tt` (`data-tt-wrap`)
   and in an `sr-only` span, raised above the card's stretched select
-  button (`relative z-10`): **Only if** (`accent`, `Filter`), **By
-  {field}** (`info`, `Signpost`), **{n} hand-off fields** and **Carries
-  on** (`neutral`). They are status, never links.
+  button (`relative z-10`): **Only if: {the rule}** (`accent`, `Filter`,
+  cut with an ellipsis at the card's width), **By {field}** (`info`,
+  `Signpost`), and `neutral` ones: who does it (`UserRound`, only when the
+  step says), **{n} checklists** (`ListChecks`), **{n} hand-off fields** and
+  **Carries on**. They are status, never links.
 - **Step state words** are a closed set (`STEP_STATE_LABEL`): Not
   started (`neutral`), In progress (`accent`), Done (`ok`), Couldn't be
   done (`error`), Declined (`error`), Skipped (`neutral`), Canceled
@@ -6084,7 +6119,23 @@ when it can't do its task, and what it hands on. Components live in
   done** (secondary, `CircleSlash`) and **Mark done** (primary,
   `CircleCheck`). Once the task is finished it becomes one `notice-ok`
   line (Done) or one `notice-warn` line (can't be done, with the reason
-  and what happened next).
+  and what happened next). When its workflow ended without it (1.40.0) it is
+  one `notice-info` line with no buttons: nothing waits for a Mark done.
+- **A task ticket has nobody to reply to** (1.40.0): its box opens on
+  **Internal note** and has no Reply tab. In the requester strip's place
+  `TaskRequester` names who sent the request, read only, with one `sm`
+  secondary action: **Ask the requester** (`MessageSquareReply`, opens the
+  request with the cursor in its reply) or **See the request** (`Eye`) for
+  an agent who may only read it.
+- **A step says where it belongs** (1.40.0): "Step 4 of 16 of #1003"
+  (`lib/helpdesk/workflow-steps-shared`), a `neutral` chip on its queue card
+  and a line with a link above its subject. Each task of a group counts; the
+  group doesn't.
+- **Solving or closing a request with steps still open** asks first (1.40.0,
+  `askOpenSteps`): "Solve with 3 steps still open?", the first three by
+  name, and that the open tasks are closed and their owners told. **Keep it
+  open** / **Solve anyway**; not a danger dialog. Bulk changes, macros and
+  the API ask nothing and end it the same way.
 - **Mark done** is a `Modal` (`max-w-lg`): the title "Mark "{task}"
   done", one lede naming who reads the hand-off, the task's fields
   (optional ones say "(optional)", as on request forms), an optional
@@ -7837,19 +7888,33 @@ live in `components/helpdesk/desk/checklists`.
   uses `List`): a house table (Checklist · Items · Added automatically to
   · Used; Items and Used fold into the first cell's second line under
   `sm`), each row a stretched button (`aria-current`, `bg-compass-50`)
-  as in Recurring tickets. **New checklist** is the header's action.
+  as in Recurring tickets, with a More menu above it (`relative z-10`) for
+  **Duplicate** and **Delete** (1.40.0). A copy opens unsaved and with no
+  request types, so no request gets both. **New checklist** is the header's
+  action. Deleting follows §Desk settings, "Deleting a setting".
 - **The editor** is a card under the table, headed in the eyebrow tier
   ("Editing · Leaver: IT"), never a modal: Name, then the items as
   hairline rows. Each row: a `GripVertical` grip (drags with a pointer;
-  clicked or from the keyboard it opens a menu with Move up / Move down),
-  the title as a borderless input that shows its border on hover and
+  clicked or from the keyboard it opens the moves, see "Moving in a long
+  list"), the title as a borderless input that shows its border on hover and
   focus (Enter goes to the next item or adds one), then the item's state
   in words (**Required** `warn` chip, the owner team and "Due +2 days" as
   `text-xs text-slate-500`), a quiet `SlidersHorizontal` that opens a
   popover (Required `Toggle`, Owner team, Due in business days) and a
   quiet `X` remove. **Add item** is a secondary `sm` button. "Add it
   automatically" lists request types as bordered checkbox labels, and the
-  workflow tasks that add it read-only beneath. The action row: ghost
+  workflow tasks that add it read-only beneath.
+  **Pasting a list** (1.40.0, `pastedItems`): several lines pasted into an
+  item become an item each, without their bullets, numbers or boxes; an empty
+  item takes the first. The notice counts them, says how many didn't fit, and
+  has Undo, which takes back only what was pasted. One line pastes as text.
+  **Select items** (1.40.0, a ghost `sm` toggle, `ListTodo`, `aria-pressed`)
+  puts a checkbox on each row and a `bg-slate-50` bar above the list: how many
+  are selected, then a `dense` select each for the owner team, the due date
+  and Required. A select acts as it is picked and shows its name again; they
+  are `disabled` while nothing is selected. Use it wherever one setting is
+  given to many rows of a form; rows that are records keep the queue's bulk bar.
+  The action row: ghost
   **Delete** (`hover-danger`, `mr-auto`), amber "Unsaved changes",
   primary **Save checklist**.
 - **Drafts from Claude** (1.20.14): a checklist Claude drafted and nobody
@@ -7860,7 +7925,7 @@ live in `components/helpdesk/desk/checklists`.
   "Changes from Claude", "asked by {person} · {RelativeTime} · not
   published") and one sentence on what stays unchanged until it is
   published. The editor shows the draft's content. Action row for a new
-  draft: ghost **Discard draft** (`mr-auto`, `hover-danger`, confirmed),
+  draft: ghost **Discard draft** (`mr-auto`, `hover-danger`),
   secondary **Save draft**, primary **Publish checklist**; for changes:
   ghost **Delete**, secondary **Discard changes**, primary **Publish
   changes**. A draft is in no picker and adds itself to nothing ("Request
@@ -9062,9 +9127,27 @@ addresses 1.20.5 (`lib/helpdesk/send-addresses`).
   days" beside targets of 9 and 17 hours); what is set shows in the
   step's green summary line. The workspace address is the first step
   (§Notices: a workspace with no address).
+- **Moving in a long list** (1.40.0): beside one step up and down (arrows on
+  the row, or the first two items of a grip's menu), a list of three or more
+  offers **Move to top** (`ArrowUpToLine`), **Move to bottom**
+  (`ArrowDownToLine`) and **Move to position…** (`ListOrdered`), which asks
+  for a number (`promptDialog`, "From 1 to 40."). In a row they are in its
+  More menu, behind a hairline.
+- **A rule in the list** (1.40.0, `rule-list.ts`): its name, then one sentence
+  in the server's own words (`automationsInWords`), so it names the people,
+  the teams and the words it looks for: "When …, if … and …," in
+  `text-slate-500`, "then … and …." in `text-slate-700`. Never write a
+  second, shorter version of a rule. Under it, whether it ran: "Ran 12 times
+  in the last 7 days · last 2h ago on #1043", "Not in the last 7 days · last
+  Nov 3", "Hasn't run yet"; and, only when it matched something and couldn't
+  do all of it, an amber line (`TriangleAlert`) with the last ticket and the
+  reason the ticket's own line gives. A choice that can't work (a person who
+  isn't in the team) is a `notice-warn` in the form before saving; the save
+  still goes through.
 - **Deleting a setting is not for good** (1.29.14, `DeletedSettings`): a
-  macro, rule, request type, workflow or canned response is kept 30 days.
-  A macro, a rule or a canned response goes at one click, with Undo on the
+  macro, rule, request type, workflow, canned response or checklist (1.40.0)
+  is kept 30 days.
+  A macro, a rule, a canned response or a checklist goes at one click, with Undo on the
   notice (`toastDeletedSetting`: "{title} is deleted. You can put it back
   for 30 days."). A request type and a workflow, which many people meet,
   still ask, with "You can put it back for 30 days." where "This cannot be

@@ -223,6 +223,29 @@ test("a canned response comes back with its use count", async () => {
   assert.equal((await getCanned(id))!.uses_30d, 2);
 });
 
+test("a checklist leaves the library and comes back with its request types and its count (1.40.0)", async () => {
+  const kept = await type("list-kept");
+  const gone = await type("list-gone");
+  const id = (await one("INSERT INTO hd_checklist_templates (name, items, request_type_ids) VALUES ($1, $2, $3) RETURNING id", [`${S} New starter`, JSON.stringify([{ key: "i1", title: "Order the laptop", required: true, due_days: 2 }]), [kept, gone]])).id as number;
+  const t = await ticket(kept);
+  const { addChecklistToTicket } = await import("../src/lib/helpdesk/checklists");
+  await addChecklistToTicket(t.id, id, { id: agent.id, name: agent.name });
+  const r = await del("checklists", id, admin);
+  assert.equal(r.status, 200);
+  assert.ok(r.body.kept, "the number to put it back by");
+  assert.equal(await one("SELECT 1 FROM hd_checklist_templates WHERE id = $1", [id]), undefined);
+  assert.equal((await one("SELECT count(*)::int AS n FROM hd_ticket_checklists WHERE ticket_id = $1", [t.id])).n, 1, "the ticket keeps its copy");
+  assert.deepEqual((await list("checklists", admin)).status, 400, "kinds are singular");
+  assert.deepEqual((await list("checklist", admin)).titles, [`${S} New starter`]);
+  assert.equal((await list("checklist", agent)).status, 403);
+  await pool().query("DELETE FROM hd_request_types WHERE id = $1", [gone]);
+  const again = await back(r.body.kept, admin);
+  assert.equal(again.status, 200);
+  const row = await one("SELECT name, items, request_type_ids FROM hd_checklist_templates WHERE id = $1", [id]);
+  assert.deepEqual(row, { name: `${S} New starter`, items: [{ key: "i1", title: "Order the laptop", required: true, due_days: 2 }], request_type_ids: [kept] });
+  assert.equal((await one("SELECT template_id FROM hd_ticket_checklists WHERE ticket_id = $1", [t.id])).template_id, id, "its use is counted again");
+});
+
 test("after 30 days it can't be put back and is forgotten; the request type's name stays with its requests", async () => {
   const id = await type("old");
   const t = await ticket(id);

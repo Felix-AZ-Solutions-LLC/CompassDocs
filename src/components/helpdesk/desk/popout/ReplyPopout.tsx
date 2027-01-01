@@ -22,6 +22,8 @@ import { chipClass } from "@/components/Chip";
 import { EmptyState } from "@/components/form";
 import { LoadingRow } from "@/components/Spinner";
 import { PageHeader } from "@/components/PageHeader";
+import { isTaskTicket } from "../workflow-multi/TaskOutcome";
+import { askOpenSteps } from "../workflow-multi/open-steps";
 import type { HdMacro, HdStatus, HdTicketDetail, HdTicketPatch } from "@/lib/helpdesk/types";
 import { ApiError, getJson } from "../api";
 import { useCan, useDeskMe } from "../me";
@@ -142,6 +144,8 @@ export function ReplyPopout({ number }: { number: number }) {
   }
 
   const t = d?.ticket;
+  // 1.40.0: a workflow step's own ticket: notes only, as in the pane.
+  const noReply = !!d && isTaskTicket(d) && !d.ticket.requester_id && !d.ticket.requester_email;
   let body: React.ReactNode;
   if (owner.state === "signedout") {
     body = <Refusal icon={<LogOut />} title="You signed out" text="Sign in again from the desk to carry on. Nothing was sent from here." back="/login" />;
@@ -267,7 +271,9 @@ export function ReplyPopout({ number }: { number: number }) {
                 onSent={afterSend}
                 forReview={!can$("tickets.reply_public")}
                 allowNotes={can$("tickets.internal_note")}
-                defaultMode={t.automated === 1 ? "internal" : "public"}
+                allowPublic={!noReply}
+                askFirst={(st) => askOpenSteps(d.workflow, st)}
+                defaultMode={t.automated === 1 || noReply ? "internal" : "public"}
                 automated={t.automated === 1}
                 latestMessageId={latestMessageId(d.messages)}
                 onNewer={() => void load(true)}

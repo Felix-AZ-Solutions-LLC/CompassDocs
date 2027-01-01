@@ -66,6 +66,7 @@ import { HD_UNDO_SEND_SCHEMA } from "./helpdesk/undo-send-schema";
 import { HD_CONTACT_SCHEMA } from "./helpdesk/contact-schema";
 import { DIAG_SCHEMA } from "./diag/schema";
 import { HD_DELETED_SETTINGS_SCHEMA } from "./helpdesk/deleted-settings-schema";
+import { HD_AUTOMATION_RUNS_SCHEMA } from "./helpdesk/automation-runs-schema";
 import { HD_WORKFLOW_START_SCHEMA } from "./helpdesk/workflow-start-schema";
 import { HD_DESK_DEPARTMENTS_SCHEMA } from "./helpdesk/desk-departments-schema";
 import { createHash, randomBytes } from "node:crypto";
@@ -2824,6 +2825,8 @@ const SCHEMA_SQL = `
   ${HD_ASKING_SCHEMA}
   -- Deleted desk settings, kept for 30 days (1.29.14, lib/helpdesk/deleted-settings-schema; after hd_tickets, hd_workflow_runs, users).
   ${HD_DELETED_SETTINGS_SCHEMA}
+  -- What each rule did, and matched but couldn't do, for 30 days (1.40.0, lib/helpdesk/automation-runs-schema; after hd_automations, hd_tickets).
+  ${HD_AUTOMATION_RUNS_SCHEMA}
   --- end Helpdesk 1.19.0 ---------------------------------------------------
   ${EMAIL_PARTS_SCHEMA}
   ${NOTIFY_POLICY_SCHEMA}

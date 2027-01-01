@@ -185,8 +185,8 @@ test.describe("automations that read the body and change the requester (licensed
     await dialog.getByRole("button", { name: "Create rule" }).click();
     await slow(page.getByText("Rule created.")).toBeVisible();
     const listed = page.getByRole("listitem").filter({ hasText: ruleName });
-    await expect(listed).toContainText("requester from the message");
-    await expect(listed).toContainText("copy a value");
+    await expect(listed).toContainText('then make the email address after "From:" or "Email:" in the message the requester');
+    await expect(listed).toContainText('copy the text after "Asset tag:" in the message into Asset tag');
     // As saved: the scope, the default labels, the copy.
     const saved = (await db.query("SELECT actions FROM hd_automations WHERE name = $1", [ruleName])).rows[0].actions;
     expect(saved.requester_from_message).toEqual({ find: "label", labels: ["From:", "Email:"], senders: [FORWARDER] });

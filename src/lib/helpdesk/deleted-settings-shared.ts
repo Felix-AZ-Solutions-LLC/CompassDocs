@@ -1,7 +1,7 @@
 // Deleted desk settings (1.29.14): the words and shapes the screens and the
 // server share. Client-safe.
 
-export const DELETED_SETTING_KINDS = ["macro", "automation", "request_type", "workflow", "canned"] as const;
+export const DELETED_SETTING_KINDS = ["macro", "automation", "request_type", "workflow", "canned", "checklist"] as const;
 export type DeletedSettingKind = (typeof DELETED_SETTING_KINDS)[number];
 
 /** As in the Trash and the recycle bin. */
@@ -13,6 +13,7 @@ export const DELETED_SETTING_WORDS: Record<DeletedSettingKind, { one: string; ma
   request_type: { one: "request type", many: "request types" },
   workflow: { one: "workflow", many: "workflows" },
   canned: { one: "canned response", many: "canned responses" },
+  checklist: { one: "checklist", many: "checklists" },
 };
 
 export interface DeletedSetting {

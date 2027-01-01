@@ -25,6 +25,7 @@ import { SectionEmpty } from "@/components/form";
 import { UserAvatar } from "@/components/UserAvatar";
 import { HD_PRIORITY_LABEL, HD_STATUS_LABEL, type HdQueueGroups, type HdTicketListRow } from "@/lib/helpdesk/types";
 import { VipChip } from "@/components/helpdesk/contacts/VipChip";
+import { stepPlaceLabel } from "@/lib/helpdesk/workflow-steps-shared";
 import { AutomatedChip } from "../intake/AutomatedChip";
 import { OutsideCustomerChip } from "../OutsideCustomerChip";
 import { ContactHoverCard } from "@/components/helpdesk/contacts/ContactHoverCard";
@@ -190,7 +191,13 @@ export function TicketList({
                     <AutomatedChip inLink ticket={t} />
                     <OutsideCustomerChip inLink ticket={t} />
                     <IncidentChip chip={t.incident} />
-                    {t.parent_ticket_id && <span className={chipClass("neutral", "sm")}>Task</span>}
+                    {t.step ? (
+                      <span className={chipClass("neutral", "sm", "max-w-full")} data-testid="step-place">
+                        <span className="min-w-0 truncate">{stepPlaceLabel(t.step)}</span>
+                      </span>
+                    ) : (
+                      t.parent_ticket_id && <span className={chipClass("neutral", "sm")}>Task</span>
+                    )}
                     {t.team_name && <span className="hidden text-slate-500 sm:inline lg:hidden">{t.team_name}</span>}
                     {/* 1.20.2: the address it came in on; since 1.28.0 only when that isn't the desk's usual one. */}
                     {t.mailbox_address && usual !== null && t.mailbox_id !== usual && (

@@ -45,6 +45,7 @@ import { LoadingRow } from "@/components/Spinner";
 import { EmptyState } from "@/components/form";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import type { HdFormField, HdWorkflowDefinition, HdWorkflowStep } from "@/lib/helpdesk/types";
 import type { HdWorkflowListRow } from "@/lib/helpdesk/workflows";
@@ -72,6 +73,9 @@ import {
   removeStep,
   stepSummary,
   ungroupTask,
+  teamBefore,
+  putBack,
+  startedBy,
   updateStep,
   type AddKind,
 } from "./model";
@@ -129,14 +133,14 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
     }
   }, [listRow, wf?.id, load]);
 
-  const teamOptions = useMemo(() => (teams ?? []).map((t) => ({ id: t.id, name: t.name })), [teams]);
+  const teamOptions = useMemo(() => (teams ?? []).map((t) => ({ id: t.id, name: t.name, member_ids: t.members.map((m) => m.user_id), manual: t.assignment_mode === "manual" })), [teams]);
   const trigger = types?.find((t) => t.id === def?.trigger.request_type_id) ?? types?.find((t) => t.workflow_id === wf?.id) ?? null;
   const form: HdFormField[] = trigger?.form ?? [];
   const names = {
-    team: (id: number) => teamOptions.find((t) => t.id === id)?.name ?? "a team",
+    team: (id: number) => teamOptions.find((t) => t.id === id)?.name ?? "no team yet",
     user: (id: number) => {
       const p = people?.find((x) => x.id === id);
-      return p ? p.name || p.username : "a named person";
+      return p ? p.name || p.username : people && id ? "someone who is no longer an active account" : "a named person";
     },
   };
 
@@ -163,9 +167,28 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
 
   function add(index: number, kind: AddKind) {
     if (!def) return;
-    const step = newStep(def, kind, teamOptions[0]?.id ?? null);
+    const step = newStep(def, kind, teamBefore(def, index));
     change(insertAt(def, index, step));
     setSelected(step.kind === "parallel" ? step.steps[0].key : step.key);
+  }
+
+  /** 1.40.0: a step goes at once, and the notice puts it back (./model putBack). */
+  function removeWithUndo(key: string, title: string, then: string) {
+    if (!def) return;
+    const before = def;
+    const after = removeStep(before, key);
+    change(after);
+    setSelected(then);
+    toastUndo(
+      `Removed ${title}.`,
+      () => {
+        markDirty();
+        setDef((now) => (now ? putBack(now, before, after, key) : now));
+        setSelected(key);
+        return { ok: true, text: `${title} is back.` };
+      },
+      { refresh: false }
+    );
   }
 
   async function save(): Promise<boolean> {
@@ -403,26 +426,24 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
                       aria-pressed={selected === s.key}
                       className="flex flex-1 items-center gap-1.5 rounded-md px-1 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-700"
                     >
-                      <Split className="h-3.5 w-3.5" aria-hidden /> At the same time
+                      <Split className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                      {s.title ? <><span className="min-w-0 truncate normal-case tracking-normal text-slate-700">{s.title}</span> · at the same time</> : "At the same time"}
                     </button>
                     <StepMenu
-                      label={`Tasks at the same time (${s.steps.length})`}
+                      label={s.title || `Tasks at the same time (${s.steps.length})`}
                       canUp={canMove(def, s.key, -1)}
                       canDown={canMove(def, s.key, 1)}
                       onUp={() => change(moveStep(def, s.key, -1))}
                       onDown={() => change(moveStep(def, s.key, 1))}
-                      onRemove={() => {
-                        change(removeStep(def, s.key));
-                        setSelected(TRIGGER);
-                      }}
+                      onRemove={() => removeWithUndo(s.key, s.title || "the tasks at the same time", TRIGGER)}
                       onAddTask={() => {
-                        const r = addToGroup(def, s.key, teamOptions[0]?.id ?? null);
+                        const r = addToGroup(def, s.key, s.steps[s.steps.length - 1]?.team_id || null);
                         change(r.def);
                         setSelected(r.key);
                       }}
                     />
                   </div>
-                  <StepBadges step={s} form={form} def={def} teams={teamOptions} className="-mt-1 mb-2 px-1" />
+                  <StepBadges step={s} form={form} def={def} teams={teamOptions} userName={names.user} className="-mt-1 mb-2 px-1" />
                   <ul className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))]">
                     {s.steps.map((t) => (
                       <li key={t.key} className="relative">
@@ -433,8 +454,8 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
                           tile={<span className={TILE_ACCENT}><TeamIcon name={teams?.find((x) => x.id === t.team_id)?.icon} /></span>}
                           kind={`Task · ${names.team(t.team_id)}`}
                           title={t.title}
-                          sub={stepSummary(t, names, form).replace(/^.*?(Due|$)/, "$1") || "No due date"}
-                          badges={<StepBadges step={t} form={form} def={def} teams={teamOptions} rtTeamId={trigger?.team_id ?? null} className="mt-1.5" />}
+                          sub={stepSummary(t, names, form)}
+                          badges={<StepBadges step={t} form={form} def={def} teams={teamOptions} userName={names.user} rtTeamId={trigger?.team_id ?? null} className="mt-1.5" />}
                           menu={
                             <StepMenu
                               label={t.title}
@@ -444,10 +465,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
                               downLabel="Move right"
                               onUp={() => change(moveStep(def, t.key, -1))}
                               onDown={() => change(moveStep(def, t.key, 1))}
-                              onRemove={() => {
-                                change(removeStep(def, t.key));
-                                setSelected(s.key);
-                              }}
+                              onRemove={() => removeWithUndo(t.key, t.title, s.steps.length > 2 ? s.key : TRIGGER)}
                             />
                           }
                         />
@@ -463,7 +481,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
                   kind={s.kind === "task" ? `Task · ${names.team(s.team_id)}` : KIND_LABEL[s.kind]}
                   title={s.title || KIND_LABEL[s.kind]}
                   sub={stepSummary(s, names, form, { rtTeamId: trigger?.team_id ?? null })}
-                  badges={<StepBadges step={s} form={form} def={def} teams={teamOptions} rtTeamId={trigger?.team_id ?? null} className="mt-1.5" />}
+                  badges={<StepBadges step={s} form={form} def={def} teams={teamOptions} userName={names.user} rtTeamId={trigger?.team_id ?? null} className="mt-1.5" />}
                   menu={
                     <StepMenu
                       label={s.title || KIND_LABEL[s.kind]}
@@ -471,10 +489,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
                       canDown={canMove(def, s.key, 1)}
                       onUp={() => change(moveStep(def, s.key, -1))}
                       onDown={() => change(moveStep(def, s.key, 1))}
-                      onRemove={() => {
-                        change(removeStep(def, s.key));
-                        setSelected(TRIGGER);
-                      }}
+                      onRemove={() => removeWithUndo(s.key, s.title || KIND_LABEL[s.kind], TRIGGER)}
                     />
                   }
                 />
@@ -489,7 +504,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
 
       <aside aria-label="Step settings" className="shrink-0 border-t border-slate-200 bg-surface px-5 py-5 xl:w-80 xl:overflow-y-auto xl:border-l xl:border-t-0">
         {selected === TRIGGER || !sel ? (
-          <TriggerSettings def={def} types={types ?? []} linked={wf.request_types} onChange={change} />
+          <TriggerSettings def={def} types={types ?? []} starters={startedBy(wf, types ?? [])} onChange={change} />
         ) : (
           <StepSettings
             key={sel.step.key}
@@ -503,7 +518,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
             onChange={(next: HdWorkflowStep) => change(updateStep(def, sel.step.key, next))}
             onUngroup={() => change(ungroupTask(def, sel.step.key))}
             onAddToGroup={() => {
-              const r = addToGroup(def, sel.step.key, teamOptions[0]?.id ?? null);
+              const r = addToGroup(def, sel.step.key, sel.step.kind === "parallel" ? sel.step.steps[sel.step.steps.length - 1]?.team_id || null : null);
               change(r.def);
               setSelected(r.key);
             }}

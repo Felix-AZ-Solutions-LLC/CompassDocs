@@ -23,6 +23,7 @@
 // Server-only.
 
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { notify, notifyPrefAllows } from "../notifications";
 import type { HdEmailTemplate } from "./notify-prefs";
 import { getNotifyPrefsFor } from "../db";
@@ -110,9 +111,76 @@ export function setAgentDeliverySpyForTests(spy: typeof agentSpy): void {
  */
 export async function deliverToAgent(userId: number, event: HdAgentEvent, payload: HdAgentPayload, ctx: NotifyContext = {}): Promise<void> {
   if (userId === ctx.actorId) return;
-  agentSpy?.(userId, event, payload);
+  const round = rounds.getStore();
+  if (round?.open && NOTICE_RANK[event] !== undefined) {
+    round.waiting.push({ userId, event, payload, ctx });
+    return;
+  }
+  await sendToAgent(userId, event, payload, ctx);
+}
+
+// 1.40.0: one notice per person per event. A new request can be news to one
+// person three ways (it was assigned to them, a rule told them, it is new in
+// their team), and each used to ring. Inside oneNoticeEach the notices about a
+// ticket wait until the event has run its course; then each person gets the
+// one that says most, and another only on a channel that one didn't use (their
+// own settings may send a reply by email and an assignment to the bell).
+// Approvals and workflow tasks ask for something, so they never wait.
+const NOTICE_RANK: Partial<Record<HdAgentEvent, number>> = {
+  assigned_to_me: 1,
+  requester_replied: 2,
+  reopened: 2,
+  sla_breach: 3,
+  sla_warning: 4,
+  mention_or_note: 5,
+  followed_update: 6,
+  new_in_my_teams: 7,
+};
+
+interface WaitingNotice {
+  userId: number;
+  event: HdAgentEvent;
+  payload: HdAgentPayload;
+  ctx: NotifyContext;
+}
+const rounds = new AsyncLocalStorage<{ open: boolean; waiting: WaitingNotice[] }>();
+
+/** Run what one event sets off, then tell each person once. Inside another round it is part of that one. */
+export async function oneNoticeEach<T>(fn: () => Promise<T>): Promise<T> {
+  if (rounds.getStore()?.open) return fn();
+  const round = { open: true, waiting: [] as WaitingNotice[] };
+  try {
+    return await rounds.run(round, fn);
+  } finally {
+    round.open = false;
+    const people = new Map<string, WaitingNotice[]>();
+    for (const w of round.waiting) {
+      const key = `${w.userId}:${w.payload.ticketNumber}`;
+      people.set(key, [...(people.get(key) ?? []), w]);
+    }
+    for (const list of people.values()) {
+      // Stable: of two alike, the first. An automation's line ranks under a person's note by coming later.
+      list.sort((a, b) => NOTICE_RANK[a.event]! - NOTICE_RANK[b.event]!);
+      const used = new Set<"bell" | "email" | "push">();
+      for (const w of list) {
+        if (used.size === 3) break;
+        try {
+          const r = await sendToAgent(w.userId, w.event, w.payload, w.ctx, [...used]);
+          if (r.bell) used.add("bell");
+          if (r.email) used.add("email");
+          if (r.push) used.add("push");
+        } catch (e) {
+          logEvent("error", "helpdesk.notify_failed", { event: w.event, error: e instanceof Error ? e.message : String(e) });
+        }
+      }
+    }
+  }
+}
+
+async function sendToAgent(userId: number, event: HdAgentEvent, payload: HdAgentPayload, ctx: NotifyContext, skip: ("bell" | "email" | "push")[] = []) {
   const { deliverAgentNotification } = await import("./notify-prefs");
-  await deliverAgentNotification(userId, event, {
+  const sent = await deliverAgentNotification(userId, event, {
+    skip,
     ticketNumber: payload.ticketNumber,
     title: payload.title,
     body: payload.body,
@@ -123,6 +191,9 @@ export async function deliverToAgent(userId: number, event: HdAgentEvent, payloa
     origin: ctx.origin,
     email: payload.email,
   });
+  // A second notice that had no channel left to use told them nothing new.
+  if (!skip.length || sent.bell || sent.email || sent.push) agentSpy?.(userId, event, payload);
+  return sent;
 }
 
 // --- Shared plumbing -------------------------------------------------------------
@@ -730,7 +801,7 @@ export const notifyTaskAssigned = guarded("task_assigned", async (taskTicketId: 
   if (!t) return;
   ctx = { ...ctx, origin: await helpdeskOrigin(ctx.origin) };
   const targets = t.assignee_id ? [t.assignee_id] : await teamMemberIds(t.team_id);
-  const due = ctx.dueLabel ?? (t.resolve_due ? new Date(t.resolve_due).toUTCString().slice(0, 16) : "");
+  const due = ctx.dueLabel ?? (t.resolve_due ? (await (await import("./day-text")).dayText()).text(new Date(t.resolve_due)) : "");
   for (const id of targets) {
     await deliverToAgent(
       id,
@@ -754,6 +825,18 @@ export const notifyTaskAssigned = guarded("task_assigned", async (taskTicketId: 
       ctx
     );
   }
+});
+
+/** 1.40.0: a step's ticket was closed because its request was solved, or its workflow stopped, first: whoever had it hears, so they stop. */
+export const notifyTaskCalledOff = guarded("task_called_off", async (taskTicketId: number, ctx: NotifyContext = {}) => {
+  const t = await loadTicket(taskTicketId);
+  if (!t?.assignee_id) return;
+  await deliverToAgent(
+    t.assignee_id,
+    "task_assigned",
+    { ticketNumber: t.number, title: `Not needed any more: #${t.number}`, body: `Request #${t.parent_number ?? "?"} no longer needs this step: ${t.subject}`, urgent: false, url: hdLinks.ticket(t.number) },
+    { ...ctx, origin: await helpdeskOrigin(ctx.origin) }
+  );
 });
 
 /**
@@ -845,7 +928,12 @@ export type SlaTarget = "first_reply" | "resolve";
 
 const TARGET_LABEL: Record<SlaTarget, string> = { first_reply: "first reply", resolve: "resolution" };
 
-async function slaNotice(ticketId: number, target: SlaTarget, breach: boolean, ctx: NotifyContext): Promise<void> {
+/** "first reply", or "first reply and resolution" when both fell due together (1.40.0). */
+export const slaTargetWords = (targets: readonly SlaTarget[]): string => targets.map((t) => TARGET_LABEL[t]).join(" and ");
+
+async function slaNotice(ticketId: number, target: SlaTarget | SlaTarget[], breach: boolean, ctx: NotifyContext): Promise<void> {
+  const which = Array.isArray(target) ? target : [target];
+  const label = slaTargetWords(which);
   const t = await loadTicket(ticketId);
   if (!t) return;
   ctx = { ...ctx, origin: await helpdeskOrigin(ctx.origin) };
@@ -855,13 +943,16 @@ async function slaNotice(ticketId: number, target: SlaTarget, breach: boolean, c
   if (breach) targets = [...new Set([...(t.assignee_id ? [t.assignee_id] : []), ...leads])];
   else targets = t.assignee_id ? [t.assignee_id] : leads;
   if (!targets.length) targets = await teamMemberIds(t.team_id);
-  const dueIso = target === "first_reply" ? t.first_reply_due : t.resolve_due;
+  const dues = [...new Set(which.map((w) => (w === "first_reply" ? t.first_reply_due : t.resolve_due)).filter((d): d is string => !!d))];
   // The target's time in each agent's own zone (lib/zone), named ("Tue 1 Dec, 14:00 MST"):
   // the SLA clock runs on the team's calendar, but the email is read where the agent is.
   const { userTimeZone } = await import("./notify-prefs");
   const dueTimeFor = async (userId: number): Promise<string> => {
-    if (!dueIso) return "now";
+    if (!dues.length) return "now";
     const tz = await userTimeZone(userId);
+    return dues.map((d) => dueIn(tz, d)).join(" and ");
+  };
+  const dueIn = (tz: string, dueIso: string): string => {
     const when = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(dueIso));
     const abbr = zoneAbbr(tz, dueIso);
     return abbr ? `${when} ${abbr}` : when;
@@ -873,13 +964,13 @@ async function slaNotice(ticketId: number, target: SlaTarget, breach: boolean, c
       breach ? "sla_breach" : "sla_warning",
       {
         ticketNumber: t.number,
-        title: breach ? `#${t.number} missed its ${TARGET_LABEL[target]} target` : `#${t.number}: ${TARGET_LABEL[target]} due soon`,
+        title: breach ? `#${t.number} missed its ${label} ${which.length > 1 ? "targets" : "target"}` : `#${t.number}: ${label} due soon`,
         body: t.subject,
         urgent: breach || t.priority === "urgent",
         url: hdLinks.ticket(t.number),
         email: {
           template: breach ? "hd_sla_breach" : "hd_sla_warning",
-          vars: { ...baseVars(t), target_label: TARGET_LABEL[target], due_time: dueTime, ticket_url: hdLinks.ticket(t.number) },
+          vars: { ...baseVars(t), target_label: label, due_time: dueTime, ticket_url: hdLinks.ticket(t.number) },
         },
       },
       ctx
@@ -888,12 +979,12 @@ async function slaNotice(ticketId: number, target: SlaTarget, breach: boolean, c
 }
 
 /** The SLA sweep found a target close (A's sweep claims the warning once per ticket and target). */
-export const notifySlaWarning = guarded("sla_warning", (ticketId: number, target: SlaTarget = "first_reply", ctx: NotifyContext = {}) =>
+export const notifySlaWarning = guarded("sla_warning", (ticketId: number, target: SlaTarget | SlaTarget[] = "first_reply", ctx: NotifyContext = {}) =>
   slaNotice(ticketId, target, false, ctx)
 );
 
 /** The SLA sweep found a target missed. */
-export const notifySlaBreach = guarded("sla_breach", (ticketId: number, target: SlaTarget = "first_reply", ctx: NotifyContext = {}) =>
+export const notifySlaBreach = guarded("sla_breach", (ticketId: number, target: SlaTarget | SlaTarget[] = "first_reply", ctx: NotifyContext = {}) =>
   slaNotice(ticketId, target, true, ctx)
 );
 
@@ -901,26 +992,55 @@ export const notifySlaBreach = guarded("sla_breach", (ticketId: number, target: 
  * The sweep's one-line hook: notify, then run the matching automations
  * (sla_nearing / sla_breached). Call after the sweep has claimed the event.
  *   await (await import("./helpdesk/notify")).onSlaEvent(ticketId, "warning", "first_reply");
+ * 1.40.0: two targets missed together are one event, and the rules are told which.
  */
-export async function onSlaEvent(ticketId: number, kind: "warning" | "breach", target: SlaTarget = "first_reply"): Promise<void> {
+export async function onSlaEvent(ticketId: number, kind: "warning" | "breach", target: SlaTarget | SlaTarget[] = "first_reply"): Promise<void> {
+  await oneNoticeEach(() => slaEvent(ticketId, kind, target));
+}
+
+async function slaEvent(ticketId: number, kind: "warning" | "breach", target: SlaTarget | SlaTarget[]): Promise<void> {
   if (kind === "warning") await notifySlaWarning(ticketId, target);
   else await notifySlaBreach(ticketId, target);
   try {
     const { runAutomations } = await import("./automations");
-    await runAutomations(kind === "warning" ? "sla_nearing" : "sla_breached", ticketId);
+    await runAutomations(kind === "warning" ? "sla_nearing" : "sla_breached", ticketId, { slaTargets: Array.isArray(target) ? target : [target] });
   } catch (e) {
     logEvent("error", "helpdesk.automation_failed", { event: kind, error: e instanceof Error ? e.message : String(e) });
   }
 }
 
-/** An automation's notify action: the assignee, the team, or one person. */
-export const notifyFromAutomation = guarded(
-  "automation",
-  async (ticketId: number, to: "assignee" | "team" | { user_id: number }, ruleName: string) => {
+/** What an automation's notify action came to: whether anyone was told, and the words for the ticket when it wasn't as the rule says. */
+export interface RuleNotifyResult {
+  told: number;
+  /** "told IT instead of the owner, because nobody owns the ticket" */
+  instead?: string;
+  /** "couldn't notify anyone: nobody owns the ticket and it has no team" */
+  nobody?: string;
+}
+
+/**
+ * An automation's notify action: the owner, the team, or one person. 1.40.0: with no owner the team is told (its leads
+ * are in it), and what it came to is answered, so a rule that told nobody isn't counted as done. `about` is what the
+ * rule ran for ("Missed its first reply target").
+ */
+export async function notifyFromAutomation(ticketId: number, to: "assignee" | "team" | { user_id: number }, ruleName: string, about = ""): Promise<RuleNotifyResult> {
+  try {
     const t = await loadTicket(ticketId);
-    if (!t) return;
-    const targets =
-      to === "assignee" ? (t.assignee_id ? [t.assignee_id] : []) : to === "team" ? await teamMemberIds(t.team_id) : [to.user_id];
+    if (!t) return { told: 0 };
+    const active = async (id: number) => !!(await hqOne("SELECT 1 FROM users WHERE id = $1 AND status = 'active'", [id]));
+    const out: RuleNotifyResult = { told: 0 };
+    let targets: number[] = [];
+    if (typeof to === "object") {
+      if (await active(to.user_id)) targets = [to.user_id];
+      else out.nobody = "couldn't notify the person it names: their account is not active";
+    } else {
+      const owner = to === "assignee" && t.assignee_id && (await active(t.assignee_id)) ? t.assignee_id : null;
+      targets = owner ? [owner] : await teamMemberIds(t.team_id);
+      const noOwner = t.assignee_id ? "the owner's account is not active" : "nobody owns the ticket";
+      const why = to === "team" ? "" : `${noOwner} and `;
+      if (!targets.length) out.nobody = `couldn't notify anyone: ${why}${t.team_id ? `nobody is in ${t.team_name ?? "its team"}` : "it has no team"}`.replace(": it has", ": the ticket has");
+      else if (to === "assignee" && !owner) out.instead = `told ${t.team_name ?? "the team"} instead of the owner, because ${noOwner}`;
+    }
     const ctx = { origin: await helpdeskOrigin(), actorName: ruleName };
     for (const id of targets) {
       await deliverToAgent(
@@ -929,15 +1049,20 @@ export const notifyFromAutomation = guarded(
         {
           ticketNumber: t.number,
           title: `${ruleName}: #${t.number} ${t.subject}`,
-          body: t.requester_name ? `From ${t.requester_name}` : "",
+          body: [about && `${about}.`, t.requester_name && `From ${t.requester_name}`].filter(Boolean).join(" "),
           urgent: t.priority === "urgent",
           url: hdLinks.ticket(t.number),
         },
         ctx
       );
     }
+    out.told = targets.length;
+    return out;
+  } catch (e) {
+    logEvent("error", "helpdesk.notify_failed", { event: "automation", error: e instanceof Error ? e.message : String(e) });
+    return { told: 0, nobody: "couldn't notify anyone: something went wrong" };
   }
-);
+}
 
 /**
  * 1.19.1 (agent V2, lib/helpdesk/merge): a request was merged into another
