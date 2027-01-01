@@ -184,7 +184,7 @@ test.describe("long lists (licensed)", () => {
     await words.getByLabel("Words or phrases").fill(`payslip-${stamp}, holiday-${stamp}`);
     await (await add(page, "action", "Move to a team")).getByRole("combobox", { name: "Team" }).selectOption({ label: `Payroll ${stamp}` });
     await (await add(page, "action", "Give it to someone")).getByRole("radio", { name: "One person" }).check();
-    await panel(page).getByLabel("Person").selectOption({ label: "Jon Berg" });
+    await panel(page).getByRole("combobox", { name: "Person" }).selectOption({ label: "Jon Berg" });
     const warn = page.getByTestId("rule-left-out");
     await expect(warn).toContainText(`Jon Berg isn't in Payroll ${stamp}`);
     await warn.scrollIntoViewIfNeeded();

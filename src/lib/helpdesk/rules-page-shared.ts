@@ -106,8 +106,8 @@ export interface TicketWhy {
 export interface RuleTryAnswer {
   checked: number;
   matched: number;
-  /** The newest matches, with what the rule would change on each ("IT Support → HR", "High"). */
-  tickets: { number: number; subject: string; status: string; created_at: string; requester: string; would: string[] }[];
+  /** The newest matches, with what the rule would change on each ("IT Support → HR", "High"). Left out while the rule has nothing to do yet. */
+  tickets: { number: number; subject: string; status: string; created_at: string; requester: string; would?: string[] }[];
   /** With `ticket_number`: whether that ticket meets it, and each condition on its own. */
   one?: { number: number; subject: string; matches: boolean; conditions: { text: string; holds: boolean }[]; would: string[] };
   disagree: RuleDisagreement[];

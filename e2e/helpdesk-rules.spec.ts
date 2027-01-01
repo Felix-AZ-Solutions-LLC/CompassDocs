@@ -176,6 +176,7 @@ test.describe.serial("rules (licensed)", () => {
 
   test("a team lead reads the rules that touch their team, and can change none", async ({ page }) => {
     test.setTimeout(240_000);
+    await page.context().clearCookies();
     await login(page, LEAD);
     await page.goto("/desk/settings/rules");
     await slow(page.getByText("You can look, not change.")).toBeVisible({ timeout: 60_000 });

@@ -71,7 +71,7 @@ export function TryAnswer({ result }: { result: RuleTryAnswer }) {
               <Check className="mt-0.5 h-4 w-4 shrink-0 ink-ok" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 <TicketLink number={t.number} subject={t.subject} />
-                {t.would.length > 0 && <span className="block text-xs text-slate-600">{t.would.join(", ")}</span>}
+                {!!t.would?.length && <span className="block text-xs text-slate-600">{t.would.join(", ")}</span>}
               </span>
             </li>
           ))}

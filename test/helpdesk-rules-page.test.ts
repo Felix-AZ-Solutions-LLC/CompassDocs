@@ -171,7 +171,10 @@ describe("trying a rule", () => {
     const r = await ask(body);
     assert.equal(r.status, 200, r.body.error);
     assert.deepEqual(r.body.tickets.map((x) => x.number), [t.number]);
-    assert.match(r.body.tickets[0].would.join(" | "), /IT → .*HR \| owner: the next person in turn \| Normal → High/);
+    assert.match(r.body.tickets[0].would!.join(" | "), /IT → .*HR \| owner: the next person in turn \| Normal → High/);
+    // Before the rule does anything, it still says which tickets it meets.
+    const bare = await ask({ ...body, actions: undefined });
+    assert.deepEqual(bare.body.tickets.map((x) => [x.number, x.would]), [[t.number, undefined]]);
     const o = (await ask({ ...body, conditions: { ...body.conditions, priorities: ["urgent"] }, ticket_number: t.number })).body.one!;
     assert.equal(o.matches, false);
     assert.deepEqual(o.conditions.map((c) => c.holds), [false, true, true]);
@@ -194,7 +197,7 @@ describe("trying a rule", () => {
     const body = { conditions: { match: "all", rules: [{ field: "subject", op: "contains", value: `${S}-assigned`.toLowerCase() }] }, action: { assign: "on_call", team_id: hr }, scope_team_id: null };
     const r = await call<RuleTryAnswer>(TRY_RULE, { as: admin, method: "POST", path: "/x", body });
     assert.deepEqual(r.body.tickets.map((x) => x.number), [t.number]);
-    assert.deepEqual(r.body.tickets[0].would.slice(1), ["owner: who is on call"]);
+    assert.deepEqual(r.body.tickets[0].would!.slice(1), ["owner: who is on call"]);
     const o = await call<RuleTryAnswer>(TRY_RULE, { as: admin, method: "POST", path: "/x", body: { ...body, scope_team_id: hr, ticket_number: t.number } });
     assert.equal(o.body.one!.matches, false);
     assert.equal(o.body.one!.conditions[0].holds, false);
