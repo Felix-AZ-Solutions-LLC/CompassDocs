@@ -162,8 +162,8 @@ test.describe.serial("rules (licensed)", () => {
 
     await page.goto("/desk/settings/rules");
     const who = page.getByRole("region", { name: "Who gets a new ticket" });
-    await slow(who.locator("[data-rule]").filter({ hasText: OWNER })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Everything else" }).locator("[data-rule]").filter({ hasText: SECOND })).toContainText("Off");
+    await slow(who.getByRole("link", { name: OWNER, exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Everything else" }).locator("[data-rule]").filter({ has: page.getByRole("link", { name: SECOND, exact: true }) })).toContainText("Off");
     await shot(page, "rules-list");
     await page.setViewportSize({ width: 390, height: 844 });
     for (const path of ["/desk/settings/rules", new URL((await ruleRow(page, FIRST).getByRole("link", { name: FIRST, exact: true }).getAttribute("href"))!, "http://x").pathname]) {

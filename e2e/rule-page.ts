@@ -26,5 +26,5 @@ export async function add(page: Page, what: "condition" | "action", label: strin
 /** A chip of the sentence, by its words. */
 export const chip = (page: Page, words: string | RegExp): Locator => page.getByTestId("rule-sentence").getByRole("button", { name: words });
 
-/** A rule's row in the list. */
-export const ruleRow = (page: Page, name: string): Locator => page.locator("[data-rule]").filter({ hasText: name });
+/** A rule's row in the list, by its own name (another row's "disagrees" note may name it too). */
+export const ruleRow = (page: Page, name: string): Locator => page.locator("[data-rule]").filter({ has: page.getByRole("link", { name, exact: true }) });

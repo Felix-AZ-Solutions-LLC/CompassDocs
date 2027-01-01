@@ -71,7 +71,7 @@ export function WhyLine({ number, rule, at }: { number: number; rule: string; at
               ) : (
                 <span className="font-medium">{run.now}</span>
               )}{" "}
-              ran{run.when ? `: ${lower(run.when)}` : ""}.
+              ran{run.when ? ` when ${lower(run.when)}` : ""}.
               {run.if.length > 0 && <span className="block">It matched because {run.if.join(" and ")}.</span>}
               {run.if.length === 0 && run.when && <span className="block">It looks for nothing else, so it runs on every such ticket.</span>}
               {run.then.length > 0 && <span className="block">It did this: {run.then.join(", ")}.</span>}

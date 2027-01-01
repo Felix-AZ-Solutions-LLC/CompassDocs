@@ -52,7 +52,8 @@ const BACK = { href: RULES_HREF, label: "Rules" };
 export function RuleEditor({ ruleKey }: { ruleKey: string }) {
   const { data, error, load } = useRules();
   const row = data?.rules.find((r) => r.key === ruleKey);
-  if (error || !data)
+  // (A later refresh that fails leaves the rule being written where it is.)
+  if (!data)
     return (
       <PageContainer>
         <PageHeader back={BACK} icon={<ListOrdered />} title="Rule" />
@@ -150,8 +151,10 @@ function EditRule({ ruleKey, row, data, reload }: { ruleKey: string; row: RuleRo
   );
   const firstData = useRef(data);
   const begin = useCallback(
-    async () => {
+    async (gone: () => boolean = () => false) => {
       const s = await read();
+      // (An answer that comes late never replaces what is being written.)
+      if (gone()) return;
       const at = start(ruleKey, s, firstData.current);
       setStored(s);
       if (!at) return setError("This rule couldn't be opened. Someone may have deleted it just now.");
@@ -161,7 +164,11 @@ function EditRule({ ruleKey, row, data, reload }: { ruleKey: string; row: RuleRo
     [read, ruleKey]
   );
   useEffect(() => {
-    begin().catch((e: Error) => setError(e.message));
+    let gone = false;
+    begin(() => gone).catch((e: Error) => !gone && setError(e.message));
+    return () => {
+      gone = true;
+    };
   }, [begin]);
 
   // A new rule starts in the person's own desk department, known once the departments have loaded.
