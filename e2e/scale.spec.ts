@@ -150,3 +150,19 @@ test("Full is a bounded, centred page on an ultrawide", async ({ browser }) => {
   );
   await ctx.close();
 });
+
+test("the editor doesn't slide sideways on a laptop, and Save's tooltip shows whole", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await login(page, ADMIN);
+  await page.goto("/doc/1/edit");
+  await page.waitForLoadState("networkidle");
+  // A hidden tooltip takes no room: a long one near the right edge used to widen the page.
+  expect((await overflow(page)).main, "hidden").toBeLessThanOrEqual(0);
+  const save = page.locator("main [data-tt^='Saves and closes']").first();
+  await save.hover();
+  await expect.poll(() => save.evaluate((e) => getComputedStyle(e, "::after").opacity)).toBe("1");
+  expect(await save.evaluate((e) => getComputedStyle(e, "::after").scale)).toBe("1");
+  expect((await overflow(page)).main, "shown").toBeLessThanOrEqual(0);
+  await ctx.close();
+});

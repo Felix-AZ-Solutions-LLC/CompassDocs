@@ -30,6 +30,7 @@ procedures, and page breaks.
 - The rich editor broke a training quiz or a compliance block on save. Both are now a card there,
   and are saved back exactly as they were.
 - The side panel marked the wrong section as the current one in some documents.
+- A long tooltip near the right edge could make a page slide sideways, the editor most of all.
 
 ## [1.37.0] - 2026-12-31
 

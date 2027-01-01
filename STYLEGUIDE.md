@@ -557,6 +557,9 @@ focus):
 - Where nothing hovers a tooltip isn't drawn (1.37.0), so it can't make a
   phone's page wider than its screen. Never put anything in one that a
   touch screen has no other way to.
+- A hidden bubble takes no room (1.38.0: `scale: 0` until it shows), so a
+  long label near the right edge can't widen the page either. A new
+  `[data-tt]` variant must not set `scale` or `transform-origin`.
 - `data-tt="Label"` on the element itself; `data-tt-pos="bottom"` when the
   element sits near the top of the viewport or under a sticky bar (the
   sidebar panel's header, the editor toolbar); `data-tt-pos="right"` on the
@@ -588,8 +591,7 @@ focus):
   app's page headers and fails on a bubble outside what can be seen.
 - **A control flush with a card's right edge** (a Contents row's Remove
   `X`, 1.18.0) keeps its tooltip to one word ("Remove"): the bubble is
-  centered on the control, so a long one hangs past the edge and, even
-  hidden, widens a 375px page into a sideways scroll. The `aria-label`
+  centered on the control, so a long one hangs past the edge. The `aria-label`
   keeps the whole sentence ("Remove {title} from the handbook"). There is
   no end-aligned variant; `data-tt-align="start"` is for the left edge.
 - **Icon-only on a phone only** (a row action whose words are

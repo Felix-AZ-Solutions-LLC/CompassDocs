@@ -1685,13 +1685,19 @@ table {
   white-space: nowrap;
   opacity: 0;
   visibility: hidden;
+  /* Hidden, it takes no room: shrunk to a point at the middle of its control. A long
+   * label near the right edge used to widen the page without being seen (1.38.0). It
+   * isn't display: none, which would drop the fade and the pause before it shows. */
+  scale: 0;
+  transform-origin: 0 50%;
   pointer-events: none;
-  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s, scale 0s 0.12s;
 }
 [data-tt]:hover::after,
 [data-tt]:focus-visible::after {
   opacity: 1;
   visibility: visible;
+  scale: 1;
   transform: translateX(calc(-50% + var(--tt-shift, 0px))) translateY(0);
   transition-delay: 0.35s;
 }
