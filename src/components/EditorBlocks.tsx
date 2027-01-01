@@ -80,7 +80,7 @@ function markdownItSetup(md: any) {
       token.content =
         `<div class="md-${m[1]}" data-src="${esc(attrs.src ?? "")}"` +
         ` data-title="${esc(m[2] ?? attrs.title ?? "")}"` +
-        (m[1] === "embed" ? ` data-height="${esc(attrs.height ?? "")}"` : "") +
+        (m[1] === "embed" ? ` data-height="${esc(attrs.height ?? "")}"` : ` data-poster="${esc(attrs.poster ?? "")}"`) +
         `></div>\n`;
       token.map = [startLine, startLine + 1];
       state.line = startLine + 1;

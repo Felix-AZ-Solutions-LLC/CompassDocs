@@ -45,12 +45,12 @@ export function EmailTemplate({ raw }: { raw: string }) {
   return (
     <div className="email-template group my-4 overflow-hidden rounded-lg border border-compass-200 shadow-xs dark:border-compass-100">
       {/* Header bar */}
-      <div className="flex items-center justify-between gap-2 border-b border-compass-200 bg-compass-50 px-3 py-1.5 dark:border-compass-100 dark:bg-compass-50/60">
-        <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-compass-700 dark:text-compass-300">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-b border-compass-200 bg-compass-50 px-3 py-1.5 dark:border-compass-100 dark:bg-compass-50/60">
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-compass-700 dark:text-compass-300">
           <Mail className="h-3.5 w-3.5" />
           Email template
         </span>
-        <span className="flex items-center gap-0.5">
+        <span className="-ml-2.5 flex flex-wrap items-center gap-0.5">
           {subject && <CopyButton text={subject} label="Copy subject" variant="ghost" size="sm" />}
           {headers.length > 0 && <CopyButton text={body} label="Copy body" variant="ghost" size="sm" />}
           <CopyButton
@@ -67,7 +67,7 @@ export function EmailTemplate({ raw }: { raw: string }) {
         <div className="space-y-0.5 border-b border-slate-100 bg-surface px-4 py-2.5">
           {headers.map((h, i) => (
             <p key={`${h.key}-${i}`} className="my-0! text-sm">
-              <span className="mr-2 inline-block w-14 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <span className="mr-2 inline-block w-16 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 {HEADER_LABEL[h.key]}
               </span>
               <span className={h.key === "subject" ? "font-semibold text-slate-900" : "text-slate-700"}>

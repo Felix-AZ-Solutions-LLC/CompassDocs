@@ -15,6 +15,7 @@ import type { FindScope } from "./handbook-visibility";
 import type { SearchFilters } from "./search-query";
 import { ownMeanings } from "./everyday-words";
 import { ownWords } from "./search-words";
+import { KEEP_BLOCKS, SHORT_GUIDE } from "./mcp/writing-guide";
 
 export interface AiSource {
   id: number;
@@ -185,6 +186,7 @@ Fix spelling, grammar, punctuation, and awkward or unclear phrasing.
 Strict rules:
 - PRESERVE the original meaning. Do not add, remove, or invent facts, steps, numbers, or links.
 - PRESERVE all Markdown structure and syntax: headings, lists, tables, links, and especially fenced code blocks and inline code — never alter text inside code.
+- ${KEEP_BLOCKS}
 - Keep the author's voice; make the smallest edits that fix real problems. If the text is already clean, return it unchanged with an empty changes list.
 - Respond with ONLY a JSON object, no prose before or after, in this exact shape:
 {"revised": "<the full corrected Markdown>", "changes": [{"type": "spelling|grammar|punctuation|clarity", "before": "<short original snippet>", "after": "<corrected snippet>", "note": "<brief reason>"}]}`;
@@ -262,7 +264,12 @@ const WRITE_MAX_CHARS = 12_000;
 const RULES = `Strict rules:
 - Do NOT invent facts, figures, names, steps, dates, or links. Only work with what the author provided; where a specific detail is unknown, leave a short [placeholder] rather than making one up.
 - Preserve Markdown structure and syntax: headings, lists, tables, links, and especially fenced code blocks and inline code — never alter text inside code.
+- ${KEEP_BLOCKS}
 - Keep the author's voice and intent. Return ONLY the resulting Markdown, with no preamble, explanation, or surrounding quotes.`;
+
+/** What a page can hold beside plain Markdown: the connector's writing guide, in short, so both write the same blocks. */
+const BLOCKS = `Besides plain Markdown, a document can hold these blocks, each with a blank line before and after it. Use one only where it fits; most documents need one or two:
+${SHORT_GUIDE}`;
 
 const TONE_WORDS: Record<WriteTone, string> = {
   professional: "polished and professional",
@@ -271,18 +278,19 @@ const TONE_WORDS: Record<WriteTone, string> = {
   confident: "confident and assertive",
 };
 
-function writeSystem(action: WriteAction, tone: WriteTone, docType: string): string {
+/** Exported for its test. */
+export function writeSystem(action: WriteAction, tone: WriteTone, docType: string): string {
   // Only a known document type reaches the system prompt, as its fixed label:
   // the request's docType is client-supplied text (CodeQL js/system-prompt-injection).
   const label = Object.prototype.hasOwnProperty.call(DOC_TYPE_LABEL, docType) ? DOC_TYPE_LABEL[docType as DocType] : "";
   const kind = label ? `The document type is ${label}. ` : "";
   switch (action) {
     case "draft":
-      return `You are a writing assistant for a team's internal documentation. ${kind}From the title alone, produce a well-structured STARTER DRAFT in Markdown: sensible headings and a few bullet points or short sentences the author can fill in. Use [placeholders] for anything specific you can't know (numbers, names, systems). Do not fabricate real details.\n${RULES}`;
+      return `You are a writing assistant for a team's internal documentation. ${kind}From the title alone, produce a well-structured STARTER DRAFT in Markdown: sensible headings and a few bullet points or short sentences the author can fill in. Use [placeholders] for anything specific you can't know (numbers, names, systems). Do not fabricate real details.\n${BLOCKS}\n${RULES}`;
     case "improve":
-      return `You are an expert editor for a team's internal documentation. ${kind}Rewrite the author's text to improve clarity, flow, and structure while preserving every fact and its meaning. Tighten wording and fix awkward phrasing; do not add new information.\n${RULES}`;
+      return `You are an expert editor for a team's internal documentation. ${kind}Rewrite the author's text to improve clarity, flow, and structure while preserving every fact and its meaning. Tighten wording and fix awkward phrasing; do not add new information.\n${BLOCKS}\n${RULES}`;
     case "expand":
-      return `You are a writing assistant for a team's internal documentation. ${kind}Expand the author's text with more detail, useful structure, and helpful elaboration that is clearly implied by what's already there. Do not invent specifics — use [placeholders] where a real detail would be needed.\n${RULES}`;
+      return `You are a writing assistant for a team's internal documentation. ${kind}Expand the author's text with more detail, useful structure, and helpful elaboration that is clearly implied by what's already there. Do not invent specifics — use [placeholders] where a real detail would be needed.\n${BLOCKS}\n${RULES}`;
     case "shorten":
       return `You are an editor for a team's internal documentation. ${kind}Make the author's text significantly shorter and punchier while keeping all essential information and meaning. Remove redundancy and filler.\n${RULES}`;
     case "tone":

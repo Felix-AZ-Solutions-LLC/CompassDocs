@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
-import { getDocument } from "@/lib/db";
-import { canSeeDrafts, draftScopeFor, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
+import { draftScopeFor, spaceScopeFor, canEditSpace } from "@/lib/access";
+import { visibleDoc } from "@/lib/visible-doc";
 import { relationsFor, addRelation, removeRelation, RELATION_KINDS } from "@/lib/relations";
 import type { RelationKind } from "@/lib/relations";
 import { findScopeFor } from "@/lib/handbook-visibility";
@@ -17,14 +17,6 @@ export const dynamic = "force-dynamic";
 // "in"  = target → this doc (the target is a procedure for this doc).
 // Handbooks 1.18.0 (H6): the list leaves out handbook-only documents the
 // caller does not look after, as the document page's Related does.
-
-async function visibleDoc(user: SessionUser, id: number) {
-  const doc = await getDocument(id);
-  if (!doc || doc.branch_of !== null) return null;
-  if (!scopeAllows(await spaceScopeFor(user), doc.space_id)) return null;
-  if (doc.status === "draft" && !(await canSeeDrafts(user, doc.space_id))) return null;
-  return doc;
-}
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await apiGuard("viewer", "document.relation_read");

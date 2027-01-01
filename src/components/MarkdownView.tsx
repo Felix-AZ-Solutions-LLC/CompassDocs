@@ -323,7 +323,12 @@ export function MarkdownView({
                 />
               );
             }
-            return <div className={className}>{children}</div>;
+            // A color panel's colors and a spacer's height are in its style (rehypeFilterStyles kept only the safe ones).
+            return (
+              <div className={className} style={props.style}>
+                {children}
+              </div>
+            );
           },
           // GFM task-list checkboxes become interactive when we know which
           // document we're rendering (progress saved per device, per doc).
@@ -333,8 +338,9 @@ export function MarkdownView({
             }
             return <input type={props.type} disabled={props.disabled} defaultChecked={props.checked} />;
           },
-          // Markdown tables get client-side filtering + click-to-sort.
-          table({ children }) {
+          // Markdown tables get client-side filtering + click-to-sort; one without borders is a layout, not a list.
+          table({ children, className }) {
+            if (className?.includes("nl-borderless")) return <table className="nl-borderless doc-wide">{children}</table>;
             return <FilterTable>{children}</FilterTable>;
           },
           // Fenced blocks (```lang) route through CodeBlock for the header bar,
