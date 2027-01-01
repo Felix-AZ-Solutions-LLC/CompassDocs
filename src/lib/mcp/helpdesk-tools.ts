@@ -2065,7 +2065,7 @@ async function listAutomationsTool(user: User, a: Args, ctx: Ctx) {
   const words = await au.automationsInWords(rules);
   // 1.44.0: when each last ran and the rules it disagrees with, as the Rules page says it to this person.
   const { rulesFor, rulesViewer } = await import("../helpdesk/rules-page");
-  const viewer = await rulesViewer(user);
+  const viewer = await rulesViewer(toSessionUser(user));
   const page = viewer ? await rulesFor(viewer) : null;
   const more = (key: string) => {
     const x = page?.rules.find((p) => p.key === key);
