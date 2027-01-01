@@ -80,6 +80,8 @@ import type { HdTicket, HdTicketRow } from "./types";
 import { BIN_BULK_MAX, BIN_DAYS, binDaysLeft, binPurgeAt } from "./recycle-bin-shared";
 import { TIME_LIMITS } from "./time-shared";
 import type { HdBinnedInfo, HdBinResult, HdBinRow } from "./recycle-bin-shared";
+import { parseTypedRef, ticketRef, type RefTicket } from "./ticket-ref";
+import { refsOf } from "./ticket-lookup";
 
 export { BIN_BULK_MAX, BIN_DAYS };
 
@@ -137,6 +139,10 @@ function onHold(t: unknown): boolean {
   return Number((t as { legal_hold?: number | null }).legal_hold ?? 0) === 1;
 }
 
+/** The results with each step's own number; a ticket that wasn't found says no more than what was asked. */
+const withRefs = (out: HdBinResult[], refs: Map<number, string>): HdBinResult[] =>
+  out.map((r) => (refs.has(r.number) && (r.ok || r.subject) ? { ...r, step_ref: refs.get(r.number) } : r));
+
 /** Why this agent may not move `t` to the bin, or null. */
 async function binRefusal(user: User, t: HdTicket | undefined, number: number): Promise<HdBinResult | null> {
   if (!t || !(await canWorkTicket(user, t))) return { number, ok: false, error: NOT_FOUND };
@@ -151,9 +157,9 @@ async function binRefusal(user: User, t: HdTicket | undefined, number: number): 
 
 interface TaskPlan {
   /** Open task tickets this agent may delete: they go with the request. */
-  go: { id: number; number: number }[];
+  go: { id: number; number: number; step_ref: string }[];
   /** Open task tickets that stay, with why. */
-  stay: { number: number; reason: string }[];
+  stay: { number: number; step_ref: string; reason: string }[];
 }
 
 /** A request's open task tickets: the ones this agent could delete themselves go with it; the rest stay. */
@@ -165,33 +171,34 @@ async function taskPlan(user: User, parentId: number): Promise<TaskPlan> {
   );
   const plan: TaskPlan = { go: [], stay: [] };
   for (const k of kids) {
-    if (onHold(k)) plan.stay.push({ number: k.number, reason: "it's on legal hold" });
+    if (onHold(k)) plan.stay.push({ number: k.number, step_ref: k.step_ref, reason: "it's on legal hold" });
     else if (!(await canWorkTicket(user, k)) || !(await hdCan(user, "tickets.delete", { teamId: k.team_id }))) {
-      plan.stay.push({ number: k.number, reason: k.team_name ? `you can't delete tickets in ${k.team_name}` : "you can't delete it" });
-    } else plan.go.push({ id: k.id, number: k.number });
+      plan.stay.push({ number: k.number, step_ref: k.step_ref, reason: k.team_name ? `you can't delete tickets in ${k.team_name}` : "you can't delete it" });
+    } else plan.go.push({ id: k.id, number: k.number, step_ref: k.step_ref });
   }
   return plan;
 }
 
-const list = (ns: number[]) => ns.map((n) => `#${n}`).join(", ");
+const list = (ts: RefTicket[]) => ts.map(ticketRef).join(", ");
 
-/** "Its task #1101 goes with it. Task #1102 stays open: you can't delete tickets in HR." or undefined. */
+/** "Its step #1003-4 goes with it. Step #1003-5 stays open: you can't delete tickets in HR." or undefined. */
 function planNote(plan: TaskPlan): string | undefined {
   const parts: string[] = [];
-  if (plan.go.length) parts.push(`${plan.go.length === 1 ? "Its task" : "Its tasks"} ${list(plan.go.map((g) => g.number))} ${plan.go.length === 1 ? "goes" : "go"} with it.`);
-  for (const s of plan.stay) parts.push(`Task #${s.number} stays open: ${s.reason}.`);
+  if (plan.go.length) parts.push(`${plan.go.length === 1 ? "Its step" : "Its steps"} ${list(plan.go)} ${plan.go.length === 1 ? "goes" : "go"} with it.`);
+  for (const s of plan.stay) parts.push(`Step ${ticketRef(s)} stays open: ${s.reason}.`);
   return parts.length ? parts.join(" ") : undefined;
 }
 
 /** The delete dialog's preview (v1): each ticket, and whether it would go or stay. Changes nothing. */
 export async function previewBin(user: User, numbers: number[]): Promise<HdBinResult[]> {
   const out: HdBinResult[] = [];
-  const withParent = new Map<number, number>();
+  const refs = await refsOf(numbers);
+  const withParent = new Map<number, string>();
   for (const number of numbers) {
     const parent = withParent.get(number);
     const t = await getTicketByNumber(number);
     if (parent && t) {
-      out.push({ number, subject: t.subject, ok: true, note: `Goes with #${parent}.` });
+      out.push({ number, subject: t.subject, ok: true, note: `Goes with ${parent}.` });
       continue;
     }
     const refused = await binRefusal(user, t, number);
@@ -200,10 +207,10 @@ export async function previewBin(user: User, numbers: number[]): Promise<HdBinRe
       continue;
     }
     const plan = await taskPlan(user, t!.id);
-    for (const g of plan.go) withParent.set(g.number, number);
+    for (const g of plan.go) withParent.set(g.number, ticketRef(t!));
     out.push({ number, subject: t!.subject, ok: true, note: planNote(plan) });
   }
-  return out;
+  return withRefs(out, refs);
 }
 
 /**
@@ -221,7 +228,7 @@ export async function binTicketTx(
   now: Date = new Date(),
   opts: { taskIds?: number[] } = {}
 ): Promise<
-  | { id: number; number: number; subject: string; team_id: number | null; status: string; requester_id: number | null; tasks: number[]; task_ids: number[]; incident_ended: boolean }
+  | { id: number; number: number; step_ref: string; subject: string; team_id: number | null; status: string; requester_id: number | null; tasks: number[]; task_ids: number[]; incident_ended: boolean }
   | undefined
 > {
   const r = await client.query<HdTicketRow>("SELECT * FROM hd_tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", [ticketId]);
@@ -266,6 +273,7 @@ export async function binTicketTx(
   return {
     id: t.id,
     number: t.number,
+    step_ref: t.step_ref,
     subject: t.subject,
     team_id: t.team_id,
     status: t.status,
@@ -286,13 +294,14 @@ export async function binTickets(
   ctx: { ip?: string | null; bulk?: boolean; origin?: string } = {}
 ): Promise<HdBinResult[]> {
   const out: HdBinResult[] = [];
+  const refs = await refsOf(numbers);
   const actor = actorOf(user);
-  /** Task numbers that already went with their request in this call → the request's number. */
-  const wentWith = new Map<number, number>();
+  /** Task numbers that already went with their request in this call → the request's, as shown. */
+  const wentWith = new Map<number, string>();
   for (const number of numbers) {
     const parent = wentWith.get(number);
     if (parent) {
-      out.push({ number, ok: true, note: `Binned with #${parent}.` });
+      out.push({ number, ok: true, note: `Binned with ${parent}.` });
       continue;
     }
     const t = await getTicketByNumber(number);
@@ -308,7 +317,7 @@ export async function binTickets(
         out.push({ number, subject: t!.subject, ok: false, error: "It changed meanwhile (put on legal hold, or already deleted). Reload and try again." });
         continue;
       }
-      for (const n of done.tasks) wentWith.set(n, number);
+      for (const n of done.tasks) wentWith.set(n, ticketRef(t!));
       const went = new Set(done.tasks);
       const note = planNote({ go: plan.go.filter((g) => went.has(g.number)), stay: plan.stay });
       out.push({ number, subject: done.subject, ok: true, note });
@@ -319,7 +328,7 @@ export async function binTickets(
         action: "helpdesk.ticket.binned",
         targetType: "helpdesk_ticket",
         targetId: done.id,
-        targetLabel: `#${done.number} ${done.subject}`.slice(0, 200),
+        targetLabel: `${ticketRef(done)} ${done.subject}`.slice(0, 200),
         details: {
           number: done.number,
           team_id: done.team_id,
@@ -338,7 +347,7 @@ export async function binTickets(
     }
   }
   if (ctx.bulk) await bulkAudit(user, "helpdesk.ticket.bulk_binned", out, ctx.ip);
-  return out;
+  return withRefs(out, refs);
 }
 
 async function bulkAudit(user: User, action: string, results: HdBinResult[], ip?: string | null): Promise<void> {
@@ -390,10 +399,11 @@ export async function listBin(
     params.push(`%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`);
     const like = `$${params.length}`;
     let clause = `(t.subject ILIKE ${like} OR t.requester_name ILIKE ${like} OR t.requester_email ILIKE ${like} OR t.deleted_by_name ILIKE ${like}`;
-    const num = /^#?(\d{1,9})$/.exec(q);
-    if (num) {
-      params.push(Number(num[1]));
-      clause += ` OR t.number = $${params.length}`;
+    const typed = parseTypedRef(q);
+    if (typed) {
+      params.push(typed.kind === "number" ? typed.number : typed.ref);
+      // A request's number finds its steps too, as in the queue; a step's number every ticket that had it.
+      clause += typed.kind === "number" ? ` OR t.number = $${params.length} OR t.step_ref LIKE ($${params.length}::text || '-%')` : ` OR t.step_ref = $${params.length}`;
     }
     where.push(clause + ")");
   }
@@ -404,6 +414,7 @@ export async function listBin(
   params.push(limit, offset);
   const rows = await hq<{
     number: number;
+    step_ref: string;
     subject: string;
     team_id: number | null;
     team_name: string | null;
@@ -413,7 +424,7 @@ export async function listBin(
     deleted_by_name: string;
     legal_hold: number;
   }>(
-    `SELECT t.number, t.subject, t.team_id, tm.name AS team_name, t.status, t.requester_name, t.deleted_at, t.deleted_by_name, t.legal_hold
+    `SELECT t.number, t.step_ref, t.subject, t.team_id, tm.name AS team_name, t.status, t.requester_name, t.deleted_at, t.deleted_by_name, t.legal_hold
        FROM hd_tickets t LEFT JOIN hd_teams tm ON tm.id = t.team_id
       WHERE ${whereSql}
       ORDER BY t.deleted_at DESC, t.number DESC
@@ -424,6 +435,7 @@ export async function listBin(
     total,
     rows: rows.map((r) => ({
       number: r.number,
+      step_ref: r.step_ref,
       subject: r.subject,
       team_id: r.team_id,
       team_name: r.team_name,
@@ -459,6 +471,7 @@ export async function binnedTicketFor(user: User, number: number): Promise<{ tic
     ticket: t,
     info: {
       number: t.number,
+      step_ref: t.step_ref,
       deleted_at: new Date(t.deleted_at).toISOString(),
       deleted_by_name: t.deleted_by_name || "Someone",
       purge_at: binPurgeAt(t.deleted_at).toISOString(),
@@ -484,7 +497,7 @@ export async function restoreTicketTx(
   actor: BinActor,
   now: Date = new Date(),
   opts: { taskIds?: number[] } = {}
-): Promise<{ id: number; number: number; subject: string; team_id: number | null; tasks: number[]; task_ids: number[] } | undefined> {
+): Promise<{ id: number; number: number; step_ref: string; subject: string; team_id: number | null; tasks: number[]; task_ids: number[] } | undefined> {
   const r = await client.query<HdTicketRow>("SELECT * FROM hd_tickets WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE", [ticketId]);
   const t = r.rows[0];
   if (!t) return undefined;
@@ -502,7 +515,7 @@ export async function restoreTicketTx(
      SELECT x, $2, $3, 'internal', $4, 'system', $5 FROM unnest($1::int[]) x`,
     [[ticketId, ...tasks.rows.map((c) => c.id)], actor.id, name, `${mdInline(name)} restored this ticket from the recycle bin.`, now]
   );
-  return { id: t.id, number: t.number, subject: t.subject, team_id: t.team_id, tasks: tasks.rows.map((c) => c.number), task_ids: tasks.rows.map((c) => c.id) };
+  return { id: t.id, number: t.number, step_ref: t.step_ref, subject: t.subject, team_id: t.team_id, tasks: tasks.rows.map((c) => c.number), task_ids: tasks.rows.map((c) => c.id) };
 }
 
 /** Clear the bin columns and resume a running SLA clock (shifted by the time binned). */
@@ -541,16 +554,16 @@ async function putBackTx(client: PoolClient, t: HdTicketRow, now: Date): Promise
 }
 
 /** Task tickets binned with `t` at the same instant: the ones this agent may restore come back with it. */
-async function restorePlan(user: User, t: HdTicketRow): Promise<{ go: number[]; stay: { number: number; reason: string }[] }> {
+async function restorePlan(user: User, t: HdTicketRow): Promise<{ go: HdTicketRow[]; stay: { number: number; step_ref: string; reason: string }[] }> {
   const kids = await hq<HdTicketRow & { team_name: string | null }>(
     `SELECT t.*, tm.name AS team_name FROM hd_tickets t LEFT JOIN hd_teams tm ON tm.id = t.team_id
       WHERE t.parent_ticket_id = $1 AND t.deleted_at = $2 ORDER BY t.number`,
     [t.id, t.deleted_at]
   );
-  const out = { go: [] as number[], stay: [] as { number: number; reason: string }[] };
+  const out = { go: [] as HdTicketRow[], stay: [] as { number: number; step_ref: string; reason: string }[] };
   for (const k of kids) {
-    if ((await canWorkTicket(user, k)) && (await hdCan(user, "tickets.delete", { teamId: k.team_id }))) out.go.push(k.id);
-    else out.stay.push({ number: k.number, reason: k.team_name ? `you can't restore tickets in ${k.team_name}` : "you can't restore it" });
+    if ((await canWorkTicket(user, k)) && (await hdCan(user, "tickets.delete", { teamId: k.team_id }))) out.go.push(k);
+    else out.stay.push({ number: k.number, step_ref: k.step_ref, reason: k.team_name ? `you can't restore tickets in ${k.team_name}` : "you can't restore it" });
   }
   return out;
 }
@@ -568,6 +581,7 @@ async function resumeRun(t: HdTicketRow): Promise<void> {
 /** Restore tickets from the bin (tickets.delete in each one's team), one by one. */
 export async function restoreTickets(user: User, numbers: number[], ctx: { ip?: string | null; bulk?: boolean; origin?: string } = {}): Promise<HdBinResult[]> {
   const out: HdBinResult[] = [];
+  const refs = await refsOf(numbers);
   const actor = actorOf(user);
   for (const number of numbers) {
     const t = await getTicketIncludingBinned(number);
@@ -581,22 +595,22 @@ export async function restoreTickets(user: User, numbers: number[], ctx: { ip?: 
     }
     // A task whose request is still in the bin comes back with the request, never alone (its run is held).
     const parent = t.parent_ticket_id
-      ? await hqOne<{ number: number; deleted_at: string | null }>("SELECT number, deleted_at FROM hd_tickets WHERE id = $1", [t.parent_ticket_id])
+      ? await hqOne<{ number: number; step_ref: string; deleted_at: string | null }>("SELECT number, step_ref, deleted_at FROM hd_tickets WHERE id = $1", [t.parent_ticket_id])
       : undefined;
     if (parent?.deleted_at) {
-      out.push({ number, subject: t.subject, ok: false, error: `Its request #${parent.number} is in the recycle bin. Restore #${parent.number} and its tasks come back with it.` });
+      out.push({ number, subject: t.subject, ok: false, error: `Its request ${ticketRef(parent)} is in the recycle bin. Restore ${ticketRef(parent)} and its steps come back with it.` });
       continue;
     }
     try {
       const plan = await restorePlan(user, t);
-      const done = await withTx((client) => restoreTicketTx(client, t.id, actor, new Date(), { taskIds: plan.go }));
+      const done = await withTx((client) => restoreTicketTx(client, t.id, actor, new Date(), { taskIds: plan.go.map((k) => k.id) }));
       if (!done) {
         out.push({ number, subject: t.subject, ok: false, error: "It isn't in the recycle bin." });
         continue;
       }
       const notes = [
-        done.tasks.length ? `${done.tasks.length === 1 ? "Its task" : "Its tasks"} ${list(done.tasks)} came back with it.` : "",
-        ...plan.stay.map((x) => `Task #${x.number} stays in the bin: ${x.reason}.`),
+        done.tasks.length ? `${done.tasks.length === 1 ? "Its step" : "Its steps"} ${list(plan.go.filter((k) => done.task_ids.includes(k.id)))} came back with it.` : "",
+        ...plan.stay.map((x) => `Step ${ticketRef(x)} stays in the bin: ${x.reason}.`),
       ].filter(Boolean);
       out.push({ number, subject: done.subject, ok: true, note: notes.join(" ") || undefined });
       // Its held workflow run moves on now (lib/helpdesk/engine advanceRun skips binned requests).
@@ -606,7 +620,7 @@ export async function restoreTickets(user: User, numbers: number[], ctx: { ip?: 
         action: "helpdesk.ticket.restored",
         targetType: "helpdesk_ticket",
         targetId: done.id,
-        targetLabel: `#${done.number} ${done.subject}`.slice(0, 200),
+        targetLabel: `${ticketRef(done)} ${done.subject}`.slice(0, 200),
         details: { number: done.number, team_id: done.team_id, task_tickets: done.tasks, binned_at: new Date(t.deleted_at).toISOString(), binned_by: t.deleted_by_name, bulk: !!ctx.bulk },
         ip: ctx.ip ?? null,
       });
@@ -617,7 +631,7 @@ export async function restoreTickets(user: User, numbers: number[], ctx: { ip?: 
     }
   }
   if (ctx.bulk) await bulkAudit(user, "helpdesk.ticket.bulk_restored", out, ctx.ip);
-  return out;
+  return withRefs(out, refs);
 }
 
 // --- Delete for good ----------------------------------------------------------------
@@ -642,6 +656,7 @@ async function afterPurge(row: HdTicketRow): Promise<void> {
 
 /** "Delete for good…" from the bin: tickets.purge in each one's team. */
 export async function purgeTickets(user: User, numbers: number[], ctx: { ip?: string | null; bulk?: boolean } = {}): Promise<HdBinResult[]> {
+  const refs = await refsOf(numbers);
   const out: HdBinResult[] = [];
   for (const number of numbers) {
     const t = await getTicketIncludingBinned(number);
@@ -671,7 +686,7 @@ export async function purgeTickets(user: User, numbers: number[], ctx: { ip?: st
         action: "helpdesk.ticket.purged",
         targetType: "helpdesk_ticket",
         targetId: t.id,
-        targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+        targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
         details: { number: t.number, team_id: t.team_id, requester_id: t.requester_id, binned_at: new Date(t.deleted_at).toISOString(), binned_by: t.deleted_by_name, files: done.files.length, bulk: !!ctx.bulk },
         ip: ctx.ip ?? null,
       });
@@ -681,7 +696,7 @@ export async function purgeTickets(user: User, numbers: number[], ctx: { ip?: st
     }
   }
   if (ctx.bulk) await bulkAudit(user, "helpdesk.ticket.bulk_purged", out, ctx.ip);
-  return out;
+  return withRefs(out, refs);
 }
 
 // --- The daily purge sweep ----------------------------------------------------------
@@ -745,7 +760,7 @@ export async function purgeExpired(opts: { only?: number[] | null; actor?: Audit
         action: "helpdesk.ticket.purged",
         targetType: "helpdesk_ticket",
         targetId: row.id,
-        targetLabel: `#${row.number} ${row.subject}`.slice(0, 200),
+        targetLabel: `${ticketRef(row)} ${row.subject}`.slice(0, 200),
         details: { number: row.number, team_id: row.team_id, requester_id: row.requester_id, binned_at: row.deleted_at ? new Date(row.deleted_at).toISOString() : null, binned_by: row.deleted_by_name, reason: "recycle_bin_expired" },
       });
     }

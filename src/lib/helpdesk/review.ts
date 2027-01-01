@@ -21,6 +21,7 @@ import { mdInline } from "./md-inline";
 import { hdCan, hdRoleOf, roleFacts } from "./roles";
 import { listDeskAgents } from "./roles-agents";
 import { HD_ROLE_RANK, type HdPendingReview, type HdReviewState } from "./roles-shared";
+import { ticketRef } from "./ticket-ref";
 
 type U = { id: number; role: Role };
 type Author = { id: number; role?: Role };
@@ -145,15 +146,15 @@ export async function reviewersFor(teamId: number | null, authorId: number | nul
 /** After a held reply commits: tell its reviewers. Never throws. */
 export async function notifyReviewRequested(ticketId: number, messageId: number): Promise<void> {
   try {
-    const row = await hqOne<{ number: number; subject: string; team_id: number | null; author_id: number | null; author_name: string; body: string; review_state: string | null }>(
-      `SELECT t.number, t.subject, t.team_id, m.author_id, m.author_name, m.body, m.review_state
+    const row = await hqOne<{ number: number; step_ref: string; subject: string; team_id: number | null; author_id: number | null; author_name: string; body: string; review_state: string | null }>(
+      `SELECT t.number, t.step_ref, t.subject, t.team_id, m.author_id, m.author_name, m.body, m.review_state
          FROM hd_messages m JOIN hd_tickets t ON t.id = m.ticket_id WHERE m.id = $1 AND m.ticket_id = $2`,
       [messageId, ticketId]
     );
     if (!row || row.review_state !== "pending") return;
     const to = await reviewersFor(row.team_id, row.author_id);
     await reviewNotice(to, "desk_review_requested", {
-      title: `${row.author_name || "A newbie"}'s reply on #${row.number} needs review`,
+      title: `${row.author_name || "A newbie"}'s reply on ${ticketRef(row)} needs review`,
       body: excerpt(row.body),
       url: `/desk/reviews?message=${messageId}`,
       ticketNumber: row.number,
@@ -172,7 +173,7 @@ export async function pendingReviews(user: U): Promise<HdPendingReview[]> {
   if (!(await hdCan(user, "replies.review"))) return [];
   const [all, facts] = await Promise.all([hdCan(user, "tickets.view_all"), roleFacts(user)]);
   return hq<HdPendingReview>(
-    `SELECT m.id AS message_id, t.id AS ticket_id, t.number AS ticket_number, t.subject AS ticket_subject,
+    `SELECT m.id AS message_id, t.id AS ticket_id, t.number AS ticket_number, t.step_ref AS ticket_ref, t.subject AS ticket_subject,
             t.team_id, tm.name AS team_name, COALESCE(t.requester_name, '') AS requester_name,
             m.author_id, m.author_name, m.body, m.created_at
        FROM hd_messages m
@@ -262,9 +263,9 @@ export async function decideReview(
     );
     if (!m) throw new ReviewError("That reply doesn't exist.", 404);
     if (m.review_state !== "pending") throw new ReviewError("This reply has already been reviewed.", 409);
-    const t = await hqOne<{ id: number; number: number; status: string; team_id: number | null }>(
+    const t = await hqOne<{ id: number; number: number; step_ref: string; status: string; team_id: number | null }>(
       // 1.19.4 (C7): a reply held on a ticket in the recycle bin waits until it is restored.
-      "SELECT id, number, status, team_id FROM hd_tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+      "SELECT id, number, step_ref, status, team_id FROM hd_tickets WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
       [m.ticket_id],
       client
     );
@@ -331,7 +332,7 @@ export async function decideReview(
     action: "helpdesk.reply.reviewed",
     targetType: "helpdesk_message",
     targetId: messageId,
-    targetLabel: `#${res.t.number}`,
+    targetLabel: `${ticketRef(res.t)}`,
     details: { decision: d.decision, edited: res.edited, author_id: res.m.author_id, ticket_number: res.t.number, note: d.note ?? null },
     ip: ctx.ip ?? null,
   });
@@ -369,7 +370,7 @@ export async function decideReview(
     });
   } else if (res.m.author_id) {
     await reviewNotice([res.m.author_id], "desk_review_returned", {
-      title: `${reviewerName} returned your reply on #${res.t.number}`,
+      title: `${reviewerName} returned your reply on ${ticketRef(res.t)}`,
       body: excerpt(d.note ?? ""),
       url: `/desk/tickets/${res.t.number}`,
       ticketNumber: res.t.number,

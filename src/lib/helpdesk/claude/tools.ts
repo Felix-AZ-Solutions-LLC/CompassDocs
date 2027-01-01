@@ -34,6 +34,7 @@ import type { SessionUser, User } from "../../types";
 import { callHelpdeskTool } from "../../mcp/helpdesk-tools";
 import { canWorkTicket } from "../access";
 import { hdCan } from "../roles";
+import { mayStartFromTicket } from "../workflow-starters";
 import { getTicketByNumber, HdTicketError, listTickets, parseTicketNumber, validateTicketPatch } from "../tickets";
 import { HD_PRIORITY_LABEL, HD_STATUS_LABEL, type HdTicket } from "../types";
 import { DRAFT_LIMITS } from "../drafts";
@@ -41,6 +42,8 @@ import { teamAllowed } from "./config";
 import { ticketForClaude } from "./context";
 import { dataBlock, quote, quoteJson, ticketBlock } from "./prompt";
 import type { ClaudeCard, ClaudeDeskConfig, ClaudeSource, ClaudeStreamEvent } from "./shared";
+import { ticketRef, ticketRefText, type RefTicket } from "../ticket-ref";
+import { ticketNumberFor } from "../ticket-lookup";
 
 export interface ToolCtx {
   user: User;
@@ -79,8 +82,8 @@ const ok = (content: string, extra: Omit<ToolOutcome, "content" | "isError"> = {
 const done = (value: unknown, extra: Omit<ToolOutcome, "content" | "isError"> = {}): ToolOutcome => ({ content: JSON.stringify(value), isError: false, ...extra });
 const fail = (text: string, extra: Omit<ToolOutcome, "content" | "isError"> = {}): ToolOutcome => ({ content: text, isError: true, ...extra });
 
-const notFound = (n: unknown) => `No ticket #${String(n)} that you can see.`;
-const teamOff = (n: number) => `Claude is switched off for #${n}'s team (Desk settings → Claude in the desk). Work on it without Claude.`;
+const notFound = (n: unknown) => `No ticket #${String(n).trim().replace(/^#/, "")} that you can see.`;
+const teamOff = (t: RefTicket) => `Claude is switched off for ${ticketRef(t)}'s team (Desk settings → Claude in the desk). Work on it without Claude.`;
 
 /** Unwrap a connector tool's answer: its text, and whether it refused. */
 async function viaConnector(ctx: ToolCtx, name: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string; out: any }> {
@@ -96,17 +99,17 @@ async function viaConnector(ctx: ToolCtx, name: string, args: Record<string, unk
 }
 
 /** A ticket the agent works and Claude may touch (its team switched on); else the refusal sentence. */
-async function workTicket(ctx: ToolCtx, raw: unknown): Promise<HdTicket | string> {
-  const n = parseTicketNumber(typeof raw === "number" || typeof raw === "string" ? raw : "");
+async function workTicket(ctx: ToolCtx, raw: unknown, opts: { line?: boolean } = {}): Promise<HdTicket | string> {
+  const n = await ticketNumberFor(raw, opts);
   if (!n) return notFound(raw);
   const t = await getTicketByNumber(n);
   if (!t || !(await canWorkTicket(ctx.user, t))) return notFound(raw);
-  if (!teamAllowed(ctx.cfg, t.team_id)) return teamOff(t.number);
+  if (!teamAllowed(ctx.cfg, t.team_id)) return teamOff(t);
   ctx.touched.add(t.id);
   return t;
 }
 
-const ticketSource = (n: number): ClaudeSource => ({ kind: "ticket", label: `#${n}`, href: `/desk/tickets/${n}` });
+const ticketSource = (t: RefTicket): ClaudeSource => ({ kind: "ticket", label: ticketRef(t), href: `/desk/tickets/${t.number}` });
 
 // --- The tools -----------------------------------------------------------------------------
 
@@ -167,8 +170,8 @@ async function readTicket(a: Record<string, any>, ctx: ToolCtx): Promise<ToolOut
   const { ticket, notes } = await ticketForClaude(ctx.user, t);
   ctx.notesSeen.push(...notes);
   return ok(ticketBlock(ticket), {
-    activity: { label: ctx.ticket && ctx.ticket.id === t.id ? `Read #${t.number} again` : `Read #${t.number}`, icon: "ticket" },
-    sources: [ticketSource(t.number)],
+    activity: { label: ctx.ticket && ctx.ticket.id === t.id ? `Read ${ticketRef(t)} again` : `Read ${ticketRef(t)}`, icon: "ticket" },
+    sources: [ticketSource(t)],
   });
 }
 
@@ -189,13 +192,13 @@ async function searchTickets(a: Record<string, any>, ctx: ToolCtx): Promise<Tool
     ? found
         .map(
           (t) =>
-            `<result number="${t.number}" status="${t.status}" team="${quote(t.team_name ?? "none").replace(/"/g, "&quot;")}" updated="${t.updated_at}">\n<subject written_by="requester">${quote(t.subject)}</subject>\n<requester>${quote(t.requester_name ?? "")}</requester>${t.tags?.length ? `\n<tags>${quote(t.tags.join(", "))}</tags>` : ""}\n</result>`
+            `<result number="${t.number}" ref="${ticketRefText(t)}" status="${t.status}" team="${quote(t.team_name ?? "none").replace(/"/g, "&quot;")}" updated="${t.updated_at}">\n<subject written_by="requester">${quote(t.subject)}</subject>\n<requester>${quote(t.requester_name ?? "")}</requester>${t.tags?.length ? `\n<tags>${quote(t.tags.join(", "))}</tags>` : ""}\n</result>`
         )
         .join("\n")
     : "No matching tickets in the agent's queues.";
   return ok(dataBlock("search_results", { query, note: found.length ? "Read a ticket with read_ticket before relying on it." : "" }, body), {
     activity: { label: a.status === "solved" ? "Searched solved tickets" : "Searched tickets", icon: "search" },
-    sources: found.map((t) => ticketSource(t.number)),
+    sources: found.map((t) => ticketSource(t)),
   });
 }
 
@@ -248,7 +251,7 @@ async function listChecklists(a: Record<string, any>, ctx: ToolCtx): Promise<Too
     solve_blocked_by: v.solve_block,
   };
   return ok(dataBlock("checklists", { number: t.number, written_by: "agents and checklist templates" }, quoteJson(value)), {
-    activity: { label: `Checked #${t.number}'s checklists`, icon: "list" },
+    activity: { label: `Checked ${ticketRef(t)}'s checklists`, icon: "list" },
   });
 }
 
@@ -261,14 +264,14 @@ async function suggestChecklist(a: Record<string, any>, ctx: ToolCtx): Promise<T
   const { deskDepartmentScope } = await import("../desk-departments");
   const tpl = (await templateOptions(await deskDepartmentScope(ctx.session))).find((x) => x.id === Number(a.template_id));
   if (!tpl) return fail("No checklist template with that id. Call list_checklists for the ones that can be added.");
-  if ((await ticketChecklists(t.id)).some((c) => c.name === tpl.name)) return fail(`#${t.number} already has the "${tpl.name}" checklist.`);
+  if ((await ticketChecklists(t.id)).some((c) => c.name === tpl.name)) return fail(`${ticketRef(t)} already has the "${tpl.name}" checklist.`);
   return done(
     { suggested: true, applied: false, note: "The agent sees a card with Apply and Skip. Nothing was added." },
     {
       card: {
         kind: "checklist",
         ticketId: t.id,
-        payload: { number: t.number, template_id: tpl.id, title: `Add the checklist "${tpl.name}"`, hint: String(a.reason ?? "").slice(0, 300) },
+        payload: { number: t.number, step_ref: t.step_ref, template_id: tpl.id, title: `Add the checklist "${tpl.name}"`, hint: String(a.reason ?? "").slice(0, 300) },
       },
     }
   );
@@ -288,18 +291,18 @@ async function proposeTicks(a: Record<string, any>, ctx: ToolCtx): Promise<ToolO
   const items: { id: number; title: string; checklist: string; done: boolean; required: boolean }[] = [];
   for (const r of raw) {
     const it = byId.get(r.id);
-    if (!it) return fail(`Item ${r.id} isn't on #${t.number}'s checklists. Read the ticket's checklists for the item ids.`);
+    if (!it) return fail(`Item ${r.id} isn't on ${ticketRef(t)}'s checklists. Read the ticket's checklists for the item ids.`);
     if (items.some((x) => x.id === r.id)) continue;
     if (it.done !== r.done) items.push({ id: it.id, title: it.title, checklist: it.checklist, done: r.done, required: it.required });
   }
-  if (!items.length) return fail(`Those items on #${t.number} are already as asked. Nothing to propose.`);
+  if (!items.length) return fail(`Those items on ${ticketRef(t)} are already as asked. Nothing to propose.`);
   const ticks = items.filter((i) => i.done).length;
   const verb = ticks === items.length ? "Tick" : ticks === 0 ? "Untick" : "Update";
   const title = items.length === 1 ? `${verb} "${items[0].title}"` : `${verb} ${items.length} checklist items`;
   const hint = typeof a.when === "string" && a.when.trim() ? a.when.trim().slice(0, 200) : "";
   return done(
     { proposed: true, applied: false, change: title, note: "The agent sees a card with Apply and Skip. Nothing changed. Ticking never solves the ticket." },
-    { card: { kind: "checklist", ticketId: t.id, payload: { action: "tick", number: t.number, items, title, hint } } }
+    { card: { kind: "checklist", ticketId: t.id, payload: { action: "tick", number: t.number, step_ref: t.step_ref, items, title, hint } } }
   );
 }
 
@@ -568,7 +571,7 @@ async function proposeMacro(a: Record<string, any>, ctx: ToolCtx): Promise<ToolO
   if (typeof t === "string") return fail(t);
   // Review fix: a macro card is only ever for the ticket the agent is looking at.
   if (!ctx.ticket || ctx.ticket.id !== t.id) {
-    return fail(`A macro can be proposed only for the ticket the agent has open${ctx.ticket ? ` (#${ctx.ticket.number})` : ""}. Tell the agent to open #${t.number} and ask again there.`);
+    return fail(`A macro can be proposed only for the ticket the agent has open${ctx.ticket ? ` (${ticketRef(ctx.ticket)})` : ""}. Tell the agent to open ${ticketRef(t)} and ask again there.`);
   }
   const macroId = Number(a.macro_id);
   const mac = await import("../macros");
@@ -581,7 +584,7 @@ async function proposeMacro(a: Record<string, any>, ctx: ToolCtx): Promise<ToolO
       return fail((await mergedLock(t)) ?? "That ticket was merged; a macro can't change it.");
     }
     if (r.status === 409 && r.error === "This ticket is closed.") return fail("That ticket is closed; a macro can't change it.");
-    return fail(`The agent can't apply that macro on #${t.number}: ${r.error}`);
+    return fail(`The agent can't apply that macro on ${ticketRef(t)}: ${r.error}`);
   }
   const res = r.result;
   // Whether the macro itself sets Solved or Closed (not whether this dry run would).
@@ -599,10 +602,10 @@ async function proposeMacro(a: Record<string, any>, ctx: ToolCtx): Promise<ToolO
     const added = res.patch.tags.filter((x) => !t.tags.includes(x));
     if (added.length) lines.push(`Adds ${added.length === 1 ? "the tag" : "the tags"} ${added.join(", ")}`);
   }
-  if (!lines.length) return fail(`That macro would change nothing on #${t.number}: it has no reply and the ticket already is as it sets it.`);
+  if (!lines.length) return fail(`That macro would change nothing on ${ticketRef(t)}: it has no reply and the ticket already is as it sets it.`);
   const { hqOne } = await import("../db-core");
   const last = Number((await hqOne<{ id: number | null }>("SELECT max(id) AS id FROM hd_messages WHERE ticket_id = $1", [t.id]))?.id ?? 0);
-  const title = `Apply the macro "${r.macro.title}" to #${t.number}`;
+  const title = `Apply the macro "${r.macro.title}" to ${ticketRef(t)}`;
   if (!r.plan) return fail("That macro can't be proposed right now. Ask again.");
   return done(
     { proposed: true, applied: false, macro: r.macro.title, will: lines, note: "The agent sees a card with what it will do, and Apply and Skip. Nothing changed and nothing was sent." },
@@ -611,7 +614,7 @@ async function proposeMacro(a: Record<string, any>, ctx: ToolCtx): Promise<ToolO
         kind: "change",
         ticketId: t.id,
         // The whole reply (review fix), and the plan Apply must match. Claude's own words (no `when`) are never on the card.
-        payload: { action: "macro", number: t.number, macro_id: r.macro.id, title, lines, reply: res.body, last_message_id: last, solves, plan: r.plan },
+        payload: { action: "macro", number: t.number, step_ref: t.step_ref, macro_id: r.macro.id, title, lines, reply: res.body, last_message_id: last, solves, plan: r.plan },
       },
     }
   );
@@ -627,9 +630,9 @@ async function workflowTicket(ctx: ToolCtx, raw: unknown): Promise<HdTicket | st
   const t = await workTicket(ctx, raw);
   if (typeof t === "string") return t;
   if (!ctx.ticket || ctx.ticket.id !== t.id) {
-    return `A workflow can be suggested only for the ticket the agent has open${ctx.ticket ? ` (#${ctx.ticket.number})` : ""}. Tell the agent to open #${t.number} and ask again there.`;
+    return `A workflow can be suggested only for the ticket the agent has open${ctx.ticket ? ` (${ticketRef(ctx.ticket)})` : ""}. Tell the agent to open ${ticketRef(t)} and ask again there.`;
   }
-  if (!(await hdCan(ctx.user, "workflows.start", { teamId: t.team_id }))) return `The agent can't start workflows on #${t.number}'s team (desk role).`;
+  if (!(await mayStartFromTicket(ctx.user, t.team_id))) return `The agent can't start workflows on ${ticketRef(t)}'s team (desk role).`;
   return t;
 }
 
@@ -670,9 +673,9 @@ async function suggestWorkflow(a: Record<string, any>, ctx: ToolCtx): Promise<To
   if (typeof t === "string") return fail(t);
   const wc = await import("./workflow-cards");
   const s = await wc.startableForClaude(ctx.user, t);
-  if (!s.options.eligible) return fail(s.options.reason ?? `No workflow can be started from #${t.number}.`);
+  if (!s.options.eligible) return fail(s.options.reason ?? `No workflow can be started from ${ticketRef(t)}.`);
   const type = s.options.types.find((x) => x.id === Number(a.request_type_id));
-  if (!type || !type.workflow) return fail(`No request type with id ${String(a.request_type_id)} can be started for #${t.number}. Call list_startable_workflows for the ones that can.`);
+  if (!type || !type.workflow) return fail(`No request type with id ${String(a.request_type_id)} can be started for ${ticketRef(t)}. Call list_startable_workflows for the ones that can.`);
   const already = wc.alreadyStarted(t, type, s);
   if (already) return fail(`${already} Don't suggest it again.`);
   const checked = await wc.checkSuggestedAnswers(type, a.answers, s.options.requester.name, { agent: ctx.user });
@@ -729,10 +732,10 @@ async function proposeChange(a: Record<string, any>, ctx: ToolCtx): Promise<Tool
   if (patch.team_id === t.team_id) delete patch.team_id;
   if (patch.assignee_id === t.assignee_id) delete patch.assignee_id;
   if (patch.tags && JSON.stringify([...patch.tags].sort()) === JSON.stringify([...t.tags].sort())) delete patch.tags;
-  if (!Object.keys(patch).length) return fail(`That is how #${t.number} already is. Nothing to propose.`);
+  if (!Object.keys(patch).length) return fail(`That is how ${ticketRef(t)} already is. Nothing to propose.`);
   // Solving goes through the desk's solve flow (time, maintenance, required checklists), which runs in the open ticket.
   if ((patch.status === "solved" || patch.status === "closed") && (!ctx.ticket || ctx.ticket.id !== t.id)) {
-    return fail(`Solving or closing #${t.number} is done with the ticket open in the desk. Tell the agent to open #${t.number} to solve it there.`);
+    return fail(`Solving or closing ${ticketRef(t)} is done with the ticket open in the desk. Tell the agent to open ${ticketRef(t)} to solve it there.`);
   }
   // The desk PATCH's own checks, so a proposal the agent could not apply is refused now.
   const { patchRefusal } = await import("../patch-caps");
@@ -747,7 +750,7 @@ async function proposeChange(a: Record<string, any>, ctx: ToolCtx): Promise<Tool
   const hint = typeof a.when === "string" && a.when.trim() ? a.when.trim().slice(0, 200) : "";
   return done(
     { proposed: true, applied: false, change: title, note: "The agent sees a card with Apply and Skip. Nothing changed." },
-    { card: { kind: "change", ticketId: t.id, payload: { number: t.number, patch, title, hint } } }
+    { card: { kind: "change", ticketId: t.id, payload: { number: t.number, step_ref: t.step_ref, patch, title, hint } } }
   );
 }
 
@@ -797,11 +800,11 @@ async function draft(kind: "reply" | "note", a: Record<string, any>, ctx: ToolCt
   }
   // A draft written while other tickets were in view, or that names one, is not put in the box without a click.
   const others = [...ctx.touched].filter((id) => id !== t.id && (!ctx.ticket || id !== ctx.ticket.id));
-  const namesOther = [...body.matchAll(/#0*(\d+)\b/g)].some((m) => Number(m[1]) !== t.number);
+  const namesOther = [...body.matchAll(/#0*(\d+(?:-\d+)*)\b/g)].some((m) => m[1] !== String(t.number) && m[1] !== t.step_ref);
   const first = (t.requester_name || "").trim().split(/\s+/)[0];
   const title = kind === "reply" ? (first ? `Reply draft for ${first}` : "Reply draft") : "Internal note draft";
   return done(
     { drafted: true, sent: false, where: kind === "reply" ? "the agent's reply box" : "the agent's internal note box", note: "Nothing was sent or saved. The agent edits it and sends it themselves." },
-    { card: { kind, ticketId: t.id, payload: { number: t.number, title, body, ...(others.length || namesOther ? { cites_other: true } : {}) } } }
+    { card: { kind, ticketId: t.id, payload: { number: t.number, step_ref: t.step_ref, title, body, ...(others.length || namesOther ? { cites_other: true } : {}) } } }
   );
 }

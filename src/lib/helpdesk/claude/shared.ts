@@ -241,6 +241,8 @@ export interface ClaudeDraftCard {
   id: number;
   kind: "reply" | "note";
   number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); absent on earlier cards and for a ticket that is no step. */
+  step_ref?: string;
   /** "Reply draft for Daniel" / "Internal note draft". */
   title: string;
   body: string;
@@ -255,6 +257,8 @@ export interface ClaudeChangeCard {
   /** Absent: a field change. (1.20.15: "macro" is ClaudeMacroCard; 1.20.16: "settings_draft" is ClaudeSettingsDraftCard.) */
   action?: undefined;
   number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); absent on earlier cards and for a ticket that is no step. */
+  step_ref?: string;
   /** The desk PATCH body (status, priority, tags, team_id, assignee_id). */
   patch: Record<string, unknown>;
   /** "Set status to Waiting on requester". */
@@ -270,6 +274,8 @@ export interface ClaudeChecklistCard {
   /** Absent on cards from before 1.20.14: adding a template. */
   action?: "add";
   number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); absent on earlier cards and for a ticket that is no step. */
+  step_ref?: string;
   template_id: number;
   title: string;
   hint: string;
@@ -282,6 +288,8 @@ export interface ClaudeChecklistTickCard {
   kind: "checklist";
   action: "tick";
   number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); absent on earlier cards and for a ticket that is no step. */
+  step_ref?: string;
   /** done: true ticks, false unticks; required: a required item (unticking it holds the ticket open again). */
   items: { id: number; title: string; checklist: string; done: boolean; required?: boolean }[];
   /** 'Tick "Disable sign-in"', 'Tick 3 items'. */
@@ -314,6 +322,8 @@ export interface ClaudeMacroCard {
   kind: "change";
   action: "macro";
   number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); absent on earlier cards and for a ticket that is no step. */
+  step_ref?: string;
   macro_id: number;
   /** 'Apply the macro "Password reset" to #1047' (review fix: it names the ticket). No hint: Claude's own words never appear on it. */
   title: string;
@@ -368,7 +378,7 @@ export const SETTINGS_DRAFT_HREF: Record<ClaudeSettingsDraftTarget, { href: stri
 /** 1.20.22: what became of a workflow suggestion (ClaudeWorkflowCard.outcome). */
 export type ClaudeWorkflowOutcome =
   /** The agent started it from the card (the run's request: this ticket, or the new one). `started` false: set or opened, but its run didn't start. */
-  | { kind: "started"; mode: HdStartMode; number: number; started: boolean | null; workflow?: { title: string; version: number } | null }
+  | { kind: "started"; mode: HdStartMode; number: number; step_ref?: string; started: boolean | null; workflow?: { title: string; version: number } | null }
   | { kind: "dismissed" }
   /** No longer true when the agent came to it (the ticket changed, the type is no longer startable, it already runs). */
   | { kind: "stale"; reason: string };
@@ -385,6 +395,8 @@ export interface ClaudeWorkflowCard {
   kind: "change";
   action: "workflow";
   number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); absent on earlier cards and for a ticket that is no step. */
+  step_ref?: string;
   /** 'Start "New starter"'. */
   title: string;
   request_type_id: number;

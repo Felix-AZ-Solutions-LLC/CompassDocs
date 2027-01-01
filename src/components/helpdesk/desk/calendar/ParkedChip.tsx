@@ -18,6 +18,7 @@ import { holdWhen } from "@/lib/helpdesk/hold-until-shared";
 import { getJson, sendJson } from "../api";
 import { HoldMenu } from "../ticket/HoldMenu";
 import { ParkDialog } from "./ParkDialog";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export function ParkedChip({
   number,
@@ -54,7 +55,7 @@ export function ParkedChip({
     setBusy(true);
     try {
       await sendJson(`/api/helpdesk/tickets/${number}/event/park`, "POST", { action: "wake" }, "Couldn't wake the ticket.");
-      toast("ok", `#${number} is back in the queue.`);
+      toast("ok", `${refOf(number)} is back in the queue.`);
       onChanged();
     } catch (e) {
       toast("error", (e as Error).message);

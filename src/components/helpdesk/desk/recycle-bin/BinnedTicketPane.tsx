@@ -26,6 +26,8 @@ import { useCan, useDeskMe } from "../me";
 import { Conversation } from "../ticket/Conversation";
 import { binRequest } from "./actions";
 import { useAppSettings } from "@/components/SettingsProvider";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { refOf, rememberRefs } from "@/lib/helpdesk/ref-memory";
 
 export function BinnedTicketPane({
   number,
@@ -50,6 +52,7 @@ export function BinnedTicketPane({
   const load = useCallback(() => {
     getJson<{ detail: HdTicketDetail; bin: HdBinnedInfo }>(`/api/helpdesk/recycle-bin/${number}`, "Couldn't load that ticket.")
       .then((r) => {
+        rememberRefs([r.detail.ticket]);
         setData(r);
         setError(null);
       })
@@ -67,7 +70,7 @@ export function BinnedTicketPane({
     setBusy(true);
     try {
       await sendJson(`/api/helpdesk/tickets/${number}/legal-hold`, "PUT", { on }, "Couldn't change the legal hold.");
-      toast("ok", on ? `#${number} is on legal hold. It won't be deleted for good while the hold is on.` : `#${number} is off legal hold.`);
+      toast("ok", on ? `${refOf(number)} is on legal hold. It won't be deleted for good while the hold is on.` : `${refOf(number)} is off legal hold.`);
       load();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -84,7 +87,7 @@ export function BinnedTicketPane({
         toast("error", r?.error ?? "Couldn't restore the ticket.");
         return;
       }
-      toast("ok", `#${number} restored.`);
+      toast("ok", `${refOf(number)} restored.`);
       onRestored?.();
       router.push(restoredHref ?? `/desk/tickets/${number}`);
     } catch (e) {
@@ -105,10 +108,10 @@ export function BinnedTicketPane({
     return (
       <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {backLink}
-        <PageHeader className="sr-only" title={`Ticket #${number}`} />
+        <PageHeader className="sr-only" title={`Ticket ${refOf(number)}`} />
         <EmptyState
           icon={error.status === 404 ? <Inbox /> : <TriangleAlert />}
-          title={error.status === 404 ? `#${number} isn't in the recycle bin` : "Couldn't load this ticket"}
+          title={error.status === 404 ? `${refOf(number)} isn't in the recycle bin` : "Couldn't load this ticket"}
           body={error.status === 404 ? "It may have been restored or deleted for good, or it belongs to a team you're not in." : error.message}
           action={error.status === 404 ? { href: "/desk/recycle-bin", label: "Open the recycle bin" } : { onClick: load, label: "Try again" }}
         />
@@ -118,7 +121,7 @@ export function BinnedTicketPane({
   if (!data) {
     return (
       <div className="min-w-0 flex-1 p-6" aria-busy>
-        <PageHeader className="sr-only" title={`Ticket #${number}`} />
+        <PageHeader className="sr-only" title={`Ticket ${refOf(number)}`} />
         <LoadingRow className="py-16" />
       </div>
     );
@@ -130,7 +133,7 @@ export function BinnedTicketPane({
     <div className="min-w-0 flex-1 overflow-y-auto">
       <article aria-labelledby="binned-subject" className="px-4 py-4 sm:px-6 sm:py-5">
         {backLink}
-        <PageHeader className="sr-only" title={`Ticket #${t.number}: ${t.subject} (in the recycle bin)`} />
+        <PageHeader className="sr-only" title={`Ticket ${ticketRef(t)}: ${t.subject} (in the recycle bin)`} />
         <div role="status" className="notice-error flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm" data-testid="binned-banner">
           <Trash2 className="h-4 w-4 shrink-0" aria-hidden />
           {/* 1.20.27: a 16rem basis, so on a phone the buttons drop under the sentence instead of squeezing it to a word a line. */}
@@ -154,7 +157,7 @@ export function BinnedTicketPane({
             dark mode, where 60% took message text under 4.5:1. */}
         <div className="mt-5 opacity-60 dark:opacity-75 print:opacity-100" inert>
           <p className="text-xs text-slate-500">
-            #{t.number}
+            {ticketRef(t)}
             {t.team_name && ` · ${t.team_name}`} · opened <RelativeTime value={t.created_at} /> by {t.requester_name || t.requester_email}
           </p>
           <h2 id="binned-subject" className="mt-1 text-xl font-bold text-slate-900">

@@ -171,6 +171,8 @@ export interface HdDeliveryView {
   outcome: HdIntakeOutcome;
   reason: string;
   ticket_number: number | null;
+  /** 1.41.0: a workflow step's number ("1003-4"). */
+  ticket_ref: string | null;
   dedup_key: string;
 }
 

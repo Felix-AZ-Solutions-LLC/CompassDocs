@@ -135,6 +135,8 @@ export const HELPDESK_SWEEPS: HelpdeskSweep[] = [
   { name: "hd_attachments", run: async () => (await import("./helpdesk/attachments")).sweepUnboundAttachments() },
   // B (workflows): due waits, task dues, approval reminders.
   { name: "hd_workflows", run: async (now) => (await import("./helpdesk/engine")).sweepWorkflows({ now }) },
+  // 1.41.0: steps due the next working day, late ones, and the steps of someone away or gone.
+  { name: "hd_steps", run: async (now) => (await import("./helpdesk/step-chase")).stepSweep({ now }) },
   // N (assignment): queued retries, away and unanswered reassignment.
   { name: "hd_assignment", run: async (now) => (await import("./helpdesk/assignment/engine")).assignmentSweep(now) },
   // K (reports): scheduled report emails that are due.

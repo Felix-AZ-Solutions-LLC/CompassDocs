@@ -67,6 +67,7 @@ import { AssetGlyph, assetHref } from "../assets/TicketAssets";
 import { useDeskMe } from "../me";
 import { firstName, ticketHref } from "../ui";
 import { ChangeRequester } from "./ChangeRequester";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 /** How many ways to reach them the joined group shows before the rest move under "More". */
 const METHODS_SHOWN = 4;
@@ -711,7 +712,7 @@ function History({ card }: { card: HdContactCard }) {
             <span className="flex flex-wrap gap-x-2">
               {openRecent.map((r) => (
                 <Link key={r.number} href={ticketHref(r.number)} className="max-w-full truncate hover:underline">
-                  <span className="font-semibold tabular-nums text-compass-700">#{r.number}</span> {r.subject}
+                  <span className="font-semibold tabular-nums text-compass-700">{ticketRef(r)}</span> {r.subject}
                 </Link>
               ))}
               {openCount > openRecent.length && (
@@ -745,7 +746,7 @@ function History({ card }: { card: HdContactCard }) {
                   {earlier.map((r) => (
                     <li key={r.number} className="flex min-w-0 items-baseline gap-2">
                       <Link href={ticketHref(r.number)} className="min-w-0 flex-1 truncate hover:underline">
-                        <span className="tabular-nums text-slate-500">#{r.number}</span> {r.subject}
+                        <span className="tabular-nums text-slate-500">{ticketRef(r)}</span> {r.subject}
                       </Link>
                       <span className="shrink-0 text-xs text-slate-500">{HD_STATUS_LABEL[r.status as HdStatus] ?? r.status}</span>
                     </li>

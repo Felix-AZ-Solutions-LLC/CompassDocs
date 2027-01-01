@@ -47,7 +47,7 @@ import { canWorkTicket } from "./access";
 import { listDeskAgents } from "./roles-agents";
 import { getRoleMatrix } from "./roles";
 import type { HdDeskAgent } from "./roles-shared";
-import { getTicketRow, parseTicketNumber } from "./tickets";
+import { getTicketRow } from "./tickets";
 import { listTeams } from "./teams";
 import { listMessages } from "./messages";
 import { listCcs, listFollowers } from "./ccs";
@@ -70,6 +70,8 @@ import {
   type HdShareCandidate,
   type HdShareResult,
 } from "./share-shared";
+import { ticketRef, ticketRefText } from "./ticket-ref";
+import { ticketNumberFor } from "./ticket-lookup";
 
 type Actor = { id: number; role: Role; name: string };
 
@@ -137,7 +139,7 @@ export async function canWorkMany(agents: Pick<HdDeskAgent, "user_id" | "role" |
  * tickets) answers 404; anyone who couldn't work it still gets the 404.
  */
 export async function binnedTicketFor(user: { id: number; role: Role }, rawNumber: string): Promise<boolean> {
-  const n = parseTicketNumber(rawNumber);
+  const n = await ticketNumberFor(rawNumber);
   if (!n) return false;
   const row = await hqOne<Pick<HdTicket, "id" | "requester_id" | "team_id" | "assignee_id">>(
     "SELECT id, requester_id, team_id, assignee_id FROM hd_tickets WHERE number = $1 AND deleted_at IS NOT NULL",
@@ -256,7 +258,7 @@ export async function shareTicket(actor: Actor, ticket: HdTicket, input: ShareIn
       action: "helpdesk.ticket.follower_added",
       targetType: "helpdesk_ticket",
       targetId: ticket.id,
-      targetLabel: `#${ticket.number}`,
+      targetLabel: `${ticketRef(ticket)}`,
       details: { user_id: uid, auto: true, via: "share" },
       ip: ctx.ip,
     });
@@ -267,7 +269,7 @@ export async function shareTicket(actor: Actor, ticket: HdTicket, input: ShareIn
     action: "helpdesk.ticket.shared",
     targetType: "helpdesk_ticket",
     targetId: ticket.id,
-    targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200),
     // The message is the agents' own words to each other: its length is recorded, not its text.
     details: { number: ticket.number, recipients: recipients.map((r) => r.user_id), names, follow: input.follow, followed, message_chars: input.message.length },
     ip: ctx.ip,
@@ -278,7 +280,7 @@ export async function shareTicket(actor: Actor, ticket: HdTicket, input: ShareIn
     const now = followed.includes(r.user_id);
     void deliverAgentNotification(r.user_id, "shared_with_me", {
       ticketNumber: ticket.number,
-      title: sharedTitle(actor.name, ticket.number),
+      title: sharedTitle(actor.name, ticket),
       body: sharedBody(ticket.subject, input.message, now),
       url,
       teamId: ticket.team_id,
@@ -287,7 +289,7 @@ export async function shareTicket(actor: Actor, ticket: HdTicket, input: ShareIn
       email: {
         template: "hd_shared",
         vars: {
-          ticket_number: String(ticket.number),
+          ticket_number: ticketRefText(ticket),
           subject: ticket.subject,
           sharer_name: actor.name,
           // 1.25.0 (D7): a reply to this private note goes to the agent who shared, never into the desk or to the relay.
@@ -319,6 +321,7 @@ export interface HdPrintMessage {
 
 export interface HdTicketPrint {
   number: number;
+  step_ref: string;
   subject: string;
   workspace: string;
   team: string;
@@ -441,6 +444,7 @@ export async function ticketPrintView(
   const printedOn = formatDateTime(now.toISOString(), settings, { zone: true });
   return {
     number: ticket.number,
+    step_ref: ticket.step_ref,
     subject: ticket.subject,
     workspace: settings.company_name || "CompassDocs",
     team: ticket.team_name ?? "",
@@ -480,7 +484,7 @@ export async function recordPrintView(actor: Actor, ticket: HdTicket, options: H
     action: "helpdesk.ticket.printed",
     targetType: "helpdesk_ticket",
     targetId: ticket.id,
-    targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200),
     details,
     ip,
   });

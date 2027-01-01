@@ -92,6 +92,7 @@ import {
 import { M365Error, graph, graphLink, m365TestBase, m365Token, userPath, type M365Credentials } from "./graph";
 import { M365_BODY_SELECT, M365_HEAD_SELECT, calendarPart, graphMessageMeta, graphMessageToInbound, type M365Verdict } from "./message";
 import { M365_MAIL_KEY, refreshM365State } from "./state";
+import { ticketRef } from "../ticket-ref";
 
 export class M365MailError extends Error {
   constructor(
@@ -452,6 +453,7 @@ export async function m365MailboxMessages(id: number, limit = 12, messageId: str
     reason: string;
     reason_detail: string;
     ticket_number: number | null;
+    ticket_ref: string | null;
     ticket_address: string | null;
     user_id: number | null;
     user_name: string | null;
@@ -461,7 +463,7 @@ export async function m365MailboxMessages(id: number, limit = 12, messageId: str
     overrides: string;
   }>(
     `SELECT COALESCE(m.received_at, m.created_at) AS at, m.message_id, m.sender_domain, m.sender_check, m.sender_reason, m.state, m.outcome, m.attempts,
-            m.reason, m.reason_detail, m.ticket_number, b.address AS ticket_address, m.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS user_name,
+            m.reason, m.reason_detail, m.ticket_number, t.step_ref AS ticket_ref, b.address AS ticket_address, m.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS user_name,
             m.retry_at, m.error, m.error_code, m.overrides
        FROM hd_m365_messages m
        LEFT JOIN users u ON u.id = m.user_id
@@ -482,6 +484,7 @@ export async function m365MailboxMessages(id: number, limit = 12, messageId: str
       reason_code: r.reason,
       reason_detail: r.reason_detail,
       ticket: r.ticket_number,
+      ticket_ref: r.ticket_ref ?? "",
       // Only where the line says it ("it was also sent to ..."): one of the desk's own help addresses, never a sender's.
       ticket_address: r.reason === "duplicate" ? (r.ticket_address ?? "") : "",
       user: r.user_id && r.user_name ? { id: r.user_id, name: r.user_name } : null,
@@ -1946,14 +1949,14 @@ export async function takeInM365Anyway(id: number, messageId: string, by: M365Ac
   const mb = await getRow(id);
   if (!mb || !listedId(messageId)) return undefined;
   if (!(await isLinked(id))) throw new M365MailError(M365_IDLE, 409, "idle");
-  const cur = await hqOne<{ state: string; outcome: string; reason: string; overrides: string; ticket_number: number | null }>(
-    "SELECT state, outcome, reason, overrides, ticket_number FROM hd_m365_messages WHERE mailbox_id = $1 AND message_id = $2",
+  const cur = await hqOne<{ state: string; outcome: string; reason: string; overrides: string; ticket_number: number | null; ticket_ref: string | null }>(
+    "SELECT state, outcome, reason, overrides, ticket_number, (SELECT t.step_ref FROM hd_tickets t WHERE t.number = ticket_number) AS ticket_ref FROM hd_m365_messages WHERE mailbox_id = $1 AND message_id = $2",
     [id, messageId]
   );
   if (!cur) return undefined;
   if (cur.overrides && cur.state === "done" && TAKEN.has(cur.outcome)) return { line: await messageLine(id, messageId), already: true };
   if (cur.reason === "duplicate") {
-    throw new M365MailError(cur.ticket_number ? `This email is already on #${cur.ticket_number}. Open that ticket instead.` : "This email is already on a ticket.", 409, "duplicate");
+    throw new M365MailError(cur.ticket_number ? `This email is already on ${ticketRef({ number: cur.ticket_number, step_ref: cur.ticket_ref })}. Open that ticket instead.` : "This email is already on a ticket.", 409, "duplicate");
   }
   const rule = M365_TAKE_IN_RULES[dropReason(cur.reason, cur.outcome)];
   if (cur.state === "working") throw new M365MailError("This message is being taken in right now.", 409, "busy");

@@ -34,8 +34,12 @@ import { STATUS_TONE } from "../ui";
 import { Conversation } from "../ticket/Conversation";
 import type { HdRunStateB, HdWorkflowContext } from "./contract";
 import { useWorkflowContext } from "./context";
-import { HandoffList, WorkflowTimeline, handoffsOf } from "./steps-ui";
+import { HandoffList, handoffsOf } from "./steps-ui";
 import { flatSteps } from "./TaskOutcome";
+import { StepsPane } from "../steps/StepsPane";
+import { useSteps } from "../steps/useSteps";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { refOf, rememberRefs } from "@/lib/helpdesk/ref-memory";
 
 /** A ticket status chip; a status this build doesn't know shows as sent, neutral. */
 function StatusChip({ status, size }: { status: HdStatus; size?: "sm" }) {
@@ -56,14 +60,16 @@ export function RequestView({ number, from }: { number: number; from: number | n
   const router = useRouter();
   const me = useDeskMe();
   const source = from ?? number;
-  const { ctx, error } = useWorkflowContext(source);
+  const { ctx, error, reload } = useWorkflowContext(source);
+  // 1.41.0: the same list as the request's Steps tab; its team finishes its own steps here.
+  const steps = useSteps(source, !!ctx?.workflow, ctx);
   // May the viewer work the request itself? Then this page is the wrong one.
   const canWork = !!ctx && ctx.request.number === number && ctx.viewer.can_work_request;
   useEffect(() => {
     if (canWork) router.replace(`/desk/tickets/${number}`);
   }, [canWork, number, router]);
 
-  const back = from ? { href: `/desk/tickets/${from}`, label: `Back to task #${from}` } : { href: "/desk", label: "Back to the queue" };
+  const back = from ? { href: `/desk/tickets/${from}`, label: `Back to step ${refOf(from)}` } : { href: "/desk", label: "Back to the queue" };
 
   if (error || (ctx && ctx.request.number !== number)) {
     const status = error?.status ?? 404;
@@ -76,7 +82,7 @@ export function RequestView({ number, from }: { number: number; from: number | n
           title={status === 403 ? "This request isn't open to you" : status === 404 ? `There's no request #${number} you can see` : "Couldn't load this request"}
           body={
             status === 403 || status === 404
-              ? "A request opens read-only for the teams that have a task on it. Open it from your team's task."
+              ? "A request opens read-only for the teams that have a step in it. Open it from your team's step."
               : error?.message
           }
           action={{ href: back.href, label: back.label }}
@@ -103,7 +109,7 @@ export function RequestView({ number, from }: { number: number; from: number | n
         title={ctx.request.subject}
         subtitle={
           <>
-            #{ctx.request.number}
+            {ticketRef(ctx.request)}
             {ctx.request.request_type_title && ` · ${ctx.request.request_type_title}`} · opened <RelativeTime value={ctx.request.created_at} />
             {ctx.requester.name && ` by ${ctx.requester.name}`}
           </>
@@ -114,18 +120,14 @@ export function RequestView({ number, from }: { number: number; from: number | n
 
       <div className="mt-4 grid grid-cols-1 items-start gap-4 @3xl:grid-cols-[minmax(0,1fr)_17rem] @6xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-4">
-          <section aria-labelledby="rv-progress-h" className={`${CARD_CLASS} p-4 sm:p-5`}>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <section aria-labelledby="rv-progress-h">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 id="rv-progress-h" className={EYEBROW_TEXT}>
                 Workflow{ctx.workflow ? ` · ${ctx.workflow.workflow_title}` : ""}
               </h2>
               {ctx.workflow && <Chip tone={RUN_CHIP[ctx.workflow.state]?.tone ?? "neutral"}>{RUN_CHIP[ctx.workflow.state]?.label ?? ctx.workflow.state}</Chip>}
             </div>
-            {ctx.workflow ? (
-              <WorkflowTimeline workflow={ctx.workflow} currentNumber={from ?? undefined} canOpen={(n) => ctx.siblings.some((s) => s.number === n && s.can_open)} />
-            ) : (
-              <SectionEmpty>This request has no workflow.</SectionEmpty>
-            )}
+            {ctx.workflow ? <StepsPane number={source} steps={steps} onChanged={reload} /> : <SectionEmpty>This request has no workflow.</SectionEmpty>}
           </section>
 
           <section aria-labelledby="rv-conv-h">
@@ -184,8 +186,8 @@ function ReadOnlyBanner({ ctx, from }: { ctx: HdWorkflowContext; from: number | 
     <p className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700" role="note">
       <Eye className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden />
       <span>
-        <b className="font-semibold text-slate-900">Read-only</b> · You&apos;re seeing this because {who} {teams.length > 1 ? "have" : "has"} a task on it. Internal notes stay with{" "}
-        {ctx.task?.coordinating_team?.name ?? "the request's team"}.
+        <b className="font-semibold text-slate-900">Read-only</b> · You&apos;re seeing this because {/* 1.41.0: started from the desk by them. */}
+        {ctx.viewer.started_it ? "you started it" : `${who} ${teams.length > 1 ? "have" : "has"} a step in it`}. Internal notes stay with {ctx.task?.coordinating_team?.name ?? "the request's team"}.
       </span>
     </p>
   );
@@ -257,7 +259,7 @@ function Siblings({ ctx, from }: { ctx: HdWorkflowContext; from: number | null }
         {ctx.siblings.map((t) => {
           const label = (
             <span className="min-w-0 flex-1 truncate font-medium text-slate-800">
-              #{t.number} {t.subject}
+              {ticketRef(t)} {t.subject}
             </span>
           );
           return (
@@ -274,7 +276,7 @@ function Siblings({ ctx, from }: { ctx: HdWorkflowContext; from: number | null }
               </div>
               <p className="text-xs text-slate-500">
                 {t.team_name ?? "No team"}
-                {t.number === from ? " · your task" : ""}
+                {t.number === from ? " · your step" : ""}
               </p>
             </li>
           );

@@ -45,6 +45,8 @@ export type CapKey =
   | "showHelp"
   /** The desk (1.19.0): licensed, and an agent, a helpdesk admin or a reports reader. */
   | "showDesk"
+  /** 1.41.0: may start a workflow on the desk with no ticket (lib/helpdesk/workflow-starters). */
+  | "startWorkflows"
   | "canAuthor";
 
 export interface NavItem {

@@ -67,6 +67,8 @@ import { HD_CONTACT_SCHEMA } from "../src/lib/helpdesk/contact-schema";
 import { DIAG_SCHEMA } from "../src/lib/diag/schema";
 import { HD_UNDO_SEND_SCHEMA } from "../src/lib/helpdesk/undo-send-schema";
 import { HD_DELETED_SETTINGS_SCHEMA } from "../src/lib/helpdesk/deleted-settings-schema";
+import { HD_STEPS_SCHEMA } from "../src/lib/helpdesk/steps-schema";
+import { HD_STEPS_LIVE_SCHEMA } from "../src/lib/helpdesk/steps-live-schema";
 import { HD_WORKFLOW_START_SCHEMA } from "../src/lib/helpdesk/workflow-start-schema";
 import { HD_DESK_DEPARTMENTS_SCHEMA } from "../src/lib/helpdesk/desk-departments-schema";
 import { HD_AUTOMATION_RUNS_SCHEMA } from "../src/lib/helpdesk/automation-runs-schema";
@@ -132,6 +134,8 @@ const INTERPOLATED: Record<string, string> = {
   HD_CONTACT_SCHEMA,
   DIAG_SCHEMA,
   HD_WORKFLOW_START_SCHEMA,
+  HD_STEPS_SCHEMA,
+  HD_STEPS_LIVE_SCHEMA,
   HD_DELETED_SETTINGS_SCHEMA,
   HD_DESK_DEPARTMENTS_SCHEMA,
   HD_AUTOMATION_BODY_SCHEMA,

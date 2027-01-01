@@ -52,6 +52,7 @@ import { CHAT_LIMITS, HD_CHAT_APP_LABEL, HD_CHAT_APP_SHORT, type HdChatAbility, 
 import { ChatHttpError } from "./http";
 import { appConnected, getChatSettings, type ChatSettings } from "./settings";
 import type { ChatMsg, ChatPerson, ChatUser, ConvRef } from "./types";
+import { ticketRef } from "../ticket-ref";
 
 // --- Ports: one per app --------------------------------------------------------------------
 
@@ -605,7 +606,7 @@ export async function raiseFromDraft(port: ChatPort, person: ChatPerson, draftId
   if (assetId) {
     const assets = await import("../assets");
     if ((await assets.assetsConnected()) && (await assets.isRequesterAsset(user, assetId)) && (await assets.linkRequesterAsset(ticket.id, assetId, { id: user.id, name: user.name || user.username }))) {
-      await audit({ actor: { id: user.id, name: user.name || user.username, role: user.role }, action: "helpdesk.asset.linked", targetType: "helpdesk_ticket", targetId: ticket.id, targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200), details: { number: ticket.number, asset_id: assetId, via: port.app } });
+      await audit({ actor: { id: user.id, name: user.name || user.username, role: user.role }, action: "helpdesk.asset.linked", targetType: "helpdesk_ticket", targetId: ticket.id, targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200), details: { number: ticket.number, asset_id: assetId, via: port.app } });
     }
   }
   const team = rt?.team_name || (ticket.team_id ? (await hqOne<{ name: string }>("SELECT name FROM hd_teams WHERE id = $1", [ticket.team_id]))?.name : null);
@@ -613,7 +614,7 @@ export async function raiseFromDraft(port: ChatPort, person: ChatPerson, draftId
   const threadRow = await addThread(ticket.id, port.app, "dm", user.id, ref, "", d.origin?.link ?? "");
   await setFocus(port.app, user.id, ticket.id);
   try {
-    const doneTs = await port.post(ref, { kind: "text", text: `Done: **#${ticket.number}**. I'll message you here when ${team || "the helpdesk"} replies.` });
+    const doneTs = await port.post(ref, { kind: "text", text: `Done: **${ticketRef(ticket)}**. I'll message you here when ${team || "the helpdesk"} replies.` });
     // Slack: replies thread under the "Done" line.
     if (port.app === "slack" && doneTs && threadRow) await hq("UPDATE hd_chat_threads SET thread_id = $2 WHERE id = $1", [threadRow, doneTs]);
   } catch (e) {
@@ -624,7 +625,7 @@ export async function raiseFromDraft(port: ChatPort, person: ChatPerson, draftId
     action: "helpdesk.chat.request_raised",
     targetType: "helpdesk_ticket",
     targetId: ticket.id,
-    targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200),
     details: { app: port.app, number: ticket.number, request_type_id: rt?.id ?? null, edited: !!edits, from_message: !!d.origin?.link },
   });
 }
@@ -743,13 +744,13 @@ async function openChannelTicket(
 ): Promise<void> {
   const threadRef: ConvRef = { ...where, thread_id: where.thread_id || message.id };
   // One ticket per message, whoever asks again.
-  const already = await hqOne<{ number: number }>(
-    `SELECT t.number FROM hd_chat_threads c JOIN hd_tickets t ON t.id = c.ticket_id
+  const already = await hqOne<{ number: number; step_ref: string }>(
+    `SELECT t.number, t.step_ref FROM hd_chat_threads c JOIN hd_tickets t ON t.id = c.ticket_id
       WHERE c.app = $1 AND c.kind = 'channel' AND c.conversation_id = $2 AND c.thread_id = $3 LIMIT 1`,
     [port.app, where.conversation_id, message.id]
   );
   if (already) {
-    if (how.trigger !== "reaction") await port.whisper(threadRef, actor, `That message is already #${already.number}.`).catch(() => {});
+    if (how.trigger !== "reaction") await port.whisper(threadRef, actor, `That message is already ${ticketRef(already)}.`).catch(() => {});
     return;
   }
   // Claim the message before anything else (insert-on-conflict on hd_chat_seen's key): two triggers
@@ -805,13 +806,13 @@ async function openClaimed(
   if (how.by) await addSystemMessage(ticket.id, channelOpenedNote(how.by.name || how.by.username, port.app, where), { internal: true });
   await addThread(ticket.id, port.app, "channel", requester.id, where, message.id, message.link);
   const team = teamId ? (await hqOne<{ name: string }>("SELECT name FROM hd_teams WHERE id = $1", [teamId]))?.name : null;
-  await port.post(threadRef, { kind: "text", text: `Opened **#${ticket.number}**${team ? ` for ${team}` : ""}. ${requester.name || "The requester"} will hear from the desk in a direct message.` }).catch((e) => fail("channel_reply", e));
+  await port.post(threadRef, { kind: "text", text: `Opened **${ticketRef(ticket)}**${team ? ` for ${team}` : ""}. ${requester.name || "The requester"} will hear from the desk in a direct message.` }).catch((e) => fail("channel_reply", e));
   await audit({
     actor: how.by ? { id: how.by.id, name: how.by.name || how.by.username, role: how.by.role } : { id: requester.id, name: requester.name || requester.username, role: requester.role },
     action: "helpdesk.chat.channel_ticket",
     targetType: "helpdesk_ticket",
     targetId: ticket.id,
-    targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200),
     details: { app: port.app, number: ticket.number, channel: where.name.slice(0, 80), trigger: how.trigger, team_id: teamId },
   });
   return true;
@@ -831,6 +832,7 @@ async function approvalCard(approvalId: number, userId: number, reminder: boolea
     requester: card.requester_name || "Someone",
     typeTitle: card.request_type_title || card.step_title || card.subject,
     number: card.ticket_number,
+    step_ref: card.ticket_ref,
     rows,
     openUrl: (await abs(hdLinks.approvals())) || "https://localhost/help/approvals",
     reminder,
@@ -900,8 +902,8 @@ export async function handleApprovalClick(port: ChatPort, c: ApprovalClick): Pro
     if (!r.ok) return { ok: false, error: r.status === 404 ? await onlyWho(c.approvalId) : r.error };
     outcome = c.action === "approve" ? "approved" : "declined";
   }
-  const t = await hqOne<{ id: number; number: number; requester_name: string }>(
-    "SELECT t.id, t.number, t.requester_name FROM hd_approvals a JOIN hd_tickets t ON t.id = a.ticket_id WHERE a.id = $1",
+  const t = await hqOne<{ id: number; number: number; step_ref: string; requester_name: string }>(
+    "SELECT t.id, t.number, t.step_ref, t.requester_name FROM hd_approvals a JOIN hd_tickets t ON t.id = a.ticket_id WHERE a.id = $1",
     [c.approvalId]
   );
   await audit({
@@ -909,18 +911,18 @@ export async function handleApprovalClick(port: ChatPort, c: ApprovalClick): Pro
     action: "helpdesk.chat.approval_clicked",
     targetType: "helpdesk_ticket",
     targetId: t?.id ?? null,
-    targetLabel: t ? `#${t.number}` : null,
+    targetLabel: t ? `${ticketRef(t)}` : null,
     details: { app: port.app, approval_id: c.approvalId, outcome },
   });
   if (outcome !== "asked" && c.cardId) {
     const msg: ChatMsg = {
       kind: "decided",
       title: outcome === "approved" ? "Approved" : "Declined",
-      text: `You ${outcome} #${t?.number ?? "?"} for ${t?.requester_name || "the requester"} in ${HD_CHAT_APP_SHORT[port.app]}.${outcome === "declined" && c.text ? ` Your note: ${c.text.replace(/\s+/g, " ").slice(0, 300)}` : ""}`,
+      text: `You ${outcome} ${t ? ticketRef(t) : "#?"} for ${t?.requester_name || "the requester"} in ${HD_CHAT_APP_SHORT[port.app]}.${outcome === "declined" && c.text ? ` Your note: ${c.text.replace(/\s+/g, " ").slice(0, 300)}` : ""}`,
     };
     await port.update(c.ref, c.cardId, msg).catch((e) => fail("card_update", e));
   } else if (outcome === "asked") {
-    await port.post(c.ref, { kind: "text", text: `Your question is on #${t?.number ?? "?"}. ${t?.requester_name || "The requester"} answers in the request.` }).catch(() => {});
+    await port.post(c.ref, { kind: "text", text: `Your question is on ${t ? ticketRef(t) : "#?"}. ${t?.requester_name || "The requester"} answers in the request.` }).catch(() => {});
   }
   return { ok: true };
 }
@@ -966,8 +968,8 @@ export async function sendDeskReply(ticketId: number, messageId: number): Promis
     );
     if (!threads.length) return;
     const s = await getChatSettings();
-    const t = await hqOne<{ number: number; requester_id: number | null; team_name: string | null; anonymised_at: string | null; deleted_at: string | null }>(
-      "SELECT t.number, t.requester_id, tm.name AS team_name, t.anonymised_at, (to_jsonb(t) ->> 'deleted_at') AS deleted_at FROM hd_tickets t LEFT JOIN hd_teams tm ON tm.id = t.team_id WHERE t.id = $1",
+    const t = await hqOne<{ number: number; step_ref: string; requester_id: number | null; team_name: string | null; anonymised_at: string | null; deleted_at: string | null }>(
+      "SELECT t.number, t.step_ref, t.requester_id, tm.name AS team_name, t.anonymised_at, (to_jsonb(t) ->> 'deleted_at') AS deleted_at FROM hd_tickets t LEFT JOIN hd_teams tm ON tm.id = t.team_id WHERE t.id = $1",
       [ticketId]
     );
     const m = await hqOne<{ author_name: string; kind: string; body: string; review_state: string | null; attachments: { name: string }[] | null }>(
@@ -994,10 +996,10 @@ export async function sendDeskReply(ticketId: number, messageId: number): Promis
         let body = markdownToPlain(m.body.slice(0, MARKDOWN_PLAIN_SOURCE_MAX)).trim();
         if (body.length > 2500) body = `${body.slice(0, 2500).trimEnd()}…`;
         const text = [
-          `**${m.author_name || "The helpdesk"}${t.team_name ? ` (${t.team_name})` : ""}** replied on #${t.number}:`,
+          `**${m.author_name || "The helpdesk"}${t.team_name ? ` (${t.team_name})` : ""}** replied on ${ticketRef(t)}:`,
           body,
           ...(files ? [`(${files} ${files === 1 ? "file" : "files"}: open the request to see ${files === 1 ? "it" : "them"}.)`] : []),
-          ...(link ? [`[Open #${t.number}](${link})`] : []),
+          ...(link ? [`[Open ${ticketRef(t)}](${link})`] : []),
         ].join("\n");
         const ts = await port.post(ref, { kind: "text", text });
         if (!dmRow) await addThread(ticketId, app, "dm", t.requester_id, ref, app === "slack" ? ts : "", "");

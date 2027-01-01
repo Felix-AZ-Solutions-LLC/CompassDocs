@@ -8,6 +8,7 @@ import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { helpdeskGate, readJson } from "@/lib/helpdesk/access";
 import { loadTicketFor, notFound } from "@/lib/helpdesk/routes";
 import { addItem, ChecklistError, checklistsEditable, ticketChecklistView } from "@/lib/helpdesk/checklists";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export async function POST(req: Request, { params }: Ctx) {
       action: "helpdesk.checklist.item_added",
       targetType: "helpdesk_ticket",
       targetId: t.id,
-      targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+      targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
       details: { number: t.number, checklist_id: id, checklist: r.checklist, item_id: r.item.id, title: r.item.title },
       ip: ipFrom(req),
     });

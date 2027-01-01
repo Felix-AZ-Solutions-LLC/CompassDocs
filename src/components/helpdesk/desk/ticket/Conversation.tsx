@@ -70,6 +70,7 @@ import {
   plainChangeText,
   splitChangeLine,
   tickOf,
+  workflowRuns,
   type HdActivityIcon,
   type HdFileTone,
   type HdTickRun,
@@ -208,6 +209,17 @@ export function Conversation({
     el?.focus({ preventScroll: true });
   }, [expanded, linkTick]);
 
+  // 1.41.0: a workflow's lines in a row show as the newest one; a link to one of the others opens them.
+  const [openRuns, setOpenRuns] = useState<Set<number>>(() => new Set());
+  const runs = workflowRuns(shown);
+  const tucked = new Map<number, number[]>();
+  const shutIds = new Set<number>();
+  for (const r of runs) {
+    if (openRuns.has(r[0]) || (linked.current !== null && r.includes(linked.current))) continue;
+    tucked.set(r[r.length - 1], r);
+    for (const id of r.slice(0, -1)) shutIds.add(id);
+  }
+
   const item = (m: HdMessage, offscreen = false) => {
     // Folded rows are in the page for print (which is full and oldest first) but not on screen.
     const display = offscreen ? "hidden print:flex" : "flex";
@@ -269,7 +281,19 @@ export function Conversation({
       {held.length > 0 && <TicketMailHoldBanner held={held.length} reason={held[0].mail_delivery?.reason ?? ""} />}
       <KeepPlace list={list} watch={newest ? `${messages.length}:${messages[messages.length - 1]?.id ?? 0}` : ""}>
         <ol ref={list} className={listClass} aria-label="Conversation" data-order={order}>
-          {entries(shown).map((e) => entry(e))}
+          {entries(shown).flatMap((e) => {
+            if (isTickRun(e)) return entry(e);
+            const run = tucked.get(e.id);
+            if (!run) return item(e, shutIds.has(e.id));
+            const more = (
+              <li key={`run-${run[0]}`} className="-my-1.5 px-1 print:hidden" data-testid="workflow-fold">
+                <button type="button" aria-expanded={false} onClick={() => setOpenRuns((s) => new Set(s).add(run[0]))} className="ml-5.5 rounded text-xs font-medium text-compass-700 hover:underline">
+                  {run.length - 1} more from the workflow
+                </button>
+              </li>
+            );
+            return newest ? [item(e), more] : [more, item(e)];
+          })}
           {folding && (
             <li className="print:hidden" data-testid="conversation-fold">
               <button
@@ -365,6 +389,8 @@ function ActivityLine({ m, origin, display = "flex" }: { m: HdMessage; origin?: 
             {change ? plainChangeText(split.rest) : split.rest}
           </>
         ) : change ? (
+          plainChangeText(m.body)
+        ) : m.kind === "internal" ? (
           plainChangeText(m.body)
         ) : (
           m.body

@@ -381,7 +381,7 @@ export async function recordDelivery(
 export async function listDeliveries(integrationId: number, limit = DELIVERIES_SHOWN): Promise<HdDeliveryView[]> {
   await ensureIntakeSchema();
   return hq<HdDeliveryView>(
-    `SELECT d.id, d.at, d.status_code, d.outcome, d.reason, t.number AS ticket_number, d.dedup_key
+    `SELECT d.id, d.at, d.status_code, d.outcome, d.reason, t.number AS ticket_number, t.step_ref AS ticket_ref, d.dedup_key
        FROM hd_intake_deliveries d LEFT JOIN hd_tickets t ON t.id = d.ticket_id
       WHERE d.integration_id = $1 ORDER BY d.id DESC LIMIT $2`,
     [integrationId, Math.min(Math.max(1, limit), DELIVERIES_SHOWN)]

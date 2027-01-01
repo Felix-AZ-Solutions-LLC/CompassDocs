@@ -41,6 +41,8 @@ import { audit, type AuditActor } from "../audit";
 import { logEvent } from "../log";
 import { openSecret, sealSecret } from "../secretbox";
 import type { Role } from "../types";
+import { stepRefOf, ticketRefText } from "./ticket-ref";
+import { stepPlaces } from "./workflow-steps-shared";
 import { hq, hqOne, normalizeRow, withTx } from "./db-core";
 import { RT_TITLE_SQL } from "./deleted-settings-schema";
 import { helpdeskLicensed } from "./access";
@@ -81,6 +83,16 @@ export interface HdWebhookEventInput {
   "ticket.restored": { ticketId: number; actor?: HdWebhookActorInput; origin?: string };
   /** 1.20.6 (lib/helpdesk/desk-calendar): emit after the commit that marked the event's setup complete. */
   "event.setup_completed": { ticketId: number; actor?: HdWebhookActorInput; origin?: string };
+  /** 1.41.0: a step that is a line in the request (emitStepWebhookEvent finds its request). */
+  "step.started": { ticketId: number; stepId: number; actor?: HdWebhookActorInput; origin?: string };
+  "step.updated": { ticketId: number; stepId: number; changed: string[]; actor?: HdWebhookActorInput; origin?: string };
+  "step.done": { ticketId: number; stepId: number; actor?: HdWebhookActorInput; origin?: string };
+}
+
+/** 1.41.0: a step event, by the step (lib/helpdesk/events). */
+export async function emitStepWebhookEvent(event: "step.started" | "step.updated" | "step.done", stepId: number, actor: HdWebhookActorInput, changed: string[] = []): Promise<number> {
+  const r = await hqOne<{ ticket_id: number }>("SELECT r.ticket_id FROM hd_workflow_steps s JOIN hd_workflow_runs r ON r.id = s.run_id WHERE s.id = $1", [stepId]);
+  return r ? emitHelpdeskWebhookEvent(event, { ticketId: r.ticket_id, stepId, changed, actor }) : 0;
 }
 
 /**
@@ -104,6 +116,7 @@ export async function emitHelpdeskWebhookEvent<E extends HdWebhookEvent>(event: 
 interface TicketFacts {
   id: number;
   number: number;
+  step_ref: string;
   subject: string;
   status: string;
   priority: string;
@@ -131,18 +144,19 @@ interface TicketFacts {
   mailbox_name: string | null;
   /** 1.40.0: a workflow task's request, and the step it is. */
   parent_number: number | null;
+  parent_ref: string | null;
   step_key: string | null;
 }
 
 async function ticketFacts(ticketId: number): Promise<TicketFacts | undefined> {
   return hqOne<TicketFacts>(
-    `SELECT t.id, t.number, t.subject, t.status, t.priority, t.team_id, tm.name AS team_name,
+    `SELECT t.id, t.number, t.step_ref, t.subject, t.status, t.priority, t.team_id, tm.name AS team_name,
             t.assignee_id, NULLIF(COALESCE(NULLIF(a.name, ''), a.username), '') AS assignee_name,
             t.requester_name, t.requester_email, t.tags, t.category, (to_jsonb(t) ->> 'subcategory') AS subcategory, t.source, ${RT_TITLE_SQL} AS request_type,
             t.created_at, t.updated_at, t.solved_at, (to_jsonb(t) ->> 'merged_into')::int AS merged_into,
             (to_jsonb(t) ->> 'deleted_at') AS deleted_at,
             mb.id AS mailbox_id, mb.address AS mailbox_address, mb.name AS mailbox_name,
-            CASE WHEN t.source = 'workflow' THEN pt.number END AS parent_number, t.source_ref ->> 'step_key' AS step_key
+            CASE WHEN t.source = 'workflow' THEN pt.number END AS parent_number, pt.step_ref AS parent_ref, t.source_ref ->> 'step_key' AS step_key
        FROM hd_tickets t
        LEFT JOIN hd_tickets pt ON pt.id = t.parent_ticket_id
        LEFT JOIN hd_mailboxes mb ON mb.id = t.mailbox_id
@@ -158,6 +172,8 @@ function ticketOut(t: TicketFacts, origin: string) {
   const path = `/desk/tickets/${t.number}`;
   return {
     number: t.number,
+    // 1.41.0 (additive): the number people see: a workflow step's is its request's and its place ("1003-4").
+    ref: ticketRefText(t),
     subject: t.subject,
     status: t.status,
     priority: t.priority,
@@ -177,9 +193,41 @@ function ticketOut(t: TicketFacts, origin: string) {
     solved_at: t.solved_at,
     ...(t.merged_into ? { merged: true } : {}),
     // 1.40.0 (additive): a workflow task says whose step it is.
-    ...(t.parent_number ? { parent: { number: t.parent_number, step: t.step_key ?? "" } } : {}),
+    ...(t.parent_number ? { parent: { number: t.parent_number, ref: t.parent_ref || String(t.parent_number), step: t.step_key ?? "" } } : {}),
     url: origin ? `${origin}${path}` : path,
   };
+}
+
+/** 1.41.0: the step a step event is about, as receivers read it. */
+async function stepFacts(stepId: number) {
+  const s = await hqOne<{
+    id: number;
+    key: string;
+    steps: Parameters<typeof stepPlaces>[0];
+    title: string;
+    state: string;
+    outcome: string | null;
+    due_at: string | null;
+    started_at: string | null;
+    finished_at: string | null;
+    team_id: number | null;
+    team_name: string | null;
+    assignee_id: number | null;
+    assignee_name: string | null;
+    number: number;
+    step_ref: string;
+  }>(
+    `SELECT s.id, s.step_key AS key, r.current #> '{definition,steps}' AS steps, coalesce(s.result ->> 'title', s.step_key) AS title, s.state, s.result ->> 'outcome' AS outcome,
+            s.due_at, s.started_at, s.finished_at, s.team_id, tm.name AS team_name, s.assignee_id, coalesce(nullif(u.name, ''), u.username) AS assignee_name, t.number, t.step_ref
+       FROM hd_workflow_steps s JOIN hd_workflow_runs r ON r.id = s.run_id JOIN hd_tickets t ON t.id = r.ticket_id
+       LEFT JOIN hd_teams tm ON tm.id = s.team_id LEFT JOIN users u ON u.id = s.assignee_id
+      WHERE s.id = $1`,
+    [stepId]
+  );
+  if (!s) return undefined;
+  const { steps, number, step_ref, ...rest } = s;
+  const n = stepPlaces(steps).get(s.key)?.n;
+  return { ...rest, ref: n ? stepRefOf({ number, step_ref }, n) : String(number) };
 }
 
 /** The actor as receivers see it; an API token's service account says which token. */
@@ -229,10 +277,14 @@ async function emit(event: HdWebhookEvent, input: HdWebhookEventInput[HdWebhookE
   if (!t) return 0;
   // A ticket in the recycle bin is silent, except for the event that put it there.
   if (t.deleted_at && event !== "ticket.deleted") return 0;
+  // 1.41.0: a step event is its own team's business, whoever has the request.
+  const step = event.startsWith("step.") ? await stepFacts((input as { stepId: number }).stepId) : undefined;
+  if (event.startsWith("step.") && !step) return 0;
+  const teamId = step ? step.team_id : t.team_id;
   const previousTeam = event === "ticket.updated" ? (input as HdWebhookEventInput["ticket.updated"]).previousTeamId : undefined;
   hooks = hooks.filter((h) => {
     if (!h.team_ids?.length) return true;
-    if (t.team_id !== null && h.team_ids.includes(t.team_id)) return true;
+    if (teamId !== null && h.team_ids.includes(teamId)) return true;
     // A ticket moved out of a hook's team: that hook hears about the move.
     return previousTeam != null && h.team_ids.includes(previousTeam);
   });
@@ -274,6 +326,10 @@ async function emit(event: HdWebhookEvent, input: HdWebhookEventInput[HdWebhookE
     body.approval = { id: a.id, step: a.title ?? "Approval", decision: a.decision, decided_by: { name: a.decided_by_name }, decided_at: a.decided_at, note: a.note || null };
   } else if (event === "ticket.updated") {
     body.changes = [...new Set((input as HdWebhookEventInput["ticket.updated"]).changed)];
+  } else if (step) {
+    const { team_id, team_name, assignee_id, assignee_name, ...rest } = step;
+    body.step = { ...rest, team: team_id ? { id: team_id, name: team_name ?? "" } : null, assignee: assignee_id ? { id: assignee_id, name: assignee_name ?? "" } : null };
+    if (event === "step.updated") body.changes = [...new Set((input as HdWebhookEventInput["step.updated"]).changed)];
   } else if (event === "ticket.solved") {
     // 1.20.5 (additive): the "Before you solve" answers kept on the ticket, [{ set, key, label, value, text }]; [] when
     // none (lib/helpdesk/solve-requirements). They are what an agent of the hook's teams reads on the ticket.
@@ -289,7 +345,8 @@ async function emit(event: HdWebhookEvent, input: HdWebhookEventInput[HdWebhookE
     // 1.20.6 (additive): `ticket.event`, the ticket's event (lib/helpdesk/desk-calendar eventOut); null when it has none.
     // 1.20.6 (additive): ticket.custom_fields, { "<field key>": value | null } for the fields of the ticket's team; {} when
     // none (lib/helpdesk/custom-fields). They are what an agent of the hook's teams reads on the ticket, agent-only ones included.
-    ticket: {
+    // 1.41.0: a step event names its request and no more: the step's team reads the request, it doesn't work it.
+    ticket: step ? { number: t.number, ref: ticketRefText(t), subject: t.subject, status: t.status, url: ticketOut(t, origin).url } : {
       ...ticketOut(t, origin),
       event: await (await import("./desk-calendar")).ticketEventOut(t.id),
       custom_fields: await (await import("./custom-fields")).customFieldsOut({ id: t.id, team_id: t.team_id }).catch(() => ({})),
@@ -970,7 +1027,7 @@ export async function getWebhookView(id: number): Promise<HdWebhookView | undefi
 
 export async function listDeliveries(hookId: number): Promise<HdDeliveryView[]> {
   const rows = await hq<HdDeliveryView>(
-    `SELECT id, event, ticket_number, test, state, attempts, response_status, response_excerpt, error, duration_ms,
+    `SELECT id, event, ticket_number, (SELECT t.step_ref FROM hd_tickets t WHERE t.id = ticket_id) AS ticket_ref, test, state, attempts, response_status, response_excerpt, error, duration_ms,
             created_at, last_attempt_at, CASE WHEN state = 'queued' THEN next_attempt_at END AS next_attempt_at, finished_at
        FROM hd_webhook_deliveries WHERE hook_id = $1 ORDER BY id DESC LIMIT $2`,
     [hookId, HD_API_LIMITS.logPerHook + 50]

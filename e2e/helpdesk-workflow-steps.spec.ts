@@ -180,10 +180,11 @@ test("the desk: a step's ticket, and solving the request with steps open", async
     const task = (await api(page, `/api/helpdesk/tickets/${taskNo}`)).body;
     expect(task.ticket.assignee_id, "the step's own person has it").toBe(made!.me);
 
-    // The request's number finds its step; its card says which step it is.
+    // The request's number finds its card, and the step on it says which one it is.
     await page.goto(`/desk?view=open&q=${parentNo}`);
-    const queue = page.locator(`li[data-number="${taskNo}"]`);
-    await expect(queue.getByTestId("step-place")).toHaveText(`Step 1 of 3 of #${parentNo}`);
+    const queue = page.locator(`li[data-number="${parentNo}"]`);
+    await queue.getByRole("button", { name: /open step/ }).click();
+    await expect(queue.getByTestId("card-step")).toContainText(`#${parentNo}-1`);
 
     // Its page: a note to write on, who asked, and the way to ask them.
     await page.goto(`/desk/tickets/${taskNo}`);

@@ -30,6 +30,7 @@ import { getJson, listOf, sendJson } from "../api";
 import { useDeskCounts } from "../counts";
 import { useDeskMe } from "../me";
 import { ScrollPane } from "@/components/ScrollPane";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 const TABS = ["pending", "desk", "decided"] as const;
 
@@ -131,7 +132,7 @@ function ApprovalCard({ a, linkToTicket, onDone }: { a: HdApprovalCard; linkToTi
     setBusy(decision);
     try {
       await sendJson(`/api/helpdesk/approvals/${a.id}`, "POST", { decision, note: text }, "Couldn't record your decision.");
-      toast("ok", decision === "approved" ? `Approved. #${a.ticket_number} moves to its next step.` : `Declined. ${a.requester_name} has been told why.`);
+      toast("ok", decision === "approved" ? `Approved. ${ticketRef({ number: a.ticket_number, step_ref: a.ticket_ref })} moves to its next step.` : `Declined. ${a.requester_name} has been told why.`);
       onDone();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -162,10 +163,10 @@ function ApprovalCard({ a, linkToTicket, onDone }: { a: HdApprovalCard; linkToTi
 
   const ref = linkToTicket ? (
     <Link href={`/desk/tickets/${a.ticket_number}`} className="hover:underline">
-      #{a.ticket_number}
+      {ticketRef({ number: a.ticket_number, step_ref: a.ticket_ref })}
     </Link>
   ) : (
-    <>#{a.ticket_number}</>
+    <>{ticketRef({ number: a.ticket_number, step_ref: a.ticket_ref })}</>
   );
 
   return (

@@ -15,6 +15,7 @@ import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { helpdeskGate, readJson } from "@/lib/helpdesk/access";
 import { badRequest, loadTicketFor } from "@/lib/helpdesk/routes";
 import { AssetError, linkAsset, ticketAssetsView } from "@/lib/helpdesk/assets";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export async function POST(req: Request, { params }: Ctx) {
       action: "helpdesk.asset.linked",
       targetType: "helpdesk_ticket",
       targetId: t.id,
-      targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+      targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
       details: { number: t.number, asset_id: a.id, tag: a.tag, name: a.name, source: a.provider_label },
       ip: ipFrom(req),
     });

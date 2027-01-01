@@ -29,6 +29,7 @@ import { ticketHref } from "../ui";
 import { EventDialog } from "./EventDialog";
 import { ParkDialog } from "./ParkDialog";
 import { prepLabel, wakeDay } from "@/lib/helpdesk/desk-calendar-park-shared";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export function TicketEventCard({
   number,
@@ -267,7 +268,7 @@ export function Conflicts({ place, conflicts, tz, h12 }: { place: string; confli
           <li key={c.number ?? `x${i}`}>
             {c.number ? (
               <Link href={ticketHref(c.number)} className="font-medium underline">
-                #{c.number} {c.subject}
+                {ticketRef({ number: c.number, step_ref: c.step_ref })} {c.subject}
               </Link>
             ) : (
               <span className="font-medium">An event of {c.team_name ?? "another team"}</span>

@@ -17,24 +17,21 @@ import { EmptyState } from "@/components/form";
 import { PageHeader } from "@/components/PageHeader";
 import { ReplyPopout } from "@/components/helpdesk/desk/popout/ReplyPopout";
 import { deskAccess } from "../../../../desk-access";
+import { openTypedStep, pageTicketNumber, pageTicketRef } from "@/lib/helpdesk/ticket-page";
 
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ number: string }> };
 
-function ticketNumber(raw: string): number | null {
-  const n = Number(raw);
-  return /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(n) ? n : null;
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const n = ticketNumber((await params).number);
-  return { title: n ? `Reply #${n}` : "Reply" };
+  const n = pageTicketNumber((await params).number);
+  return { title: n ? `Reply ${await pageTicketRef(n)}` : "Reply" };
 }
 
 export default async function ReplyPopoutPage({ params }: Props) {
-  const n = ticketNumber((await params).number);
-  if (!n) notFound();
+  const raw = (await params).number;
+  const n = pageTicketNumber(raw);
+  if (!n) return openTypedStep(raw, (t) => `/desk/tickets/${t}/reply`);
   const user = await requireUser("desk");
   const access = await deskAccess(user);
   // The layout has shown the licence gate or "not for you" already when those apply.

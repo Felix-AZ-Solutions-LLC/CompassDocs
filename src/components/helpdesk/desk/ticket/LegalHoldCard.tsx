@@ -14,6 +14,7 @@ import { Toggle } from "@/components/form";
 import { useFormatDate } from "@/components/SettingsProvider";
 import { toast } from "@/components/Toasts";
 import { getJson, sendJson } from "../api";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 interface Hold {
   legal_hold: boolean;
@@ -45,7 +46,7 @@ export function LegalHoldCard({ number }: { number: number }) {
     try {
       const h = await sendJson<Hold>(`/api/helpdesk/tickets/${number}/legal-hold`, "PUT", { on }, "Couldn't change the legal hold.");
       setHold(h);
-      toast("ok", on ? `#${number} is on legal hold.` : `#${number} is off legal hold.`);
+      toast("ok", on ? `${refOf(number)} is on legal hold.` : `${refOf(number)} is off legal hold.`);
     } catch (e) {
       toast("error", (e as Error).message);
     } finally {

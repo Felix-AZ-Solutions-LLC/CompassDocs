@@ -16,6 +16,7 @@ import { NewTicketModal } from "../queue/NewTicketModal";
 import { TicketFinder } from "../TicketFinder";
 import { spotStart, type CalSpot } from "./calendar-model";
 import { EventDialog } from "./EventDialog";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export function AddEvent({ spot, tz, h12, onClose, onSaved }: { spot: CalSpot; tz: string; h12: boolean; onClose: () => void; onSaved: () => void }) {
   const titleId = useId();
@@ -31,7 +32,7 @@ export function AddEvent({ spot, tz, h12, onClose, onSaved }: { spot: CalSpot; t
     try {
       const view = await getJson<HdTicketEventView>(`/api/helpdesk/tickets/${number}/event`, "Couldn't open that ticket.");
       if (view.can_edit) setTicket({ number, subject, view });
-      else setError(`#${number} is closed or merged, so its event can't be changed.`);
+      else setError(`${refOf(number)} is closed or merged, so its event can't be changed.`);
     } catch (e) {
       setError((e as Error).message);
     } finally {

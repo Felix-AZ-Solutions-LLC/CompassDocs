@@ -46,6 +46,7 @@ import { AgendaList, MonthGrid, TimeGrid, type ViewProps } from "./CalendarViews
 import { FeedLinksDialog } from "./FeedLinks";
 import styles from "./Calendar.module.css";
 import { ScrollPane } from "@/components/ScrollPane";
+import { refOf, rememberRefs } from "@/lib/helpdesk/ref-memory";
 
 const VIEW_WORD: Record<HdCalendarView, string> = { day: "day", week: "week", month: "month" };
 const STATUS_KEY: [string, string, string][] = [
@@ -122,6 +123,7 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
     getJson<HdCalendarData>(`/api/helpdesk/calendar?${q}`, "Couldn't load the calendar.")
       .then((d) => {
         if (mine !== seq.current) return;
+        rememberRefs([...d.events, ...d.due]);
         setData(d);
         setError("");
       })
@@ -197,8 +199,8 @@ export function CalendarPage({ today, initial }: { /** Today's date in the viewe
     try {
       const v = await put(n, to);
       const when = v.event ? eventWhen(v.event, zone, h12) : "";
-      toastUndo(`#${n} moved to ${when}.${v.conflicts.length ? ` Double-booked: ${v.event?.place ?? "the place"}.` : ""}`, () => put(n, before).then(() => ({ ok: true })), {
-        done: `#${n} moved back.`,
+      toastUndo(`${refOf(n)} moved to ${when}.${v.conflicts.length ? ` Double-booked: ${v.event?.place ?? "the place"}.` : ""}`, () => put(n, before).then(() => ({ ok: true })), {
+        done: `${refOf(n)} moved back.`,
         fallback: "Couldn't move the event back. Change it on its ticket.",
         refresh: false,
         after: load,

@@ -211,7 +211,9 @@ describe("loops and tokens", () => {
     assert.equal(replyToAddress("Help@Example.test", TOKEN), `help+hd-${TOKEN}@example.test`);
     assert.equal(replyToAddress("help+old@example.test", TOKEN), `help+hd-${TOKEN}@example.test`);
     assert.equal(replyToAddress("not an address", TOKEN), null);
-    assert.equal(threadRef(1047, TOKEN), `[#1047 ref:${TOKEN}]`);
+    assert.equal(threadRef({ number: 1047, step_ref: "" }, TOKEN), `[#1047 ref:${TOKEN}]`);
+    // 1.41.0: a workflow step's mail carries the number people see.
+    assert.equal(threadRef({ number: 1057, step_ref: "1047-4" }, TOKEN), `[#1047-4 ref:${TOKEN}]`);
     assert.match(newReplyToken(), /^[a-z0-9]{16}$/);
   });
 });

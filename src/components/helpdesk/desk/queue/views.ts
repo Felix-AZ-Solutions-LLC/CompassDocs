@@ -61,6 +61,7 @@ export const DRILL_KEYS = [
   "solved_from",
   "solved_to",
   "breached",
+  "steps",
   "requester",
   "requester_email",
   "category",

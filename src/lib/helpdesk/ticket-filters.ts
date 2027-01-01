@@ -10,7 +10,8 @@
 //   request_type <id> · channel <channel or source> · mailbox <a help
 //               address, 1.20.2> · tag · category · subcategory <1.20.6> ·
 //   department · office ('none' = empty) · origin people|automated ·
-//   vip yes|no · integration <id>|none · breached 1|now
+//   vip yes|no · integration <id>|none · breached 1|now ·
+//   steps 0 (1.41.0: without workflow steps' own tickets)
 //   created_from/created_to/solved_from/solved_to  YYYY-MM-DD, inclusive
 //   created_within  1–366: created in the last N days, today included
 //               (saved views' "Created in the last 7 days"; 1.19.1)
@@ -55,6 +56,7 @@ export const TICKET_FILTER_KEYS = [
   "vip",
   "integration",
   "breached",
+  "steps",
   "created_from",
   "created_to",
   "solved_from",
@@ -187,6 +189,11 @@ export async function parseTicketFilters(p: URLSearchParams): Promise<ParsedTick
   if (br) {
     if (br !== "1" && br !== "now") return bad("breached is 1 or now.");
     f.breached = br === "now" ? "now" : "ever";
+  }
+  const noSteps = p.get("steps");
+  if (noSteps) {
+    if (noSteps !== "0") return bad("steps is 0.");
+    f.requests_only = true;
   }
   for (const k of ["created_from", "created_to", "solved_from", "solved_to"] as const) {
     const v = p.get(k);

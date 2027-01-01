@@ -371,7 +371,7 @@ describe("merge", () => {
     assert.equal(r.status, 409);
     assert.equal(r.body.refusals.length, 2);
     assert.match(r.body.refusals.find((x: { number: number }) => x.number === request.number).reason, /workflow running/);
-    assert.match(r.body.refusals.find((x: { number: number }) => x.number === task.number).reason, /task in a workflow/);
+    assert.match(r.body.refusals.find((x: { number: number }) => x.number === task.number).reason, /step of a request/);
     assert.equal((await row(request.id)).merged_into, null, "nothing merged");
   });
 

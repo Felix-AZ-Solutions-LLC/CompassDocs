@@ -13,6 +13,7 @@ import { getJson } from "../api";
 import { BIN_CHANGED } from "./actions";
 import { BinnedTicketPane } from "./BinnedTicketPane";
 import { useAppSettings } from "@/components/SettingsProvider";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export function RecycleBinSplit({ number }: { number: number }) {
   const { timezone } = useAppSettings();
@@ -58,7 +59,7 @@ export function RecycleBinSplit({ number }: { number: number }) {
                   className={`block px-4 py-3 transition-colors ${on ? "bg-compass-50" : "hover:bg-slate-50"}`}
                 >
                   <span className="flex gap-2 text-xs text-slate-500">
-                    <span className="tabular-nums">#{r.number}</span>
+                    <span className="tabular-nums">{ticketRef(r)}</span>
                     <span className="ml-auto">{r.legal_hold ? "On hold" : `${binDaysLeftLabel(r.days_left)} left`}</span>
                   </span>
                   <span className="mt-0.5 block truncate text-sm font-medium text-slate-800">{r.subject}</span>

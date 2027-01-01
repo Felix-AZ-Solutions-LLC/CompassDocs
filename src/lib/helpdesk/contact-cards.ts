@@ -437,13 +437,13 @@ async function earlierTickets(viewer: Viewer, t: TicketRef, person: TicketPerson
          FROM hd_tickets WHERE ${base}`,
       params
     ),
-    hq<{ number: number; subject: string; status: string; created_at: string }>(
-      `SELECT number, subject, status, created_at FROM hd_tickets WHERE ${where} ORDER BY created_at DESC LIMIT 5`,
+    hq<{ number: number; step_ref: string; subject: string; status: string; created_at: string }>(
+      `SELECT number, step_ref, subject, status, created_at FROM hd_tickets WHERE ${where} ORDER BY created_at DESC LIMIT 5`,
       params
     ),
-    hq<{ number: number; subject: string }>(`SELECT number, subject FROM hd_tickets WHERE ${where} AND ${open} ORDER BY created_at DESC LIMIT 5`, params),
-    hq<{ number: number; subject: string; status: string; created_at: string }>(
-      `SELECT number, subject, status, created_at FROM hd_tickets WHERE ${where} AND NOT ${open} ORDER BY created_at DESC LIMIT 5`,
+    hq<{ number: number; step_ref: string; subject: string }>(`SELECT number, subject FROM hd_tickets WHERE ${where} AND ${open} ORDER BY created_at DESC LIMIT 5`, params),
+    hq<{ number: number; step_ref: string; subject: string; status: string; created_at: string }>(
+      `SELECT number, step_ref, subject, status, created_at FROM hd_tickets WHERE ${where} AND NOT ${open} ORDER BY created_at DESC LIMIT 5`,
       params
     ),
   ]);

@@ -59,7 +59,6 @@ import {
   isStatus,
   listMyRequests,
   listTickets,
-  parseTicketNumber,
   parseView,
   TICKET_LIMITS,
   updateTicket,
@@ -75,6 +74,8 @@ import { CANNED_TOOL_DEF, cannedResponsesTool } from "./canned-tool";
 import { ASSET_TOOL_DEF, assetLookupTool } from "./assets-tool";
 import { READ_ATTACHMENT_TOOL_DEF, readAttachmentTool } from "./read-attachment-tool";
 import type { HdFormField, HdMessage, HdTicket } from "../helpdesk/types";
+import { parseTypedRef, ticketRef, ticketRefText } from "../helpdesk/ticket-ref";
+import { ticketNumberFor } from "../helpdesk/ticket-lookup";
 
 type Args = Record<string, any>;
 interface Ctx {
@@ -114,7 +115,7 @@ const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
   ...(required.length ? { required } : {}),
   additionalProperties: false,
 });
-const NUMBER = { type: "number", description: "The ticket or request number (#1047 → 1047)." };
+const NUMBER = { type: ["number", "string"], description: "The ticket or request number (#1047 → 1047). A workflow step's number is its request's and its place, sent as text: \"1047-4\"." };
 
 /** The tools, in the order tools/list shows them. */
 export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
@@ -212,7 +213,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     name: "hd_read_ticket",
     side: "agent",
     description:
-      "Helpdesk desk: the full ticket for an agent who works it: fields, reply and resolution targets, the whole conversation including internal notes, form answers, workflow progress and task hand-offs, the requester's contact card (directory visibility applies), agents it can be assigned to, any pending reply drafts, its checklists with checklist and item ids (required items must be ticked before it can be solved; tick them with hd_update_checklist) and the library checklists that can be added (checklist_templates), its linked assets (devices from Snipe-IT or Microsoft Intune) and the custom fields of its team with their values (custom_fields; set them with hd_update_ticket).",
+      "Helpdesk desk: the full ticket for an agent who works it: fields, reply and resolution targets, the whole conversation including internal notes, form answers, the steps under way, workflow progress and task hand-offs, the requester's contact card (directory visibility applies), agents it can be assigned to, any pending reply drafts, its checklists with checklist and item ids (required items must be ticked before it can be solved; tick them with hd_update_checklist) and the library checklists that can be added (checklist_templates), its linked assets (devices from Snipe-IT or Microsoft Intune) and the custom fields of its team with their values (custom_fields; set them with hd_update_ticket).",
     inputSchema: obj({ number: NUMBER }, ["number"]),
   },
   // 1.35.0: a file's text (lib/mcp/read-attachment-tool).
@@ -307,7 +308,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     description:
       "Helpdesk desk: the macros the person can apply (their own personal ones, their teams' and everyone's), each with its id, name, scope and what it does: its reply (a preview) and its changes to status, priority, team and tags, and whether it solves. With a ticket number they work, only the macros usable on that ticket, with the reply filled for it. Apply one with hd_apply_macro.",
     inputSchema: obj({
-      number: { type: "number", description: "A ticket number (#1047 → 1047): only the macros usable there, reply filled for it." },
+      number: { type: ["number", "string"], description: "A ticket number (#1047 → 1047; a workflow step's as text, \"1047-4\"): only the macros usable there, reply filled for it." },
       query: { type: "string", description: "Words in the macro's name or reply." },
       limit: { type: "number", description: "1 to 50 (default 20)." },
     }),
@@ -350,7 +351,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     name: "hd_list_workflows",
     side: "workflows",
     description:
-      "Helpdesk admin: the workspace's workflows (published or not, open runs, linked request types). Pass id for one workflow's working steps (the draft when there is one), the shape hd_draft_workflow takes.",
+      "Helpdesk admin: the workspace's workflows (published or not, open runs, linked request types, who can start each from the desk; only a person starts one). Pass id for one workflow's working steps (the draft when there is one), the shape hd_draft_workflow takes.",
     inputSchema: obj({ id: { type: "number", description: "One workflow's id, for its steps." } }),
   },
   {
@@ -364,7 +365,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
         id: { type: "number", description: "An existing workflow to save a draft on. Omit to create a new (unpublished) workflow." },
         title: { type: "string", description: "New workflows: the name." },
         description: { type: "string", description: "New workflows: what it is for." },
-        definition: { type: "object", description: "{ trigger: {}, steps: [...] }" },
+        definition: { type: "object", description: "{ trigger: {}, steps: [...] }. Optional show_steps: false when the person who asked should see only how far along it is, not each step." },
       },
       ["definition"]
     ),
@@ -674,7 +675,10 @@ export async function helpdeskToolsFor(user: User): Promise<{ name: string; desc
 
 // --- Shared pieces ------------------------------------------------------------------
 
-const NOT_FOUND = (n: unknown) => `No ticket #${n} that you can see.`;
+const NOT_FOUND = (n: unknown) =>
+  parseTypedRef(n)?.kind === "step"
+    ? `No ticket #${String(n).trim().replace(/^#/, "")} that you can see. A step with no ticket of its own is part of its request: read #${String(n).trim().replace(/^#/, "").split("-")[0]}.`
+    : `No ticket #${String(n).trim().replace(/^#/, "")} that you can see.`;
 const tooMany = () => refuse("Too many requests. Wait a moment and try again (429).");
 
 function levelRefusal(level: HdClaudeLevel, need: Exclude<HdClaudeLevel, "read">): string {
@@ -683,8 +687,8 @@ function levelRefusal(level: HdClaudeLevel, need: Exclude<HdClaudeLevel, "read">
 }
 
 /** The ticket behind a number, when the person reaches it as needed; else undefined (the same answer either way). */
-async function ticketFor(user: User, raw: unknown, need: "work" | "see"): Promise<{ t: HdTicket; relation: TicketRelation } | undefined> {
-  const n = parseTicketNumber(typeof raw === "number" || typeof raw === "string" ? raw : "");
+async function ticketFor(user: User, raw: unknown, need: "work" | "see", opts: { line?: boolean } = {}): Promise<{ t: HdTicket; relation: TicketRelation } | undefined> {
+  const n = await ticketNumberFor(raw, opts);
   if (!n) return undefined;
   const t = await getTicketByNumber(n);
   if (!t) return undefined;
@@ -710,7 +714,7 @@ async function auditMcp(user: User, ctx: Ctx, action: string, target: { type: st
   });
 }
 
-const ticketLabel = (t: { number: number; subject: string }) => `#${t.number} ${t.subject}`;
+const ticketLabel = (t: { number: number; step_ref: string; subject: string }) => `${ticketRef(t)} ${t.subject}`;
 
 function fieldsOut(form: HdFormField[]) {
   return form.map((f) => ({
@@ -921,7 +925,7 @@ async function createRequest(user: User, a: Args, ctx: Ctx) {
   });
   const { requesterSafe } = await import("../helpdesk/access");
   const s = requesterSafe(ticket, []).summary;
-  return toolJson({ number: s.number, subject: s.subject, status: s.status_label, team: s.team_name, url: `${ctx.origin}/help/requests/${s.number}` });
+  return toolJson({ number: s.number, ref: ticketRefText(s), subject: s.subject, status: s.status_label, team: s.team_name, url: `${ctx.origin}/help/requests/${s.number}` });
 }
 
 async function myRequests(user: User, a: Args, ctx: Ctx) {
@@ -931,6 +935,7 @@ async function myRequests(user: User, a: Args, ctx: Ctx) {
   return toolJson({
     requests: rows.map((r) => ({
       number: r.number,
+      ref: ticketRefText(r),
       subject: r.subject,
       status: r.status_label,
       type: r.request_type_title,
@@ -945,13 +950,14 @@ async function myRequests(user: User, a: Args, ctx: Ctx) {
 }
 
 async function readRequest(user: User, a: Args, ctx: Ctx) {
-  const found = await ticketFor(user, a.number, "see");
+  const found = await ticketFor(user, a.number, "see", { line: true });
   if (!found) return refuse(NOT_FOUND(a.number));
   const { requestDetail } = await import("../helpdesk/detail");
   // Requester-safe whatever the relation: public and system messages only (lib/helpdesk/access requesterSafe).
   const r = await requestDetail(user, found.t, found.relation);
   return toolJson({
     number: r.number,
+    ref: ticketRefText(r),
     subject: r.subject,
     status: r.status_label,
     type: r.request_type_title,
@@ -976,11 +982,11 @@ async function replyToRequest(user: User, a: Args, ctx: Ctx) {
   const found = await ticketFor(user, a.number, "see");
   // Only the requester, or (1.19.1) someone copied on the request, posts here: the route's rule.
   const copied = async (ticketId: number) => (await import("../helpdesk/ccs")).isCcOf(user.id, ticketId);
-  if (!found || (found.t.requester_id !== user.id && !(await copied(found.t.id)))) return refuse(`No request #${a.number} of yours.`);
+  if (!found || (found.t.requester_id !== user.id && !(await copied(found.t.id)))) return refuse(`No request #${String(a.number).trim().replace(/^#/, "")} of yours.`);
   const t = found.t;
   // Someone who works the ticket replies from the desk (newbie review applies there), even when copied on it.
   if (t.requester_id !== user.id && found.relation === "agent") {
-    return refuse(`You work #${t.number}, so reply from the desk: ${ctx.origin}/desk/tickets/${t.number} (409).`);
+    return refuse(`You work ${ticketRef(t)}, so reply from the desk: ${ctx.origin}/desk/tickets/${t.number} (409).`);
   }
   if (t.status === "closed") return refuse("This request is closed. Raise a new one with hd_create_request (409).");
   const body = textField(a.body, MESSAGE_LIMITS.body);
@@ -992,7 +998,7 @@ async function replyToRequest(user: User, a: Args, ctx: Ctx) {
     number: t.number,
     message_id: res.message.id,
   });
-  return toolJson({ number: t.number, posted: true, reopened: res.reopened, status: res.status, url: `${ctx.origin}/help/requests/${t.number}` });
+  return toolJson({ number: t.number, ref: ticketRefText(t), posted: true, reopened: res.reopened, status: res.status, url: `${ctx.origin}/help/requests/${t.number}` });
 }
 
 async function myApprovals(user: User, ctx: Ctx) {
@@ -1081,6 +1087,7 @@ async function queue(user: User, a: Args, ctx: Ctx) {
     total,
     tickets: rows.map((r) => ({
       number: r.number,
+      ref: ticketRefText(r),
       subject: r.subject,
       status: r.status,
       priority: r.priority,
@@ -1111,7 +1118,7 @@ async function queueCustomFields(): Promise<{ custom_fields?: { key: string; lab
 }
 
 async function readTicket(user: User, a: Args, ctx: Ctx) {
-  const found = await ticketFor(user, a.number, "work");
+  const found = await ticketFor(user, a.number, "work", { line: true });
   if (!found) return refuse(NOT_FOUND(a.number));
   const t = found.t;
   const [{ ticketDetail }, { answerRows }, { assignableAgents }] = await Promise.all([
@@ -1128,6 +1135,7 @@ async function readTicket(user: User, a: Args, ctx: Ctx) {
   ]);
   return toolJson({
     number: t.number,
+    ref: ticketRefText(t),
     subject: t.subject,
     status: t.status,
     priority: t.priority,
@@ -1154,7 +1162,9 @@ async function readTicket(user: User, a: Args, ctx: Ctx) {
     answers,
     workflow: d.workflow,
     parent: d.parent,
-    tasks: d.children.map((c) => ({ number: c.number, subject: c.subject, status: c.status, team: c.team_name })),
+    // 1.41.0: the steps under way on this request, a line in it or with a ticket of its own (ticket_number). Read only: a person ticks them on the Steps tab.
+    open_steps: d.parent ? [] : await (await import("../helpdesk/run-steps")).openStepsForTools(user, t.id),
+    tasks: d.children.map((c) => ({ number: c.number, ref: ticketRefText(c), subject: c.subject, status: c.status, team: c.team_name })),
     // 1.19.2: checklists (agents only; required items must be ticked before it can be solved; agent W3).
     checklists: await (await import("../helpdesk/checklists")).checklistsForMcp(t.id),
     // 1.20.14 (additive): the library checklists an agent could add by hand now (hd_update_checklist add_template_id).
@@ -1194,7 +1204,7 @@ async function internalNote(user: User, a: Args, ctx: Ctx) {
     number: t.number,
     message_id: res.message.id,
   });
-  return toolJson({ number: t.number, added: true, visible_to: "agents only", url: `${ctx.origin}/desk/tickets/${t.number}` });
+  return toolJson({ number: t.number, ref: ticketRefText(t), added: true, visible_to: "agents only", url: `${ctx.origin}/desk/tickets/${t.number}` });
 }
 
 async function draftReply(user: User, a: Args, ctx: Ctx) {
@@ -1220,7 +1230,7 @@ async function draftReply(user: User, a: Args, ctx: Ctx) {
     const c = Number.isSafeInteger(id) && id > 0 ? await cn.getCanned(id) : undefined;
     // 1.20.23: and in one of their desk departments (or All departments), as the desk's picker.
     if (!c || !cn.cannedVisibleTo(c, user.id, await agentTeamIds(user), t.team_id, await deskDepartmentScope(user))) {
-      return refuse(`No canned response with id ${String(a.canned_id)} that you can use on #${t.number}. hd_canned_responses lists them. Nothing was saved.`);
+      return refuse(`No canned response with id ${String(a.canned_id)} that you can use on ${ticketRef(t)}. hd_canned_responses lists them. Nothing was saved.`);
     }
     const filled = (await cn.renderCannedFor(c, t, user)).trim();
     body = body ? `${filled}\n\n${body}` : filled;
@@ -1238,6 +1248,7 @@ async function draftReply(user: User, a: Args, ctx: Ctx) {
   });
   return toolJson({
     number: t.number,
+    ref: ticketRefText(t),
     draft_id: draft.id,
     ...(canned ? { canned_response: canned } : {}),
     sent: false,
@@ -1325,6 +1336,7 @@ async function updateTicketTool(user: User, a: Args, ctx: Ctx) {
   }
   return toolJson({
     number: r.ticket.number,
+    ref: ticketRefText(r.ticket),
     changed: [...r.changed, ...(eventChanged || setupComplete ? ["event"] : [])],
     event: await (await import("../helpdesk/desk-calendar")).ticketEventOut(r.ticket.id),
     parking: await (await import("../helpdesk/desk-calendar-park")).parkingOf(r.ticket.id),
@@ -1348,7 +1360,7 @@ function keywords(subject: string): string[] {
 }
 
 async function ticketSummary(user: User, a: Args, ctx: Ctx) {
-  const found = await ticketFor(user, a.number, "work");
+  const found = await ticketFor(user, a.number, "work", { line: true });
   if (!found) return refuse(NOT_FOUND(a.number));
   const t = found.t;
   const [{ ticketDetail, currentStep }, { answerRows }] = await Promise.all([import("../helpdesk/detail"), import("../helpdesk/request-types")]);
@@ -1368,10 +1380,10 @@ async function ticketSummary(user: User, a: Args, ctx: Ctx) {
   const similar = [...score.values()]
     .sort((x, y) => y.hits - x.hits || Number(["solved", "closed"].includes(y.row.status)) - Number(["solved", "closed"].includes(x.row.status)))
     .slice(0, 5)
-    .map(({ row }) => ({ number: row.number, subject: row.subject, status: row.status, team: row.team_name, updated_at: row.updated_at, url: `${ctx.origin}/desk/tickets/${row.number}` }));
+    .map(({ row }) => ({ number: row.number, ref: ticketRefText(row), subject: row.subject, status: row.status, team: row.team_name, updated_at: row.updated_at, url: `${ctx.origin}/desk/tickets/${row.number}` }));
   return toolJson({
     instructions: "Summarize this ticket for an agent: the problem, what has been tried, where it stands and the next step. Internal notes are agent-only: keep them out of anything meant for the requester.",
-    ticket: { number: t.number, subject: t.subject, status: t.status, priority: t.priority, team: t.team_name, assignee: t.assignee_name, requester: t.requester_name, opened: t.created_at },
+    ticket: { number: t.number, ref: ticketRefText(t), subject: t.subject, status: t.status, priority: t.priority, team: t.team_name, assignee: t.assignee_name, requester: t.requester_name, opened: t.created_at },
     answers,
     workflow_step: currentStep(d.workflow),
     conversation: d.messages.map((m) => messageOut(m, true)),
@@ -1426,6 +1438,7 @@ async function report(user: User, a: Args) {
 
 async function listWorkflowsTool(user: User, a: Args, ctx: Ctx) {
   const { getWorkflow, listWorkflows, workingDefinition } = await import("../helpdesk/workflows");
+  const { startersInWords } = await import("../helpdesk/workflow-starters");
   if (a.id !== undefined && a.id !== null) {
     const found = Number.isSafeInteger(Number(a.id)) ? await getWorkflow(Number(a.id)) : undefined;
     // 1.20.23: only one of the person's desk departments' workflows, or All departments'.
@@ -1448,6 +1461,7 @@ async function listWorkflowsTool(user: User, a: Args, ctx: Ctx) {
     });
   }
   const rows = await deptRowsFor(user, "workflows", await listWorkflows());
+  const starters = await startersInWords();
   return toolJson({
     workflows: rows.map((w) => ({
       id: w.id,
@@ -1461,6 +1475,7 @@ async function listWorkflowsTool(user: User, a: Args, ctx: Ctx) {
       runs_open: w.runs_open,
       runs_last_30_days: w.runs_recent,
       request_types: w.request_types.map((r) => r.title),
+      who_can_start: starters(w.id),
       edit_url: `${ctx.origin}/desk/workflows/${w.slug}`,
     })),
   });
@@ -1643,7 +1658,7 @@ async function updateChecklistTool(user: User, a: Args, ctx: Ctx) {
   if (!addId && !changes.length) return refuse("Say what to do: items to tick or untick ([{ id, done }]), or add_template_id. hd_read_ticket lists both.");
   const cl = await import("../helpdesk/checklists");
   // Ticking is open to anyone who works the ticket (the desk's rule); a closed or merged ticket can't change.
-  if (!cl.checklistsEditable(t)) return refuse(t.merged_into ? `#${t.number} was merged into another ticket, so its checklists can't change (409).` : `#${t.number} is closed, so its checklists can't change (409).`);
+  if (!cl.checklistsEditable(t)) return refuse(t.merged_into ? `${ticketRef(t)} was merged into another ticket, so its checklists can't change (409).` : `${ticketRef(t)} is closed, so its checklists can't change (409).`);
   let added: { checklist_id: number; name: string } | null = null;
   let ticked: Awaited<ReturnType<typeof cl.tickItemsAs>> = [];
   try {
@@ -1659,6 +1674,7 @@ async function updateChecklistTool(user: User, a: Args, ctx: Ctx) {
   const block = await cl.checklistSolveRefusal(t.id);
   return toolJson({
     number: t.number,
+    ref: ticketRefText(t),
     ...(added ? { added: { checklist_id: added.checklist_id, name: added.name } } : {}),
     ...(ticked.length
       ? { items: ticked.map((x) => ({ id: x.id, title: x.title, checklist: x.checklist, done: x.done, changed: x.changed, ...(x.required ? { required: true } : {}) })) }
@@ -1780,7 +1796,7 @@ async function listMacrosTool(user: User, a: Args, ctx: Ctx) {
     if (!found) return refuse(NOT_FOUND(a.number));
     t = found.t;
     // The desk's rule: Use macros in the ticket's team.
-    if (!(await hdCan(user, "macros.use", { teamId: t.team_id }))) return refuse(`${HD_FORBIDDEN} (403: Use macros on #${t.number})`);
+    if (!(await hdCan(user, "macros.use", { teamId: t.team_id }))) return refuse(`${HD_FORBIDDEN} (403: Use macros on ${ticketRef(t)})`);
   }
   const query = typeof a.query === "string" ? a.query.trim().toLowerCase().slice(0, 200) : "";
   const limit = Math.min(50, Math.max(1, Number.isFinite(Number(a.limit)) ? Math.floor(Number(a.limit)) : 20));
@@ -1814,7 +1830,7 @@ async function listMacrosTool(user: User, a: Args, ctx: Ctx) {
 
 async function applyMacroTool(user: User, a: Args, ctx: Ctx) {
   if (messagePostLimited(user.id)) return tooMany();
-  const n = parseTicketNumber(typeof a.number === "number" || typeof a.number === "string" ? a.number : "");
+  const n = await ticketNumberFor(a.number);
   if (!n) return refuse(NOT_FOUND(a.number));
   const macroId = Number(a.macro_id);
   if (!Number.isSafeInteger(macroId) || macroId <= 0) return refuse("macro_id is a macro's id from hd_list_macros.");

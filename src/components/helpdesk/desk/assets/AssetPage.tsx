@@ -34,6 +34,7 @@ import { statusChip, ticketHref } from "../ui";
 import { AssetGlyph } from "./TicketAssets";
 import { useAppSettings } from "@/components/SettingsProvider";
 import { zonedDay } from "@/lib/zone";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 /** "Today", or the day it was opened, by the calendar in the viewer's zone (lib/zone): never the UTC date. */
 function opened(iso: string, timeZone: string): string {
@@ -144,7 +145,7 @@ export function AssetPageView({ id }: { id: number }) {
                     <tr key={t.number} className={TR}>
                       <Td>
                         <Link href={ticketHref(t.number)} className="font-semibold text-slate-900 hover:underline">
-                          #{t.number} {t.subject}
+                          {ticketRef(t)} {t.subject}
                         </Link>
                       </Td>
                       <Td>{t.requester_name}</Td>

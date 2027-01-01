@@ -29,9 +29,11 @@ import { getJson, sendJson } from "../api";
 import { ticketHref } from "../ui";
 import { SETUP_CHOICES } from "./EventDialog";
 import { FeedLinks } from "./FeedLinks";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 interface Overdue {
   number: number;
+  step_ref: string;
   subject: string;
   team_name: string | null;
   assignee_name: string | null;
@@ -204,7 +206,7 @@ export function CalendarSettings() {
                   <tr key={o.number} className={TR}>
                     <td className={TD}>
                       <Link href={ticketHref(o.number)} className="font-medium text-slate-800 hover:underline">
-                        #{o.number} {o.subject}
+                        {ticketRef(o)} {o.subject}
                       </Link>
                     </td>
                     <td className={`${TD} text-slate-600`}>

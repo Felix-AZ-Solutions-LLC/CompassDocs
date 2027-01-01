@@ -53,8 +53,11 @@ import type {
   HdWorkflowRunState,
 } from "./types";
 import type { Role } from "../types";
+import { parseTypedRef } from "./ticket-ref";
+import type { QueueCards } from "./queue-cards";
 import { stepPlaces } from "./workflow-steps-shared";
 import { CATEGORY_LIST_SHARED_LOCK_SQL, categoriesReady, checkCategoryPick } from "./categories";
+import { ticketRef } from "./ticket-ref";
 
 export const TICKET_LIMITS = {
   subject: 200,
@@ -251,6 +254,7 @@ export function listRow(t: HdTicket): HdTicketListRow {
     tags: t.tags,
     source: t.source,
     parent_ticket_id: t.parent_ticket_id,
+    step_ref: t.step_ref ?? "",
     in_workflow: t.in_workflow,
     ...(t.workflow_state === "blocked" ? { workflow_blocked: true } : {}),
     sla_state: t.sla_state,
@@ -463,7 +467,7 @@ export async function assertNotMergedTx(client: HdQueryable, row: HdTicketRow, o
   if (!row.merged_into) return;
   const into = await hqOne<{ number: number }>("SELECT number FROM hd_tickets WHERE id = $1", [row.merged_into], client);
   const n = into?.number;
-  const e = new HdTicketError(n ? `#${row.number} was merged into #${n}. Reply and change its status on #${n}.` : `#${row.number} was merged into another ticket.`, 409);
+  const e = new HdTicketError(n ? `${ticketRef(row)} was merged into #${n}. Reply and change its status on #${n}.` : `${ticketRef(row)} was merged into another ticket.`, 409);
   if (opts.messageUnsent) e.messageUnsent = true;
   throw e;
 }
@@ -955,6 +959,8 @@ export interface TicketListFilters {
   solved_to?: string;
   /** "ever": missed a reply or resolution target; "now": open and past a running target. */
   breached?: "ever" | "now";
+  /** 1.41.0: without the tickets that are a workflow's steps (a report's drill-down: requests counted once). */
+  requests_only?: boolean;
   /** The requester is (yes) or is not (no) on today's VIP list (agent O's contact cards). */
   vip?: "yes" | "no";
   /** The intake integration that opened it; "none" = opened by no integration. */
@@ -1031,6 +1037,11 @@ const WAKE_SORT_SQL = "t.parked_until ASC NULLS LAST, t.id";
  * list's order). A list of parked tickets (view=parked, or status_group=parked since 1.20.36) asked for no sort or
  * "due" is soonest to wake first; any other sort is honoured as asked.
  */
+/** sortSqlFor's choice by name (lib/helpdesk/queue-cards). */
+function sortKeyFor(f: Pick<TicketListFilters, "view" | "status_group" | "sort">): HdTicketSort | "wake" {
+  return sortSqlFor(f) === WAKE_SORT_SQL ? "wake" : (f.sort ?? "updated");
+}
+
 export function sortSqlFor(f: Pick<TicketListFilters, "view" | "status_group" | "sort">): string {
   const parked = f.view === "parked" || f.status_group === "parked";
   return parked && (!f.sort || f.sort === "due") ? WAKE_SORT_SQL : SORT_SQL[f.sort ?? "updated"];
@@ -1101,6 +1112,7 @@ export async function ticketListWhere(user: { id: number; role: Role }, f: Ticke
   day("t.solved_at", f.solved_to, true);
   // 1.19.1: a merged ticket was closed, not solved (the reports leave it out, so their drill-downs do too).
   if (f.solved_from || f.solved_to) where.push("t.merged_into IS NULL");
+  if (f.requests_only) where.push("t.source <> 'workflow'");
   if (f.breached === "ever") where.push("(t.first_reply_breached_at IS NOT NULL OR t.resolve_breached_at IS NOT NULL)");
   if (f.breached === "now") where.push(OVERDUE_SQL);
   if (f.integration_id === "none") where.push("t.integration_id IS NULL");
@@ -1142,6 +1154,17 @@ export async function ticketListWhere(user: { id: number; role: Role }, f: Ticke
       // 1.40.0: a request's number finds its steps too: an agent of another team has the step, not the request.
       clause += ` OR t.number = $${params.length} OR (t.source = 'workflow' AND t.parent_ticket_id = (SELECT pn.id FROM hd_tickets pn WHERE pn.number = $${params.length}))`;
     }
+    // 1.41.0: a step's number: its ticket, every one that had it; for a line, the request it is in (and its own row, when lines are listed).
+    const typed = parseTypedRef(q);
+    if (typed?.kind === "step") {
+      const { stepsByRef } = await import("./ticket-lookup");
+      const hit = await stepsByRef(typed.ref);
+      const ids = [...hit.tickets.map((t) => t.id), ...hit.lines.flatMap((l) => (l.step_id ? [-l.step_id, l.request_id] : [l.request_id]))];
+      if (ids.length) {
+        params.push(ids);
+        clause += ` OR t.id = ANY($${params.length}::int[])`;
+      }
+    }
     where.push(clause + ")");
   }
   if (f.vip) {
@@ -1160,19 +1183,27 @@ export async function ticketListWhere(user: { id: number; role: Role }, f: Ticke
 /** The desk's queue: the caller's scope, a view, the filters. */
 export async function listTickets(
   user: { id: number; role: Role },
-  f: TicketListFilters & { groups?: boolean } = {}
+  f: TicketListFilters & { groups?: boolean; cards?: QueueCards } = {}
 ): Promise<{ rows: HdTicketListRow[]; total: number; groups?: HdQueueGroups }> {
   const { whereSql, params } = await ticketListWhere(user, f);
   const limit = Math.min(Math.max(1, f.limit ?? 50), TICKET_LIMITS.page);
   const offset = Math.max(0, f.offset ?? 0);
-  // 1.27.0: the desk's own list comes in groups (lib/helpdesk/queue-groups).
-  if (f.groups) {
-    const { groupedPage, markGroups } = await import("./queue-groups");
-    const page = await groupedPage(whereSql, params, sortSqlFor(f), WORK_SQL, limit, offset);
-    const found = page.ids.length ? await hq<JoinedRow>(`${TICKET_SELECT} WHERE t.id = ANY($1::int[]) ORDER BY array_position($1::int[], t.id)`, [page.ids]) : [];
+  // 1.27.0: the desk's own list comes in groups (lib/helpdesk/queue-groups); 1.41.0: and as cards, a request's open steps on its card (lib/helpdesk/queue-cards).
+  if (f.groups || (f.cards && f.cards !== "plain")) {
+    const cards = f.cards ?? "plain";
+    const { cardPage, countCards } = await import("./queue-cards");
+    if (f.countOnly) return { rows: [], total: await countCards(cards, whereSql, params) };
+    const page = await cardPage(cards, whereSql, params, sortKeyFor(f), WORK_SQL, limit, offset, !!f.groups);
+    const ids = page.ids.filter((id) => id > 0);
+    const found = ids.length ? await hq<JoinedRow>(`${TICKET_SELECT} WHERE t.id = ANY($1::int[])`, [ids]) : [];
+    const lines = page.ids.filter((id) => id < 0);
+    if (lines.length) found.push(...(await lineRows(lines)));
+    found.sort((a, b) => page.ids.indexOf(a.id) - page.ids.indexOf(b.id));
     const rows = await listRows(found);
-    await markGroups(rows, page.byId);
-    return { rows, total: page.total, groups: page.groups };
+    if (lines.length) await markLines(user, rows);
+    if (f.groups) await (await import("./queue-groups")).markGroups(rows, page.byId);
+    if (cards === "folded") await foldSteps(user, rows, page.byId);
+    return { rows, total: page.total, ...(f.groups ? { groups: page.groups } : {}) };
   }
   const total = (await hqOne<{ n: number }>(`SELECT count(*)::int AS n FROM hd_tickets t WHERE ${whereSql}`, params))?.n ?? 0;
   if (f.countOnly) return { rows: [], total }; // saved views' counts (1.19.1, lib/helpdesk/saved-views)
@@ -1197,8 +1228,8 @@ export async function taskPlaces(ids: number[]): Promise<Map<number, TaskPlace>>
   const rows = await hq<{ id: number; step_key: string; parent: number; state: HdWorkflowRunState; steps: { key: string; kind: string; steps?: { key: string }[] }[] }>(
     // Only the steps' keys and kinds leave the database: a definition can be long, and a queue page holds many of its tasks.
     `SELECT t.id, t.source_ref ->> 'step_key' AS step_key, p.number AS parent, r.state,
-            (SELECT coalesce(jsonb_agg(jsonb_build_object('key', s ->> 'key', 'kind', s ->> 'kind',
-                      'steps', (SELECT jsonb_agg(jsonb_build_object('key', x ->> 'key')) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s -> 'steps') = 'array' THEN s -> 'steps' ELSE '[]'::jsonb END) x)) ORDER BY o), '[]'::jsonb)
+            (SELECT coalesce(jsonb_agg(jsonb_build_object('key', s ->> 'key', 'kind', s ->> 'kind', 'n', s -> 'n',
+                      'steps', (SELECT jsonb_agg(jsonb_build_object('key', x ->> 'key', 'n', x -> 'n')) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s -> 'steps') = 'array' THEN s -> 'steps' ELSE '[]'::jsonb END) x)) ORDER BY o), '[]'::jsonb)
                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.current #> '{definition,steps}') = 'array' THEN r.current #> '{definition,steps}' ELSE '[]'::jsonb END) WITH ORDINALITY AS d(s, o)) AS steps
        FROM hd_tickets t
        JOIN hd_tickets p ON p.id = t.parent_ticket_id AND p.deleted_at IS NULL
@@ -1212,6 +1243,46 @@ export async function taskPlaces(ids: number[]): Promise<Map<number, TaskPlace>>
     if (p) out.set(r.id, { ...p, parent: r.parent, run_state: r.state });
   }
   return out;
+}
+
+/** Line steps as rows of their own ("Show steps as their own cards"). */
+async function lineRows(ids: number[]): Promise<JoinedRow[]> {
+  const { LINE_ROWS } = await import("./queue-cards");
+  return hq<JoinedRow>(
+    `SELECT t.*, tm.name AS team_name, a.name AS assignee_name, NULL AS request_type_title, NULL AS workflow_state
+       FROM ${LINE_ROWS} t LEFT JOIN hd_teams tm ON tm.id = t.team_id LEFT JOIN users a ON a.id = t.assignee_id WHERE t.id = ANY($1::int[])`,
+    [ids]
+  );
+}
+
+/** What a step's team reads of its request (lib/helpdesk/task-context), on a card: the rest of the row is emptied. */
+function stepTeamRow(r: HdTicketListRow): void {
+  Object.assign(r, {
+    requester_id: null, team_id: null, team_name: null, assignee_id: null, assignee_name: null, priority: "normal", category: "", subcategory: "", tags: [],
+    sla_state: null, due_label: "", due_state: null, next_due: null, requester_vip: undefined, requester_vip_reason: undefined, automated: 0, source_ref: {},
+    clock_note: null, incident: undefined, mailbox_id: null, mailbox_address: null, mailbox_name: null, parked_until: null, park_reason: "", parked_event: undefined,
+    steps_only: true,
+  } satisfies Partial<HdTicketListRow>);
+}
+
+/** Put the open steps on their requests' cards, in one batch for the page. */
+async function foldSteps(user: { id: number; role: Role }, rows: HdTicketListRow[], byId: Map<number, { own: boolean; steps: number[] }>): Promise<void> {
+  const ids = rows.filter((r) => r.in_workflow || byId.get(r.id)?.steps.length).map((r) => r.id);
+  if (!ids.length) return;
+  const [{ openStepsFor }, { workReach }] = await Promise.all([import("./run-steps"), import("./access")]);
+  // What the person may work is read once, for the steps and for the cards.
+  const works = await workReach(user);
+  const found = await openStepsFor(user, ids, works);
+  for (const r of rows) {
+    const hit = byId.get(r.id);
+    const s = found.get(r.id);
+    if (s) {
+      const here = new Set(hit?.steps ?? []);
+      const items = here.size ? s.steps.filter((x) => here.has(x.id)) : s.steps;
+      r.steps = { done: s.done, of: s.of, items, others: s.open - items.length, reason: !hit?.own };
+    }
+    if (!works(r)) stepTeamRow(r);
+  }
 }
 
 async function listRows(rows: JoinedRow[]): Promise<HdTicketListRow[]> {
@@ -1272,18 +1343,42 @@ async function listRows(rows: JoinedRow[]): Promise<HdTicketListRow[]> {
   return out;
 }
 
-/** The view counts, the team counts and the headline tiles, for the caller's scope. */
-export async function countViews(user: { id: number; role: Role }): Promise<HdCounts> {
+/** A line step's own card: its request's number, its own "1003-4" and its place. */
+async function markLines(user: { id: number; role: Role }, rows: HdTicketListRow[]): Promise<void> {
+  const lines = rows.filter((r) => r.id < 0);
+  if (!lines.length) return;
+  const { linePlaces } = await import("./run-steps-places");
+  const [places, works] = await Promise.all([linePlaces(lines.map((r) => -r.id)), (await import("./access")).workReach(user)]);
+  for (const r of lines) {
+    const p = places.get(-r.id);
+    r.line_step = -r.id;
+    r.number = p?.parent ?? 0;
+    if (p) {
+      r.step = { n: p.n, of: p.of, parent: p.parent };
+      r.step_ref = p.ref;
+      if (!works(p)) r.steps_only = true;
+    }
+  }
+}
+
+/**
+ * The view counts, the team counts and the headline tiles, for the caller's scope. 1.41.0: with `cards`, what the desk's
+ * lists hold is counted, so a request with five of your steps is one (lib/helpdesk/queue-cards).
+ */
+export async function countViews(user: { id: number; role: Role }, cards: QueueCards = "plain"): Promise<HdCounts> {
+  const { cardRows } = await import("./queue-cards");
   const teams = await agentTeamIds(user);
   const { timezone } = await hoursForTeam(null);
   const params: unknown[] = [];
   const scope = scopeSql(teams, user.id, params);
   const views: HdNamedView[] = ["mine", "unassigned", "open", "overdue", "workflow", "waiting", "solved_week", "parked"];
-  const cols = views.map((v) => `count(*) FILTER (WHERE ${viewSql(v, user.id, params, timezone)})::int AS ${v}`);
+  const cols = views.map((v) => `${viewSql(v, user.id, params, timezone)} AS ${v}`);
   // Every desk reads this on every change, so it reads the tickets a view can hold and never the whole history: the
   // open ones, and those solved since the week began (eight days covers any time zone's).
   const row = (await hqOne<Record<HdNamedView, number>>(
-    `SELECT ${cols.join(", ")} FROM hd_tickets t WHERE ${scope} AND (${OPEN_SQL} OR t.solved_at > now() - interval '8 days')`,
+    `SELECT ${views.map((v) => `count(*) FILTER (WHERE ${v})::int AS ${v}`).join(", ")} FROM (
+       SELECT card, ${views.map((v) => `bool_or(${v}) AS ${v}`).join(", ")} FROM (
+         ${cardRows(cards, `${scope} AND (${OPEN_SQL} OR t.solved_at > now() - interval '8 days')`, cols.join(", "))}) h GROUP BY card) c`,
     params
   ))!;
   const teamParams: unknown[] = teams === "all" ? [] : [teams];
@@ -1292,7 +1387,7 @@ export async function countViews(user: { id: number; role: Role }): Promise<HdCo
     `SELECT tm.id AS team_id, tm.name, tm.icon,
             COALESCE(n.open, 0) AS open
        FROM hd_teams tm
-            LEFT JOIN (SELECT t.team_id, count(*)::int AS open FROM hd_tickets t WHERE ${WORK_SQL} AND t.deleted_at IS NULL GROUP BY t.team_id) n ON n.team_id = tm.id
+            LEFT JOIN (SELECT team_id, count(DISTINCT card)::int AS open FROM (${cardRows(cards, `${WORK_SQL} AND t.deleted_at IS NULL`, "t.team_id")}) h GROUP BY team_id) n ON n.team_id = tm.id
       WHERE ${teamScope} ORDER BY tm.position, tm.name`,
     teamParams
   );
@@ -1370,6 +1465,7 @@ export async function listMyRequests(
     const t = decorateTicket(r, tz(r.team_id));
     return {
       number: t.number,
+      step_ref: t.step_ref,
       subject: t.subject,
       status: t.status,
       status_label: t.in_workflow ? HD_IN_WORKFLOW_LABEL : HD_STATUS_LABEL_REQUESTER[t.status],

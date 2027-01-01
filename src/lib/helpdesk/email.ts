@@ -85,6 +85,7 @@ import { isSenderRejection, smtpErrorLine } from "../mail-smtp-errors";
 import { cleanMailboxAddress, cleanMailboxName, effectiveFromName } from "./mailboxes-shared";
 import { HD_PRIORITY_LABEL } from "./types";
 import type { HdPriority } from "./types";
+import { ticketRef, ticketRefText, type RefTicket } from "./ticket-ref";
 
 // --- Tokens and references -------------------------------------------------------
 
@@ -120,9 +121,9 @@ export async function ensureReplyToken(ticketId: number): Promise<string | null>
   return null;
 }
 
-/** "[#1047 ref:k7q2xz9m4pqa1b2c]": the subject's thread reference. */
-export function threadRef(number: number, token: string): string {
-  return `[#${number} ref:${token}]`;
+/** "[#1047 ref:k7q2xz9m4pqa1b2c]", a step's "[#1047-4 ref:…]": the subject's thread reference. Only the token finds the ticket (inbound-parse). */
+export function threadRef(t: RefTicket, token: string): string {
+  return `[${ticketRef(t)} ref:${token}]`;
 }
 
 /**
@@ -444,6 +445,8 @@ export async function sendSendAddressTestMail(
 export interface HelpdeskThread {
   ticketId: number;
   number: number;
+  /** 1.41.0: a step's number ("1003-4"), which the subject names. */
+  step_ref?: string;
   /** The ticket's team: its mail renders with scope "hd_team:<id>" (a team's own header and signature, agent G). */
   teamId?: number | null;
   /** 1.20.32: the agent's public reply this mail carries: its email's fate shows on that message (lib/mail-outbox). */
@@ -514,7 +517,7 @@ async function sendTemplateNow(
     const v: Record<string, string> = { ...vars };
     if (thread) {
       token = await ensureReplyToken(thread.ticketId);
-      if (token && !note && !("thread_ref" in v)) v.thread_ref = threadRef(thread.number, token);
+      if (token && !note && !("thread_ref" in v)) v.thread_ref = threadRef({ number: thread.number, step_ref: thread.step_ref }, token);
     }
     if (note) v.thread_ref = "";
     v.thread_ref ??= "";
@@ -543,7 +546,7 @@ async function sendTemplateNow(
       ? await renderEmail(templateKey, v, base, { scope, manageLink: false })
       : await renderEmail(templateKey, v, base, { scope, recipientEmail: address });
     let subject = rendered.subject.replace(/[\r\n]+/g, " ").replace(/\s{2,}/g, " ").trim();
-    if (thread && token && !note && !subject.includes(`ref:${token}`)) subject = `${subject} ${threadRef(thread.number, token)}`;
+    if (thread && token && !note && !subject.includes(`ref:${token}`)) subject = `${subject} ${threadRef({ number: thread.number, step_ref: thread.step_ref }, token)}`;
     const mail: HelpdeskOutgoingMail = {
       to: address,
       from: fromWithName(transport.from, who.name),
@@ -602,6 +605,7 @@ async function sendTemplateNow(
 interface TicketVarsRow {
   id: number;
   number: number;
+  step_ref: string;
   team_id: number | null;
   subject: string;
   requester_id: number | null;
@@ -617,7 +621,7 @@ export async function ticketTemplateVars(
   audience: "requester" | "agent"
 ): Promise<{ thread: HelpdeskThread; vars: Record<string, string>; requesterId: number | null } | null> {
   const t = await hqOne<TicketVarsRow>(
-    `SELECT t.id, t.number, t.team_id, t.subject, t.requester_id, t.requester_name, t.priority,
+    `SELECT t.id, t.number, t.step_ref, t.team_id, t.subject, t.requester_id, t.requester_name, t.priority,
             tm.name AS team_name, u.name AS assignee_name
        FROM hd_tickets t
        LEFT JOIN hd_teams tm ON tm.id = t.team_id
@@ -627,10 +631,10 @@ export async function ticketTemplateVars(
   );
   if (!t) return null;
   return {
-    thread: { ticketId: t.id, number: t.number, teamId: t.team_id },
+    thread: { ticketId: t.id, number: t.number, step_ref: t.step_ref, teamId: t.team_id },
     requesterId: t.requester_id,
     vars: {
-      ticket_number: String(t.number),
+      ticket_number: ticketRefText(t),
       subject: t.subject,
       requester_name: t.requester_name || "Someone",
       team_name: t.team_name || "The helpdesk",

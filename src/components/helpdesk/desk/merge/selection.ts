@@ -16,6 +16,9 @@ export interface RowSelection {
   has: (number: number) => boolean;
   /** Flip one row; with `range`, set every row from the last one clicked to this one. */
   toggle: (number: number, range?: boolean) => void;
+  /** How many "select all" takes, and whether they are all selected. */
+  shown: number;
+  allShown: boolean;
   /** Select every row shown, or none when all are. */
   toggleAll: () => void;
   clear: () => void;
@@ -23,9 +26,11 @@ export interface RowSelection {
   toggleFocused: (list: RefObject<HTMLElement | null>) => void;
 }
 
-export function useRowSelection(rows: HdTicketListRow[] | null): RowSelection {
+/** `all`: what "select all" takes, when that isn't every row (1.41.0: queue/queue-steps selectableRows). */
+export function useRowSelection(rows: HdTicketListRow[] | null, all?: readonly number[]): RowSelection {
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const anchor = useRef<number | null>(null);
+  const every = useMemo(() => all ?? (rows ?? []).map((r) => r.number), [all, rows]);
 
   useEffect(() => {
     if (!rows) return;
@@ -66,25 +71,27 @@ export function useRowSelection(rows: HdTicketListRow[] | null): RowSelection {
 
   const toggleAll = useCallback(() => {
     setSelected((prev) => {
-      const list = rows ?? [];
-      return list.length > 0 && list.every((r) => prev.has(r.number)) ? new Set() : new Set(list.map((r) => r.number));
+      return every.length > 0 && every.every((n) => prev.has(n)) ? new Set() : new Set(every);
     });
-  }, [rows]);
+  }, [every]);
 
   const toggleFocused = useCallback(
     (list: RefObject<HTMLElement | null>) => {
-      const el = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-number]") : null;
+      const el = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-pick], [data-number]") : null;
       if (!el || !list.current?.contains(el)) return;
-      const n = Number(el.dataset.number);
-      if (Number.isInteger(n)) toggle(n);
+      // 1.41.0: a step on its request's card is its own ticket (data-pick); a line step is none.
+      const n = Number(el.dataset.pick ?? el.dataset.number);
+      if (rows?.some((r) => r.number === n)) toggle(n);
     },
-    [toggle]
+    [toggle, rows]
   );
 
   const chosen = useMemo(() => (rows ?? []).filter((r) => selected.has(r.number)), [rows, selected]);
   return {
     selected,
     count: chosen.length,
+    shown: every.length,
+    allShown: every.length > 0 && every.every((n) => selected.has(n)),
     rows: chosen,
     has: (n) => selected.has(n),
     toggle,

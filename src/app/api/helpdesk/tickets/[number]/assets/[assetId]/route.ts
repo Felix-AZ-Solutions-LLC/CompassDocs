@@ -10,6 +10,7 @@ import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { helpdeskGate } from "@/lib/helpdesk/access";
 import { loadTicketFor, notFound } from "@/lib/helpdesk/routes";
 import { AssetError, ticketAssetsView, unlinkAsset } from "@/lib/helpdesk/assets";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
       action: "helpdesk.asset.unlinked",
       targetType: "helpdesk_ticket",
       targetId: t.id,
-      targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+      targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
       details: { number: t.number, asset_id: a.id, tag: a.tag, name: a.name, source: a.provider_label },
       ip: ipFrom(req),
     });

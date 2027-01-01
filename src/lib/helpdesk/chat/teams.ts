@@ -27,6 +27,7 @@ import { createHash, createPublicKey, verify as cryptoVerify } from "node:crypto
 import { ChatHttpError, chatRequest } from "./http";
 import type { TeamsSettings } from "./settings";
 import type { ChatMsg, ConvRef } from "./types";
+import { ticketRef } from "../ticket-ref";
 
 export const BOTFRAMEWORK_OPENID = "https://login.botframework.com/v1/.well-known/openidconfiguration";
 export const BOTFRAMEWORK_ISSUER = "https://api.botframework.com";
@@ -308,7 +309,7 @@ export function teamsActivity(msg: ChatMsg): Record<string, unknown> {
       return card(
         [
           tb(`${msg.reminder ? "Reminder: approval" : "Approval"} needed`, { weight: "Bolder", size: "Medium" }),
-          tb(`${msg.requester} asks for **${msg.typeTitle}** · #${msg.number}`, { isSubtle: true, spacing: "None" }),
+          tb(`${msg.requester} asks for **${msg.typeTitle}** · ${ticketRef(msg)}`, { isSubtle: true, spacing: "None" }),
           ...(facts.length ? [{ type: "FactSet", facts }] : []),
         ],
         [

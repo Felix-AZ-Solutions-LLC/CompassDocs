@@ -48,6 +48,8 @@ export interface NavCapabilities {
   showHelp: boolean;
   /** The desk (1.19.0): licensed, and an agent, a helpdesk admin or a reports reader. */
   showDesk: boolean;
+  /** 1.41.0: may start a workflow on the desk with no ticket first (lib/helpdesk/workflow-starters). */
+  startWorkflows: boolean;
   /** Has at least one space they may write in. */
   canAuthor: boolean;
 }
@@ -115,6 +117,7 @@ export async function navCapabilities(user: SessionUser): Promise<NavCapabilitie
     showHandbooks,
     showHelp: !!helpdesk?.licensed && helpdesk.request,
     showDesk: !!helpdesk?.licensed && (helpdesk.agent || helpdesk.admin || helpdesk.reports),
+    startWorkflows: !!helpdesk?.licensed && helpdesk.start_workflows,
     canAuthor,
   };
 }

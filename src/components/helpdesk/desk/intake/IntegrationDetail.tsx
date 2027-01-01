@@ -36,6 +36,7 @@ import { IntegrationForm, draftBody, draftFrom, type IntegrationDraft } from "./
 import { KIND_ICON } from "./kind-icons";
 import { KeyOnce, absoluteUrl } from "./KeyOnce";
 import { SetupNotes } from "./SetupNotes";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const OUTCOME_TONE: Record<HdIntakeOutcome, ChipTone> = {
   created: "info",
@@ -260,7 +261,7 @@ export function IntegrationDetail({ id }: { id: number }) {
                     <td className={TD}><span className={chipClass(OUTCOME_TONE[d.outcome] ?? "neutral", "sm")}>{HD_INTAKE_OUTCOME_LABEL[d.outcome] ?? d.outcome}</span></td>
                     <td className={`${TD} whitespace-nowrap`}>
                       {d.ticket_number ? (
-                        <Link href={ticketHref(d.ticket_number)} className="link">#{d.ticket_number}</Link>
+                        <Link href={ticketHref(d.ticket_number)} className="link">{ticketRef({ number: d.ticket_number, step_ref: d.ticket_ref })}</Link>
                       ) : (
                         <span className="text-slate-500">None</span>
                       )}

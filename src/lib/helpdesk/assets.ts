@@ -1712,8 +1712,8 @@ export async function assetPage(user: U & { id: number }, assetId: number): Prom
   } else if (!provider) {
     notice = `${asset.provider_label} isn't connected now, so this is what was synced last.`;
   }
-  const linked = await hq<{ id: number; number: number; subject: string; requester_name: string; status: string; created_at: string; team_id: number | null; assignee_id: number | null; requester_id: number | null; minutes: number }>(
-    `SELECT t.id, t.number, t.subject, t.requester_name, t.status, t.created_at, t.team_id, t.assignee_id, t.requester_id,
+  const linked = await hq<{ id: number; number: number; step_ref: string; subject: string; requester_name: string; status: string; created_at: string; team_id: number | null; assignee_id: number | null; requester_id: number | null; minutes: number }>(
+    `SELECT t.id, t.number, t.step_ref, t.subject, t.requester_name, t.status, t.created_at, t.team_id, t.assignee_id, t.requester_id,
             coalesce((SELECT sum(minutes)::int FROM hd_time_entries e WHERE e.ticket_id = t.id), 0) AS minutes
        FROM hd_ticket_assets l JOIN hd_tickets t ON t.id = l.ticket_id
       WHERE l.asset_id = $1 AND t.deleted_at IS NULL
@@ -1731,7 +1731,7 @@ export async function assetPage(user: U & { id: number }, assetId: number): Prom
   let hidden = Math.max(0, total - linked.length);
   for (const t of linked) {
     if (inScope(t) || (await canSeeTicket(user, t))) {
-      if (tickets.length < 200) tickets.push({ number: t.number, subject: t.subject, requester_name: t.requester_name, status: t.status, created_at: t.created_at, minutes: t.minutes });
+      if (tickets.length < 200) tickets.push({ number: t.number, step_ref: t.step_ref, subject: t.subject, requester_name: t.requester_name, status: t.status, created_at: t.created_at, minutes: t.minutes });
     } else hidden++;
   }
   const shown = maintenance ? await readableMaintenance(user, maintenance, inScope) : null;

@@ -75,6 +75,7 @@ import {
 import { replyRoute, replyRouteLabel } from "@/lib/helpdesk/mailboxes-shared";
 import { ApiError, getJson, sendJson } from "../api";
 import { useCan } from "../me";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 const URL_ = "/api/helpdesk/admin/m365-mail";
 const SUMMARY = "cursor-pointer text-sm font-semibold text-slate-900";
@@ -712,9 +713,9 @@ function LastMessages({ m, refreshKey }: { m: M365MailboxView; refreshKey: strin
       if (res.line) setRows((cur) => cur?.map((x) => (x.message_id === r.message_id ? res.line! : x)) ?? cur);
       const line = res.line;
       if (res.gone) toast("error", "The message is no longer in the mailbox: it was moved to another mailbox or deleted.");
-      else if (res.already) toast("ok", line?.ticket ? `Already taken in as #${line.ticket}.` : "Already taken in.");
+      else if (res.already) toast("ok", line?.ticket ? `Already taken in as ${ticketRef({ number: line.ticket, step_ref: line.ticket_ref })}.` : "Already taken in.");
       else if (res.busy) toast("ok", "The message is being read right now.");
-      else if (line && ["created", "appended", "follow_up"].includes(line.outcome)) toast("ok", line.ticket ? `Taken in as #${line.ticket}.` : "Taken in.");
+      else if (line && ["created", "appended", "follow_up"].includes(line.outcome)) toast("ok", line.ticket ? `Taken in as ${ticketRef({ number: line.ticket, step_ref: line.ticket_ref })}.` : "Taken in.");
       else if (line?.outcome === "waiting") toast("error", m365LineWords(line, fmt.dateTime).text || "It's still waiting.");
       else toast("error", (line && m365LineWords(line, fmt.dateTime).text) || "It still wasn't taken in.");
     } catch (err) {
@@ -789,7 +790,7 @@ function LastMessages({ m, refreshKey }: { m: M365MailboxView; refreshKey: strin
                     )}
                     {openTicket && (
                       <Link href={`/desk/tickets/${r.ticket}`} className={buttonClass("secondary", "sm")} data-testid="hd-m365-open-ticket">
-                        Open #{r.ticket}
+                        Open {ticketRef({ number: r.ticket!, step_ref: r.ticket_ref })}
                       </Link>
                     )}
                   </div>

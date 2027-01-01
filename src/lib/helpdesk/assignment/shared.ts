@@ -843,6 +843,11 @@ export function onCallStrip(
 // --- Words -----------------------------------------------------------------------------
 
 /** "by round robin", "by rule “VIP to seniors”". */
+/** How much open work someone has: "3", "3.25" when lines of a request count in it (a quarter each, 1.41.0). */
+export function openText(n: number): string {
+  return String(Math.round(n * 100) / 100);
+}
+
 export function methodPhrase(method: HdAssignMethod, ruleName?: string | null): string {
   switch (method) {
     case "rule":

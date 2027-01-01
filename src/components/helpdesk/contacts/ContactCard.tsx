@@ -45,6 +45,7 @@ import { clockLabel } from "@/lib/format";
 import { HD_AVAILABILITY_LABEL, HD_STATUS_LABEL, type HdStatus } from "@/lib/helpdesk/types";
 import { localTimeIn, mailtoHref, type HdCardIm, type HdContactCard } from "@/lib/helpdesk/contact-cards-shared";
 import { VipChip } from "./VipChip";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export type ContactCardVariant = "panel" | "popover" | "compact";
 
@@ -370,7 +371,7 @@ function EarlierTickets({ card, list }: { card: HdContactCard; list: boolean }) 
         {e.recent.map((r) => (
           <li key={r.number} className="flex min-w-0 items-baseline gap-2">
             <Link href={`/desk/tickets/${r.number}`} className="min-w-0 flex-1 truncate hover:underline">
-              <span className="tabular-nums text-slate-500">#{r.number}</span> {r.subject}
+              <span className="tabular-nums text-slate-500">{ticketRef(r)}</span> {r.subject}
             </Link>
             <span className="shrink-0 text-xs text-slate-500">{HD_STATUS_LABEL[r.status as HdStatus] ?? r.status}</span>
           </li>

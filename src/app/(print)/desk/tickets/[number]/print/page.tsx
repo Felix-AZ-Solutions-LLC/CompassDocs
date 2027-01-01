@@ -29,6 +29,8 @@ import { recordPrintView, ticketPrintView } from "@/lib/helpdesk/share";
 import { parsePrintInclude } from "@/lib/helpdesk/share-shared";
 import { TicketPrint } from "@/components/helpdesk/desk/share/TicketPrint";
 import { PrintTicketToolbar } from "@/components/helpdesk/desk/share/PrintTicketToolbar";
+import { openTypedStep, pageTicketNumber, pageTicketRef } from "@/lib/helpdesk/ticket-page";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -37,14 +39,9 @@ type Props = {
   searchParams: Promise<{ include?: string | string[]; print?: string }>;
 };
 
-function ticketNumber(raw: string): number | null {
-  const n = Number(raw);
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const n = ticketNumber((await params).number);
-  return { title: n ? `Print #${n} · Desk` : "Print · Desk", robots: { index: false, follow: false } };
+  const n = pageTicketNumber((await params).number);
+  return { title: n ? `Print ${await pageTicketRef(n)} · Desk` : "Print · Desk", robots: { index: false, follow: false } };
 }
 
 export default async function TicketPrintPage({ params, searchParams }: Props) {
@@ -54,8 +51,8 @@ export default async function TicketPrintPage({ params, searchParams }: Props) {
     redirect(back === "/" ? "/account/password" : `/account/password?next=${encodeURIComponent(back)}`);
   }
   const [{ number: raw }, sp] = await Promise.all([params, searchParams]);
-  const n = ticketNumber(raw);
-  if (!n) notFound();
+  const n = pageTicketNumber(raw);
+  if (!n) return openTypedStep(raw, (t) => `/desk/tickets/${t}/print`, sp);
   if (!(await helpdeskLicensed()) || !(await isAgent(user))) notFound();
   const ticket = await getTicketByNumber(n);
   if (!ticket || !(await canWorkTicket(user, ticket))) notFound();
@@ -67,7 +64,7 @@ export default async function TicketPrintPage({ params, searchParams }: Props) {
 
   return (
     <main id="main" tabIndex={-1} className="min-h-screen bg-canvas outline-none print:bg-transparent">
-      <TicketPrint t={view} toolbar={<PrintTicketToolbar number={view.number} notes={options.notes} autoPrint={sp.print === "1"} />} />
+      <TicketPrint t={view} toolbar={<PrintTicketToolbar number={view.number} label={ticketRef(view)} notes={options.notes} autoPrint={sp.print === "1"} />} />
     </main>
   );
 }

@@ -32,13 +32,15 @@ import { NextResponse } from "next/server";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { helpdeskGate, readJson } from "@/lib/helpdesk/access";
 import { ticketDetail } from "@/lib/helpdesk/detail";
-import { HdTicketError, getTicketById, parseTicketNumber, updateTicket, validateTicketPatch } from "@/lib/helpdesk/tickets";
+import { HdTicketError, getTicketById, updateTicket, validateTicketPatch } from "@/lib/helpdesk/tickets";
 import { badRequest, loadTicketFor, notFound, originOf } from "@/lib/helpdesk/routes";
 import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
 import { patchRefusal } from "@/lib/helpdesk/patch-caps";
 import { mergedLock } from "@/lib/helpdesk/merge";
 import { checkSolve } from "@/lib/helpdesk/desk-message";
 import { holdSend, pendingOn, undoSendSeconds, waitingSolve } from "@/lib/helpdesk/undo-send";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +53,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   const found = await loadTicketFor(gate, raw, "work");
   if (found instanceof NextResponse) {
     // 1.19.4 (C7): a ticket in the recycle bin that this agent works answers 410 (the pane shows the bin banner).
-    const n = parseTicketNumber(raw);
+    const n = await ticketNumberFor(raw);
     if (found.status === 404 && n && (await (await import("@/lib/helpdesk/recycle-bin")).binnedTicketFor(gate, n))) {
       return NextResponse.json({ error: "This ticket is in the recycle bin.", binned: true }, { status: 410 });
     }
@@ -135,7 +137,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
         action: "helpdesk.ticket.updated",
         targetType: "helpdesk_ticket",
         targetId: r.ticket.id,
-        targetLabel: `#${r.ticket.number} ${r.ticket.subject}`.slice(0, 200),
+        targetLabel: `${ticketRef(r.ticket)} ${r.ticket.subject}`.slice(0, 200),
         details: { number: r.ticket.number, changed: r.changed, via: "claude_desk", via_label: "via Claude in the desk" },
         ip: ipFrom(req),
       });
@@ -178,7 +180,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
   }
   // 1.19.1: a ticket on legal hold (lib/helpdesk/retention) is never deleted, by hand either.
   if (Number((found.ticket as { legal_hold?: number }).legal_hold ?? 0) === 1) {
-    return NextResponse.json({ error: `#${found.ticket.number} is on legal hold. Take it off hold before deleting it.` }, { status: 409 });
+    return NextResponse.json({ error: `${ticketRef(found.ticket)} is on legal hold. Take it off hold before deleting it.` }, { status: 409 });
   }
   // 1.19.4 (C7): deleting moves the ticket to the recycle bin (lib/helpdesk/recycle-bin),
   // restorable for 30 days; the purge sweep or "Delete for good" removes it and its files.

@@ -27,15 +27,17 @@
 //        and nothing is written. The card records the outcome in the same transaction (a repeat of
 //        the key settles it too); the note and the audit add "· suggested by Claude" (audit
 //        details suggested_by "claude_desk", claude_card_id).
-// Helpdesk 1.20.21. Desk capability workflows.start in the ticket's team (403), for an agent who
+// Helpdesk 1.20.21. Desk capability workflows.start in the ticket's team or, since 1.41.0, a group
+// listed to start workflows (lib/helpdesk/workflow-starters; 403 otherwise), for an agent who
 // works the ticket (anyone else gets the same 404 as a missing ticket). POST: 30 a minute per person.
 
 import { NextResponse } from "next/server";
 import { ipFrom } from "@/lib/audit";
 import { hdRateLimited, helpdeskGate, readJson, tooMany } from "@/lib/helpdesk/access";
 import { badRequest, loadTicketFor, originOf } from "@/lib/helpdesk/routes";
-import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
+import { HD_FORBIDDEN } from "@/lib/helpdesk/roles";
 import { startWorkflowFromTicket, startWorkflowOptions } from "@/lib/helpdesk/workflow-start";
+import { mayStartFromTicket } from "@/lib/helpdesk/workflow-starters";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +48,7 @@ async function load(params: Ctx["params"]) {
   if (gate instanceof NextResponse) return gate;
   const found = await loadTicketFor(gate, (await params).number, "work");
   if (found instanceof NextResponse) return found;
-  if (!(await hdCan(gate, "workflows.start", { teamId: found.ticket.team_id }))) return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
+  if (!(await mayStartFromTicket(gate, found.ticket.team_id))) return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
   return { gate, ticket: found.ticket };
 }
 

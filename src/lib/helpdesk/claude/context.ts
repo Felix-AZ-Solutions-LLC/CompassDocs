@@ -50,6 +50,7 @@ export async function ticketForClaude(user: User, t: HdTicket): Promise<{ ticket
   return {
     ticket: {
       number: t.number,
+      step_ref: t.step_ref,
       subject: t.subject,
       status: t.status,
       priority: t.priority,
@@ -62,6 +63,8 @@ export async function ticketForClaude(user: User, t: HdTicket): Promise<{ ticket
       messages,
       answers: answers.map((a) => ({ question: a.label, answer: a.value })),
       checklists: await checklistsForMcp(t.id),
+      // 1.41.0: what the request is waiting for, a line in it or a ticket of its own.
+      steps: d.parent ? [] : await (await import("../run-steps")).openStepsForTools(user, t.id).catch(() => []),
       assets,
       assignable: agents.map((g) => ({ id: g.user_id, name: g.name })),
       // 1.20.34 (lib/helpdesk/desk-calendar-park): parked until its event.

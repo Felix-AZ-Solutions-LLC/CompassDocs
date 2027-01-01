@@ -67,7 +67,9 @@ import { HD_CONTACT_SCHEMA } from "./helpdesk/contact-schema";
 import { DIAG_SCHEMA } from "./diag/schema";
 import { HD_DELETED_SETTINGS_SCHEMA } from "./helpdesk/deleted-settings-schema";
 import { HD_AUTOMATION_RUNS_SCHEMA } from "./helpdesk/automation-runs-schema";
-import { HD_WORKFLOW_START_SCHEMA } from "./helpdesk/workflow-start-schema";
+import { HD_STEPS_LIVE_SCHEMA } from "./helpdesk/steps-live-schema";
+import { HD_STEPS_SCHEMA } from "./helpdesk/steps-schema";
+import { HD_WORKFLOW_START_SCHEMA, HD_WORKFLOW_STARTERS_SCHEMA } from "./helpdesk/workflow-start-schema";
 import { HD_DESK_DEPARTMENTS_SCHEMA } from "./helpdesk/desk-departments-schema";
 import { createHash, randomBytes } from "node:crypto";
 import { SEED_SPACES, SEED_DOCS } from "./seed-data";
@@ -2815,6 +2817,11 @@ const SCHEMA_SQL = `
   ${DIAG_SCHEMA}
   -- Start a workflow from the desk: a start's idempotency keys (1.20.21, lib/helpdesk/workflow-start-schema; after hd_tickets, users).
   ${HD_WORKFLOW_START_SCHEMA}
+  -- Who can start workflows from the desk, and starting one with no ticket (1.41.0; after hd_workflows, hd_workflow_runs, groups).
+  ${HD_WORKFLOW_STARTERS_SCHEMA}
+  -- The steps of a request: a step's number, "1003-4" (1.41.0, lib/helpdesk/steps-schema; after hd_tickets, hd_workflow_runs).
+  ${HD_STEPS_SCHEMA}
+  ${HD_STEPS_LIVE_SCHEMA}
   -- Desk departments: teams and their content grouped per department, "General" by default (1.20.23,
   -- lib/helpdesk/desk-departments-schema; after hd_teams, hd_macros, hd_automations, hd_workflows,
   -- hd_request_types, hd_canned_responses and hd_checklist_templates).

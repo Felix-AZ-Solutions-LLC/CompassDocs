@@ -128,7 +128,9 @@ export async function runMayGrantSpace(
   const rows = await hq<{ decision: string; approver_kind: string; step_key: string; space_id: string | null }>(
     `SELECT a.decision, a.approver_kind, s.step_key, s.result->>'space_id' AS space_id
        FROM hd_approvals a JOIN hd_workflow_steps s ON s.id = a.step_id
-      WHERE a.run_id = $1`,
+      WHERE a.run_id = $1
+        -- 1.41.0: an approval asked again (lib/helpdesk/run-changes) kept its earlier answer under "<key>~1"; the last one counts.
+        AND position('~' IN s.step_key) = 0`,
     [runId],
     client
   );

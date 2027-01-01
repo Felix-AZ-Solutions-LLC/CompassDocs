@@ -22,6 +22,7 @@ import { toast } from "@/components/Toasts";
 import { CARD_TITLE_TEXT, EYEBROW_TEXT } from "@/components/Heading";
 import { initialsOf } from "@/components/UserAvatar";
 import {
+  openText,
   HD_ASSIGN_MODES,
   HD_ASSIGN_MODE_HINT,
   HD_ASSIGN_MODE_LABEL,
@@ -313,7 +314,7 @@ function People({
                   {m.paused === 1 && <Chip tone="warn" size="sm">Paused</Chip>}
                 </p>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  {HD_AVAILABILITY_LABEL[m.availability] ?? m.availability} · {m.open_count} open
+                  {HD_AVAILABILITY_LABEL[m.availability] ?? m.availability} · {openText(m.open_count)} open
                   {auto && m.skip_reason ? <span className="ink-warn"> · Skipped: {m.skip_reason.replace(/^is /, "")}</span> : null}
                 </p>
               </div>

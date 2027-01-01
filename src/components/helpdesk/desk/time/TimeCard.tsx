@@ -24,6 +24,7 @@ import { checklistsHoldSolve } from "../checklists/TicketChecklists";
 import { useDeskMe } from "../me";
 import { useAppSettings } from "@/components/SettingsProvider";
 import { zonedDay } from "@/lib/zone";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 /** Today / yesterday / "Mon 3 Nov" for an entry without a note, by the calendar in the viewer's zone (lib/zone). */
 function dayWord(iso: string, timeZone: string): string {
@@ -97,8 +98,8 @@ export function TimeCard({ ticketNumber, refreshKey }: { ticketNumber: number; r
   async function start() {
     setBusy(true);
     try {
-      const r = await sendJson<{ logged: { minutes: number; ticket_number: number } | null }>(`/api/helpdesk/tickets/${ticketNumber}/time/timer`, "POST", undefined, "Couldn't start the timer.");
-      toast("ok", r.logged ? `Timer moved here. Logged ${formatMinutes(r.logged.minutes)} on #${r.logged.ticket_number}.` : "Timer started.");
+      const r = await sendJson<{ logged: { minutes: number; ticket_number: number; ticket_ref: string } | null }>(`/api/helpdesk/tickets/${ticketNumber}/time/timer`, "POST", undefined, "Couldn't start the timer.");
+      toast("ok", r.logged ? `Timer moved here. Logged ${formatMinutes(r.logged.minutes)} on ${ticketRef({ number: r.logged.ticket_number, step_ref: r.logged.ticket_ref })}.` : "Timer started.");
       await load();
     } catch (e) {
       toast("error", (e as Error).message);
@@ -195,7 +196,7 @@ export function TimeCard({ ticketNumber, refreshKey }: { ticketNumber: number; r
           <>
             Your timer is running on{" "}
             <Link href={`/desk/tickets/${elsewhere.ticket_number}`} className="font-medium text-compass-700 hover:underline">
-              #{elsewhere.ticket_number}
+              {ticketRef({ number: elsewhere.ticket_number, step_ref: elsewhere.ticket_ref })}
             </Link>
             . Start moves it here.
           </>

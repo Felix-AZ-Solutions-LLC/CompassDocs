@@ -19,6 +19,7 @@ import { hq } from "../db-core";
 import { listDeskAgents, rowManageable } from "../roles-agents";
 import type { HdCapsView, HdDeskAgent } from "../roles-shared";
 import { agentTagsFor, listSkills, listWorkspaceLanguages, SkillsError } from "./store";
+import { openText } from "../assignment/shared";
 import { agentMatches, languageName, languageOptions, matchTodayText, type HdAgentTags, type HdSkillCriteria, TICKET_LANGUAGE } from "./shared";
 
 export function badRequest(error: string): NextResponse {
@@ -166,7 +167,7 @@ export async function matchPreview(c: HdSkillCriteria, teamId: number | null, mi
     for (const x of cands) {
       seen.set(x.user_id, x.name);
       const open_count = load.get(x.user_id)?.open_count ?? 0;
-      const cap = s.max_open_per_agent !== null && open_count >= s.max_open_per_agent ? `has ${open_count} open tickets` : "";
+      const cap = s.max_open_per_agent !== null && open_count >= s.max_open_per_agent ? `has ${openText(open_count)} open tickets` : "";
       const why = x.skip || cap;
       if (!why) able.set(x.user_id, { name: x.name });
       else if (!able.has(x.user_id)) away.set(x.user_id, { name: x.name, why });

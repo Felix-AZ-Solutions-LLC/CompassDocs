@@ -143,8 +143,19 @@ const REOPEN_LINE = (status: "solved" | "closed") => `%changed the status from $
 // result.transfers [{from_team_id, to_team_id, at}] each hand-over, and
 // result.outcome 'done' | 'cant_do'. Older steps without them fall back to
 // the task ticket's team and the step's state.
-const STEP_TEAM = `COALESCE(NULLIF(s.result ->> 'team_id', '')::int, t.team_id)`;
+// 1.41.0: a step that is a line has no ticket of its own: `t` is then its request (so a filter on priority or request
+// type still finds it), and the step itself says its team and who has it.
+const STEP_OWN = "(NOT s.is_line OR s.task_ticket_id IS NOT NULL)";
+const STEP_TEAM = `COALESCE(NULLIF(s.result ->> 'team_id', '')::int, CASE WHEN ${STEP_OWN} THEN t.team_id ELSE s.team_id END)`;
+const STEP_PERSON = `CASE WHEN ${STEP_OWN} THEN t.assignee_id ELSE s.assignee_id END`;
+const STEP_DUE = `CASE WHEN ${STEP_OWN} THEN t.resolve_due ELSE s.due_at END`;
+// When a step is late: one due on a day (kept as 17:00 UTC) when that day is over, one due at an hour at that hour.
+const STEP_LATE_AT = `CASE WHEN s.result ->> 'day_zone' IS NULL AND (${STEP_DUE} AT TIME ZONE 'UTC')::time = '17:00'
+    THEN ((((${STEP_DUE}) AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE $1::text) ELSE ${STEP_DUE} END`;
 const STEP_OUTCOME = `COALESCE(NULLIF(s.result ->> 'outcome', ''), CASE s.state WHEN 'done' THEN 'done' WHEN 'skipped' THEN 'skipped' WHEN 'failed' THEN 'cant_do' ELSE s.state END)`;
+const STEP_DONE = `s.kind = 'task' AND s.finished_at IS NOT NULL AND ${STEP_OUTCOME} = 'done'`;
+// Under way on a request that still runs: where requests wait.
+const STEP_OPEN = "s.kind = 'task' AND s.state IN ('active', 'failed') AND r.state IN ('running', 'waiting', 'blocked') AND t.id IS NOT NULL";
 // The time each team held a task: started_at → each transfer → finished_at, one segment per holder.
 const STEP_SEGMENTS = `CROSS JOIN LATERAL (
     SELECT pts.team_id, pts.at AS a, lead(pts.at, 1, s.finished_at) OVER (ORDER BY pts.ord) AS b
@@ -159,8 +170,8 @@ const STEP_SEGMENTS = `CROSS JOIN LATERAL (
          WHERE x.e ->> 'at' IS NOT NULL
       ) pts
   ) sg`;
-const STEP_FROM = `hd_workflow_steps s JOIN hd_workflow_runs r ON r.id = s.run_id LEFT JOIN hd_tickets t ON t.id = s.task_ticket_id`;
-const STEP = { from: STEP_FROM, team: STEP_TEAM, person: "t.assignee_id", workflow: "r.workflow_id" };
+const STEP_FROM = `hd_workflow_steps s JOIN hd_workflow_runs r ON r.id = s.run_id LEFT JOIN hd_tickets t ON t.id = CASE WHEN ${STEP_OWN} THEN s.task_ticket_id ELSE r.ticket_id END`;
+const STEP = { from: STEP_FROM, team: STEP_TEAM, person: STEP_PERSON, workflow: "r.workflow_id" };
 // When someone first took a task: the first assignment line, else (assigned when it was created) its creation.
 const PICKUP_AT = `COALESCE(
     (SELECT min(pm.created_at) FROM hd_messages pm
@@ -318,7 +329,7 @@ function measureSrc(m: HdMeasureKey, extra: unknown[]): Src {
         ...STEP,
         from: `${STEP_FROM} CROSS JOIN LATERAL (SELECT ${PICKUP_AT} AS at) pk`,
         ts: "s.started_at",
-        where: ["s.kind = 'task' AND s.started_at IS NOT NULL AND t.id IS NOT NULL AND pk.at IS NOT NULL"],
+        where: ["s.kind = 'task' AND s.started_at IS NOT NULL AND s.task_ticket_id IS NOT NULL AND t.id IS NOT NULL AND pk.at IS NOT NULL"],
         agg: { kind: "durations", a: "s.started_at", b: "GREATEST(pk.at, s.started_at)", business: true, stat: "median" },
       };
     case "task_cant_do_pct":
@@ -330,6 +341,24 @@ function measureSrc(m: HdMeasureKey, extra: unknown[]): Src {
       };
     case "steps_skipped":
       return { ...STEP, ts: "COALESCE(s.finished_at, s.started_at)", where: [`${STEP_OUTCOME} = 'skipped'`], agg: { kind: "count" } };
+    // 1.41.0, the Steps report.
+    case "steps_done":
+      return { ...STEP, ts: "s.finished_at", where: [STEP_DONE], agg: { kind: "count" } };
+    case "step_time_median":
+      return { ...STEP, ts: "s.finished_at", where: [STEP_DONE, "s.started_at IS NOT NULL"], agg: { kind: "durations", a: "s.started_at", b: "s.finished_at", business: true, stat: "median" } };
+    case "steps_on_time_pct":
+      return { ...STEP, ts: "s.finished_at", where: [STEP_DONE, `${STEP_DUE} IS NOT NULL`], agg: { kind: "pct", num: `s.finished_at <= ${STEP_LATE_AT}` } };
+    case "steps_late":
+      return {
+        ...STEP,
+        ts: STEP_LATE_AT,
+        where: [`s.kind = 'task' AND s.started_at IS NOT NULL AND ${STEP_DUE} IS NOT NULL AND s.state IN ('active', 'done', 'failed') AND ${STEP_LATE_AT} < ${P.now} AND (s.finished_at IS NULL OR s.finished_at > ${STEP_LATE_AT})`],
+        agg: { kind: "count" },
+      };
+    case "steps_open_now":
+      return { ...STEP, where: [STEP_OPEN], agg: { kind: "count" } };
+    case "steps_late_now":
+      return { ...STEP, where: [STEP_OPEN, `${STEP_LATE_AT} < ${P.now}`], agg: { kind: "count" } };
     case "agent_workload":
       return { ...T, where: [OPEN_WORK, "t.assignee_id IS NOT NULL"], agg: { kind: "count" } };
     case "open_now":
@@ -684,6 +713,9 @@ async function compute(
   // Automated tickets (alerts, API) count only when asked for, and never for the people measures.
   const subject = def.subject ?? "ticket";
   if (opt.automated && (subject === "ticket" || subject === "review") && (def.peopleOnly || !automated)) where.push(`NOT (${automatedSql(opt)})`);
+
+  // 1.41.0: a request counts once, however many of its steps have a ticket of their own.
+  if (def.requestsOnly && !filters.channel?.includes("workflow")) where.push("t.source <> 'workflow'");
 
   let from = src.from;
   let bucketSql = "";

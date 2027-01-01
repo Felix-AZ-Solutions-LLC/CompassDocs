@@ -75,6 +75,7 @@ export interface HdReplyLockState {
 export interface HdLiveLock {
   ticket_id: number;
   number: number;
+  step_ref: string;
   subject: string;
   team_id: number | null;
   user_id: number;

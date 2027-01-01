@@ -370,6 +370,8 @@ export interface OutboxListRow {
   from: string;
   message_id: string;
   ticket_number: number | null;
+  /** 1.41.0: a workflow step's number ("1003-4"). */
+  ticket_ref: string | null;
   created_at: string;
   sent_at: string | null;
   attempts: number;

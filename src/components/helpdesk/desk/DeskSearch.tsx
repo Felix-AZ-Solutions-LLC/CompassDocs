@@ -8,7 +8,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileText, ListFilter, Search, Ticket, UserRound, X } from "lucide-react";
+import { FileText, ListFilter, Search, Ticket, UserRound, Workflow, X } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { Popover } from "@/components/Popover";
 import { Spinner } from "@/components/Spinner";
@@ -18,17 +18,21 @@ import type { HdTicketListRow } from "@/lib/helpdesk/types";
 import { getJson, listOf } from "./api";
 import { useDeskKeys, useSingleKeyOn } from "./hotkeys";
 import { statusChip } from "./ui";
+import { useDeskStart } from "./workflow-start/DeskStart";
 import { chipClass } from "@/components/Chip";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 type Hit =
   | { kind: "ticket"; id: string; label: string; sub: string; href: string; t: HdTicketListRow }
   | { kind: "person"; id: string; label: string; sub: string; href: string }
   | { kind: "doc"; id: string; label: string; sub: string; href: string }
+  // 1.41.0: "start a workflow", for those who may.
+  | { kind: "start"; id: string; label: string; sub: string; href: string }
   // 1.29.8: the last of the tickets, the whole list in the queue.
   | { kind: "all"; id: string; label: string; sub: string; href: string };
 
-const GROUP_LABEL: Record<Exclude<Hit["kind"], "all">, string> = { ticket: "Tickets", person: "People", doc: "Documents" };
-const ICON = { ticket: Ticket, person: UserRound, doc: FileText, all: ListFilter };
+const GROUP_LABEL: Record<Exclude<Hit["kind"], "all">, string> = { start: "Do", ticket: "Tickets", person: "People", doc: "Documents" };
+const ICON = { start: Workflow, ticket: Ticket, person: UserRound, doc: FileText, all: ListFilter };
 
 export function DeskSearch() {
   const [q, setQ] = useState("");
@@ -38,6 +42,7 @@ export function DeskSearch() {
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const router = useRouter();
+  const { allowed: canStart, open: start } = useDeskStart();
   const listId = useId();
   const singleKey = useSingleKeyOn();
   // The full placeholder does not fit a phone's top bar; the name stays whole.
@@ -85,13 +90,15 @@ export function DeskSearch() {
       ]);
       if (ac.signal.aborted) return;
       const out: Hit[] = [];
+      if (canStart && "start a workflow".includes(term.toLowerCase())) out.push({ kind: "start", id: "start", label: "Start a workflow", sub: "", href: "" });
+      const before = out.length;
       for (const t of listOf<HdTicketListRow>(tickets, "tickets").slice(0, 6)) {
-        out.push({ kind: "ticket", id: `t${t.number}`, label: t.subject, sub: `#${t.number} · ${t.requester_name}`, href: `/desk/tickets/${t.number}`, t });
+        out.push({ kind: "ticket", id: `t${t.number}`, label: t.subject, sub: `${ticketRef(t)} · ${t.requester_name}`, href: `/desk/tickets/${t.number}`, t });
       }
-      if (out.length) {
+      if (out.length > before) {
         // The same search as a list: every status, newest change first, as the box shows them.
         const n = Number((tickets as { total?: unknown } | null)?.total);
-        const label = Number.isFinite(n) && n > out.length ? `See all ${n.toLocaleString("en-US")} tickets` : "See all results in the ticket list";
+        const label = Number.isFinite(n) && n > out.length - before ? `See all ${n.toLocaleString("en-US")} tickets` : "See all results in the ticket list";
         out.push({ kind: "all", id: "all", label, sub: "", href: `/desk?from=filter&view=all&q=${qs}&sort=updated` });
       }
       for (const p of listOf<{ id: number; name: string; title?: string; department?: string; email?: string }>(people, "people").slice(0, 4)) {
@@ -108,7 +115,7 @@ export function DeskSearch() {
       clearTimeout(t);
       ac.abort();
     };
-  }, [q]);
+  }, [q, canStart]);
 
   const groups = useMemo(() => {
     const g: { kind: Exclude<Hit["kind"], "all">; items: { hit: Hit; index: number }[] }[] = [];
@@ -124,7 +131,8 @@ export function DeskSearch() {
   function go(hit: Hit) {
     setOpen(false);
     setQ("");
-    if (hit.kind === "ticket" || hit.kind === "all") router.push(hit.href);
+    if (hit.kind === "start") start();
+    else if (hit.kind === "ticket" || hit.kind === "all") router.push(hit.href);
     else window.open(hit.href, "_blank", "noopener");
   }
 

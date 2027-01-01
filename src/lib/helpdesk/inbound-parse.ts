@@ -612,7 +612,7 @@ export function findReplyToken(email: InboundEmail): string | null {
     const m = a.match(/\+hd-([a-z0-9]{16})@/i);
     if (m) return m[1].toLowerCase();
   }
-  const s = email.subject.match(/\[#\d+\s+ref:([a-z0-9]{16})\]/i);
+  const s = email.subject.match(/\[#\d+(?:-\d+)*\s+ref:([a-z0-9]{16})\]/i);
   if (s) return s[1].toLowerCase();
   for (const id of [email.inReplyTo, ...email.references]) {
     // <hd.TOKEN.…@…> on the thread's mail, <hd-note-TOKEN-…@…> on an internal-note notice.
@@ -624,7 +624,7 @@ export function findReplyToken(email: InboundEmail): string | null {
 
 /** The subject without our thread reference and the Re:/Fwd: prefixes, for a new ticket's subject. */
 export function cleanSubject(subject: string): string {
-  let s = subject.replace(/\s*\[#\d+\s+ref:[a-z0-9]{16}\]\s*/gi, " ");
+  let s = subject.replace(/\s*\[#\d+(?:-\d+)*\s+ref:[a-z0-9]{16}\]\s*/gi, " ");
   for (let i = 0; i < 5; i++) {
     const next = s.replace(/^\s*(re|fw|fwd|aw|sv|wg|tr|rif)\s*(\[\d+\])?\s*:\s*/i, "");
     if (next === s) break;

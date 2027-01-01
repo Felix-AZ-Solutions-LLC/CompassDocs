@@ -76,6 +76,7 @@ import { ReplyLockBar, ReplyLockMine } from "../reply-lock/ReplyLock";
 
 // 1.29.8: Undo on Send.
 import { SEND_TAKEN_BACK, announceWait, type TakenBackDetail, type Wait } from "./undo-send";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export type ComposerMode = "public" | "internal" | "contact";
 
@@ -284,7 +285,7 @@ export const Composer = forwardRef<
   useEffect(
     () => () => {
       const [first, ...more] = uploading.current;
-      if (first) toast("error", `“${first}”${more.length ? ` and ${more.length} more` : ""} hadn't finished uploading to #${number}. Add ${more.length ? "them" : "it"} there again.`);
+      if (first) toast("error", `“${first}”${more.length ? ` and ${more.length} more` : ""} hadn't finished uploading to ${refOf(number)}. Add ${more.length ? "them" : "it"} there again.`);
     },
     [number]
   );
@@ -449,7 +450,7 @@ export const Composer = forwardRef<
     setHolding(true);
     try {
       await sendJson(`/api/helpdesk/tickets/${number}/hold`, "POST", { until }, "Couldn't put the ticket on hold.");
-      toast("ok", `#${number} is on hold.`);
+      toast("ok", `${refOf(number)} is on hold.`);
       onSent({ macro: null, status: "on_hold", mode });
     } catch (e) {
       toast("error", (e as Error).message);

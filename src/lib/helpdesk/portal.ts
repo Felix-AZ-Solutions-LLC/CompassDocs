@@ -70,7 +70,7 @@ import { hq, hqOne, withTx } from "./db-core";
 import { RT_FORM_SQL, RT_TITLE_SQL } from "./deleted-settings-schema";
 import { hdRateLimited } from "./access";
 import { HD_ACTIVE_RUN_STATES, HD_STATUS_LABEL_REQUESTER } from "./types";
-import type { HdAttachment, HdFormAnswers, HdFormField, HdRequestType, HdStatus, HdWorkflowDefinitionB, HdWorkflowStepB, HdTaskStepDefB } from "./types";
+import type { HdAttachment, HdFormAnswers, HdFormField, HdRequestType, HdStageProgress, HdStatus, HdWorkflowDefinitionB, HdWorkflowStepB, HdTaskStepDefB } from "./types";
 import {
   DEFAULT_PORTAL_SETTINGS,
   PORTAL_COOKIE,
@@ -750,6 +750,8 @@ export interface PortalRequestDetail extends PortalRequestRow {
   answers: { label: string; value: string }[];
   /** 1.20.6 (lib/helpdesk/custom-fields): the Public custom fields that have a value; [] when none. Never an agent-only field. */
   details: { label: string; value: string }[];
+  /** 1.41.0 (lib/helpdesk/asker-progress): how far along it is, by its workflow's stages; null when it has none. Never a step, a team's or a person's name. */
+  stages: HdStageProgress[] | null;
   messages: PortalMessage[];
   /** A closed request takes no reply. */
   can_reply: boolean;
@@ -860,6 +862,7 @@ export async function contactRequestDetail(contact: Pick<PortalContact, "id" | "
       .filter((a) => a.value !== ""),
     // 1.20.6: Public custom fields only, and never a person's name (as the answers above leave people out).
     details: (await (await import("./custom-fields")).publicCustomDetails({ id: t.id, team_id: t.team_id }, { people: false }).catch(() => [])).map((d) => ({ label: d.label, value: d.value })),
+    stages: t.joined_into ? null : await (await import("./asker-progress")).stagesOf(t.id).catch(() => null),
     messages: marked.map((m) => {
       const mine = m.author_id === null && m.author_email.toLowerCase() === mineEmail;
       return {

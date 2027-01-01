@@ -241,7 +241,7 @@ export function shortDate(date: string): string {
 }
 
 /** "Dec 31" for a YYYY-MM-DD date. */
-function monthDay(date: string): string {
+export function monthDay(date: string): string {
   const [, m, d] = date.split("-").map(Number);
   return `${MONTHS[m - 1]} ${d}`;
 }

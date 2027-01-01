@@ -76,6 +76,7 @@ const PAGES: [prefix: string, href: string][] = [
   ["helpdesk.workflow.test_run", ""],
   ["helpdesk.workflow.run_cancelled", ""],
   ["helpdesk.workflow.", "/desk/workflows"],
+  ["helpdesk.workflow_starters.updated", `${D}/workflows`],
   ["helpdesk.sla.updated", `${D}/sla`],
   ["helpdesk.settings.updated", D],
   ["helpdesk.mailbox.tested", ""],

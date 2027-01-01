@@ -9,6 +9,7 @@
 import { toastUndo } from "@/components/toast-undo";
 import type { HdBinResult } from "@/lib/helpdesk/recycle-bin-shared";
 import { sendJson } from "../api";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export const BIN_CHANGED = "hd:recycle-bin-changed";
 
@@ -29,7 +30,7 @@ export async function binRequest(action: BinAction, numbers: number[]): Promise<
 
 /** "1 ticket" / "3 tickets", or "#1047" for a single number. */
 export function ticketsPhrase(numbers: number[]): string {
-  return numbers.length === 1 ? `#${numbers[0]}` : `${numbers.length} tickets`;
+  return numbers.length === 1 ? refOf(numbers[0]) : `${numbers.length} tickets`;
 }
 
 /**
@@ -39,7 +40,7 @@ export function ticketsPhrase(numbers: number[]): string {
  */
 export function movedToast(numbers: number[], after: () => void, skipped = 0): void {
   if (!numbers.length) return;
-  const lead = numbers.length === 1 ? `#${numbers[0]} moved to the recycle bin.` : `${numbers.length} tickets moved to the recycle bin.`;
+  const lead = numbers.length === 1 ? `${refOf(numbers[0])} moved to the recycle bin.` : `${numbers.length} tickets moved to the recycle bin.`;
   toastUndo(
     skipped ? `${lead} ${skipped} stayed.` : lead,
     async () => {
@@ -48,7 +49,7 @@ export function movedToast(numbers: number[], after: () => void, skipped = 0): v
         const back = res.filter((r) => r.ok).length;
         after();
         return back === numbers.length
-          ? { ok: true, text: numbers.length === 1 ? `#${numbers[0]} restored.` : `${back} tickets restored.` }
+          ? { ok: true, text: numbers.length === 1 ? `${refOf(numbers[0])} restored.` : `${back} tickets restored.` }
           : { ok: false, text: `${back} of ${numbers.length} restored. ${res.find((r) => !r.ok)?.error ?? ""}`.trim() };
       } catch (e) {
         return { ok: false, text: (e as Error).message };

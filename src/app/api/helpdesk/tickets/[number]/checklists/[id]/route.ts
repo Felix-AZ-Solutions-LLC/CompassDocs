@@ -10,6 +10,7 @@ import { helpdeskGate } from "@/lib/helpdesk/access";
 import { loadTicketFor, notFound } from "@/lib/helpdesk/routes";
 import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
 import { checklistsEditable, removeChecklist, ticketChecklistView } from "@/lib/helpdesk/checklists";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
     action: "helpdesk.checklist.removed",
     targetType: "helpdesk_ticket",
     targetId: t.id,
-    targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
     details: { number: t.number, checklist_id: id, name: r.name, required_open: r.open_required },
     ip: ipFrom(req),
   });

@@ -3,7 +3,8 @@
 // Start a workflow from the desk (1.20.21, lib/helpdesk/workflow-start).
 //
 //   useStartWorkflowMenu(ticket)   the ticket's … menu item "Start a
-//     workflow…" (desk capability workflows.start), with its dialog. Not on a
+//     workflow…" (desk capability workflows.start, or 1.41.0 a listed group:
+//     lib/helpdesk/workflow-starters), with its dialog. Not on a
 //     solved, closed or merged ticket, nor on a workflow task or another
 //     child ticket (the server refuses those too).
 //   StartWorkflowDialog            on the house Modal: the outcome first (a
@@ -44,8 +45,10 @@ import {
 } from "@/lib/helpdesk/workflow-start-shared";
 import { answerErrors, deriveSubject, FormFields } from "@/components/helpdesk/help/RequestForm";
 import { ApiError, getJson, sendJson } from "../api";
-import { useCan } from "../me";
+import { useCan, useDeskMe } from "../me";
 import { useQueue } from "../queue/QueueLayout";
+import { refOf } from "@/lib/helpdesk/ref-memory";
+import { newStartId } from "./start-id";
 
 interface TicketLike {
   number: number;
@@ -53,13 +56,6 @@ interface TicketLike {
   source?: string;
   merged_into?: number | null;
   parent_ticket_id?: number | null;
-}
-
-/** A fresh idempotency key (16 to 64 of [A-Za-z0-9_-]). */
-export function newStartId(): string {
-  const c = typeof crypto !== "undefined" ? crypto : undefined;
-  if (c?.randomUUID) return c.randomUUID().replace(/-/g, "");
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.slice(0, 40);
 }
 
 /** May this ticket offer "Start a workflow…" (the server's startRefusal, as the pane can see it)? */
@@ -72,9 +68,9 @@ export function useStartWorkflowMenu(
   t: TicketLike,
   opts: { onStarted?: (r: HdStartWorkflowResult) => void } = {}
 ): { any: boolean; items: (close: () => void) => ReactNode; dialogs: ReactNode } {
-  const can = useCan();
+  const me = useDeskMe();
   const [open, setOpen] = useState(false);
-  const any = can("workflows.start") && canStartFrom(t);
+  const any = !!me.start_workflows?.ticket && canStartFrom(t);
   return {
     any,
     items: (close) =>
@@ -219,9 +215,9 @@ export function StartWorkflowDialog({
         "Couldn't start the workflow."
       );
       const n = r.request.number;
-      if (!r.started) toast("error", r.mode === "this" ? `#${n} is a ${type.title} request now, but its workflow didn't start.` : `Request #${n} was opened, but its workflow didn't start.`);
-      else if (r.mode === "this") toast("ok", `${r.workflow?.title ?? "The workflow"} started on #${n}.`);
-      else toast("ok", `Request #${n} opened and ${r.workflow?.title ?? "its workflow"} started.`, { action: { label: `Open #${n}`, onClick: () => router.push(`/desk/tickets/${n}${qs}`) } });
+      if (!r.started) toast("error", r.mode === "this" ? `${refOf(n)} is a ${type.title} request now, but its workflow didn't start.` : `Request ${refOf(n)} was opened, but its workflow didn't start.`);
+      else if (r.mode === "this") toast("ok", `${r.workflow?.title ?? "The workflow"} started on ${refOf(n)}.`);
+      else toast("ok", `Request ${refOf(n)} opened and ${r.workflow?.title ?? "its workflow"} started.`, { action: { label: `Open ${refOf(n)}`, onClick: () => router.push(r.href?.startsWith("/desk/requests/") ? r.href : `/desk/tickets/${n}${qs}`) } });
       onStarted?.(r);
       onClose();
     } catch (err) {

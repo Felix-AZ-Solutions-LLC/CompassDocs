@@ -217,7 +217,7 @@ const countCache = new Map<string, { n: number | null; at: number }>();
 async function countOne(user: U, v: HdSavedView): Promise<number | null> {
   const parsed = await parseTicketFilters(new URLSearchParams(v.filters));
   if (!parsed.ok) return null;
-  const { total } = await listTickets(user, { ...parsed.filters, sort: undefined, countOnly: true });
+  const { total } = await listTickets(user, { ...parsed.filters, sort: undefined, countOnly: true, cards: await (await import("./queue-cards")).queueCardsFor(user.id) });
   return total;
 }
 

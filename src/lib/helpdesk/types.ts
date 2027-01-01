@@ -218,6 +218,8 @@ export interface HdTicketRow {
   source_ref: Record<string, unknown>;
   parent_ticket_id: number | null;
   workflow_run_id: number | null;
+  /** 1.41.0: a workflow step's own number, "1003-4" (lib/helpdesk/ticket-ref); '' = not a step. */
+  step_ref: string;
   sla_policy_id: number | null;
   first_reply_due: string | null;
   resolve_due: string | null;
@@ -665,8 +667,21 @@ export type HdWorkflowStep =
   | HdFinishStepDef;
 export type HdWorkflowStepKind = HdWorkflowStep["kind"];
 
+/** 1.41.0: a named part of a workflow ("Before they start"); a step names its stage by key. */
+export interface HdStageDef {
+  key: string;
+  title: string;
+}
+
 export interface HdWorkflowDefinition {
   trigger: { request_type_id?: number | null };
+  /** In order. None: the steps are one list, as before 1.41.0. */
+  stages?: HdStageDef[];
+  /**
+   * 1.41.0: whether the person who asked sees each step, or only how far along it is. Not said: as before, unless the
+   * workflow has stages (lib/helpdesk/run-steps-shared showsSteps).
+   */
+  show_steps?: boolean;
   steps: HdWorkflowStep[];
 }
 
@@ -702,6 +717,18 @@ export interface HdWorkflowRun {
   current: Record<string, unknown>;
   started_at: string;
   finished_at: string | null;
+  /** 1.41.0: the agent who started it from the desk; null for one a request started. */
+  started_by?: number | null;
+  /** 1.41.0: changes to this run only, by step key, for steps that have not started. */
+  plan?: Record<string, HdStepPlan>;
+}
+
+/** 1.41.0: who will do a step of one request and by when, decided before it starts. It wins over the workflow. */
+export interface HdStepPlan {
+  team_id?: number;
+  assignee_id?: number;
+  /** "YYYY-MM-DD". */
+  due?: string;
 }
 
 export type HdRunStepKind = "approval" | "task" | "wait" | "notify" | "finish";
@@ -720,6 +747,12 @@ export interface HdRunStep {
   started_at: string | null;
   finished_at: string | null;
   result: Record<string, unknown>;
+  /** 1.41.0: a line in the request (lib/helpdesk/steps-schema): its own team, owner and due date, and no ticket. */
+  is_line?: boolean;
+  team_id?: number | null;
+  assignee_id?: number | null;
+  due_at?: string | null;
+  queued_since?: string | null;
 }
 
 /** `cancelled`: the run stopped (the request was solved or closed by hand) before anyone decided. */
@@ -764,6 +797,8 @@ export interface HdApprovalCard {
   /** Why this person is asked: "your direct report", "for HR", "you are named", "you manage space access", "standing in for the manager". */
   reason: string;
   ticket_number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); '' otherwise. */
+  ticket_ref: string;
   subject: string;
   request_type_title: string | null;
   requester_id: number | null;
@@ -835,12 +870,27 @@ export interface HdProgressStep {
   transfers?: HdTaskTransfer[];
 }
 
+/** One stage of a request (1.41.0): "Getting ready, 3 of 7 done". */
+export interface HdStageProgress {
+  key: string;
+  title: string;
+  done: number;
+  of: number;
+  state: HdRunStepState;
+}
+
 /** B's tracker (lib/helpdesk/engine getWorkflowProgress). */
 export interface HdWorkflowProgress {
   run_id: number;
   workflow_title: string;
   state: HdWorkflowRunState;
   steps: HdProgressStep[];
+  /**
+   * 1.41.0: the stages and how much of each is done; absent when the workflow has none. Where the asker doesn't see the
+   * steps (steps_hidden), `steps` holds these instead, one line a stage.
+   */
+  stages?: HdStageProgress[];
+  steps_hidden?: boolean;
   /** While blocked: which step and why. */
   blocked?: { step_key: string; title: string; note: string; at: string } | null;
 }
@@ -887,6 +937,14 @@ export interface HdTicketListRow {
   workflow_blocked?: boolean;
   /** 1.40.0: a workflow task's place in its request (lib/helpdesk/workflow-steps-shared). */
   step?: { n: number; of: number; parent: number } | null;
+  /** 1.41.0: a workflow step's own number, "1003-4" (lib/helpdesk/ticket-ref ticketRef); '' = not a step. */
+  step_ref: string;
+  /** 1.41.0: on a request's card in the desk's queue (lib/helpdesk/queue-cards), how far it is and the open steps on it. */
+  steps?: HdCardSteps;
+  /** 1.41.0: this person works steps of it, not the request: the card holds only what a step's team reads (lib/helpdesk/task-context). */
+  steps_only?: boolean;
+  /** 1.41.0: a line step that is a card of its own ("Show steps as their own cards"): `number` is its request's, and `id` is no ticket's. */
+  line_step?: number;
   sla_state: HdSlaState | null;
   due_label: string;
   /** 1.28.0: the state of the clock due_label names (lib/helpdesk/sla dueState); sla_state is the whole ticket's. */
@@ -921,6 +979,19 @@ export interface HdTicketListRow {
   reply?: { since: string; preview: string };
   /** An event whose setup isn't complete, on a row of either group. */
   event?: { starts_at: string; ready_at: string; all_day: boolean; start_date: string | null; place: string; canceled: boolean };
+}
+
+/** 1.41.0: the steps on a request's card. */
+export interface HdCardSteps {
+  /** Every step counts once: done or skipped, of all. */
+  done: number;
+  of: number;
+  /** The open steps shown: those that put the card in this list, else every one this person may see. */
+  items: import("./run-steps-shared").HdOpenStep[];
+  /** Open steps not among them: another team's, or another person's in this list. */
+  others: number;
+  /** The card is in this list for its steps, not for the request itself: they start unfolded. */
+  reason: boolean;
 }
 
 /** 1.27.0: how many tickets each group of the queue holds, over all its pages. */
@@ -1007,7 +1078,7 @@ export interface HdTicketDetail {
   /** Child tickets (workflow tasks) of this request. */
   children: HdTicketListRow[];
   /** `deleted` (1.19.4): the request is in the recycle bin: "a deleted ticket", without its number or subject. */
-  parent: { number: number; subject: string; deleted?: boolean } | null;
+  parent: { number: number; step_ref: string; subject: string; deleted?: boolean } | null;
   /** 1.40.0: a workflow task's place in its request, whether its run still goes on, and who asked. */
   step?: { n: number; of: number; parent: number; live: boolean; requester_name: string; can_work_request: boolean } | null;
   suggested_articles: HdSuggestedArticle[];
@@ -1046,6 +1117,8 @@ export interface HdTicketDetail {
 /** A requester-safe ticket: no internal fields (tags, assignee ids, SLA internals, tokens). */
 export interface HdRequestSummary {
   number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); '' otherwise. */
+  step_ref: string;
   subject: string;
   status: HdStatus;
   /** HD_STATUS_LABEL_REQUESTER, or HD_IN_WORKFLOW_LABEL. */
@@ -1064,7 +1137,7 @@ export interface HdRequestSummary {
   last_public_author: string | null;
   last_public_at: string | null;
   /** The active workflow step: "step 3 of 4: IT is setting it up" (null when not in a workflow). */
-  current_step?: { index: number; total: number; title: string; team_name?: string | null } | null;
+  current_step?: { index: number; total: number; title: string; team_name?: string | null; /** 1.41.0: its stage instead, where the asker doesn't see the steps, with how much of it is done. */ stage?: { done: number; of: number } } | null;
   /** 1.20.34 (lib/helpdesk/desk-calendar-park): a parked ticket's event, so the requester reads "Scheduled · Sun 15 Mar, 10:00 · Room 4" instead of "On hold". */
   scheduled?: HdScheduled | null;
 }
@@ -1232,6 +1305,10 @@ export interface HdTaskOutputDef {
 
 export interface HdStepExtrasB {
   when?: HdStepCondition;
+  /** 1.41.0: the stage it is in (HdWorkflowDefinition.stages). A group's tasks are in the group's. */
+  stage?: string;
+  /** 1.41.0: its number in one run, on a step added to that run only; the others keep theirs. Never in a workflow itself. */
+  n?: number;
 }
 
 /** 1.40.0: who does a task (lib/helpdesk/workflow-steps-shared). Absent: the team's usual way of sharing tickets out. */
@@ -1240,6 +1317,8 @@ export type HdTaskAssign = { kind: "user"; user_id: number } | { kind: "request_
 export type HdTaskStepDefB = HdTaskStepDef &
   HdStepExtrasB & {
     assign?: HdTaskAssign;
+    /** 1.41.0: a line in the request's own ticket, or a ticket of its own (absent: every step before 1.41.0). */
+    where?: "line" | "ticket";
     route?: HdTaskRoute;
     /** "Can't be done": stop the run for the coordinating team (default), or carry on. */
     on_cant_do?: "stop" | "continue";
@@ -1312,7 +1391,7 @@ export interface HdWorkflowContextTask {
 
 /** GET /api/helpdesk/tickets/[number]/workflow-context: the request as a task team reads it. */
 export interface HdWorkflowContext {
-  request: { number: number; subject: string; status: HdStatus; request_type_title: string | null; created_at: string };
+  request: { number: number; step_ref: string; subject: string; status: HdStatus; request_type_title: string | null; created_at: string };
   requester: HdRequesterCard;
   form: HdFormField[];
   form_answers: HdFormAnswers;
@@ -1320,11 +1399,11 @@ export interface HdWorkflowContext {
   messages: HdMessage[];
   workflow: HdWorkflowProgress | null;
   handoffs: HdHandoff[];
-  siblings: { number: number; subject: string; team_name: string | null; status: HdStatus; step_key: string; can_open: boolean }[];
+  siblings: { number: number; step_ref: string; subject: string; team_name: string | null; status: HdStatus; step_key: string; can_open: boolean }[];
   /** The task ticket's own step (null when the context was opened from the request itself). */
   task: HdWorkflowContextTask | null;
   /** Why the caller sees it: their teams with a task on it; and whether they may work the request itself. */
-  viewer: { team_names: string[]; can_work_request: boolean };
+  viewer: { team_names: string[]; can_work_request: boolean; /** 1.41.0: they started its workflow from the desk. */ started_it?: boolean };
 }
 
 /** Aliases kept from lib/helpdesk/types-b (merged here). */

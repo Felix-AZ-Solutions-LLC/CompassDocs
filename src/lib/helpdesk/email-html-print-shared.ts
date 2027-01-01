@@ -6,7 +6,7 @@ export const HD_ORIGINAL_PRINT_COPY = {
   tooltip: "Print this email",
   /** The print view's bar, on screen only. */
   bar: "This is the email as it prints. To print it or save it as a PDF, press Ctrl+P (Cmd+P on a Mac).",
-  pageTitle: (n: number) => `Print #${n} original email`,
+  pageTitle: (n: string) => `Print #${n} original email`,
   from: "From",
   ccs: "CCs on the ticket",
   noCcs: "None",

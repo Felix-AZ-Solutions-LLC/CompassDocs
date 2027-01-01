@@ -57,6 +57,7 @@ import {
 } from "@/lib/helpdesk/api-shared";
 import { getJson, sendJson } from "../api";
 import { useAppSettings } from "@/components/SettingsProvider";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const API_SUBTITLE = "Connect other tools to the helpdesk: they read and update tickets with a token, and hear about changes through webhooks.";
 
@@ -802,7 +803,7 @@ function DeliveriesDialog({ hook, onClose }: { hook: HdWebhookView; onClose: () 
                       </td>
                       <td className={`${TD} text-slate-700`}>
                         <code className="font-mono text-xs">{d.event}</code>
-                        {d.ticket_number ? <span className="block text-xs text-slate-500">#{d.ticket_number}</span> : null}
+                        {d.ticket_number ? <span className="block text-xs text-slate-500">{ticketRef({ number: d.ticket_number, step_ref: d.ticket_ref })}</span> : null}
                         {d.test ? <span className="block text-xs text-slate-500">Test</span> : null}
                       </td>
                       <td className={`${TD} whitespace-nowrap`}>

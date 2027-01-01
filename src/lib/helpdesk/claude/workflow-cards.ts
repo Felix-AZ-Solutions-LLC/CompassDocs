@@ -50,6 +50,7 @@ import { hq, hqOne } from "../db-core";
 import type { HdFormAnswers, HdFormField, HdTicket } from "../types";
 import type { HdStartableType, HdStartWorkflowOptions, HdStartWorkflowResult } from "../workflow-start-shared";
 import { WORKFLOW_CARD_CLAIM_MINUTES, WORKFLOW_CARD_CODES, type ClaudeWorkflowCard, type ClaudeWorkflowOutcome } from "./shared";
+import { ticketRef } from "../ticket-ref";
 
 type Agent = { id: number; name: string; username: string; role: import("../../types").Role };
 
@@ -63,7 +64,7 @@ export interface StartableForClaude {
   /** The workflow the ticket itself runs (its latest run), if any. */
   running: { workflow_id: number | null; title: string } | null;
   /** Open requests opened from this ticket (1.20.21 "new"), with their type. */
-  openedFrom: { number: number; request_type_id: number | null }[];
+  openedFrom: { number: number; step_ref: string; request_type_id: number | null }[];
 }
 
 /** 1.20.21's own answer for this agent and ticket, plus what already runs. */
@@ -73,8 +74,8 @@ export async function startableForClaude(agent: Agent, t: HdTicket): Promise<Sta
   const [options, run, opened] = await Promise.all([
     startWorkflowOptions(t, agent),
     getRunForTicket(t.id),
-    hq<{ number: number; request_type_id: number | null }>(
-      `SELECT number, request_type_id FROM hd_tickets
+    hq<{ number: number; step_ref: string; request_type_id: number | null }>(
+      `SELECT number, step_ref, request_type_id FROM hd_tickets
         WHERE source_ref->>'started_from_ticket_id' = $1 AND deleted_at IS NULL AND status NOT IN ('solved', 'closed')
         ORDER BY id`,
       [String(t.id)]
@@ -85,17 +86,17 @@ export async function startableForClaude(agent: Agent, t: HdTicket): Promise<Sta
 }
 
 /** Why this type's workflow is already going for the ticket, or null. */
-export function alreadyStarted(t: Pick<HdTicket, "number" | "request_type_id">, type: Pick<HdStartableType, "id" | "title" | "workflow">, s: Pick<StartableForClaude, "running" | "openedFrom">): string | null {
+export function alreadyStarted(t: Pick<HdTicket, "number" | "step_ref" | "request_type_id">, type: Pick<HdStartableType, "id" | "title" | "workflow">, s: Pick<StartableForClaude, "running" | "openedFrom">): string | null {
   if (s.running && ((type.workflow && s.running.workflow_id === type.workflow.id) || t.request_type_id === type.id)) {
-    return `#${t.number} already runs ${s.running.title}.`;
+    return `${ticketRef(t)} already runs ${s.running.title}.`;
   }
   const o = s.openedFrom.find((x) => x.request_type_id === type.id);
-  if (o) return `Request #${o.number} was already opened from #${t.number} as a ${type.title} request.`;
+  if (o) return `Request ${ticketRef(o)} was already opened from ${ticketRef(t)} as a ${type.title} request.`;
   return null;
 }
 
 /** The type list as Claude reads it: questions and whether the directory fills one, never a directory value. */
-export function typesForClaude(t: Pick<HdTicket, "number" | "request_type_id">, s: StartableForClaude) {
+export function typesForClaude(t: Pick<HdTicket, "number" | "step_ref" | "request_type_id">, s: StartableForClaude) {
   return s.options.types.map((x) => ({
     id: x.id,
     title: x.title,
@@ -267,6 +268,7 @@ export function workflowCardPayload(t: HdTicket, type: HdStartableType, s: Start
   return {
     action: "workflow",
     number: t.number,
+    step_ref: t.step_ref,
     title: `Start "${type.title}"`,
     request_type_id: type.id,
     request_type_title: type.title,
@@ -326,7 +328,7 @@ export function staleReason(t: HdTicket, p: Record<string, any>, s: StartableFor
   // ticket became a request since (so the outcome the card showed can't happen any more).
   const req = (p.requester ?? {}) as { id?: number | null; portal_contact_id?: number | null };
   if ((req.id ?? null) !== (t.requester_id ?? null) || (req.portal_contact_id ?? null) !== (t.portal_contact_id ?? null)) {
-    return { reason: `#${t.number}'s requester changed since Claude suggested this.`, permanent: true };
+    return { reason: `${ticketRef(t)}'s requester changed since Claude suggested this.`, permanent: true };
   }
   const own = { id: Number(p.request_type_id), title: String(p.request_type_title ?? "that request type"), workflow: p.workflow ?? null };
   const already = alreadyStarted(t, own, s);
@@ -335,8 +337,8 @@ export function staleReason(t: HdTicket, p: Record<string, any>, s: StartableFor
     return {
       reason:
         s.options.mode === "new"
-          ? `#${t.number} became a request or started a workflow since Claude suggested this, so it would now open a new request.`
-          : `#${t.number} changed since Claude suggested this.`,
+          ? `${ticketRef(t)} became a request or started a workflow since Claude suggested this, so it would now open a new request.`
+          : `${ticketRef(t)} changed since Claude suggested this.`,
       permanent: true,
     };
   }
@@ -356,10 +358,10 @@ export function staleReason(t: HdTicket, p: Record<string, any>, s: StartableFor
 export async function reviewWorkflowCard(agent: Agent, cardId: number): Promise<ReviewOutcome> {
   const c = await loadCard(agent.id, cardId);
   if (!c || !c.ticket_id) return { ok: false, status: 404, error: "No such card." };
-  const [{ getTicketById }, { canWorkTicket }, { hdCan, HD_FORBIDDEN }] = await Promise.all([import("../tickets"), import("../access"), import("../roles")]);
+  const [{ getTicketById }, { canWorkTicket }, { HD_FORBIDDEN }, { mayStartFromTicket }] = await Promise.all([import("../tickets"), import("../access"), import("../roles"), import("../workflow-starters")]);
   const t = await getTicketById(c.ticket_id);
   if (!t || t.deleted_at || !(await canWorkTicket(agent, t))) return { ok: false, status: 404, error: "No such card." };
-  if (!(await hdCan(agent, "workflows.start", { teamId: t.team_id }))) return { ok: false, status: 403, error: HD_FORBIDDEN };
+  if (!(await mayStartFromTicket(agent, t.team_id))) return { ok: false, status: 403, error: HD_FORBIDDEN };
   if (c.payload.outcome) return { ok: false, status: 409, error: TAKEN, code: WORKFLOW_CARD_CODES.taken, card: cardView((await settleStartingCards([c]))[0]) };
   const token = randomBytes(18).toString("base64url");
   const claimed = await hqOne<CardRow>(

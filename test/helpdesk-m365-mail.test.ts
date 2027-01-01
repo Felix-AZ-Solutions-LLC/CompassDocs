@@ -1269,7 +1269,7 @@ describe("who may add to a ticket (every existing rule, unchanged)", () => {
   test("the requester's reply is added (plus tag, subject reference or In-Reply-To); a failing copy of it is not", async () => {
     const token = await email.ensureReplyToken(ticket.id);
     assert.ok(token);
-    const ref = email.threadRef(ticket.number, token!);
+    const ref = email.threadRef({ number: ticket.number, step_ref: "" }, token!);
     // By the reply address, as a mail client's Reply does.
     inboxMessage({ subject: `Re: ${STAMP} verified account`, from: fromReq(), to: [{ name: "", address: HELP }], headerTo: `help+hd-${token}@${DOMAIN}`, body: { contentType: "text", content: "Reply by plus tag.\n\nOn Friday the desk wrote:\n> earlier text" } });
     // By the subject reference alone.
@@ -1291,8 +1291,8 @@ describe("who may add to a ticket (every existing rule, unchanged)", () => {
 
   test("an agent's reply is added as the agent; someone else's account cannot", async () => {
     const token = (await email.ensureReplyToken(ticket.id))!;
-    inboxMessage({ subject: `Re: ${STAMP} verified account ${email.threadRef(ticket.number, token)}`, from: { name: "Ana", address: U.agent.email }, body: { contentType: "text", content: "Agent here, by email." } });
-    inboxMessage({ subject: `Re: ${STAMP} outsider account ${email.threadRef(ticket.number, token)}`, from: { name: "Noor", address: U.outsider.email }, body: { contentType: "text", content: "Not my ticket." } });
+    inboxMessage({ subject: `Re: ${STAMP} verified account ${email.threadRef({ number: ticket.number, step_ref: "" }, token)}`, from: { name: "Ana", address: U.agent.email }, body: { contentType: "text", content: "Agent here, by email." } });
+    inboxMessage({ subject: `Re: ${STAMP} outsider account ${email.threadRef({ number: ticket.number, step_ref: "" }, token)}`, from: { name: "Noor", address: U.outsider.email }, body: { contentType: "text", content: "Not my ticket." } });
     await poll();
     const last = (await replies(ticket.id)).at(-1)!;
     assert.deepEqual([last.body, last.author_id], ["Agent here, by email.", U.agent.id]);
@@ -2684,7 +2684,7 @@ describe("last messages (how the sender check went)", () => {
     const list = r.body.messages as { at: string; sender_domain: string; check: string; reason: string; outcome: string }[];
     assert.ok(list.length >= 7 && list.length <= 12, "the last few, not the whole history");
     // 1.20.25: and why (codes, a ticket number, an account of the workspace's own, Microsoft's error code), by the message's Graph id.
-    const KEYS = ["at", "can_take_in", "check", "error", "error_code", "message_id", "next_try_at", "outcome", "overrides", "reason", "reason_code", "reason_detail", "sender_domain", "ticket", "ticket_address", "user"];
+    const KEYS = ["at", "can_take_in", "check", "error", "error_code", "message_id", "next_try_at", "outcome", "overrides", "reason", "reason_code", "reason_detail", "sender_domain", "ticket", "ticket_address", "ticket_ref", "user"];
     for (const m of list) assert.deepEqual(Object.keys(m).sort(), KEYS);
     assert.ok(list.every((m, i) => i === 0 || Date.parse(list[i - 1].at) >= Date.parse(m.at)), "newest first");
     const of = (name: string) => list.find((m) => m.sender_domain === `${name}-${tag}.example`)!;

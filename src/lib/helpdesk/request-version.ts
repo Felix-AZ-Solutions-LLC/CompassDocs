@@ -18,7 +18,10 @@ export async function requestVersion(ticketId: number, reader: "staff" | "custom
               ${
                 staff
                   ? `t.assignee_id, t.team_id, (SELECT string_agg(concat(s.id, s.state), ',' ORDER BY s.id) FROM hd_workflow_steps s WHERE s.run_id = t.workflow_run_id)`
-                  : `(SELECT w.state IN ('running', 'waiting') FROM hd_workflow_runs w WHERE w.id = t.workflow_run_id)`
+                  : `(SELECT w.state IN ('running', 'waiting') FROM hd_workflow_runs w WHERE w.id = t.workflow_run_id),
+                     -- 1.41.0: the stages' counts, which the portal shows when the workflow has stages.
+                     (SELECT count(*) FROM hd_workflow_steps s JOIN hd_workflow_runs w ON w.id = s.run_id
+                       WHERE w.id = t.workflow_run_id AND w.current #> '{definition,stages}' IS NOT NULL AND s.state IN ('done', 'skipped', 'declined'))`
               })) AS v
        FROM hd_tickets t WHERE t.id = $1`,
     [ticketId]

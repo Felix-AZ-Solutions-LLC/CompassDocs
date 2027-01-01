@@ -17,6 +17,8 @@ import { LoadingRow } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
 import { BIN_DAYS, type HdBinResult } from "@/lib/helpdesk/recycle-bin-shared";
 import { binRequest, movedToast } from "./actions";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export interface DeleteCandidate {
   number: number;
@@ -62,7 +64,7 @@ export function DeleteTicketsDialog({
   const n = tickets.length;
   const title =
     n === 1
-      ? `Move #${numbers[0]} to the recycle bin?`
+      ? `Move ${refOf(numbers[0])} to the recycle bin?`
       : checks && going.length < n
         ? `Move ${going.length} of ${n} tickets to the recycle bin?`
         : `Move ${n} tickets to the recycle bin?`;
@@ -116,7 +118,7 @@ export function DeleteTicketsDialog({
             const subject = c.subject ?? tickets.find((t) => t.number === c.number)?.subject ?? "";
             return (
               <li key={c.number} className={`flex items-center gap-3 px-3 py-2 text-sm ${c.ok ? "text-slate-800" : "text-slate-500"}`}>
-                <span className="w-14 shrink-0 self-start font-semibold tabular-nums">#{c.number}</span>
+                <span className="w-14 shrink-0 self-start font-semibold tabular-nums">{ticketRef({ number: c.number, step_ref: c.step_ref })}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{subject}</span>
                   {/* Its task tickets: which go with it, which stay and why. */}

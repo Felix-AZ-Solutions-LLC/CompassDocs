@@ -17,6 +17,7 @@ import { hq } from "@/lib/helpdesk/db-core";
 import { checkRequesterSource } from "@/lib/helpdesk/space-access";
 import { addCcs, parseCcInput } from "@/lib/helpdesk/ccs";
 import type { HdFormAnswers, HdSource } from "@/lib/helpdesk/types";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -110,7 +111,7 @@ export async function POST(req: Request) {
   if (ccPeople.length) await addCcs(ticket.id, ccPeople, { userId: gate.id, name: gate.name || gate.username, role: gate.role, via: "portal" });
   if (assetId !== null && (await assetsLib.linkRequesterAsset(ticket.id, assetId, { id: gate.id, name: gate.name || gate.username }))) {
     const { audit, actorFrom, ipFrom } = await import("@/lib/audit");
-    await audit({ actor: actorFrom(gate), action: "helpdesk.asset.linked", targetType: "helpdesk_ticket", targetId: ticket.id, targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200), details: { number: ticket.number, asset_id: assetId, via: "get_help" }, ip: ipFrom(req) });
+    await audit({ actor: actorFrom(gate), action: "helpdesk.asset.linked", targetType: "helpdesk_ticket", targetId: ticket.id, targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200), details: { number: ticket.number, asset_id: assetId, via: "get_help" }, ip: ipFrom(req) });
   }
   return NextResponse.json({ ticket: requesterSafe(ticket, []).summary }, { status: 201 });
 }

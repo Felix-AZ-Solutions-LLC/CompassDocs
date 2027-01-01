@@ -390,7 +390,7 @@ describe("a step's start is seen", () => {
     const sent = await pool().query("SELECT payload FROM hd_webhook_deliveries WHERE hook_id = $1", [hookIds[0]]);
     assert.equal(sent.rowCount, 1);
     const body = typeof sent.rows[0].payload === "string" ? JSON.parse(sent.rows[0].payload) : sent.rows[0].payload;
-    assert.deepEqual(body.ticket.parent, { number: t.number, step: "a" });
+    assert.deepEqual(body.ticket.parent, { number: t.number, ref: String(t.number), step: "a" });
   });
 });
 
@@ -407,7 +407,7 @@ describe("the request is solved first", () => {
       assert.equal(a.solved_at, null, "nobody did it");
       assert.ok((await lines(k.id)).includes(`Closed: request #${t.number} was solved before this step was done, so it isn't needed any more.`));
     }
-    assert.deepEqual(told.filter((x) => tasks.some((k) => k.number === x.number)).map((x) => [x.userId, x.title]), [[p.ann.id, `Not needed any more: #${tasks[0].number}`]]);
+    assert.deepEqual(told.filter((x) => tasks.some((k) => k.number === x.number)).map((x) => [x.userId, x.title]), [[p.ann.id, `Not needed any more: #${t.number}-1`]]);
     assert.equal((await runOf(t.id)).state, "cancelled");
   });
 

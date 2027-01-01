@@ -39,7 +39,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ number:
   if (!m || m.ticket_id !== t.id || m.kind !== "public") return notFound();
   if (!(await hdCan(gate, "tickets.reply_public", { teamId: t.team_id }))) return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
   const body = (await req.json().catch(() => null)) as { sent?: unknown } | null;
-  const resent = await resendForRef({ type: "hd_message", id }, { actor: actorFrom(gate), ip: ipFrom(req) }, { id: t.id, number: t.number, subject: t.subject }, { sent: body?.sent === true });
+  const resent = await resendForRef({ type: "hd_message", id }, { actor: actorFrom(gate), ip: ipFrom(req) }, { id: t.id, number: t.number, step_ref: t.step_ref, subject: t.subject }, { sent: body?.sent === true });
   if (!resent) return NextResponse.json({ error: "There is nothing to send again: the email went out, was discarded, or can't be sent again." }, { status: 409 });
   return NextResponse.json({ ok: true, resent });
 }

@@ -118,6 +118,7 @@ export function autoCloseCutoff(s: Pick<HdRetentionSettings, "auto_close_days">,
 export interface HdRetentionItem {
   id: number;
   number: number;
+  step_ref: string;
   subject: string;
   team_name: string | null;
   /** When it was solved (close) or closed (anonymise, delete). */

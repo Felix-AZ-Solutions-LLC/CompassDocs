@@ -18,6 +18,7 @@ import { zoneLabel } from "./desk-calendar-shared";
 import { userTimeZone } from "./notify-prefs";
 import { holdChoices, holdWhen, readHoldUntil, type HdHoldChoice } from "./hold-until-shared";
 import type { HdStatus } from "./types";
+import { ticketRef } from "./ticket-ref";
 
 /** What the menu offers this agent for a ticket of this team. */
 export async function holdOptions(userId: number, teamId: number | null, hour12 = false, now = Date.now()): Promise<{ choices: HdHoldChoice[]; zone: string }> {
@@ -44,8 +45,8 @@ export async function holdUntil(ticketId: number, actor: ParkActor, until: Date,
   const now = opts.now ?? new Date();
   const tz = actor.id ? await userTimeZone(actor.id) : "UTC";
   const res = await withTx(async (client) => {
-    const t = await hqOne<{ number: number; subject: string; status: HdStatus; merged_into: number | null; deleted_at: string | null; parked_until: string | null }>(
-      "SELECT number, subject, status, merged_into, deleted_at, parked_until FROM hd_tickets WHERE id = $1 FOR UPDATE",
+    const t = await hqOne<{ number: number; step_ref: string; subject: string; status: HdStatus; merged_into: number | null; deleted_at: string | null; parked_until: string | null }>(
+      "SELECT number, step_ref, subject, status, merged_into, deleted_at, parked_until FROM hd_tickets WHERE id = $1 FOR UPDATE",
       [ticketId],
       client
     );
@@ -71,7 +72,7 @@ export async function holdUntil(ticketId: number, actor: ParkActor, until: Date,
     action: "helpdesk.ticket.parked",
     targetType: "helpdesk_ticket",
     targetId: ticketId,
-    targetLabel: `#${res.number} ${res.subject}`.slice(0, 300),
+    targetLabel: `${ticketRef(res)} ${res.subject}`.slice(0, 300),
     details: { number: res.number, parked_until: until.toISOString(), reason: "until", from_status: res.status, ...(actor.via ? { via: actor.via } : {}) },
   });
   await afterChange(ticketId, res.status === "on_hold" ? ["parking"] : ["status", "parking"], actor, opts.origin);

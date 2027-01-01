@@ -8,6 +8,8 @@
 import "server-only";
 import { hq, hqOne } from "./db-core";
 import { canWorkTicket, requesterSafe } from "./access";
+import { isWorkflowLine } from "./conversation-shared";
+import { ASKER_LINE } from "./run-steps-shared";
 import { getHelpdeskSettings } from "./settings";
 import { listMessages } from "./messages";
 import { clockNote, hoursForTicket, slaPolicyForTicket, slaTargetNote } from "./calendars";
@@ -105,9 +107,9 @@ export async function ticketDetail(user: { id: number; role: Role }, t: HdTicket
     hoursForTicket(t),
     t.first_reply_due || t.resolve_due ? slaPolicyForTicket(t) : Promise.resolve(undefined),
     t.parent_ticket_id
-      ? hqOne<{ number: number; subject: string; deleted?: boolean }>(
+      ? hqOne<{ number: number; step_ref: string; subject: string; deleted?: boolean }>(
           // 1.19.4 (C7): a request in the recycle bin shows as "a deleted ticket", never by number or subject.
-          "SELECT CASE WHEN deleted_at IS NULL THEN number ELSE 0 END AS number, CASE WHEN deleted_at IS NULL THEN subject ELSE '' END AS subject, (deleted_at IS NOT NULL) AS deleted FROM hd_tickets WHERE id = $1",
+          "SELECT CASE WHEN deleted_at IS NULL THEN number ELSE 0 END AS number, CASE WHEN deleted_at IS NULL THEN step_ref ELSE '' END AS step_ref, CASE WHEN deleted_at IS NULL THEN subject ELSE '' END AS subject, (deleted_at IS NOT NULL) AS deleted FROM hd_tickets WHERE id = $1",
           [t.parent_ticket_id]
         )
       : Promise.resolve(undefined),
@@ -274,7 +276,9 @@ export async function requestDetail(
     t.workflow_run_id ? progress(t.id, "requester") : Promise.resolve(null),
     getHelpdeskSettings(),
   ]);
-  const safe = requesterSafe(t, messages, user.id);
+  // 1.41.0: where the workflow keeps its steps to the desk, the conversation doesn't name them either.
+  const shown = workflow?.steps_hidden ? messages.filter((m) => !isWorkflowLine(m) || ASKER_LINE.test(m.body)) : messages;
+  const safe = requesterSafe(t, shown, user.id);
   const { markInlineAttachments } = await import("./email-html");
   const { answerRows } = await import("./request-types");
   const answers = form.length ? await answerRows(form, t.form_answers ?? {}) : [];
@@ -450,6 +454,10 @@ export function currentStep(w: HdWorkflowProgress | null): HdRequestDetail["curr
   if (i < 0) i = w.steps.findIndex((x) => x.state === "pending");
   if (i < 0) return null;
   const step = w.steps[i];
+  if (w.steps_hidden) {
+    const [done, of] = step.detail.split(" ").filter((x) => /^\d+$/.test(x)).map(Number);
+    return { index: i + 1, total: w.steps.length, title: step.title, team_name: null, stage: { done: done ?? 0, of: of ?? 0 } };
+  }
   const team = step.team_name ?? (step.kind === "task" ? step.detail.split(" · ")[0] || null : null);
   return { index: i + 1, total: w.steps.length, title: step.title, team_name: team };
 }

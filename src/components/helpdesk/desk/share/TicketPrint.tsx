@@ -13,18 +13,19 @@ import { cssString } from "@/components/handbooks/print/page-css";
 import { PAPER_CSS } from "@/components/handbooks/print/print-model";
 import sheetStyles from "@/components/handbooks/print/HandbookPrint.module.css";
 import type { HdTicketPrint } from "@/lib/helpdesk/share";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 const FURNITURE = `font-family: "Aileron", ui-sans-serif, system-ui, sans-serif; font-size: 7.5pt; color: #5a6980;`;
 
 /** The page boxes: "Acme · IT Service Desk" | "Ticket #1047" on top, the printed-by sentence | "Page 1 of 2" below. */
-export function ticketPageCss(t: Pick<HdTicketPrint, "workspace" | "team" | "number" | "footer" | "paper">): string {
+export function ticketPageCss(t: Pick<HdTicketPrint, "workspace" | "team" | "number" | "step_ref" | "footer" | "paper">): string {
   const top = `vertical-align: bottom; padding-bottom: 2.5mm; border-bottom: 0.5pt solid #e2e8f0; ${FURNITURE}`;
   const bottom = `vertical-align: top; padding-top: 2.5mm; border-top: 0.5pt solid #e2e8f0; ${FURNITURE}`;
   return `@page {
   size: ${PAPER_CSS[t.paper].size};
   margin: 18mm 16mm 20mm;
   @top-left { content: ${cssString(headerLine(t))}; text-align: left; ${top} }
-  @top-right { content: ${cssString(`Ticket #${t.number}`)}; text-align: right; ${top} }
+  @top-right { content: ${cssString(`Ticket ${ticketRef(t)}`)}; text-align: right; ${top} }
   @bottom-left { content: ${cssString(t.footer)}; text-align: left; width: 75%; ${bottom} }
   @bottom-right { content: "Page " counter(page) " of " counter(pages); text-align: right; ${bottom} }
 }
@@ -50,11 +51,11 @@ export function TicketPrint({ t, toolbar }: { t: HdTicketPrint; toolbar?: React.
       <article className={`${sheetStyles.sheet} ${sheetStyles.paper} ${paper} text-sm leading-relaxed`} aria-labelledby="print-subject" data-testid="ticket-print">
         <div className={`flex justify-between gap-4 border-b border-slate-200 pb-2 text-2xs ${MUTED} print:hidden`}>
           <span>{headerLine(t)}</span>
-          <span>Ticket #{t.number}</span>
+          <span>Ticket {ticketRef(t)}</span>
         </div>
         <div className={sheetStyles.grow}>
           <h2 id="print-subject" className="mt-4 text-xl font-bold text-slate-900 print:mt-0">
-            #{t.number} {t.subject}
+            {ticketRef(t)} {t.subject}
           </h2>
 
           {t.details && (

@@ -2,14 +2,13 @@
 
 // The ticket's right-hand column: who asked (from the directory), the
 // properties an agent changes in place (priority, team, owner, category,
-// tags), the service level, suggestions from your documents, and, on a
-// request with a workflow, its progress and task tickets. Each property is
-// a picker menu (STYLEGUIDE §Status chips, "A choice is a pill menu
+// tags), the service level and suggestions from your documents. A request's
+// workflow is on its Steps tab (1.41.0, ../steps). Each property is a picker menu (STYLEGUIDE §Status chips, "A choice is a pill menu
 // button"), so a change is one click and one PATCH.
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BookOpen, Check, ChevronDown, CircleDashed, CircleDot, CircleX, Plus, Sparkles, X } from "lucide-react";
+import { BookOpen, Check, ChevronDown, Plus, Sparkles, X } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
 import { CARD_CLASS } from "@/components/Card";
@@ -25,7 +24,6 @@ import {
   HD_SOURCE_LABEL,
   type HdFormAnswers,
   type HdFormField,
-  type HdProgressStep,
   type HdTicketDetail,
   type HdTicketPatch,
 } from "@/lib/helpdesk/types";
@@ -35,7 +33,6 @@ import { useCan, useDeskMe } from "../me";
 import { LegalHoldCard } from "./LegalHoldCard";
 import { PickMenu } from "../PickMenu";
 import { TicketContacts } from "@/components/helpdesk/contacts/TicketContacts";
-import { HandoffsPanel, PartOfRequestCard } from "../workflow-multi/RequestPanels";
 import { AlertDetails } from "../intake/AlertDetails";
 import { PRIORITY_DOT, slaInk, statusChip, ticketHref } from "../ui";
 import { AssignmentHistory } from "../assignment/AssignmentHistory";
@@ -49,6 +46,7 @@ import { SolveDetailsCard } from "../solve/SolveDetails";
 import { TicketCategoryRows } from "../categories/TicketCategoryRows";
 import { TicketEventCard } from "../calendar/TicketEventCard";
 import { CustomFieldsCard } from "../custom-fields/TicketCustomFields";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 interface Agent {
   user_id: number;
@@ -301,9 +299,6 @@ export function SidePanel({
       {/* An integration's ticket: the alert behind it (agent P). */}
       <AlertDetails ticket={t} canManage={can$("channels.manage") || can$("settings.manage")} />
 
-      {/* A workflow task: the request it belongs to (agent M). */}
-      <PartOfRequestCard detail={d} />
-
       {/* The ticket's event: when, where, "Setup complete" (1.20.6, calendar/TicketEventCard). */}
       <TicketEventCard number={t.number} subject={t.subject} canWork={d.can_work} locked={t.status === "closed" || !!t.merged_into} initial={d.event} refreshKey={t.updated_at} onChanged={onReload} />
 
@@ -322,25 +317,8 @@ export function SidePanel({
       {/* Who owned it, and how they got it (agent N). */}
       {can && <AssignmentHistory ticketNumber={t.number} refreshKey={t.assignee_id} />}
 
-      {/* Workflow progress (requests) */}
-      {d.workflow && (
-        <section aria-labelledby="wf-h" className={`${CARD_CLASS} p-4`}>
-          <h3 id="wf-h" className={EYEBROW_TEXT}>
-            Workflow · {d.workflow.workflow_title}
-          </h3>
-          <ol className="mt-2 space-y-2">
-            {d.workflow.steps.map((s) => (
-              <ProgressLine key={s.key} s={s} />
-            ))}
-          </ol>
-        </section>
-      )}
-
-      {/* What each team handed on (agent M). */}
-      <HandoffsPanel detail={d} />
-
-      {/* Task tickets (children) */}
-      {d.children.length > 0 && (
+      {/* Tickets under this one. A workflow's steps are on the Steps tab (1.41.0); these are what is left of a workflow that is gone. */}
+      {!d.workflow && d.children.length > 0 && (
         <section aria-labelledby="tasks-h" className={`${CARD_CLASS} p-4`}>
           <h3 id="tasks-h" className={EYEBROW_TEXT}>
             Tasks
@@ -352,7 +330,7 @@ export function SidePanel({
                 <li key={c.id}>
                   <Link href={ticketHref(c.number)} className="flex items-center gap-2 rounded-md text-sm hover:underline">
                     <span className="min-w-0 flex-1 truncate font-medium text-slate-800">
-                      #{c.number} {c.subject}
+                      {ticketRef(c)} {c.subject}
                     </span>
                     <span className={chipClass(chip.tone, "sm")}>{chip.label}</span>
                   </Link>
@@ -413,54 +391,6 @@ export function SidePanel({
 
 function labelCaseAvail(a: string): string {
   return a.charAt(0).toUpperCase() + a.slice(1);
-}
-
-const STEP_ICON = {
-  done: <Check className="h-3.5 w-3.5" aria-hidden />,
-  active: <CircleDot className="h-3.5 w-3.5" aria-hidden />,
-  declined: <CircleX className="h-3.5 w-3.5" aria-hidden />,
-  failed: <CircleX className="h-3.5 w-3.5" aria-hidden />,
-};
-
-function ProgressLine({ s, nested = false }: { s: HdProgressStep; nested?: boolean }) {
-  const tone =
-    s.state === "done"
-      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-      : s.state === "active"
-        ? "bg-compass-600 text-white"
-        : s.state === "declined" || s.state === "failed"
-          ? "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300"
-          : "bg-slate-100 text-slate-400";
-  const stateWord = { done: "Done", active: "In progress", declined: "Declined", pending: "Not started", skipped: "Skipped", cancelled: "Canceled", failed: "Can't be done" }[s.state];
-  return (
-    <li className={nested ? "ml-7" : ""}>
-      <div className="flex items-start gap-2">
-        <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full ${tone}`} aria-hidden>
-          {STEP_ICON[s.state as keyof typeof STEP_ICON] ?? <CircleDashed className="h-3.5 w-3.5" />}
-        </span>
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-800">
-            {s.task_ticket_number ? (
-              <Link href={ticketHref(s.task_ticket_number)} className="hover:underline">
-                {s.title}
-              </Link>
-            ) : (
-              s.title
-            )}
-            <span className="sr-only">: {stateWord}</span>
-          </p>
-          {s.detail && <p className="text-xs text-slate-500">{s.detail}</p>}
-        </div>
-      </div>
-      {s.children && s.children.length > 0 && (
-        <ol className="mt-1.5 space-y-1.5">
-          {s.children.map((c) => (
-            <ProgressLine key={c.key} s={c} nested />
-          ))}
-        </ol>
-      )}
-    </li>
-  );
 }
 
 function answerText(f: HdFormField, v: HdFormAnswers[string], day: (v: string) => string): string {

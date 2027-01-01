@@ -35,6 +35,7 @@ export type ChatMsg =
       requester: string;
       typeTitle: string;
       number: number;
+      step_ref: string;
       rows: [string, string][];
       openUrl: string;
       reminder: boolean;

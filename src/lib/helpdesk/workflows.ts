@@ -35,6 +35,7 @@ import type {
   HdConditionRule,
   HdOutputValue,
   HdStepCondition,
+  HdStageDef,
   HdStepExtrasB,
   HdTaskAssign,
   HdTaskOutputDef,
@@ -62,6 +63,7 @@ import type {
 
 export const WORKFLOW_LIMITS = {
   steps: 30,
+  stages: 12,
   parallel: 10,
   key: 40,
   title: 200,
@@ -158,6 +160,10 @@ function checkTask(raw: Record<string, unknown>, key: string, where: string): Ch
   if (description.length > WORKFLOW_LIMITS.description) return { ok: false, error: `${where}: the description is longer than ${WORKFLOW_LIMITS.description} characters.` };
   const step: HdTaskStepDefB = { key, kind: "task", title: title.value, team_id: team };
   if (assign.value) step.assign = assign.value;
+  if (raw.where !== undefined && raw.where !== null) {
+    if (raw.where !== "line" && raw.where !== "ticket") return { ok: false, error: `${where}: a step is a line in the request or a ticket of its own.` };
+    step.where = raw.where;
+  }
   if (due.value) step.due = due.value;
   if (description) step.description = description;
   const when = checkWhen(raw.when, where);
@@ -296,6 +302,37 @@ function checkOutputs(raw: unknown, where: string): Checked<HdTaskOutputDef[] | 
   return { ok: true, value: out };
 }
 
+/** 1.41.0: the stages: a key and a name each, no key twice. */
+function checkStages(raw: unknown): Checked<HdStageDef[]> {
+  if (raw === undefined || raw === null) return { ok: true, value: [] };
+  if (!Array.isArray(raw)) return { ok: false, error: "The stages are a list." };
+  if (raw.length > WORKFLOW_LIMITS.stages) return { ok: false, error: `A workflow has at most ${WORKFLOW_LIMITS.stages} stages.` };
+  const out: HdStageDef[] = [];
+  for (const [i, s] of raw.entries()) {
+    const where = `Stage ${i + 1}`;
+    const key = isObj(s) ? str(s.key) : "";
+    if (!key || key.length > WORKFLOW_LIMITS.key || !KEY_RE.test(key)) return { ok: false, error: `${where} needs a key of lower-case letters, digits, hyphens and underscores.` };
+    if (out.some((x) => x.key === key)) return { ok: false, error: `Two stages use the key "${key}".` };
+    const title = checkTitle((s as Record<string, unknown>).title, where);
+    if (!title.ok) return title;
+    out.push({ key, title: title.value });
+  }
+  return { ok: true, value: out };
+}
+
+/** The steps run from top to bottom, so they follow the stages' order; with stages, every step is in one. "" when that holds. */
+function stageOrder(stages: readonly HdStageDef[], steps: readonly HdWorkflowStepB[]): string {
+  if (!stages.length) return "";
+  let at = 0;
+  for (const [i, s] of steps.entries()) {
+    if (!s.stage) return `Step ${i + 1} needs a stage.`;
+    const n = stages.findIndex((x) => x.key === s.stage);
+    if (n < at) return `Step ${i + 1} is in "${stages[n].title}", which comes before the step above it.`;
+    at = n;
+  }
+  return "";
+}
+
 /**
  * Check a definition's shape and return it cleaned (unknown properties
  * dropped). Keys are unique across the whole definition, groups included;
@@ -310,6 +347,9 @@ export function parseWorkflowDefinition(raw: unknown): Checked<HdWorkflowDefinit
   if (!Array.isArray(raw.steps)) return { ok: false, error: "A workflow is a list of steps." };
   if (raw.steps.length > WORKFLOW_LIMITS.steps) return { ok: false, error: `A workflow has at most ${WORKFLOW_LIMITS.steps} steps.` };
 
+  if (raw.show_steps !== undefined && raw.show_steps !== null && typeof raw.show_steps !== "boolean") return { ok: false, error: "show_steps is true or false." };
+  const stages = checkStages(raw.stages);
+  if (!stages.ok) return stages;
   const keys = new Set<string>();
   const takeKey = (v: unknown, n: string): Checked<string> => {
     const k = str(v);
@@ -425,6 +465,11 @@ export function parseWorkflowDefinition(raw: unknown): Checked<HdWorkflowDefinit
     const when = checkWhen(s.when, where);
     if (!when.ok) return when;
     if (when.value) (steps[steps.length - 1] as HdStepExtrasB).when = when.value;
+    const stage = s.stage === undefined || s.stage === null ? "" : str(s.stage);
+    if (stage) {
+      if (!stages.value.some((x) => x.key === stage)) return { ok: false, error: `${where} is in a stage this workflow doesn't have.` };
+      (steps[steps.length - 1] as HdStepExtrasB).stage = stage;
+    }
     // A wait, and an approval with a reminder, may count business time (1.19.1; a task's was read with it).
     const last = steps[steps.length - 1];
     if (last.kind === "wait" || (last.kind === "approval" && last.remind_after_hours)) {
@@ -433,7 +478,9 @@ export function parseWorkflowDefinition(raw: unknown): Checked<HdWorkflowDefinit
       Object.assign(last, count.value);
     }
   }
-  return { ok: true, value: { trigger: rtId ? { request_type_id: rtId } : {}, steps } };
+  const order = stageOrder(stages.value, steps as HdWorkflowStepB[]);
+  if (order) return { ok: false, error: order };
+  return { ok: true, value: { trigger: rtId ? { request_type_id: rtId } : {}, ...(stages.value.length ? { stages: stages.value } : {}), ...(typeof raw.show_steps === "boolean" ? { show_steps: raw.show_steps } : {}), steps } };
 }
 
 /** Every task of a definition, groups flattened. */

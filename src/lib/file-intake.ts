@@ -38,6 +38,7 @@ import { getAppSettings } from "./settings-store";
 import { deleteUpload, safeExt, saveUpload, sniffImage } from "./uploads";
 import type { Role } from "./types";
 import type { HdTicket } from "./helpdesk/types";
+import { ticketRef } from "./helpdesk/ticket-ref";
 
 /** The person a file is added as: an API user or a signed-in session. */
 export interface Placer {
@@ -92,9 +93,10 @@ export async function documentTarget(user: Placer, id: unknown): Promise<FileTar
  * that doesn't exist.
  */
 export async function ticketTarget(user: Placer, rawNumber: unknown, as?: TicketAs): Promise<FileTarget> {
-  const [{ helpdeskLicensed, HD_LICENCE_ERROR, hdHolds, ticketRelation }, { getTicketByNumber, parseTicketNumber }, { hdCan, HD_FORBIDDEN }, connector] = await Promise.all([
+  const [{ helpdeskLicensed, HD_LICENCE_ERROR, hdHolds, ticketRelation }, { getTicketByNumber }, { ticketNumberFor }, { hdCan, HD_FORBIDDEN }, connector] = await Promise.all([
     import("./helpdesk/access"),
     import("./helpdesk/tickets"),
+    import("./helpdesk/ticket-lookup"),
     import("./helpdesk/roles"),
     import("./helpdesk/claude-connector"),
   ]);
@@ -103,20 +105,20 @@ export async function ticketTarget(user: Placer, rawNumber: unknown, as?: Ticket
   if (connector.HD_CLAUDE_LEVEL_RANK[level] < connector.HD_CLAUDE_LEVEL_RANK.notes) {
     throw new FileRefused(`This workspace's Claude connector is set to "${connector.HD_CLAUDE_LEVEL_LABEL[level]}", so Claude can't add files in the helpdesk (Desk settings → Claude connector). Nothing was saved.`, 403);
   }
-  const number = parseTicketNumber(typeof rawNumber === "number" || typeof rawNumber === "string" ? rawNumber : "");
+  const number = await ticketNumberFor(rawNumber);
   const t = number ? await getTicketByNumber(number) : undefined;
   const relation = t ? await ticketRelation(user, t) : null;
-  if (!t || !relation) throw new FileRefused(`No ticket #${String(rawNumber)} that you can see.`, 404);
+  if (!t || !relation) throw new FileRefused(`No ticket #${String(rawNumber).trim().replace(/^#/, "")} that you can see.`, 404);
   const own = t.requester_id === user.id;
   const want: TicketAs = as ?? (relation === "agent" ? "note" : "request");
   if (want === "request") {
     // hd_reply_to_request's own rules: the requester, or someone copied who doesn't work the ticket.
-    if (!own && relation === "agent") throw new FileRefused(`#${t.number} isn't this person's own request. Add the file as an internal note or to the reply draft.`, 409);
-    if (!own && relation !== "cc") throw new FileRefused(`#${t.number} isn't this person's own request.`, 403);
+    if (!own && relation === "agent") throw new FileRefused(`${ticketRef(t)} isn't this person's own request. Add the file as an internal note or to the reply draft.`, 409);
+    if (!own && relation !== "cc") throw new FileRefused(`${ticketRef(t)} isn't this person's own request.`, 403);
     if (!(await hdHolds(user, "helpdesk.request"))) throw new FileRefused(HD_FORBIDDEN, 403);
     if (t.status === "closed") throw new FileRefused("This request is closed. Raise a new one with hd_create_request.", 409);
   } else {
-    if (relation !== "agent") throw new FileRefused(`Only an agent who works #${t.number} can do that. On the person's own request, use ticket_as "my_request".`, 403);
+    if (relation !== "agent") throw new FileRefused(`Only an agent who works ${ticketRef(t)} can do that. On the person's own request, use ticket_as "my_request".`, 403);
     const teamId = t.team_id;
     const may =
       want === "note"
@@ -140,7 +142,7 @@ export async function targetOfRequest(user: Placer, r: { document_id: number | n
 
 export function targetLabel(target: FileTarget): string {
   if (target.kind === "document") return target.doc.title;
-  return target.as === "request" ? `your request #${target.ticket.number}` : `ticket #${target.ticket.number}`;
+  return target.as === "request" ? `your request ${ticketRef(target.ticket)}` : `ticket ${ticketRef(target.ticket)}`;
 }
 
 export function targetPath(target: FileTarget): string {
@@ -521,21 +523,21 @@ async function placeOnTicket(user: Placer, t: HdTicket, as: TicketAs, file: { bu
     action: "helpdesk.file.added",
     targetType: "helpdesk_ticket",
     targetId: t.id,
-    targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
     details: { ...auditSource(opts), number: t.number, as, filename: att?.name ?? file.filename, size: file.buf.length, ...ref },
     ip: opts.ip,
   });
   const name = att?.name ?? file.filename;
   const message =
     as === "note"
-      ? `${name} is on #${t.number} as an internal note. Only agents see it.`
+      ? `${name} is on ${ticketRef(t)} as an internal note. Only agents see it.`
       : as === "draft"
-        ? `${name} waits with the reply draft on #${t.number}. Nothing was sent: an agent checks the draft and sends it from the desk.`
-        : `${name} is on the person's request #${t.number}, as their own message.`;
+        ? `${name} waits with the reply draft on ${ticketRef(t)}. Nothing was sent: an agent checks the draft and sends it from the desk.`
+        : `${name} is on the person's request ${ticketRef(t)}, as their own message.`;
   return {
     added: name,
     size: file.buf.length,
-    target: `#${t.number}`,
+    target: `${ticketRef(t)}`,
     ticket: t.number,
     ticket_as: as === "request" ? "my_request" : as === "note" ? "internal_note" : "draft_reply",
     ...ref,

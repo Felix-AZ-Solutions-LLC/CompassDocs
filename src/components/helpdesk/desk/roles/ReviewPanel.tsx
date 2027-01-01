@@ -25,6 +25,7 @@ import { toast } from "@/components/Toasts";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { HdPendingReview } from "@/lib/helpdesk/roles-shared";
 import { ApiError, getJson, sendJson } from "../api";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export function ReviewPanel({ withHeader = true, onCountChange }: { withHeader?: boolean; onCountChange?: (n: number) => void }) {
   const [reviews, setReviews] = useState<HdPendingReview[] | null>(null);
@@ -131,7 +132,7 @@ function ReviewCard({ review, onDone }: { review: HdPendingReview; onDone: () =>
         <div className="min-w-0">
           <h3 id={headingId} className="truncate text-sm font-semibold text-slate-900">
             <Link href={`/desk/tickets/${review.ticket_number}`} className="hover:underline">
-              #{review.ticket_number} {review.ticket_subject}
+              {ticketRef({ number: review.ticket_number, step_ref: review.ticket_ref })} {review.ticket_subject}
             </Link>
           </h3>
           <p className="mt-0.5 text-xs text-slate-500">

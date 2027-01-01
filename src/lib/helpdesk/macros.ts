@@ -43,6 +43,7 @@ import type { DeletedBy } from "./deleted-settings";
 import { mdInline } from "./md-inline";
 import { HD_PRIORITIES, HD_PRIORITY_LABEL, HD_STATUSES, HD_STATUS_LABEL_REQUESTER } from "./types";
 import type { HdMacro, HdMacroActions, HdPriority, HdStatus } from "./types";
+import { ticketRef } from "./ticket-ref";
 
 export const MACRO_LIMITS = { title: 120, body: 20_000, tags: 20, tag: 40, macros: 500 } as const;
 
@@ -665,7 +666,7 @@ export type MacroAsOutcome =
   | {
       ok: true;
       result: Extract<MacroApplyResult, { ok: true }>;
-      ticket: { id: number; number: number; subject: string };
+      ticket: { id: number; number: number; step_ref: string; subject: string };
       macro: HdMacroRow & { scope: MacroScope };
       /** 1.20.15: what it wrote, or (dryRun) would write, for a card to carry. */
       plan?: MacroPlan;
@@ -715,10 +716,10 @@ export async function applyMacroAs(
   ]);
   if (!(await hdCan(user, "macros.use"))) return { ok: false, status: 403, error: HD_FORBIDDEN };
   const ticket = await hqOne<
-    Pick<import("./types").HdTicketRow, "id" | "number" | "subject" | "requester_id" | "team_id" | "assignee_id" | "status" | "priority" | "source"> & { merged_into: number | null }
+    Pick<import("./types").HdTicketRow, "id" | "number" | "step_ref" | "subject" | "requester_id" | "team_id" | "assignee_id" | "status" | "priority" | "source"> & { merged_into: number | null }
   >(
     // 1.19.4 (C7): not a ticket in the recycle bin.
-    "SELECT id, number, subject, requester_id, team_id, assignee_id, status, priority, source, merged_into FROM hd_tickets WHERE number = $1 AND deleted_at IS NULL",
+    "SELECT id, number, step_ref, subject, requester_id, team_id, assignee_id, status, priority, source, merged_into FROM hd_tickets WHERE number = $1 AND deleted_at IS NULL",
     [number]
   );
   if (!ticket || !(await canWorkTicket(user, ticket))) return { ok: false, status: 404, error: "Ticket not found." };
@@ -787,7 +788,7 @@ export async function applyMacroAs(
       action: "helpdesk.macro.applied",
       targetType: "helpdesk_ticket",
       targetId: ticket.id,
-      targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200),
+      targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200),
       details: {
         number: ticket.number,
         macro_id: macro.id,
@@ -804,7 +805,7 @@ export async function applyMacroAs(
       ip: opts.ip ?? null,
     });
   }
-  return { ok: true, result, ticket: { id: ticket.id, number: ticket.number, subject: ticket.subject }, macro: { ...macro, scope: macroScope(macro) }, ...(plan ? { plan } : {}) };
+  return { ok: true, result, ticket: { id: ticket.id, number: ticket.number, step_ref: ticket.step_ref, subject: ticket.subject }, macro: { ...macro, scope: macroScope(macro) }, ...(plan ? { plan } : {}) };
 }
 
 // --- What a macro does, in words (Claude's tools, 1.20.15) --------------------------------

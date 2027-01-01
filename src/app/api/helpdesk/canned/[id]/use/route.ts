@@ -9,8 +9,9 @@
 
 import { NextResponse } from "next/server";
 import { helpdeskGate, hdRateLimited, readJson, tooMany } from "@/lib/helpdesk/access";
-import { getTicketByNumber, parseTicketNumber } from "@/lib/helpdesk/tickets";
+import { getTicketByNumber } from "@/lib/helpdesk/tickets";
 import { CannedError, insertCanned } from "@/lib/helpdesk/canned";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,7 @@ export async function POST(req: Request, ctx: Ctx) {
   if (hdRateLimited(`hd-canned:${gate.id}`, 120, 60_000)) return tooMany();
   const id = Number((await ctx.params).id);
   const body = await readJson(req, 4 * 1024);
-  const n = body && (typeof body.number === "number" || typeof body.number === "string") ? parseTicketNumber(body.number) : null;
+  const n = body && (typeof body.number === "number" || typeof body.number === "string") ? await ticketNumberFor(body.number) : null;
   if (!Number.isInteger(id) || id <= 0 || !n) return NextResponse.json({ error: "Say which canned response and which ticket." }, { status: 400 });
   const ticket = await getTicketByNumber(n);
   if (!ticket) return NextResponse.json({ error: "Ticket not found." }, { status: 404 });

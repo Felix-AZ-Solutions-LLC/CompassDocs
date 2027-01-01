@@ -74,6 +74,7 @@ import {
   type HdTicketChecklist,
   type HdTicketChecklistItem,
 } from "./checklists-shared";
+import { ticketRef } from "./ticket-ref";
 
 export * from "./checklists-shared";
 
@@ -473,22 +474,18 @@ function itemOut(r: ItemRow): HdTicketChecklistItem {
 /** A ticket's checklists in the order they were added, items in order, with progress. */
 export async function ticketChecklists(ticketId: number, client?: HdQueryable): Promise<HdTicketChecklist[]> {
   const lists = await hq<ListRow>(
-    "SELECT id, name, template_id, source, added_by_name, created_at FROM hd_ticket_checklists WHERE ticket_id = $1 ORDER BY id",
+    "SELECT id, name, template_id, source, added_by_name, created_at FROM hd_ticket_checklists WHERE ticket_id = $1 AND step_id IS NULL ORDER BY id",
     [ticketId],
     client
   );
   if (!lists.length) return [];
   const items = await hq<ItemRow>(`${ITEM_SELECT} WHERE i.ticket_id = $1 ORDER BY i.checklist_id, i.position, i.id`, [ticketId], client);
-  return lists.map((l) => {
-    const mine = items.filter((i) => i.checklist_id === l.id).map(itemOut);
-    return {
-      ...l,
-      items: mine,
-      done: mine.filter((i) => i.done).length,
-      total: mine.length,
-      required_open: mine.filter((i) => i.required && !i.done).length,
-    };
-  });
+  return lists.map((l) => withItems(l, items));
+}
+
+function withItems(l: ListRow, items: ItemRow[]): HdTicketChecklist {
+  const mine = items.filter((i) => i.checklist_id === l.id).map(itemOut);
+  return { ...l, items: mine, done: mine.filter((i) => i.done).length, total: mine.length, required_open: mine.filter((i) => i.required && !i.done).length };
 }
 
 async function timeline(client: HdQueryable, ticketId: number, actor: ChecklistActor | null, body: string, now: Date): Promise<void> {
@@ -529,6 +526,8 @@ export async function itemDue(days: number, teamId: number | null, now: Date, cl
 
 export interface AddChecklistOpts {
   source: HdChecklistSource;
+  /** 1.41.0: the step it belongs to, when that step is a line in the ticket (no timeline line: it shows on the step). */
+  step_id?: number;
   /** The workflow step key, for a task's checklist. */
   source_ref?: string;
   now?: Date;
@@ -564,7 +563,7 @@ export async function addChecklistTx(
   }
   const t = await hqOne<{ id: number; team_id: number | null }>("SELECT id, team_id FROM hd_tickets WHERE id = $1", [ticketId], client);
   if (!t) return undefined;
-  const existing = await hq<{ id: number; template_id: number | null }>("SELECT id, template_id FROM hd_ticket_checklists WHERE ticket_id = $1", [ticketId], client);
+  const existing = await hq<{ id: number; template_id: number | null }>("SELECT id, template_id FROM hd_ticket_checklists WHERE ticket_id = $1 AND step_id IS NOT DISTINCT FROM $2::int", [ticketId, opts.step_id ?? null], client);
   const same = existing.find((e) => e.template_id === templateId);
   if (same) {
     if (opts.source === "manual") throw new ChecklistError(`"${tpl.name}" is already on this ticket.`, 409);
@@ -578,9 +577,9 @@ export async function addChecklistTx(
     return { checklist_id: 0, name: tpl.name, already: false, full: true };
   }
   const c = await hqOne<{ id: number }>(
-    `INSERT INTO hd_ticket_checklists (ticket_id, template_id, name, source, source_ref, added_by, added_by_name, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-    [ticketId, templateId, tpl.name, opts.source, opts.source_ref ?? "", actor?.id ?? null, actor?.name ?? "", now],
+    `INSERT INTO hd_ticket_checklists (ticket_id, template_id, name, source, source_ref, added_by, added_by_name, created_at, step_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [ticketId, templateId, tpl.name, opts.source, opts.source_ref ?? "", actor?.id ?? null, actor?.name ?? "", now, opts.step_id ?? null],
     client
   );
   const teams = new Set((await hq<{ id: number }>("SELECT id FROM hd_teams", [], client)).map((r) => r.id));
@@ -594,7 +593,7 @@ export async function addChecklistTx(
     );
   }
   const by = mdInline(actor?.name) || opts.byLine || "Someone";
-  await timeline(client, ticketId, actor, `${by} added the checklist "${mdInline(tpl.name)}"${viaSuffix(actor)}`, now);
+  if (!opts.step_id) await timeline(client, ticketId, actor, `${by} added the checklist "${mdInline(tpl.name)}"${viaSuffix(actor)}`, now);
   return { checklist_id: c!.id, name: tpl.name, already: false };
 }
 
@@ -635,9 +634,43 @@ export async function addTaskChecklistsTx(client: HdQueryable, taskTicketId: num
   }
 }
 
+/** 1.41.0: a line's own checklists, on the request it is in and tied to the step. */
+export async function addStepChecklistsTx(client: HdQueryable, requestId: number, stepId: number, ids: number[] | undefined, stepKey: string, now: Date): Promise<void> {
+  for (const id of ids ?? []) {
+    const r = await addChecklistTx(client, requestId, id, null, { source: "workflow", source_ref: stepKey, step_id: stepId, now, byLine: "The workflow" });
+    if (!r) await timeline(client, requestId, null, "The workflow's checklist for a step no longer exists, so none was added. Check the step in the workflow builder.", now);
+  }
+}
+
+/** 1.41.0: may this line be finished as far as its own checklists go? Null when yes. */
+export async function stepChecklistRefusal(stepId: number, client?: HdQueryable): Promise<null | { error: string; code: "checklist_required"; open: { id: number; title: string; checklist: string }[] }> {
+  const open = await hq<{ id: number; title: string; checklist: string }>(
+    `SELECT i.id, i.title, c.name AS checklist FROM hd_ticket_checklist_items i JOIN hd_ticket_checklists c ON c.id = i.checklist_id
+      WHERE c.step_id = $1 AND i.required = 1 AND i.done_at IS NULL ORDER BY c.id, i.position, i.id`,
+    [stepId],
+    client
+  );
+  return open.length ? { error: checklistBlockMessage(open), code: "checklist_required", open } : null;
+}
+
+/** 1.41.0: the checklists of some lines, by step id. The ticket's own card (ticketChecklists) leaves these to the Steps tab. */
+export async function checklistsOfSteps(stepIds: number[], client?: HdQueryable): Promise<Map<number, HdTicketChecklist[]>> {
+  const out = new Map<number, HdTicketChecklist[]>();
+  if (!stepIds.length) return out;
+  const lists = await hq<ListRow & { step_id: number }>(
+    "SELECT id, name, template_id, source, added_by_name, created_at, step_id FROM hd_ticket_checklists WHERE step_id = ANY($1::int[]) ORDER BY id",
+    [stepIds],
+    client
+  );
+  if (!lists.length) return out;
+  const items = await hq<ItemRow>(`${ITEM_SELECT} WHERE i.checklist_id = ANY($1::int[]) ORDER BY i.checklist_id, i.position, i.id`, [lists.map((l) => l.id)], client);
+  for (const { step_id, ...l } of lists) out.set(step_id, [...(out.get(step_id) ?? []), withItems(l, items)]);
+  return out;
+}
+
 async function itemOn(client: HdQueryable, ticketId: number, itemId: number, lock = false) {
-  return hqOne<ItemRow & { checklist_name: string }>(
-    `SELECT c.name AS checklist_name, i.id, i.checklist_id, i.title, i.required, i.team_id, tm.name AS team_name,
+  return hqOne<ItemRow & { checklist_name: string; step_id: number | null }>(
+    `SELECT c.name AS checklist_name, c.step_id, i.id, i.checklist_id, i.title, i.required, i.team_id, tm.name AS team_name,
             to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.due_at, i.done_at, i.done_by_name
        FROM hd_ticket_checklist_items i
        JOIN hd_ticket_checklists c ON c.id = i.checklist_id
@@ -679,9 +712,16 @@ async function setItemDoneTx(
     "UPDATE hd_ticket_checklist_items SET done_at = $2, done_by = $3, done_by_name = $4 WHERE id = $1",
     done ? [itemId, now, actor.id, actor.name] : [itemId, null, null, ""]
   );
-  await timeline(client, ticketId, actor, `${mdInline(actor.name) || "Someone"} ${done ? "ticked" : "unticked"} "${mdInline(it.title)}" (${mdInline(it.checklist_name)})${viaSuffix(actor)}`, now);
+  // 1.41.0: a step's ticks show on the step.
+  if (!it.step_id) await timeline(client, ticketId, actor, `${mdInline(actor.name) || "Someone"} ${done ? "ticked" : "unticked"} "${mdInline(it.title)}" (${mdInline(it.checklist_name)})${viaSuffix(actor)}`, now);
   const after = await itemOn(client, ticketId, itemId);
   return { item: itemOut(after!), checklist: it.checklist_name, changed: true };
+}
+
+/** 1.41.0: is this item on the step's own checklist (a line's, or its ticket's)? What someone who works only the step may tick. */
+export async function stepHasItem(step: { id: number; ticket_id: number | null }, itemId: number): Promise<boolean> {
+  const c = step.ticket_id ? "i.ticket_id = $2 AND c.step_id IS NULL" : "c.step_id = $2";
+  return Boolean(await hqOne(`SELECT 1 FROM hd_ticket_checklist_items i JOIN hd_ticket_checklists c ON c.id = i.checklist_id WHERE i.id = $1 AND ${c}`, [itemId, step.ticket_id ?? step.id]));
 }
 
 /** Add a one-off item (never required) to a ticket's checklist. */
@@ -731,7 +771,7 @@ export async function removeChecklist(ticketId: number, checklistId: number, act
 
 /** Who acts (a session or a connector user): their own name is on the timeline and the audit row. */
 export type ChecklistAgent = { id: number; name?: string | null; username: string; role: import("../types").Role };
-type WorkedTicket = { id: number; number: number; subject: string; status: HdStatus; merged_into?: number | null };
+type WorkedTicket = { id: number; number: number; step_ref: string; subject: string; status: HdStatus; merged_into?: number | null };
 
 /** The audit marker of a change made through Claude, as the other Claude writes carry it. */
 function viaDetails(via?: HdChecklistDraftVia): Record<string, string> {
@@ -793,7 +833,7 @@ export async function tickItemsAs(
       action: r.done ? "helpdesk.checklist.item_ticked" : "helpdesk.checklist.item_unticked",
       targetType: "helpdesk_ticket",
       targetId: t.id,
-      targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+      targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
       details: { number: t.number, item_id: r.id, title: r.title, checklist: r.checklist, required: r.required, ...viaDetails(opts.via) },
       ip: opts.ip,
     });
@@ -826,7 +866,7 @@ export async function addChecklistAs(
     action: "helpdesk.checklist.added",
     targetType: "helpdesk_ticket",
     targetId: t.id,
-    targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
     details: { number: t.number, checklist_id: r.checklist_id, template_id: templateId, name: r.name, ...viaDetails(opts.via) },
     ip: opts.ip,
   });
@@ -839,7 +879,9 @@ export async function addChecklistAs(
 export async function requiredOpenItems(ticketId: number, client?: HdQueryable): Promise<{ id: number; title: string; checklist: string }[]> {
   return hq<{ id: number; title: string; checklist: string }>(
     `SELECT i.id, i.title, c.name AS checklist FROM hd_ticket_checklist_items i JOIN hd_ticket_checklists c ON c.id = i.checklist_id
-      WHERE i.ticket_id = $1 AND i.required = 1 AND i.done_at IS NULL ORDER BY c.id, i.position, i.id`,
+      WHERE i.ticket_id = $1 AND i.required = 1 AND i.done_at IS NULL
+        AND c.step_id IS NULL -- 1.41.0: a step's own list holds the step, never its request
+      ORDER BY c.id, i.position, i.id`,
     [ticketId],
     client
   );
@@ -891,7 +933,7 @@ export async function checklistSolveBlockTx(client: PoolClient, ticketId: number
 export async function moveChecklistsTx(client: HdQueryable, fromId: number, toId: number): Promise<number> {
   const moved = await client.query<{ id: number }>(
     `UPDATE hd_ticket_checklists c SET ticket_id = $2
-      WHERE c.ticket_id = $1
+      WHERE c.ticket_id = $1 AND c.step_id IS NULL
         AND (c.template_id IS NULL OR NOT EXISTS (SELECT 1 FROM hd_ticket_checklists k WHERE k.ticket_id = $2 AND k.template_id = c.template_id))
       RETURNING c.id`,
     [fromId, toId]

@@ -15,6 +15,7 @@ import { Popover } from "@/components/Popover";
 import { blockModKey, modLabel } from "@/lib/hotkeys";
 import { CLAUDE_QUICK_PROMPTS, type ClaudeIntent } from "@/lib/helpdesk/claude/shared";
 import { ClaudePanel } from "./ClaudePanel";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export interface ClaudeDeskProps {
   /** What the workspace lets Claude do (for the panel's context chips and cards). */
@@ -152,8 +153,8 @@ export function ClaudeButton() {
         <Sparkle className="h-3.5 w-3.5" aria-hidden />
         <span className="max-sm:sr-only">Claude</span>
       </button>
-      <Popover open={menu} onClose={() => setMenu(false)} triggerRef={btn} role="menu" label={t ? `Ask Claude about #${t.number}` : "Ask Claude"} align="end" width="w-72" padding="p-2" className="mt-1">
-        <p className="px-2 pb-1 pt-0.5 text-sm font-semibold text-slate-900">{t ? `Ask Claude about #${t.number}` : "Ask Claude"}</p>
+      <Popover open={menu} onClose={() => setMenu(false)} triggerRef={btn} role="menu" label={t ? `Ask Claude about ${refOf(t.number)}` : "Ask Claude"} align="end" width="w-72" padding="p-2" className="mt-1">
+        <p className="px-2 pb-1 pt-0.5 text-sm font-semibold text-slate-900">{t ? `Ask Claude about ${refOf(t.number)}` : "Ask Claude"}</p>
         {t ? (
           CLAUDE_QUICK_PROMPTS.map((p) => (
             <button

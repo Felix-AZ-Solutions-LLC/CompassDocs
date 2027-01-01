@@ -81,6 +81,8 @@ import { StartWorkflowDialog, type StartWorkflowSuggestion } from "../workflow-s
 import { useClaudeDesk } from "./ClaudeDesk";
 import { askClaude } from "./stream";
 import { AiPausedChip, AiPausedPanel, AiPlanLine, aiPausedText, useAiPlan } from "@/components/plan/AiPlan";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 const ACTIVITY_ICON: Record<string, React.ReactNode> = {
   search: <Search className="h-3 w-3" aria-hidden />,
@@ -328,7 +330,7 @@ export function ClaudePanel() {
       return;
     }
     if (ticket?.number !== card.number) {
-      toast("error", `Open #${card.number} to start this workflow there.`);
+      toast("error", `Open ${ticketRef({ number: card.number, step_ref: card.step_ref })} to start this workflow there.`);
       return;
     }
     const r = await workflowCardOp(card.id, { op: "review" });
@@ -386,14 +388,14 @@ export function ClaudePanel() {
           // 1.20.15: the desk's own macro route, with the card (claimed there, so it applies once)
           // and the send guard from when Claude proposed it. Only with its ticket open.
           if (ticket?.number !== card.number) {
-            toast("error", `Open #${card.number} to apply this macro there.`);
+            toast("error", `Open ${ticketRef({ number: card.number, step_ref: card.step_ref })} to apply this macro there.`);
             return;
           }
           let r: { held?: boolean; status_unchanged?: string };
           try {
             r = await sendJson(`/api/helpdesk/tickets/${card.number}/macro/${card.macro_id}`, "POST", { card_id: card.id, expect_last_message_id: card.last_message_id }, "Couldn't apply the macro.");
           } catch (e) {
-            if ((e as Error).message === COLLISION_ERROR) throw new Error(`Someone wrote on #${card.number} after Claude suggested this. Nothing was sent. Read it, then ask again.`);
+            if ((e as Error).message === COLLISION_ERROR) throw new Error(`Someone wrote on ${ticketRef({ number: card.number, step_ref: card.step_ref })} after Claude suggested this. Nothing was sent. Read it, then ask again.`);
             throw e;
           } finally {
             if (ticket?.number === card.number) ticket.reload();
@@ -403,7 +405,7 @@ export function ClaudePanel() {
           // Solving goes through the desk's solve flow (time, maintenance, required items), which runs in the open ticket.
           const solves = card.patch.status === "solved" || card.patch.status === "closed";
           if (solves && ticket?.number !== card.number) {
-            toast("error", `Open #${card.number} to solve it there.`);
+            toast("error", `Open ${ticketRef({ number: card.number, step_ref: card.step_ref })} to solve it there.`);
             return;
           }
           const ok =
@@ -432,7 +434,7 @@ export function ClaudePanel() {
           await sendJson(`/api/helpdesk/tickets/${card.number}/checklists`, "POST", { template_id: card.template_id, card_id: card.id }, "Couldn't add the checklist.");
           if (ticket?.number === card.number) ticket.reload();
         } else if (!putDraft(card, false)) {
-          toast("error", `Open #${card.number} to use this draft.`);
+          toast("error", `Open ${ticketRef({ number: card.number, step_ref: card.step_ref })} to use this draft.`);
           return;
         }
       }
@@ -467,7 +469,7 @@ export function ClaudePanel() {
   }
 
   const contextChips: { icon: React.ReactNode; label: string }[] = [];
-  if (ctx.props.caps.read && number) contextChips.push({ icon: SOURCE_ICON.ticket, label: `#${number} and its notes` });
+  if (ctx.props.caps.read && number) contextChips.push({ icon: SOURCE_ICON.ticket, label: `${refOf(number)} and its notes` });
   if (ctx.props.caps.read) contextChips.push({ icon: SOURCE_ICON.article, label: "Your articles" });
   if (ctx.props.webLabel) contextChips.push({ icon: SOURCE_ICON.web, label: ctx.props.webLabel });
 
@@ -484,7 +486,7 @@ export function ClaudePanel() {
         <h2 id="claude-desk-title" className="text-base font-bold text-slate-900">
           Claude
         </h2>
-        {number && <span className={chipClass("neutral", "sm")}>On #{number}</span>}
+        {number && <span className={chipClass("neutral", "sm")}>On {refOf(number)}</span>}
         <AiPausedChip />
         <span className="ml-auto flex items-center gap-0.5">
           <span className="relative">
@@ -552,7 +554,7 @@ export function ClaudePanel() {
           {!paused && !loading && turns.length === 0 && (
             <div className="py-6 text-center">
               <Sparkle className="mx-auto h-6 w-6 text-slate-400" aria-hidden />
-              <p className="mt-2 font-semibold text-slate-800">{number ? `Ask Claude about #${number}` : "Ask Claude"}</p>
+              <p className="mt-2 font-semibold text-slate-800">{number ? `Ask Claude about ${refOf(number)}` : "Ask Claude"}</p>
               <p className="mx-auto mt-1 max-w-xs text-sm text-slate-500">
                 {number ? "It reads the ticket and its notes, finds what fixed it before, and drafts replies for you to send." : "Ask about your tickets, or how something is done in your articles."}
               </p>
@@ -737,7 +739,7 @@ function WorkflowCardView({ card, onDecide, busy, shell }: { card: ClaudeWorkflo
                 {o.started === false ? "Its workflow didn't start" : "Started"}
               </span>
               <Link href={`/desk/tickets/${o.number}`} className="text-xs font-medium text-compass-700 hover:underline">
-                Open #{o.number}
+                Open {ticketRef({ number: o.number, step_ref: o.step_ref })}
               </Link>
             </>
           ) : o.kind === "dismissed" ? (

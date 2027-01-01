@@ -29,11 +29,11 @@ export function TaskRequester({ number, step }: { number: number; step: NonNulla
       </div>
       {step.can_work_request ? (
         <Link href={`/desk/tickets/${step.parent}${REPLY_HASH}`} className={buttonClass("secondary", "sm", "print:hidden")}>
-          <MessageSquareReply className="h-3.5 w-3.5" aria-hidden /> Ask the requester
+          <MessageSquareReply aria-hidden className="h-3.5 w-3.5" /> Ask the requester
         </Link>
       ) : (
         <Link href={requestViewHref(step.parent, number)} className={buttonClass("secondary", "sm", "print:hidden")}>
-          <Eye className="h-3.5 w-3.5" aria-hidden /> See the request
+          <Eye aria-hidden className="h-3.5 w-3.5" /> See the request
         </Link>
       )}
     </section>

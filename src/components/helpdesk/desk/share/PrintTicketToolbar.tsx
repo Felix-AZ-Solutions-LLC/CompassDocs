@@ -26,7 +26,7 @@ async function settled(): Promise<void> {
   );
 }
 
-export function PrintTicketToolbar({ number, notes, autoPrint }: { number: number; notes: boolean; autoPrint: boolean }) {
+export function PrintTicketToolbar({ number, label, notes, autoPrint }: { number: number; label: string; notes: boolean; autoPrint: boolean }) {
   const printed = useRef(false);
 
   useEffect(() => {
@@ -53,7 +53,7 @@ export function PrintTicketToolbar({ number, notes, autoPrint }: { number: numbe
         className=""
         icon={<Printer />}
         title="Print preview"
-        back={{ href: `/desk/tickets/${number}`, label: `Ticket #${number}` }}
+        back={{ href: `/desk/tickets/${number}`, label: `Ticket ${label}` }}
         subtitle={`Headers, footers and page numbers are added on paper. Internal notes ${notes ? "are" : "aren't"} included.`}
         actions={
           <Button icon={<Printer />} onClick={() => window.print()}>

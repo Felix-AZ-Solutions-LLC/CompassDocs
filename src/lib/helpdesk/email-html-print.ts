@@ -59,6 +59,7 @@ import { hqOne } from "./db-core";
 import { originalHeaders, type OriginalView } from "./email-html";
 import { HD_ORIGINAL_COPY } from "./email-html-shared";
 import { HD_ORIGINAL_PRINT_COPY as COPY } from "./email-html-print-shared";
+import { ticketRef, ticketRefText, type RefTicket } from "./ticket-ref";
 
 /** The print view's policy: the original's, never framed, and printable (see the top of this file). */
 export function originalPrintCsp(baseCsp: string): string {
@@ -87,6 +88,7 @@ export function originalPrintHeaders(remoteImages: boolean): Record<string, stri
 /** What the print header says; every value is plain text. */
 export interface OriginalPrintHeader {
   number: number;
+  step_ref: string;
   subject: string;
   from: string;
   ccs: string;
@@ -116,7 +118,7 @@ function person(name: string, email: string): string {
 /** The header for one message (the caller has checked the viewer may read it). */
 export async function originalPrintHeader(
   viewer: { name?: string | null; username?: string | null },
-  ticket: { id: number; number: number; subject: string },
+  ticket: { id: number; number: number; step_ref: string; subject: string },
   messageId: number,
   info: { truncated: boolean; remote_images: number; insecure_images: number },
   remoteImages: boolean,
@@ -135,6 +137,7 @@ export async function originalPrintHeader(
   const at = (d: string | Date | undefined) => (d ? `${formatDateTime(new Date(d).toISOString(), settings)}${zone}` : "");
   return {
     number: ticket.number,
+    step_ref: ticket.step_ref,
     subject: line(ticket.subject, 1000),
     from: person(msg?.author_name ?? "", msg?.author_email ?? ""),
     ccs: ccs.map((c) => person(c.name, c.email)).join(", ") || COPY.noCcs,
@@ -150,8 +153,9 @@ export async function originalPrintHeader(
 // --- The document ------------------------------------------------------------------------
 
 /** The page around the email: screen preview, paper, the header. Static apart from the ticket number. */
-function pageCss(number: number): string {
-  const n = Number.isSafeInteger(number) ? number : 0;
+function pageCss(t: RefTicket): string {
+  // Into CSS: digits and hyphens only, whatever the row holds.
+  const n = ticketRefText(t).replace(/[^0-9-]/g, "") || "0";
   return `@page {
   size: auto;
   margin: 16mm 15mm 18mm;
@@ -245,8 +249,8 @@ function pageSkeleton(h: OriginalPrintHeader): string {
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title></title><style></style></head><body></body></html>',
     { virtualConsole: new VirtualConsole() }
   ).window.document;
-  out.title = COPY.pageTitle(h.number);
-  out.head.querySelector("style")!.textContent = pageCss(h.number);
+  out.title = COPY.pageTitle(ticketRefText(h));
+  out.head.querySelector("style")!.textContent = pageCss(h);
 
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
     const e = out.createElement(tag);
@@ -262,7 +266,7 @@ function pageSkeleton(h: OriginalPrintHeader): string {
   const sheet = el("main", "cd-sheet");
   out.body.appendChild(sheet);
   const head = el("header", "cd-head");
-  head.appendChild(el("h1", undefined, `#${h.number} ${h.subject}`));
+  head.appendChild(el("h1", undefined, `${ticketRef(h)} ${h.subject}`));
   const dl = el("dl");
   for (const [k, v] of [
     [COPY.from, h.from],
@@ -358,7 +362,7 @@ export function repeatedPrintQuery(): Response {
 /** The route's answer for ?print=1 (the caller has checked the viewer may read the message). */
 export async function originalPrintResponse(
   viewer: { name?: string | null; username?: string | null },
-  ticket: { id: number; number: number; subject: string },
+  ticket: { id: number; number: number; step_ref: string; subject: string },
   messageId: number,
   view: OriginalView,
   remoteImages: boolean

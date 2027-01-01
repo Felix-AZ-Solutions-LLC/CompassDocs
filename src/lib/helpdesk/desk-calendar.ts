@@ -505,6 +505,7 @@ export async function anonymiseEventTx(client: HdQueryable, ticketId: number): P
 
 interface ConflictRow extends EventRow {
   number: number;
+  step_ref: string;
   subject: string;
   team_id: number | null;
   team_name: string | null;
@@ -516,7 +517,7 @@ export async function eventConflicts(user: U, ticketId: number): Promise<HdEvent
   const e = await eventRow(ticketId);
   if (!e || !e.place_key || e.cancelled_at) return [];
   const rows = await hq<ConflictRow>(
-    `SELECT ${COLS}, t.number, t.subject, t.team_id, tm.name AS team_name, t.assignee_id
+    `SELECT ${COLS}, t.number, t.step_ref, t.subject, t.team_id, tm.name AS team_name, t.assignee_id
        FROM hd_ticket_events e JOIN hd_tickets t ON t.id = e.ticket_id LEFT JOIN hd_teams tm ON tm.id = t.team_id
       WHERE e.place_key = $1 AND e.ticket_id <> $2 AND e.cancelled_at IS NULL AND t.deleted_at IS NULL AND t.merged_into IS NULL
         AND e.ready_at < $3 AND e.ends_at > $4
@@ -529,6 +530,7 @@ export async function eventConflicts(user: U, ticketId: number): Promise<HdEvent
     const visible = teams === "all" || r.assignee_id === user.id || (r.team_id !== null && teams.includes(r.team_id));
     return {
       number: visible ? r.number : null,
+      step_ref: visible ? r.step_ref : "",
       subject: visible ? r.subject : null,
       team_name: r.team_name,
       starts_at: r.starts_at,
@@ -640,6 +642,7 @@ const CAL_LIMIT = 500;
 
 interface CalRow extends EventRow {
   number: number;
+  step_ref: string;
   subject: string;
   status: HdStatus;
   team_id: number | null;
@@ -685,7 +688,7 @@ export async function calendarData(
     teamSql = ` AND t.team_id = $${params.length}`;
   }
   const rows = await hq<CalRow>(
-    `SELECT ${COLS}, t.number, t.subject, t.status, t.team_id, tm.name AS team_name, NULLIF(COALESCE(NULLIF(a.name, ''), a.username), '') AS assignee_name,
+    `SELECT ${COLS}, t.number, t.step_ref, t.subject, t.status, t.team_id, tm.name AS team_name, NULLIF(COALESCE(NULLIF(a.name, ''), a.username), '') AS assignee_name,
             (SELECT json_agg(json_build_object('number', t2.number, 'team_id', t2.team_id, 'assignee_id', t2.assignee_id) ORDER BY t2.number)
                FROM hd_ticket_events o JOIN hd_tickets t2 ON t2.id = o.ticket_id
               WHERE e.place_key <> '' AND e.cancelled_at IS NULL AND o.place_key = e.place_key AND o.ticket_id <> e.ticket_id
@@ -702,6 +705,7 @@ export async function calendarData(
   let truncated = rows.length > CAL_LIMIT;
   const events: HdCalendarEvent[] = rows.slice(0, CAL_LIMIT).map((r) => ({
     number: r.number,
+    step_ref: r.step_ref,
     subject: r.subject,
     status: r.status,
     status_label: HD_STATUS_LABEL[r.status] ?? r.status,
@@ -735,8 +739,8 @@ export async function calendarData(
     }
     // The next target that is still running, as the queue's "due" sort reads it; a paused clock has no due time.
     const DUE = "(CASE WHEN t.first_replied_at IS NULL AND t.first_reply_due IS NOT NULL THEN t.first_reply_due ELSE t.resolve_due END)";
-    const dueRows = await hq<{ number: number; subject: string; at: string; kind: "first_reply" | "resolve"; team_id: number | null; team_name: string | null; assignee_name: string | null }>(
-      `SELECT t.number, t.subject, ${DUE} AS at,
+    const dueRows = await hq<{ number: number; step_ref: string; subject: string; at: string; kind: "first_reply" | "resolve"; team_id: number | null; team_name: string | null; assignee_name: string | null }>(
+      `SELECT t.number, t.step_ref, t.subject, ${DUE} AS at,
               CASE WHEN t.first_replied_at IS NULL AND t.first_reply_due IS NOT NULL THEN 'first_reply' ELSE 'resolve' END AS kind,
               t.team_id, tm.name AS team_name, NULLIF(COALESCE(NULLIF(a.name, ''), a.username), '') AS assignee_name
          FROM hd_tickets t LEFT JOIN hd_teams tm ON tm.id = t.team_id LEFT JOIN users a ON a.id = t.assignee_id
@@ -847,9 +851,9 @@ export async function upcomingEvents(user: U, opts: { tz: string; now?: Date; da
  * Event calendar). They still hold their tickets open: someone marks the
  * setup, or removes the event.
  */
-export async function setupOverdueList(now: Date = new Date()): Promise<{ number: number; subject: string; team_name: string | null; assignee_name: string | null; starts_at: string; ends_at: string; all_day: boolean; start_date: string | null; end_date: string | null; place: string; status: string }[]> {
+export async function setupOverdueList(now: Date = new Date()): Promise<{ number: number; step_ref: string; subject: string; team_name: string | null; assignee_name: string | null; starts_at: string; ends_at: string; all_day: boolean; start_date: string | null; end_date: string | null; place: string; status: string }[]> {
   const rows = await hq<CalRow>(
-    `SELECT ${COLS}, t.number, t.subject, t.status, t.team_id, tm.name AS team_name, NULLIF(COALESCE(NULLIF(a.name, ''), a.username), '') AS assignee_name, NULL::json AS conflicts
+    `SELECT ${COLS}, t.number, t.step_ref, t.subject, t.status, t.team_id, tm.name AS team_name, NULLIF(COALESCE(NULLIF(a.name, ''), a.username), '') AS assignee_name, NULL::json AS conflicts
        FROM hd_ticket_events e JOIN hd_tickets t ON t.id = e.ticket_id
        LEFT JOIN hd_teams tm ON tm.id = t.team_id LEFT JOIN users a ON a.id = t.assignee_id
       WHERE e.cancelled_at IS NULL AND e.setup_done_at IS NULL AND e.ends_at < $1 AND t.deleted_at IS NULL AND t.merged_into IS NULL AND t.status <> 'closed'
@@ -858,6 +862,7 @@ export async function setupOverdueList(now: Date = new Date()): Promise<{ number
   );
   return rows.map((r) => ({
     number: r.number,
+    step_ref: r.step_ref,
     subject: r.subject,
     team_name: r.team_name,
     assignee_name: r.assignee_name,

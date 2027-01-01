@@ -65,6 +65,7 @@ import {
   type OutboxView,
   type OutboxWaiting,
 } from "@/lib/mail-outbox-shared";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 const URL_ = "/api/admin/mail/outbox";
 const n = (x: number) => x.toLocaleString("en-US");
@@ -584,7 +585,7 @@ function OutboxSent() {
                       <>
                         {" · "}
                         <Link href={`/desk/tickets/${r.ticket_number}`} className="link">
-                          #{r.ticket_number}
+                          {ticketRef({ number: r.ticket_number, step_ref: r.ticket_ref })}
                         </Link>
                       </>
                     ) : null}

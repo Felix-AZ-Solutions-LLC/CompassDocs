@@ -193,6 +193,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.workflow.deleted": "Deleted workflow",
   "helpdesk.workflow.restored": "Put back deleted workflow",
   "helpdesk.workflow.test_run": "Tested workflow",
+  // 1.41.0 (lib/helpdesk/workflow-starters): the desk's list of groups, and a workflow's own choice.
+  "helpdesk.workflow_starters.updated": "Changed who can start workflows from the desk",
+  "helpdesk.workflow.starters_updated": "Changed who can start a workflow",
   "helpdesk.workflow.run_cancelled": "Canceled workflow run",
   "helpdesk.sla.updated": "Changed helpdesk reply targets",
   "helpdesk.settings.updated": "Changed helpdesk settings",
@@ -481,6 +484,16 @@ export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.workflow_run.started": "Started a workflow",
   "helpdesk.workflow_run.step_retried": "Retried a workflow step",
   "helpdesk.workflow_run.step_skipped": "Skipped a workflow step",
+  // 1.41.0 (lib/helpdesk/run-steps auditStep): one step of one request; the target is the request.
+  "helpdesk.step.done": "Finished a step of a request",
+  "helpdesk.step.cant_do": "Said a step can't be done",
+  "helpdesk.step.reopened": "Opened a step again",
+  "helpdesk.step.changed": "Changed who has a step, its team or its date",
+  "helpdesk.step.planned": "Gave out a step ahead",
+  "helpdesk.step.skipped": "Skipped a step of a request",
+  "helpdesk.step.unskipped": "Took back a skipped step",
+  "helpdesk.step.added": "Added a step to a request",
+  "helpdesk.step.sent_back": "Sent a request back to an earlier step",
   // Claude connector helpdesk tools (1.19.1, agent V1): rows carry details.via "mcp".
   "helpdesk.request.created": "Raised a request",
   // "This is sorted" (1.29.7): the person who asked, in Get help or the portal.

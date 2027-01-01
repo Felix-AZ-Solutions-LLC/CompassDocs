@@ -14,6 +14,8 @@ import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { helpdeskGate, readJson } from "@/lib/helpdesk/access";
 import { badRequest } from "@/lib/helpdesk/routes";
 import { decideCard } from "@/lib/helpdesk/claude/chats";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { refsOf } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     action: "helpdesk.claude.card",
     targetType: card.ticket_id ? "helpdesk_ticket" : "helpdesk_claude",
     targetId: card.ticket_id,
-    targetLabel: number ? `#${number}` : "Claude in the desk",
+    targetLabel: number ? ticketRef({ number, step_ref: (await refsOf([number])).get(number) }) : "Claude in the desk",
     details: { card_id: card.id, kind: card.kind, state, number, via: "claude_desk" },
     ip: ipFrom(req),
   });

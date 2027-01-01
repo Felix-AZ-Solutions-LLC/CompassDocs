@@ -10,7 +10,7 @@
 import { NextResponse } from "next/server";
 import { helpdeskGate } from "@/lib/helpdesk/access";
 import { getWorkflowContext } from "@/lib/helpdesk/task-context";
-import { parseTicketNumber } from "@/lib/helpdesk/tickets";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ type Ctx = { params: Promise<{ number: string }> };
 export async function GET(_req: Request, { params }: Ctx) {
   const gate = await helpdeskGate("agent");
   if (gate instanceof NextResponse) return gate;
-  const number = parseTicketNumber((await params).number);
+  const number = await ticketNumberFor((await params).number);
   const context = number === null ? null : await getWorkflowContext(gate, number);
   if (!context) return NextResponse.json({ error: "Not found." }, { status: 404 });
   return NextResponse.json({ context });

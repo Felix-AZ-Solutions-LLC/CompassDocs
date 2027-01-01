@@ -30,6 +30,7 @@ import { toast } from "@/components/Toasts";
 import { ASSET_LIMITS, DEFAULT_MAINTENANCE_TYPE, type HdSolveOffer } from "@/lib/helpdesk/assets-shared";
 import { getJson, sendJson } from "../api";
 import { checklistsHoldSolve } from "../checklists/TicketChecklists";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export interface MaintenancePlan {
   asset_ids: number[];
@@ -124,7 +125,7 @@ function SolveMaintenanceDialog({ ask, onDone }: { ask: Ask; onDone: (v: Mainten
       <form onSubmit={submit} data-testid="solve-maintenance">
         <h2 id={titleId} className="flex items-center gap-2 text-lg font-semibold text-slate-900">
           <CircleCheck className="h-5 w-5 text-slate-700" aria-hidden />
-          Solve #{ask.number}
+          Solve {refOf(ask.number)}
         </h2>
         <p className="mt-1 text-sm text-slate-600">{ask.subject}</p>
 

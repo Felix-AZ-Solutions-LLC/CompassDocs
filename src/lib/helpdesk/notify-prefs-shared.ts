@@ -87,14 +87,14 @@ export const HD_NOTIFY_EVENT_INFO: Record<HdNotifyEvent, HdNotifyEventInfo> = {
     defaults: { push: true, email: true, bell: true },
   },
   task_assigned: {
-    label: "Workflow task",
-    hint: "A workflow task is handed to you or your team",
+    label: "Workflow step",
+    hint: "A workflow step is handed to you or your team",
     email: true,
     defaults: { push: true, email: true, bell: true },
   },
   workflow_blocked: {
     label: "Workflow stopped",
-    hint: "A team couldn't do its task, so the request came back to your team",
+    hint: "A team couldn't do its step, so the request came back to your team",
     email: true,
     defaults: { push: true, email: true, bell: true },
   },
@@ -201,12 +201,20 @@ export interface HdNotifyPrefs {
    * Notifications page; an explicit ?sort= in the address overrides it for that list and is never saved here.
    */
   queue_sort: HdQueueSort | null;
+  /**
+   * 1.41.0: how the desk's lists show a request's open steps (lib/helpdesk/queue-cards): "folded" into the request's card
+   * (the default), or each on a card of its "own", as before 1.41.0. Set on the Notifications page.
+   */
+  queue_steps: HdQueueSteps;
   /** 1.29.8: where Solve leaves the agent (desk/ticket/after-solve): on the ticket (the default), at the list's next one, or at the list. */
   after_solve: HdAfterSolve;
 }
 
 export const HD_AFTER_SOLVE = ["stay", "next", "list"] as const;
 export type HdAfterSolve = (typeof HD_AFTER_SOLVE)[number];
+
+export const HD_QUEUE_STEPS = ["folded", "own"] as const;
+export type HdQueueSteps = (typeof HD_QUEUE_STEPS)[number];
 
 /** What the agent may send in a PUT: any part of the prefs, plus a pause request. */
 export type HdPauseRequest = "1h" | "tomorrow" | "indefinite" | "off";
@@ -222,7 +230,7 @@ export const DEFAULT_QUIET: HdQuietHours = {
 export function defaultPrefs(): HdNotifyPrefs {
   const matrix = {} as HdNotifyPrefs["matrix"];
   for (const ev of HD_NOTIFY_EVENTS) matrix[ev] = { ...HD_NOTIFY_EVENT_INFO[ev].defaults };
-  return { matrix, teams: {}, quiet: { ...DEFAULT_QUIET, days: [...DEFAULT_QUIET.days] }, preview: "full", sound: true, pause: null, auto_follow: true, email_view: "formatted", ticket_order: "newest", queue_sort: null, after_solve: "stay" };
+  return { matrix, teams: {}, quiet: { ...DEFAULT_QUIET, days: [...DEFAULT_QUIET.days] }, preview: "full", sound: true, pause: null, auto_follow: true, email_view: "formatted", ticket_order: "newest", queue_sort: null, queue_steps: "folded", after_solve: "stay" };
 }
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -266,6 +274,7 @@ export function resolvePrefs(stored: unknown): HdNotifyPrefs {
   if (typeof stored.auto_follow === "boolean") out.auto_follow = stored.auto_follow;
   if (stored.email_view === "formatted" || stored.email_view === "plain") out.email_view = stored.email_view;
   if ((HD_AFTER_SOLVE as readonly unknown[]).includes(stored.after_solve)) out.after_solve = stored.after_solve as HdAfterSolve;
+  if (stored.queue_steps === "folded" || stored.queue_steps === "own") out.queue_steps = stored.queue_steps;
   if (stored.ticket_order === "newest" || stored.ticket_order === "oldest") out.ticket_order = stored.ticket_order;
   out.queue_sort = cleanQueueSort(stored.queue_sort); // 1.20.36: anything else reads as the default
   if (isObj(stored.pause)) {
@@ -283,7 +292,7 @@ export function resolvePrefs(stored: unknown): HdNotifyPrefs {
  */
 export function prefsPatchProblem(patch: unknown): string | null {
   if (!isObj(patch)) return "Send the preferences as an object.";
-  const known = new Set(["matrix", "teams", "quiet", "preview", "sound", "pause", "auto_follow", "email_view", "ticket_order", "queue_sort", "after_solve"]);
+  const known = new Set(["matrix", "teams", "quiet", "preview", "sound", "pause", "auto_follow", "email_view", "ticket_order", "queue_sort", "queue_steps", "after_solve"]);
   for (const k of Object.keys(patch)) if (!known.has(k)) return `Unknown preference "${k.slice(0, 40)}".`;
   if (patch.matrix !== undefined) {
     if (!isObj(patch.matrix)) return "The event matrix must be an object.";
@@ -329,6 +338,7 @@ export function prefsPatchProblem(patch: unknown): string | null {
   if (patch.email_view !== undefined && patch.email_view !== "formatted" && patch.email_view !== "plain") return "Emails show formatted or as plain text.";
   if (patch.after_solve !== undefined && !(HD_AFTER_SOLVE as readonly unknown[]).includes(patch.after_solve)) return "After solving is stay, next or list.";
   if (patch.ticket_order !== undefined && patch.ticket_order !== "newest" && patch.ticket_order !== "oldest") return "Tickets show newest first or oldest first.";
+  if (patch.queue_steps !== undefined && !(HD_QUEUE_STEPS as readonly unknown[]).includes(patch.queue_steps)) return "Steps show folded under their request, or as their own cards.";
   if (patch.queue_sort !== undefined && patch.queue_sort !== null && !isQueueSort(patch.queue_sort)) {
     return "Sort the queue due first, priority first, recently updated or newest first.";
   }

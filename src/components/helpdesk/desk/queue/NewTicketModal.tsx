@@ -4,7 +4,8 @@
 // someone's behalf (a phone call, a hallway question). POST
 // /api/helpdesk/tickets; the new ticket opens in the pane.
 //
-// 1.20.21: with desk capability workflows.start, an optional Request type
+// 1.20.21: with desk capability workflows.start (1.41.0: or a group listed to
+// start workflows, lib/helpdesk/workflow-starters), an optional Request type
 // (the types the chosen requester could pick in Get help themselves, GET
 // /api/helpdesk/tickets/request-types). Choosing one shows that type's own
 // questions (Get help's FormFields, so they read and validate the same), the
@@ -29,7 +30,7 @@ import type { HdStartableType } from "@/lib/helpdesk/workflow-start-shared";
 import { answerErrors, deriveSubject, FormFields } from "@/components/helpdesk/help/RequestForm";
 import { getJson, itemOf, listOf, sendJson } from "../api";
 import { useDeskCounts } from "../counts";
-import { useCan } from "../me";
+import { useCan, useDeskMe } from "../me";
 import { personOption, usePeople } from "../people";
 import { useDraft } from "@/components/drafts/use-draft";
 import { DraftNotice } from "@/components/drafts/DraftNotice";
@@ -75,9 +76,10 @@ function parseTicketDraft(raw: unknown): TicketDraft | null {
   };
 }
 
-export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (number: number) => void }) {
+export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (number: number, href?: string | null) => void }) {
   const titleId = useId();
   const people = usePeople();
+  const me = useDeskMe();
   const can = useCan();
   const { counts } = useDeskCounts();
   const [requester, setRequester] = useState<number | null>(null);
@@ -91,7 +93,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // 1.20.21: the request type and its answers.
-  const mayStart = can("workflows.start");
+  const mayStart = can("workflows.start") || !!me.start_workflows?.ticket;
   const [types, setTypes] = useState<HdStartableType[] | null>(null);
   const [typeId, setTypeId] = useState<number | null>(null);
   const [answers, setAnswers] = useState<HdFormAnswers>({});
@@ -242,7 +244,7 @@ export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; on
       );
       const t = itemOf<HdTicket>(d, "ticket");
       startOver();
-      onCreated(t.number);
+      onCreated(t.number, (d as { href?: string | null }).href);
     } catch (err) {
       setError((err as Error).message);
     } finally {

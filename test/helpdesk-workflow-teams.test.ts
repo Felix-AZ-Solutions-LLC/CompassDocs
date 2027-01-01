@@ -633,7 +633,7 @@ describe("transfers", () => {
     assert.equal(s.result.transfers.at(-1).actor_id, p.itl.id);
     assert.equal(s.result.transfers.at(-1).actor_name, "Liam London IT");
     assert.equal(s.result.transfers.at(-1).note, undefined, "no note unless one is given");
-    assert.ok((await lines(t.id)).includes(`Task moved from ${STAMP} IT London to ${STAMP} Facilities: Set up laptop.`));
+    assert.ok((await lines(t.id)).includes(`Step moved from ${STAMP} IT London to ${STAMP} Facilities: Set up laptop.`));
     // A move with a note (and an actor named by id only): both recorded; the agents' progress carries them.
     await engine.onTaskTransferred(child.id, teams.fac, teams.itLondon, { actor: { id: p.fac.id, name: "" }, note: "  Wrong desk, sorry.  " });
     const moved = (await stepOf(r.id, "it")).result.transfers;

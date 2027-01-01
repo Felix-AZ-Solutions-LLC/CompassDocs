@@ -773,8 +773,8 @@ describe("review fixes", () => {
       const mine = await ticket({ parent: parent.id, source: "workflow" });
       const theirs = await ticket({ team: T2, parent: parent.id, source: "workflow" });
       const preview = await binPost(l, "preview", [parent.number]);
-      assert.match(preview.body.results[0].note, new RegExp(`Its task #${mine.number} goes with it\\.`));
-      assert.match(preview.body.results[0].note, new RegExp(`Task #${theirs.number} stays open: you can't delete tickets in .*HR`));
+      assert.match(preview.body.results[0].note, new RegExp(`Its step #${mine.number} goes with it\\.`));
+      assert.match(preview.body.results[0].note, new RegExp(`Step #${theirs.number} stays open: you can't delete tickets in .*HR`));
       const r = await binPost(l, "bin", [parent.number]);
       assert.equal(r.body.ok, 1);
       assert.ok((await row(mine.id)).deleted_at, "the task in the lead's team went");
@@ -789,7 +789,7 @@ describe("review fixes", () => {
       assert.match(alone.body.results[0].error, new RegExp(`request #${parent.number} is in the recycle bin`));
       const back = await binPost(l, "restore", [parent.number]);
       assert.equal(back.body.ok, 1);
-      assert.match(back.body.results[0].note, new RegExp(`Task #${theirs.number} stays in the bin`));
+      assert.match(back.body.results[0].note, new RegExp(`Step #${theirs.number} stays in the bin`));
       assert.equal((await row(mine.id)).deleted_at, null);
       assert.ok((await row(theirs.id)).deleted_at);
     } finally {
@@ -861,7 +861,7 @@ describe("review fixes", () => {
     await bin.binTickets(await admin(), [parent.number, keep.number]);
     assert.equal((await row(task.id)).deleted_at, null, "a solved task stays");
     const d = await detail.ticketDetail({ id: P.admin.id, role: "viewer" }, (await tickets.getTicketById(task.id))!, true);
-    assert.deepEqual(d.parent, { number: 0, subject: "", deleted: true });
+    assert.deepEqual(d.parent, { number: 0, step_ref: "", subject: "", deleted: true });
     assert.ok(!JSON.stringify(d).includes(parent.subject));
     const m = await merge.mergeInfo(dup.id);
     assert.deepEqual(m.into, { number: 0, subject: "", deleted: true });

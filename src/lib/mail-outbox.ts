@@ -127,6 +127,7 @@ import {
   type PaceDecision,
   type PaceLimits,
 } from "./mail-outbox-shared";
+import { parseTypedRef, ticketRef } from "./helpdesk/ticket-ref";
 
 export interface OutboxMeta {
   /** What the message is ("password_reset", "helpdesk_reply", "digest"…): its priority and its label in the admin's list. */
@@ -1793,7 +1794,8 @@ const LIST_PAGE = 50;
  */
 export async function outboxList(query: OutboxListQuery = {}): Promise<OutboxList> {
   const q = (query.q ?? "").trim().slice(0, 200);
-  const ticket = q.match(/^#?(\d{1,9})$/)?.[1];
+  // A ticket's number, or a workflow step's ("#1047-4").
+  const ticket = parseTypedRef(q);
   const status = query.status ?? "all";
   const where: string[] = ["true"];
   const args: unknown[] = [];
@@ -1803,7 +1805,7 @@ export async function outboxList(query: OutboxListQuery = {}): Promise<OutboxLis
   };
   if (q) {
     const like = arg(likeOf(q));
-    where.push(`(o.recipients ILIKE ${like} OR o.subject ILIKE ${like} OR o.from_addr ILIKE ${like}${ticket ? ` OR t.number = ${arg(Number(ticket))}` : ""})`);
+    where.push(`(o.recipients ILIKE ${like} OR o.subject ILIKE ${like} OR o.from_addr ILIKE ${like}${ticket ? (ticket.kind === "number" ? ` OR t.number = ${arg(ticket.number)}` : ` OR t.step_ref = ${arg(ticket.ref)}`) : ""})`);
   }
   if (status === "sent") where.push("o.status = 'sent'");
   // Sent, and it came back or is delayed (the row's chip says which).
@@ -1817,7 +1819,7 @@ export async function outboxList(query: OutboxListQuery = {}): Promise<OutboxLis
       await pool().query<OutboxRawListRow>(
         `SELECT o.id, o.status, o.kind, o.subject, o.recipients, o.recipient_count, o.transport, o.route, o.from_addr, o.message_id, o.created_at, o.sent_at,
                 o.attempts, CASE WHEN ${HELD_SQL.held("o")} THEN ${HELD_SQL.reason("o")} ELSE o.last_error END AS last_error, o.note,
-                o.mime IS NOT NULL AS has_body, o.smtp_fallback, ${HELD_SQL.held("o")} AS held, t.number AS ticket_number, ${BOUNCE_SQL.json("o")} AS bounce
+                o.mime IS NOT NULL AS has_body, o.smtp_fallback, ${HELD_SQL.held("o")} AS held, t.number AS ticket_number, t.step_ref AS ticket_ref, ${BOUNCE_SQL.json("o")} AS bounce
            FROM mail_outbox o LEFT JOIN hd_tickets t ON t.id = o.ticket_id
           WHERE ${where.join(" AND ")}
           ORDER BY o.id DESC LIMIT ${LIST_PAGE + 1}`,
@@ -1829,7 +1831,7 @@ export async function outboxList(query: OutboxListQuery = {}): Promise<OutboxLis
     if ((e as { code?: string }).code !== "42P01") throw e;
     rows = (
       await pool().query<OutboxRawListRow>(
-        `SELECT o.*, o.last_error, o.mime IS NOT NULL AS has_body, false AS held, NULL::int AS ticket_number, ${BOUNCE_SQL.json("o")} AS bounce FROM mail_outbox o WHERE ${where.join(" AND ").replace(/ OR t\.number = \$\d+/, "")} ORDER BY o.id DESC LIMIT ${LIST_PAGE + 1}`,
+        `SELECT o.*, o.last_error, o.mime IS NOT NULL AS has_body, false AS held, NULL::int AS ticket_number, NULL::text AS ticket_ref, ${BOUNCE_SQL.json("o")} AS bounce FROM mail_outbox o WHERE ${where.join(" AND ").replace(/ OR t\.(number|step_ref) = \$\d+/, "")} ORDER BY o.id DESC LIMIT ${LIST_PAGE + 1}`,
         args
       )
     ).rows;
@@ -1852,6 +1854,7 @@ export async function outboxList(query: OutboxListQuery = {}): Promise<OutboxLis
         from: r.from_addr,
         message_id: r.message_id,
         ticket_number: r.ticket_number == null ? null : Number(r.ticket_number),
+        ticket_ref: r.ticket_ref || null,
         created_at: new Date(r.created_at).toISOString(),
         sent_at: r.sent_at ? new Date(r.sent_at).toISOString() : null,
         attempts: r.attempts,
@@ -1888,6 +1891,7 @@ interface OutboxRawListRow {
   smtp_fallback: boolean;
   held: boolean;
   ticket_number: number | null;
+  ticket_ref: string | null;
   bounce: unknown;
 }
 
@@ -1965,7 +1969,7 @@ export async function resendForRef(
   ref: { type: string; id: number },
   by: { actor: AuditActor; ip?: string | null },
   /** The desk's ticket, for the audit row. */
-  ticket?: { id: number; number: number; subject?: string },
+  ticket?: { id: number; number: number; step_ref: string; subject?: string },
   /** 1.25.0: with nothing failed or uncertain, send the copies that went out again (the agent was asked first). */
   opts: { sent?: boolean } = {}
 ): Promise<number> {
@@ -2004,7 +2008,7 @@ export async function resendForRef(
       action: "helpdesk.reply_mail_resent",
       targetType: ticket ? "helpdesk_ticket" : "settings",
       targetId: ticket ? ticket.id : "mail",
-      targetLabel: ticket ? `#${ticket.number}${ticket.subject ? ` ${ticket.subject.slice(0, 120)}` : ""}` : "Email outbox",
+      targetLabel: ticket ? `${ticketRef(ticket)}${ticket.subject ? ` ${ticket.subject.slice(0, 120)}` : ""}` : "Email outbox",
       details: { ticket: ticket?.number ?? null, message: ref.id, emails: done.map((d) => d.id), was: done.map((d) => d.was) },
       ip: by.ip ?? null,
     });

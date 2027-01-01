@@ -26,6 +26,7 @@ import { useCan } from "../me";
 import { useQueue } from "../queue/QueueLayout";
 import { incidentsChanged, useOpenIncidents, useTicketIncident } from "./data";
 import { DeclareIncidentDialog } from "./DeclareIncidentDialog";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 interface TicketLike {
   number: number;
@@ -114,7 +115,7 @@ export function LinkToIncidentDialog({ open, onClose, number }: { open: boolean;
         setError(mine.error ?? "Couldn't link the ticket.");
         return;
       }
-      toast("ok", `#${number} linked to major incident #${chosen}.`);
+      toast("ok", `${refOf(number)} linked to major incident #${chosen}.`);
       incidentsChanged();
       refresh();
       onClose();
@@ -134,7 +135,7 @@ export function LinkToIncidentDialog({ open, onClose, number }: { open: boolean;
     >
       <h2 id="link-inc-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
         <Link2 className="h-4.5 w-4.5 text-slate-700" aria-hidden />
-        Link #{number} to a major incident
+        Link {refOf(number)} to a major incident
       </h2>
       <p className="mt-1 text-sm text-slate-600">Its requester hears each update, and solving the incident solves it too.</p>
       {list === null ? (

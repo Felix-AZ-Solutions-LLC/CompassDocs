@@ -16,6 +16,7 @@ import { LoadingRow } from "@/components/Spinner";
 import { HD_STATUS_LABEL, type HdAutomation } from "@/lib/helpdesk/types";
 import type { RuleTry } from "@/lib/helpdesk/automation-try-shared";
 import { sendJson } from "../api";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 type Tried = Pick<HdAutomation, "event" | "conditions"> & { desk_department_id?: number | null };
 
@@ -40,7 +41,7 @@ function Answer({ result }: { result: RuleTry }) {
             <li key={t.number}>
               <Link href={`/desk/tickets/${t.number}`} target="_blank" className="block px-3 py-2 text-sm hover:bg-slate-50">
                 <span className="block truncate font-medium text-slate-900">
-                  #{t.number} {t.subject}
+                  {ticketRef(t)} {t.subject}
                   <span className="sr-only"> (opens in a new tab)</span>
                 </span>
                 <span className="block truncate text-xs text-slate-500">

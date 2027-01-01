@@ -7,6 +7,7 @@
 // ticket at a time; bulk print is not offered.
 
 /** The optional message on a share. */
+import { ticketRef, type RefTicket } from "./ticket-ref";
 export const HD_SHARE_MESSAGE_MAX = 500;
 /** Agents one share may reach. */
 export const HD_SHARE_RECIPIENTS_MAX = 10;
@@ -73,8 +74,8 @@ export function isShareLine(m: { kind: string; event?: string | null }): boolean
 }
 
 /** The bell's title for a recipient. */
-export function sharedTitle(actorName: string, number: number): string {
-  return `${actorName} shared #${number} with you`;
+export function sharedTitle(actorName: string, t: RefTicket): string {
+  return `${actorName} shared ${ticketRef(t)} with you`;
 }
 
 /** The bell's body: the subject, the message and whether they now follow it. */

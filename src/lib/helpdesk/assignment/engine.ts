@@ -50,6 +50,7 @@ import {
   pickLeastLoaded,
   pickRoundRobin,
   priorityFromSeverity,
+  openText,
   roleLabel,
   roleTakesTickets,
   type HdAssignAction,
@@ -83,7 +84,7 @@ import { HD_ASSIGNMENT_AUTHOR, HD_CHANGE_EVENT } from "../conversation-shared";
 import { HD_LANGUAGE_SOURCE_LABEL, languageName, type HdSkillCriteria } from "../skills/shared";
 
 /** pg_advisory_xact_lock(class, user_id): one capacity decision per person at a time. */
-const AGENT_LOCK_CLASS = 7_281_962;
+export const AGENT_LOCK_CLASS = 7_281_962;
 /** pg_try_advisory_lock key for the periodic sweep. */
 export const ASSIGNMENT_SWEEP_LOCK = 7_281_963;
 
@@ -104,7 +105,7 @@ async function loadTicket(id: number): Promise<TicketForAssign | undefined> {
   );
 }
 
-async function teamOpen(teamId: number | null, now: Date): Promise<boolean> {
+export async function teamOpen(teamId: number | null, now: Date): Promise<boolean> {
   try {
     const { teamOpenState } = await import("../calendars");
     return (await teamOpenState(teamId, now)).open;
@@ -346,12 +347,13 @@ async function namedPerson(userId: number, teamId: number, cands: Candidate[], m
   return { ok, name: c.name };
 }
 
-function capacitySkip(s: HdTeamAssignment, open: number): string {
-  return s.max_open_per_agent !== null && open >= s.max_open_per_agent ? `has ${open} open tickets (the limit is ${s.max_open_per_agent})` : "";
+export function capacitySkip(s: HdTeamAssignment, open: number): string {
+  // 1.41.0: a step that is a line in a request counts as a quarter of a ticket (./store loadOf).
+  return s.max_open_per_agent !== null && open >= s.max_open_per_agent ? `has ${openText(open)} open tickets (the limit is ${s.max_open_per_agent})` : "";
 }
 
 /** "Sam is away; Ali paused auto-assign; 2 more" */
-function whyNobody(cands: Candidate[], extra: Map<number, string> = new Map(), outsideHours = false): string {
+export function whyNobody(cands: Candidate[], extra: Map<number, string> = new Map(), outsideHours = false): string {
   if (outsideHours) return "The team is outside its office hours";
   // The most telling reasons first: capacity and availability change by the hour; roles and pauses are standing choices.
   const weight = (why: string) => (/open tickets/.test(why) ? 0 : /away|offline|off shift/.test(why) ? 1 : /paused/.test(why) ? 2 : 3);
@@ -848,6 +850,12 @@ async function sweepOnce(now: Date, teamIds: number[] | null, res: SweepResult):
     res.retried++;
     if ((await assignTicket(q.ticket_id, { trigger: "retry", now })).outcome === "assigned") res.assigned++;
   }
+  // 1.41.0: and the lines of a request nobody could take when they started.
+  for (const stepId of await (await import("./step-lines")).retryQueuedLines(now, teamIds)) {
+    res.retried++;
+    res.assigned++;
+    await (await import("../notify")).notifyStepAssigned(stepId, {});
+  }
 
   const graceMs = ASSIGNMENT_LIMITS.awayGraceMinutes * 60_000;
   const away = await hq<{ id: number }>(
@@ -863,13 +871,20 @@ async function sweepOnce(now: Date, teamIds: number[] | null, res: SweepResult):
     p()
   );
   for (const a of away) {
-    if ((await assignTicket(a.id, { trigger: "agent_away", now })).outcome === "assigned") res.reassignedAway++;
+    const was = await hqOne<{ step_id: number; name: string }>(
+      "SELECT s.id AS step_id, coalesce(nullif(u.name, ''), u.username) AS name FROM hd_tickets t JOIN hd_workflow_steps s ON s.task_ticket_id = t.id JOIN users u ON u.id = t.assignee_id WHERE t.id = $1 AND t.source = 'workflow'",
+      [a.id]
+    );
+    if ((await assignTicket(a.id, { trigger: "agent_away", now })).outcome !== "assigned") continue;
+    res.reassignedAway++;
+    // 1.41.0: a step changed hands: its request says so, and the request's owner is told.
+    if (was) await (await import("../step-chase")).afterCover(was.step_id, was.name, "is away");
   }
 
   const late = await hq<{ id: number; team_id: number; unanswered_minutes: number; assigned_at: string }>(
     `SELECT t.id, t.team_id, a.unanswered_minutes, l.at AS assigned_at FROM hd_tickets t
        JOIN hd_team_assignment a ON a.team_id = t.team_id AND a.mode <> 'manual' AND a.unanswered_minutes IS NOT NULL
-       JOIN LATERAL (SELECT at FROM hd_assignment_log WHERE ticket_id = t.id AND to_user_id = t.assignee_id ORDER BY at DESC, id DESC LIMIT 1) l ON true
+       JOIN LATERAL (SELECT at FROM hd_assignment_log WHERE ticket_id = t.id AND step_id IS NULL AND to_user_id = t.assignee_id ORDER BY at DESC, id DESC LIMIT 1) l ON true
        LEFT JOIN hd_assignment_ticket s ON s.ticket_id = t.id
       WHERE t.status IN ('new', 'open') AND t.assignee_id IS NOT NULL AND t.deleted_at IS NULL
         AND t.source <> 'workflow' -- 1.40.0: a workflow step answers nobody, so it has no first reply to be late with
@@ -935,7 +950,7 @@ export async function teamAssignmentView(teamId: number, now: Date = new Date())
     }
     const who = members.find((m) => m.user_id === id);
     next = who
-      ? { user_id: who.user_id, name: who.name, reason: settings.mode === "load_balanced" ? `Fewest open tickets (${who.open_count})` : "Next in turn" }
+      ? { user_id: who.user_id, name: who.name, reason: settings.mode === "load_balanced" ? `Fewest open tickets (${openText(who.open_count)})` : "Next in turn" }
       : {
           user_id: null,
           name: null,

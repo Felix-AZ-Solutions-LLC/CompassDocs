@@ -26,6 +26,8 @@ import { useDeskCounts } from "../counts";
 import { PickMenu } from "../PickMenu";
 import { BIN_CHANGED, binRequest } from "./actions";
 import { useAppSettings } from "@/components/SettingsProvider";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 interface BinList {
   rows: HdBinRow[];
@@ -95,7 +97,7 @@ export function RecycleBinView() {
       const ok = res.filter((r) => r.ok);
       const bad = res.filter((r) => !r.ok);
       if (ok.length) {
-        const what = ok.length === 1 ? `#${ok[0].number} restored.` : `${ok.length} tickets restored.`;
+        const what = ok.length === 1 ? `${ticketRef({ number: ok[0].number, step_ref: ok[0].step_ref })} restored.` : `${ok.length} tickets restored.`;
         toast("ok", bad.length ? `${what} ${bad.length} couldn't be: ${bad[0].error}` : what, {
           action: ok.length === 1 ? { label: "Open", onClick: () => window.location.assign(`/desk/tickets/${ok[0].number}`) } : undefined,
         });
@@ -112,7 +114,7 @@ export function RecycleBinView() {
     if (!numbers.length || busy) return;
     const one = numbers.length === 1;
     const ok = await confirmDialog({
-      title: one ? `Delete #${numbers[0]} for good?` : `Delete ${numbers.length} tickets for good?`,
+      title: one ? `Delete ${refOf(numbers[0])} for good?` : `Delete ${numbers.length} tickets for good?`,
       body: `${one ? "Its" : "Their"} conversation, notes and attachments are removed now instead of after ${BIN_DAYS} days. The audit log keeps the number and subject. This cannot be undone.`,
       confirmLabel: one ? "Delete for good" : `Delete ${numbers.length} for good`,
       danger: true,
@@ -235,13 +237,13 @@ export function RecycleBinView() {
                               type="checkbox"
                               checked={on}
                               onChange={() => toggle(r.number)}
-                              aria-label={`Select #${r.number} ${r.subject}`}
+                              aria-label={`Select ${ticketRef(r)} ${r.subject}`}
                               className="h-4 w-4 accent-compass-600"
                             />
                           </Td>
                           <Td className="min-w-0">
                             <Link href={`/desk/recycle-bin/${r.number}`} className="font-medium text-slate-800 hover:underline">
-                              <span className="font-semibold tabular-nums">#{r.number}</span> {r.subject}
+                              <span className="font-semibold tabular-nums">{ticketRef(r)}</span> {r.subject}
                             </Link>
                             <span className="block text-xs text-slate-500 md:hidden">
                               {[r.team_name, `Deleted by ${r.deleted_by_name}`].filter(Boolean).join(" · ")}
@@ -268,7 +270,7 @@ export function RecycleBinView() {
                               busy={busy === `r${r.number}`}
                               disabled={!!busy}
                               onClick={() => void restore([r.number])}
-                              aria-label={`Restore #${r.number}`}
+                              aria-label={`Restore ${ticketRef(r)}`}
                             >
                               Restore
                             </Button>

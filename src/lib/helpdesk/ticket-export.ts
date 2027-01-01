@@ -70,6 +70,7 @@ export async function planTicketExport(user: { id: number; role: Role }, f: Tick
 interface Row {
   id: number;
   number: number;
+  step_ref: string;
   subject: string;
   status: string;
   priority: string;
@@ -91,12 +92,13 @@ interface Row {
   ev_start: string | null;
   ev_end: string | null;
   ev_place: string | null;
+  step_of: number | null;
 }
 
 const T = (col: string) => `to_char(${col} AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI')`;
 
 const ROWS_SQL = `
-  SELECT t.id, t.number, t.subject, t.status, t.priority, t.team_id, tm.name AS team,
+  SELECT t.id, t.number, t.step_ref, t.subject, t.status, t.priority, t.team_id, tm.name AS team,
          COALESCE(NULLIF(a.name, ''), a.username) AS owner, t.requester_name, t.requester_email,
          t.category, t.subcategory, t.tags,
          ${T("t.created_at")} AS created, ${T("t.updated_at")} AS updated, ${T("t.first_replied_at")} AS first_reply, ${T("t.solved_at")} AS solved,
@@ -104,7 +106,7 @@ const ROWS_SQL = `
          t.source, mb.address AS mailbox,
          CASE WHEN ev.all_day = 1 AND ev.start_date IS NOT NULL THEN to_char(ev.start_date, 'YYYY-MM-DD') ELSE ${T("ev.starts_at")} END AS ev_start,
          CASE WHEN ev.all_day = 1 AND ev.end_date IS NOT NULL THEN to_char(ev.end_date, 'YYYY-MM-DD') ELSE ${T("ev.ends_at")} END AS ev_end,
-         ev.place AS ev_place
+         ev.place AS ev_place, (SELECT p.number FROM hd_tickets p WHERE p.id = t.parent_ticket_id) AS step_of
     FROM hd_tickets t
     LEFT JOIN hd_teams tm ON tm.id = t.team_id
     LEFT JOIN users a ON a.id = t.assignee_id
@@ -157,7 +159,7 @@ async function batchLines(ids: number[], fields: HdCustomField[], tz: string): P
       return customValueText(f, v.value as never, { names, kept: v.display });
     });
     out += line([
-      Number(r.number),
+      r.step_ref || Number(r.number),
       r.subject,
       HD_STATUS_LABEL[r.status as HdStatus] ?? r.status,
       HD_PRIORITY_LABEL[r.priority as HdPriority] ?? r.priority,
@@ -178,6 +180,8 @@ async function batchLines(ids: number[], fields: HdCustomField[], tz: string): P
       r.ev_start ?? "",
       r.ev_end ?? "",
       r.ev_place ?? "",
+      r.source === "workflow" ? "Step" : "Request",
+      r.source === "workflow" && r.step_of ? Number(r.step_of) : "",
       ...custom,
     ]);
   }

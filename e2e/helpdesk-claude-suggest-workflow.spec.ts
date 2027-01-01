@@ -215,7 +215,7 @@ test.describe("claude suggests starting a workflow (licensed, fake Messages API)
     await expect(dialog).toHaveCount(0);
     await slow(card.getByText("Started", { exact: true })).toBeVisible();
     await expect(card.getByRole("link", { name: `Open #${n1}` })).toBeVisible();
-    await slow(page.getByRole("heading", { name: `Workflow · ${wfTitle}` })).toBeVisible();
+    await slow(page.getByTestId("ticket-tabs").getByRole("link", { name: /^Steps/ })).toBeVisible();
     const t1 = await api(page, `/api/helpdesk/tickets/${n1}`);
     expect(t1.body.ticket.request_type_title).toBe(typeTitle);
     const note = (t1.body.messages as { kind: string; body: string }[]).find((m) => m.kind === "internal" && m.body.startsWith("Workflow started by"));

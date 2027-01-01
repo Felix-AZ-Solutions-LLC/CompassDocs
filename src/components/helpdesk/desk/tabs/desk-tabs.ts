@@ -8,11 +8,14 @@
 // remembered beside it (placeOf) while the window is open.
 
 import { parseJson, storeDel, storeGet, storeSet } from "@/lib/drafts";
+import { parseTypedRef } from "@/lib/helpdesk/ticket-ref";
 
 export interface TicketTab {
   n: number;
   /** The subject; "" until it is known. */
   title: string;
+  /** 1.41.0: a workflow step's number ("1003-4"), once it is known. */
+  ref?: string;
   /** Its address with the list it was opened from ("/desk/tickets/12?view=mine"). */
   href: string;
 }
@@ -38,7 +41,7 @@ export function readTabs(uid: number): TicketTab[] {
   for (const v of Array.isArray(raw) ? raw : []) {
     const href = typeof v?.href === "string" ? v.href : "";
     const n = ticketOf(href);
-    if (n && !out.some((t) => t.n === n)) out.push({ n, href, title: typeof v.title === "string" ? v.title.slice(0, 300) : "" });
+    if (n && !out.some((t) => t.n === n)) out.push({ n, href, title: typeof v.title === "string" ? v.title.slice(0, 300) : "", ...(typeof v.ref === "string" && parseTypedRef(v.ref)?.kind === "step" ? { ref: v.ref } : {}) });
     if (out.length === MAX_TABS) break;
   }
   return out;
@@ -50,19 +53,19 @@ export function writeTabs(uid: number, tabs: TicketTab[]): void {
 }
 
 /** The list with this ticket in it (last, when it is new); "full" when there is no room. */
-export function withTab(tabs: TicketTab[], href: string, title = ""): TicketTab[] | "full" {
+export function withTab(tabs: TicketTab[], href: string, title = "", ref = ""): TicketTab[] | "full" {
   const n = ticketOf(href);
   if (!n) return tabs;
-  if (tabs.some((t) => t.n === n)) return seen(tabs, href, title);
-  return tabs.length >= MAX_TABS ? "full" : [...tabs, { n, href, title }];
+  if (tabs.some((t) => t.n === n)) return seen(tabs, href, title, ref);
+  return tabs.length >= MAX_TABS ? "full" : [...tabs, { n, href, title, ...(ref ? { ref } : {}) }];
 }
 
 /** An open ticket's newer address or subject; the same list when nothing changed. */
-export function seen(tabs: TicketTab[], href: string, title = ""): TicketTab[] {
+export function seen(tabs: TicketTab[], href: string, title = "", ref = ""): TicketTab[] {
   const n = ticketOf(href);
   const at = tabs.findIndex((t) => t.n === n);
-  if (at < 0 || (tabs[at].href === href && (!title || tabs[at].title === title))) return tabs;
-  return tabs.map((t, i) => (i === at ? { n: t.n, href, title: title || t.title } : t));
+  if (at < 0 || (tabs[at].href === href && (!title || tabs[at].title === title) && (!ref || tabs[at].ref === ref))) return tabs;
+  return tabs.map((t, i) => (i === at ? { n: t.n, href, title: title || t.title, ...(ref || t.ref ? { ref: ref || t.ref } : {}) } : t));
 }
 
 /** Where to go when tab `n` closes while it is on screen: the next one, else the one before, else the desk (null). */

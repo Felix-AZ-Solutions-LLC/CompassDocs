@@ -21,21 +21,25 @@ export const HD_TASK_ASSIGN_LABEL: Record<(typeof HD_TASK_ASSIGN_KINDS)[number],
   step: "Same person as an earlier step",
 };
 
-type StepShape = { key?: string; kind?: string; steps?: { key?: string }[] };
+type StepShape = { key?: string; kind?: string; n?: number; steps?: { key?: string; n?: number }[] };
 
 export interface StepPlace {
   n: number;
   of: number;
 }
 
-/** Each step's place by its key. Takes a whole definition's steps, or the same with only keys and kinds. */
+/**
+ * Each step's place by its key. Takes a whole definition's steps, or the same with only keys and kinds. 1.41.0: a step
+ * added to one run brought its own number (the next free one), so adding it renumbers nothing.
+ */
 export function stepPlaces(steps: readonly StepShape[] | null | undefined): Map<string, StepPlace> {
-  const keys: string[] = [];
+  const flat: { key?: string; n?: number }[] = [];
   for (const s of Array.isArray(steps) ? steps : []) {
-    if (s.kind === "parallel") for (const t of Array.isArray(s.steps) ? s.steps : []) keys.push(String(t?.key ?? ""));
-    else keys.push(String(s?.key ?? ""));
+    if (s.kind === "parallel") flat.push(...(Array.isArray(s.steps) ? s.steps : []));
+    else flat.push(s);
   }
-  return new Map(keys.map((k, i) => [k, { n: i + 1, of: keys.length }]));
+  let next = 0;
+  return new Map(flat.map((s) => [String(s?.key ?? ""), { n: s?.n ?? ++next, of: flat.length }]));
 }
 
 /** "Step 4 of 16 of #1003". */

@@ -8,6 +8,7 @@ import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { helpdeskGate, readJson } from "@/lib/helpdesk/access";
 import { skipStep, TASK_NOTE_MAX } from "@/lib/helpdesk/engine";
 import { runForCoordinator } from "@/lib/helpdesk/task-context";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export async function POST(req: Request, { params }: Ctx) {
     action: "helpdesk.workflow_run.step_skipped",
     targetType: "helpdesk_ticket",
     targetId: run.ticket_number,
-    targetLabel: `#${run.ticket_number}`,
+    targetLabel: ticketRef({ number: run.ticket_number, step_ref: run.ticket_ref }),
     details: { run_id: run.id, step_key: stepKey ?? null, note: note.slice(0, 500) },
     ip: ipFrom(req),
   });

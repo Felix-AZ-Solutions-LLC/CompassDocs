@@ -6,6 +6,8 @@
 //        sort: updated|created|due|priority|number
 //        groups=1 (1.27.0, the desk's queue): Needs a reply first, then Calendar events, then the rest in
 //        that sort (lib/helpdesk/queue-groups); also answers groups: { reply, event, rest }
+//        cards=1 (1.41.0, the desk's queue): a request and its open steps are one card, or each step is its own, as the
+//        person's desk preference queue_steps says (lib/helpdesk/queue-cards); total counts cards
 //        Report drill-downs (lib/helpdesk/analytics drillHref): request_type=<id>,
 //        channel=<channel or source>, tag, category, subcategory (1.20.6: a sub-category's name, or
 //        "Category › Sub-category"), department, office,
@@ -33,6 +35,7 @@
 import { NextResponse } from "next/server";
 import { agentTeamIds, helpdeskGate, readJson, requestCreateLimited, tooMany } from "@/lib/helpdesk/access";
 import { cleanTicketTags, createTicket, isPriorityValue, listTickets, TICKET_LIMITS } from "@/lib/helpdesk/tickets";
+import { queueCardsFor } from "@/lib/helpdesk/queue-cards";
 import { parseTicketFilters } from "@/lib/helpdesk/ticket-filters";
 import { getRequestType, validateAnswers } from "@/lib/helpdesk/request-types";
 import { attachToMessage, pendingAttachments } from "@/lib/helpdesk/attachments";
@@ -42,7 +45,7 @@ import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
 import { ipFrom } from "@/lib/audit";
 import { mdInline } from "@/lib/helpdesk/md-inline";
 import { resolveRequester } from "@/lib/helpdesk/requester-change";
-import { newTicketWorkflowCheck } from "@/lib/helpdesk/workflow-start";
+import { newTicketWorkflowCheck, requestHref, startsByList } from "@/lib/helpdesk/workflow-start";
 import type { HdFormAnswers, HdRequestType } from "@/lib/helpdesk/types";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +61,8 @@ export async function GET(req: Request) {
   f.q = (f.q ?? "").slice(0, TICKET_LIMITS.q);
   f.limit = Number(p.get("limit")) || 50;
   f.offset = Number(p.get("offset")) || 0;
-  const { rows, total, groups } = await listTickets(gate, { ...f, groups: p.get("groups") === "1" });
+  const cards = p.get("cards") === "1" ? await queueCardsFor(gate.id) : undefined;
+  const { rows, total, groups } = await listTickets(gate, { ...f, groups: p.get("groups") === "1", cards });
   return NextResponse.json({ tickets: rows, total, ...(groups ? { groups } : {}) });
 }
 
@@ -124,15 +128,17 @@ export async function POST(req: Request) {
     if (teamId === undefined) teamId = rt.team_id;
   }
   if (!subject) return badRequest("A ticket needs a subject.");
+  // 1.41.0: someone listed to start the type's workflow files it with the type's own team, theirs or not.
+  const byList = !!rt && teamId != null && teamId === rt.team_id && (await startsByList(gate, rt));
   // An agent files into the teams they work (agent_all: any).
-  if (teams !== "all" && teamId != null && !teams.includes(teamId)) {
+  if (!byList && teams !== "all" && teamId != null && !teams.includes(teamId)) {
     return NextResponse.json({ error: "You can only open tickets for your own teams." }, { status: 403 });
   }
   if (teams !== "all" && teamId == null && teams.length === 1) teamId = teams[0];
   // Desk roles: filing for a team is seeing its queue.
   const seesAll = await hdCan(gate, "tickets.view_all");
   if (teamId == null && !seesAll) return badRequest("Choose the team this ticket is for.");
-  if (!seesAll && !(await hdCan(gate, "tickets.view_team", { teamId }))) {
+  if (!byList && !seesAll && !(await hdCan(gate, "tickets.view_team", { teamId }))) {
     return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
   }
 
@@ -203,5 +209,6 @@ export async function POST(req: Request) {
     const { addSystemMessage } = await import("@/lib/helpdesk/messages");
     await addSystemMessage(ticket.id, `Phone number for ${mdInline(requester.name)}: ${mdInline(phone)}`, { internal: true, author: { id: gate.id, name: gate.name || gate.username } });
   }
-  return NextResponse.json({ ticket }, { status: 201 });
+  // 1.41.0: where they read it; a listed person's request may be another team's.
+  return NextResponse.json({ ticket, ...(byList ? { href: await requestHref(gate, ticket, started?.ok === true && started.workflow) } : {}) }, { status: 201 });
 }

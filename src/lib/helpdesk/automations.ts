@@ -130,6 +130,7 @@ import type { HdCustomValue } from "./custom-fields-shared";
 import { validRequesterEmail, type ResolvedRequester } from "./requester-change";
 import { mdInline } from "./md-inline";
 import { HD_CHANGE_EVENT } from "./conversation-shared";
+import { ticketRef } from "./ticket-ref";
 
 export const HD_AUTOMATION_EVENTS: readonly HdAutomationEvent[] = [
   "ticket_created",
@@ -1511,7 +1512,7 @@ export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy:
             action: "helpdesk.ticket.updated",
             targetType: "helpdesk_ticket",
             targetId: t.id,
-            targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+            targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
             details: {
               number: t.number,
               changed: copied,

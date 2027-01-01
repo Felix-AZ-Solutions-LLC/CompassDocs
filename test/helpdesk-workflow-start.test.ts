@@ -361,7 +361,7 @@ describe("the shared words", () => {
     assert.equal(wsShared.cleanStartId(undefined), "bad");
     assert.equal(wsShared.cleanStartId("abc def ghi jkl mno"), "bad");
     assert.equal(wsShared.cleanStartId("0123456789abcdef"), "0123456789abcdef");
-    const t = { number: 7, request_type_title: null, in_workflow: false };
+    const t = { number: 7, step_ref: "", request_type_title: null, in_workflow: false };
     assert.match(wsShared.startModeSentence("this", t, "Daniel"), /runs on this ticket, #7, which becomes Daniel's request/);
     assert.match(wsShared.startModeSentence("new", { ...t, request_type_title: "New laptop" }, "Daniel"), /#7 is already a New laptop request, so a new request is opened for Daniel/);
     assert.match(wsShared.startModeSentence("new", t, "Daniel"), /#7 already has a workflow/);
@@ -695,7 +695,7 @@ describe("refusals", () => {
     const child = await raise("child", { parent: parent.id });
     const c = await start("sam", child.number, { request_type_id: RT.Laptop, answers: { model: "x" }, client_start_id: key() });
     assert.equal(c.status, 409);
-    assert.match(c.body.error, /task of another request/);
+    assert.match(c.body.error, /step of another request/);
   });
 
   test("the capability, the team scope and the licence", async () => {

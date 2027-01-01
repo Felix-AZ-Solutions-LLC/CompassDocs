@@ -128,7 +128,6 @@ import {
   isPriorityValue,
   isStatus,
   listTickets,
-  parseTicketNumber,
   parseView,
   TICKET_LIMITS,
   updateTicket,
@@ -138,6 +137,8 @@ import {
 import { addMessage, listMessages, MESSAGE_LIMITS } from "./messages";
 import { textField } from "./routes";
 import type { HdMessage, HdTicket, HdTicketListRow } from "./types";
+import { ticketRef, ticketRefText } from "./ticket-ref";
+import { ticketNumberFor } from "./ticket-lookup";
 
 // --- Plumbing ---------------------------------------------------------------------------
 
@@ -154,13 +155,13 @@ export interface ApiOut {
   status: number;
   body: unknown;
   /** The ticket the call is about (the audit row's target, so anonymising the ticket redacts it). */
-  ticket?: { id: number; number: number; subject: string };
+  ticket?: { id: number; number: number; step_ref: string; subject: string };
   audit?: { action: string; details: Record<string, unknown> };
   headers?: Record<string, string>;
 }
 
 const json = (status: number, error: string): ApiOut => ({ status, body: { error } });
-export const NO_TICKET = (n: unknown) => json(404, `No ticket #${String(n).replace(/[^0-9]/g, "").slice(0, 12) || "?"}.`);
+export const NO_TICKET = (n: unknown) => json(404, `No ticket #${String(n).replace(/[^0-9-]/g, "").slice(0, 12) || "?"}.`);
 const UNAUTHORISED = "Invalid or missing API token. Send Authorization: Bearer <token>.";
 
 // Failed token checks per address: peeked before anything is read, bumped on a failure.
@@ -265,7 +266,7 @@ export async function apiV1(req: Request, route: string, handler: (ctx: ApiCtx) 
   }
   const ok = out.status < 400;
   const target = out.ticket
-    ? { targetType: "helpdesk_ticket", targetId: out.ticket.id, targetLabel: `#${out.ticket.number} ${out.ticket.subject}`.slice(0, 200) }
+    ? { targetType: "helpdesk_ticket", targetId: out.ticket.id, targetLabel: `${ticketRef(out.ticket)} ${out.ticket.subject}`.slice(0, 200) }
     : { targetType: "helpdesk_api_token", targetId: p.token_id, targetLabel: p.token_name };
   if (ok && out.audit) {
     await audit({ actor, action: out.audit.action, ...target, details: { ...out.audit.details, ...base, status: out.status }, ip });
@@ -320,6 +321,8 @@ export async function readBody(req: Request, max = 64 * 1024): Promise<Record<st
 function ticketSummary(t: HdTicket | HdTicketListRow, origin: string, requesterEmail?: string) {
   return {
     number: t.number,
+    // 1.41.0 (additive): the number people see: a workflow step's is its request's and its place ("1003-4").
+    ref: ticketRefText(t),
     subject: t.subject,
     status: t.status,
     priority: t.priority,
@@ -382,7 +385,7 @@ async function binned(ticketId: number): Promise<boolean> {
 
 /** The ticket the token works, or undefined (missing, out of its queues, or binned: the same answer). */
 export async function workTicket(user: ApiPrincipal["user"], raw: string): Promise<HdTicket | undefined> {
-  const n = parseTicketNumber(raw);
+  const n = await ticketNumberFor(raw);
   if (!n) return undefined;
   const t = await getTicketByNumber(n);
   if (!t) return undefined;
@@ -391,7 +394,7 @@ export async function workTicket(user: ApiPrincipal["user"], raw: string): Promi
   return t;
 }
 
-const ref = (t: { id: number; number: number; subject: string }) => ({ id: t.id, number: t.number, subject: t.subject });
+const ref = (t: { id: number; number: number; step_ref: string; subject: string }) => ({ id: t.id, number: t.number, step_ref: t.step_ref, subject: t.subject });
 
 // --- Handlers ------------------------------------------------------------------------------
 
@@ -719,7 +722,7 @@ export async function listApprovalsRoute(ctx: ApiCtx): Promise<ApiOut> {
       approvals: rows.map((a) => ({
         id: a.id,
         step: a.step_title,
-        ticket: { number: a.ticket_number, subject: a.subject, url: `${ctx.origin}/desk/tickets/${a.ticket_number}` },
+        ticket: { number: a.ticket_number, ref: a.ticket_ref || String(a.ticket_number), subject: a.subject, url: `${ctx.origin}/desk/tickets/${a.ticket_number}` },
         request_type: a.request_type_title,
         requester: { name: a.requester_name },
         waiting_since: a.created_at,

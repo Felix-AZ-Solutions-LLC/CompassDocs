@@ -14,7 +14,7 @@
 //
 // Run: DATABASE_URL=… npx tsx --tsconfig ./tsconfig.test.json --test test/helpdesk-business-hours-waits.test.ts
 
-import { test, before, after, describe } from "node:test";
+import { test, before, after, describe, mock } from "node:test";
 import assert from "node:assert/strict";
 import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import Module from "node:module";
@@ -266,8 +266,9 @@ after(async () => {
 });
 
 describe("the engine counts business days in the team's calendar", () => {
-  // These run on the real clock, and a task is never due before it starts (1.40.0), so their dates are ahead:
-  // 11 years on, when the weekdays fall the same.
+  // The dates below are those of one winter: the day these are raised is fixed too, as a due date in the past starts late.
+  before(() => mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T10:00:00Z") }));
+  after(() => mock.timers.reset());
   test("a task due 3 business days before and a wait until 2 business days before the start date", async () => {
     const typeId = await publishedType([
       { key: "t", kind: "task", title: "Laptop and accounts", team_id: teamId, due: { field: "start_date", offset_days: -3 }, count: "business" },

@@ -39,6 +39,8 @@ export interface HdHookContext {
    * "Workflow started by …" note lands before the run's first step and names the pinned version.
    */
   onWorkflowStarted?: (client: import("pg").PoolClient, run: import("./engine").StartedRun) => Promise<void>;
+  /** 1.41.0: the workflow an agent chose for a new request, which may have no request type (lib/helpdesk/workflow-start). */
+  workflowId?: number;
 }
 
 async function safely(step: string, fn: () => Promise<unknown>): Promise<void> {
@@ -88,10 +90,10 @@ async function onTicketCreated(
     await assignTicket(ticket.id, { trigger: "created" });
   });
   await rules("ticket_created", ticket.id, ctx);
-  if (ticket.request_type_id && ticket.parent_ticket_id === null) {
+  if ((ticket.request_type_id || ctx.workflowId) && ticket.parent_ticket_id === null) {
     await safely("engine.startWorkflowForRequest", async () => {
       const { startWorkflowForRequest } = await import("./engine");
-      await startWorkflowForRequest(ticket.id, { onStarted: ctx.onWorkflowStarted });
+      await startWorkflowForRequest(ticket.id, { onStarted: ctx.onWorkflowStarted, workflowId: ctx.workflowId });
     });
   }
   if (!ctx.silent && ticket.source !== "workflow") {
@@ -143,6 +145,40 @@ async function onTaskStarted(ticketId: number, info: { dueLabel?: string } = {})
     if (got.outcome === "assigned") return; // told by the assignment
   }
   await safely("notify.taskStarted", async () => (await import("./notify")).notifyTaskAssigned(ticketId, { dueLabel: info.dueLabel }));
+}
+
+/**
+ * 1.41.0: a step that is a line in the request started (lib/helpdesk/engine startLine, after the run's commit): the
+ * webhook, then an owner by the team's own way when the step names nobody, then one notice, as for a step with a ticket.
+ * Rules are about tickets, so none runs here (the automation page says so).
+ */
+export async function afterStepStarted(stepId: number, info: { dueLabel?: string } = {}): Promise<void> {
+  await safely("webhooks.stepStarted", async () => (await import("./webhooks")).emitStepWebhookEvent("step.started", stepId, { name: "Workflow" }));
+  await safely("assignment.step", async () => (await import("./assignment/step-lines")).assignStepLine(stepId, { trigger: "start" }));
+  await safely("notify.stepStarted", async () => (await import("./notify")).notifyStepAssigned(stepId, { dueLabel: info.dueLabel }));
+}
+
+/** 1.41.0: a line's owner, team or due date changed by hand, or it was given to someone ahead of its turn. */
+export async function afterStepChanged(stepId: number, change: { changed: string[]; tell: boolean }, ctx: HdHookContext = {}): Promise<void> {
+  await safely("webhooks.stepUpdated", async () => (await import("./webhooks")).emitStepWebhookEvent("step.updated", stepId, { id: ctx.actorId, name: ctx.actorName }, change.changed));
+  if (change.tell) await safely("notify.stepAssigned", async () => (await import("./notify")).notifyStepAssigned(stepId, { actorId: ctx.actorId, actorName: ctx.actorName, origin: ctx.origin }));
+}
+
+/** 1.41.0: a line was ticked, or recorded as "can't be done" (engine recordStepOutcome, after its commit). */
+export async function afterStepFinished(stepId: number, ctx: HdHookContext = {}): Promise<void> {
+  await safely("webhooks.stepDone", async () => (await import("./webhooks")).emitStepWebhookEvent("step.done", stepId, { id: ctx.actorId, name: ctx.actorName }));
+}
+
+/** 1.41.0: a line under way isn't needed any more: its request was solved, its workflow stopped, or it was skipped. */
+export async function afterStepCalledOff(stepId: number, ctx: HdHookContext = {}): Promise<void> {
+  await safely("webhooks.stepCalledOff", async () => (await import("./webhooks")).emitStepWebhookEvent("step.updated", stepId, { id: ctx.actorId, name: ctx.actorName }, ["state"]));
+  await safely("notify.stepCalledOff", async () => (await import("./notify")).notifyStepCalledOff(stepId, ctx));
+}
+
+/** 1.41.0: and it is needed after all (the request's "This is sorted" was taken back, or it was sent back to this step). */
+export async function afterStepReopened(stepId: number, ctx: HdHookContext = {}): Promise<void> {
+  await safely("webhooks.stepReopened", async () => (await import("./webhooks")).emitStepWebhookEvent("step.updated", stepId, { id: ctx.actorId, name: ctx.actorName ?? "Workflow" }, ["state"]));
+  await safely("notify.stepReopened", async () => (await import("./notify")).notifyStepAssigned(stepId, { actorId: ctx.actorId, actorName: ctx.actorName }));
 }
 
 /** 1.40.0: a step's ticket closed because its request was solved, or its workflow stopped, first (engine cancelRun, after its commit). */

@@ -368,7 +368,7 @@ export async function liveReplyLocks(): Promise<HdLiveLock[]> {
   const s = await getReplyLockSettings();
   if (!s.enabled) return [];
   const rows = await hq<HdLiveLock>(
-    `SELECT l.ticket_id, t.number, t.subject, t.team_id, l.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS name, l.since, l.touched_at
+    `SELECT l.ticket_id, t.number, t.step_ref, t.subject, t.team_id, l.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS name, l.since, l.touched_at
        FROM hd_reply_locks l JOIN hd_tickets t ON t.id = l.ticket_id AND t.deleted_at IS NULL JOIN users u ON u.id = l.user_id
       WHERE ${live(s)} ORDER BY l.since, l.ticket_id LIMIT 500`
   );
@@ -376,15 +376,15 @@ export async function liveReplyLocks(): Promise<HdLiveLock[]> {
 }
 
 /** Release one ticket's lock (whoever holds it) or every lock of one agent. Answers what went, for the audit row. */
-export async function forceReleaseReplyLocks(target: { ticketId: number } | { userId: number }): Promise<{ ticket_id: number; number: number; user_id: number; name: string }[]> {
+export async function forceReleaseReplyLocks(target: { ticketId: number } | { userId: number }): Promise<{ ticket_id: number; number: number; step_ref: string; user_id: number; name: string }[]> {
   const byTicket = "ticketId" in target;
-  const rows = await hq<{ ticket_id: number; number: number; user_id: number; name: string }>(
+  const rows = await hq<{ ticket_id: number; number: number; step_ref: string; user_id: number; name: string }>(
     `DELETE FROM hd_reply_locks l USING hd_tickets t, users u
       WHERE t.id = l.ticket_id AND u.id = l.user_id AND ${byTicket ? "l.ticket_id = $1" : "l.user_id = $1"}
-      RETURNING l.ticket_id, t.number, l.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS name`,
+      RETURNING l.ticket_id, t.number, t.step_ref, l.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS name`,
     [byTicket ? target.ticketId : target.userId]
   );
-  return rows.map((r) => ({ ticket_id: Number(r.ticket_id), number: Number(r.number), user_id: Number(r.user_id), name: r.name }));
+  return rows.map((r) => ({ ticket_id: Number(r.ticket_id), number: Number(r.number), step_ref: r.step_ref, user_id: Number(r.user_id), name: r.name }));
 }
 
 // --- Views -----------------------------------------------------------------------------------

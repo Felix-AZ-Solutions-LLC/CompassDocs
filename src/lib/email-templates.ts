@@ -529,15 +529,18 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       T("subject", "Ticket subject"),
       T("author_name", "Who wrote the reply"),
       T("message", "The reply text"),
+      T("progress_line", "How far along the request is, to the requester of a workflow with stages (blank otherwise)"),
       T("ticket_url", "Link to the request (requester) or the ticket in the desk (agent)"),
       T("thread_ref", "Thread reference for email replies"),
       T("org_name", "Workspace name"),
     ],
-    text: ["subject", "author_name", "message"],
+    text: ["subject", "author_name", "message", "progress_line"],
+    optional: ["progress_line"],
     subject: "[{{org_name}}] Re: {{subject}} {{thread_ref}}",
     body:
       "**{{author_name}}** replied on **#{{ticket_number}}**:\n\n" +
       "{{message}}\n\n" +
+      "{{progress_line}}\n\n" +
       "[Open #{{ticket_number}}]({{ticket_url}}) or reply to this email.",
   },
   {
@@ -616,8 +619,8 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
   },
   {
     key: "hd_task_assigned",
-    label: "Helpdesk: workflow task",
-    description: "Sent to a team (or the assignee) when a workflow creates a task for them.",
+    label: "Helpdesk: workflow step",
+    description: "Sent to a team (or the assignee) when a workflow's step starts for them.",
     tags: [
       T("ticket_number", "Task ticket number"),
       T("subject", "Task subject"),
@@ -630,12 +633,12 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     ],
     text: ["subject", "team_name"],
     optional: ["due_line"],
-    subject: "[{{org_name}}] New task for {{team_name}}: {{subject}} {{thread_ref}}",
+    subject: "[{{org_name}}] New step for {{team_name}}: {{subject}} {{thread_ref}}",
     body:
       "A workflow on request **#{{parent_number}}** needs **{{team_name}}**:\n\n" +
       "> {{subject}}\n\n" +
       "{{due_line}}\n\n" +
-      "[Open task #{{ticket_number}}]({{ticket_url}}) and solve it when it's done.",
+      "[Open #{{ticket_number}}]({{ticket_url}}) and solve it when it's done.",
   },
   {
     key: "hd_solved_csat",
@@ -669,15 +672,18 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       T("subject", "Request subject"),
       T("title", "The step's title (Tell the manager)"),
       T("message", "The step's message, placeholders filled"),
+      T("progress_line", "How far along the request is, to the requester of a workflow with stages (blank otherwise)"),
       T("ticket_url", "Link to the request (requester) or the ticket in the desk (others)"),
       T("thread_ref", "Thread reference for email replies"),
       T("org_name", "Workspace name"),
     ],
-    text: ["subject", "title", "message"],
+    text: ["subject", "title", "message", "progress_line"],
+    optional: ["progress_line"],
     subject: "[{{org_name}}] {{title}}: {{subject}} {{thread_ref}}",
     body:
       "**{{title}}** on **#{{ticket_number}}**:\n\n" +
       "{{message}}\n\n" +
+      "{{progress_line}}\n\n" +
       "[Open #{{ticket_number}}]({{ticket_url}})",
   },
   {

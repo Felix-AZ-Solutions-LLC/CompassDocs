@@ -53,6 +53,7 @@ import { checklistsHoldSolve } from "../checklists/TicketChecklists";
 import { findCategory } from "@/lib/helpdesk/categories-shared";
 import { useDeskCategories } from "../categories/categories";
 import { CategoryFields } from "../categories/CategoryFields";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 /** What the dialog hands the solve: sent as `solve_answers` and (PATCH: merged into the patch; a reply: `solve_fields`). */
 export interface SolveExtras {
@@ -365,7 +366,7 @@ function BeforeYouSolveDialog({ ask, onDone, onChanged }: { ask: Ask; onDone: (v
       <form onSubmit={submit} noValidate data-testid="before-you-solve">
         <h2 id={titleId} className="flex items-center gap-2 text-lg font-semibold text-slate-900">
           <CircleCheck className="h-5 w-5 shrink-0 text-slate-700" aria-hidden />
-          Before you solve #{number}
+          Before you solve {refOf(number)}
         </h2>
         {ask.subject && <p className="mt-1 text-sm text-slate-600">{ask.subject}</p>}
         <p className="mt-2 text-sm text-slate-500">

@@ -66,6 +66,10 @@ import { TaskOutcomeBar, isTaskTicket, openTaskOutcome } from "../workflow-multi
 import { askOpenSteps } from "../workflow-multi/open-steps";
 import { requestViewHref } from "../workflow-multi/RequestPanels";
 import { REPLY_HASH, TaskRequester } from "../workflow-multi/TaskRequester";
+// 1.41.0: the steps of a request on a tab of their own.
+import { StepsPane } from "../steps/StepsPane";
+import { TicketTabs, useTicketTab } from "../steps/TicketViews";
+import { useSteps } from "../steps/useSteps";
 import { GitMerge } from "lucide-react";
 import { MergeDialog, type MergeCandidate } from "../merge/MergeDialog";
 import { MergedComposerLock, MergedNotice } from "../merge/MergeCards";
@@ -92,6 +96,8 @@ import { DeleteTicketsDialog } from "../recycle-bin/DeleteTicketsDialog";
 import { openTicketTab, useTicketTabTitle, useTicketTabsOn } from "../tabs/TicketTabs";
 // 1.20.21: Start a workflow from the desk (lib/helpdesk/workflow-start).
 import { useStartWorkflowMenu } from "../workflow-start/StartWorkflow";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { refOf, rememberRefs } from "@/lib/helpdesk/ref-memory";
 
 const PILL_TONE: Record<string, string> = {
   info: "bg-sky-100 text-sky-700 hover:bg-sky-200 dark:bg-sky-500/15 dark:text-sky-300",
@@ -108,12 +114,23 @@ export function TicketPane({ number }: { number: number }) {
   const newest = order === "newest";
   const can$ = useCan();
   const router = useRouter();
-  const { rows, total: listTotal, refresh: refreshQueue, qs, title } = useQueue();
+  const { places, total: listTotal, refresh: refreshQueue, qs, title } = useQueue();
   const [d, setD] = useState<HdTicketDetail | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const composer = useRef<ComposerHandle>(null);
   const box = useRef<HTMLDivElement>(null);
+  // 1.41.0: a request with a workflow, or one of its steps, has tabs: the conversation, the steps, and (narrow) the details.
+  const [asked, goTab, tabHref] = useTicketTab();
+  const hasSteps = !!d && d.ticket.number === number && (!!d.workflow || (isTaskTicket(d) && !d.parent?.deleted));
+  const tab = hasSteps ? asked : "conversation";
+  const steps = useSteps(number, hasSteps, d);
+  /** The reply box, from whichever tab. */
+  const toReply = (mode: "public" | "internal" | "contact") => {
+    if (tab === "conversation") return composer.current?.focus(mode);
+    goTab("conversation");
+    setTimeout(() => composer.current?.focus(mode), 50);
+  };
   // CCs and followers (1.19.1, agent V3).
   const people = useTicketPeople(number);
   // 1.20.18: the reply popped out into its own window. Sent there: reload here and start empty
@@ -151,6 +168,7 @@ export function TicketPane({ number }: { number: number }) {
     (quiet = false) =>
       getJson<HdTicketDetail>(`/api/helpdesk/tickets/${number}`, "Couldn't load that ticket.")
         .then((r) => {
+          rememberRefs([r.ticket, r.parent, ...r.children]);
           setD(r);
           setError(null);
         })
@@ -169,7 +187,7 @@ export function TicketPane({ number }: { number: number }) {
   }, [load]);
 
   // 1.29.8 (./after-solve): the ticket's place in the list it was opened from, and where a solve leaves the agent.
-  const place = usePlace(rows, number, qs);
+  const place = usePlace(places, number, qs);
   const afterSolve = useAfterSolve();
   /** Solved: on to the next ticket or the list, if that is their choice. Says whether it moved. */
   const moveOn = useRef<() => boolean>(() => false);
@@ -251,6 +269,7 @@ export function TicketPane({ number }: { number: number }) {
         // 1.19.2: required checklist items first (agent W3): say so and show them.
         if (e instanceof ApiError && isChecklistBlock(e.message)) {
           toast("error", e.message);
+          goTab("conversation");
           revealChecklists(number);
         } else if (e instanceof ApiError && e.status === 409 && p.status === "solved" && d?.parent) openTaskOutcome(number);
         else toast("error", (e as Error).message);
@@ -259,7 +278,7 @@ export function TicketPane({ number }: { number: number }) {
         setBusy(false);
       }
     },
-    [number, load, refreshQueue, d?.parent, d?.workflow, d?.ticket.subject, d?.before_solve, me.id, router, qs]
+    [number, load, refreshQueue, d?.parent, d?.workflow, d?.ticket.subject, d?.before_solve, me.id, router, qs, goTab]
   );
 
   // 1.40.0: opened by "Ask the requester" on one of its steps (workflow-multi/TaskRequester): the cursor goes to the reply, once.
@@ -299,7 +318,7 @@ export function TicketPane({ number }: { number: number }) {
 
   const t = d?.ticket;
   // 1.29.8: its tab in the installed app (../tabs) shows the subject.
-  useTicketTabTitle(number, t?.subject);
+  useTicketTabTitle(number, t?.subject, t?.step_ref);
   const can = !!d?.can_work;
   const closed = t?.status === "solved" || t?.status === "closed";
   // A merged ticket is read-only: no composer, no status menu (1.19.1; the routes refuse too).
@@ -310,16 +329,16 @@ export function TicketPane({ number }: { number: number }) {
   useDeskKeys(
     {
       // 1.20.18: while the reply is in another window, r and n (and Shift+O) bring that window forward.
-      r: () => (elsewhere.away ? elsewhere.show() : composer.current?.focus("public")),
-      n: () => (elsewhere.away ? elsewhere.show() : composer.current?.focus("internal")),
-      l: () => canLog && (elsewhere.away ? elsewhere.show() : composer.current?.focus("contact")),
+      r: () => (elsewhere.away ? elsewhere.show() : toReply("public")),
+      n: () => (elsewhere.away ? elsewhere.show() : toReply("internal")),
+      l: () => canLog && (elsewhere.away ? elsewhere.show() : toReply("contact")),
       O: (e) => {
         // Shift+O only: Caps Lock and o is not the shortcut.
         if (merged || !e.shiftKey) return;
         if (elsewhere.away) elsewhere.show();
         else if (popoutAllowed()) composer.current?.popOut();
       },
-      e: () => t && !closed && can$("tickets.change_status") && patch({ status: "solved" }, `#${t.number} solved.`),
+      e: () => t && !closed && can$("tickets.change_status") && patch({ status: "solved" }, `${ticketRef(t)} solved.`),
       "[": () => place?.prev && router.push(`/desk/tickets/${place.prev}${qs}`),
       "]": () => place?.next && router.push(`/desk/tickets/${place.next}${qs}`),
       a: () => t && can$("tickets.assign_self") && t.assignee_id !== me.id && patch({ assignee_id: me.id }, "Assigned to you."),
@@ -340,10 +359,10 @@ export function TicketPane({ number }: { number: number }) {
     return (
       <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {back}
-        <PageHeader className="sr-only" title={`Ticket #${number}`} />
+        <PageHeader className="sr-only" title={`Ticket ${refOf(number)}`} />
         <EmptyState
           icon={error.status === 404 ? <Inbox /> : error.status === 403 ? <ShieldOff /> : <TriangleAlert />}
-          title={error.status === 404 ? `There's no ticket #${number}` : error.status === 403 ? "This ticket belongs to another team" : "Couldn't load this ticket"}
+          title={error.status === 404 ? `There's no ticket ${refOf(number)}` : error.status === 403 ? "This ticket belongs to another team" : "Couldn't load this ticket"}
           body={
             error.status === 404
               ? "It may have been deleted, or the number is wrong."
@@ -360,7 +379,7 @@ export function TicketPane({ number }: { number: number }) {
   if (!d || !t) {
     return (
       <div className="min-w-0 flex-1 p-6" aria-busy>
-        <PageHeader className="sr-only" title={`Ticket #${number}`} />
+        <PageHeader className="sr-only" title={`Ticket ${refOf(number)}`} />
         <LoadingRow className="py-16" />
       </div>
     );
@@ -449,7 +468,7 @@ export function TicketPane({ number }: { number: number }) {
         className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 pt-4 outline-none sm:px-6 sm:pt-5 print:block print:overflow-visible"
       >
         {back}
-        <PageHeader className="sr-only" title={`Ticket #${t.number}: ${t.subject}`} />
+        <PageHeader className="sr-only" title={`Ticket ${ticketRef(t)}: ${t.subject}`} />
         {/* A major incident's own ticket, or one linked to it (1.19.2, agent W1). */}
         {can && <IncidentBanner number={t.number} refreshKey={t.updated_at} />}
         {/* 1.20.27: the subject block grows from 22rem, so on a desk pane the actions keep their row
@@ -457,7 +476,7 @@ export function TicketPane({ number }: { number: number }) {
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1 basis-[min(100%,22rem)]">
             <p className="text-xs text-slate-500">
-              #{t.number}
+              {ticketRef(t)}
               {place?.at && place.of > 1 && (
                 <span data-testid="ticket-place">
                   {" "}· {place.at} of {Math.max(place.of, listTotal ?? 0)}
@@ -474,13 +493,13 @@ export function TicketPane({ number }: { number: number }) {
               {d.parent && (
                 <>
                   {" "}·{" "}
-                  {d.step ? `Step ${d.step.n} of ${d.step.of} of` : "task of"}{" "}
+                  {d.step ? `Step ${d.step.n} of ${d.step.of} of` : "step of"}{" "}
                   {/* 1.19.4 (C7): a request in the recycle bin is never named. */}
                   {d.parent.deleted ? (
                     "a deleted ticket"
                   ) : (
                     <Link href={d.step && !d.step.can_work_request ? requestViewHref(d.parent.number, t.number) : `/desk/tickets/${d.parent.number}${qs}`} className="link">
-                      #{d.parent.number} {d.parent.subject}
+                      {ticketRef(d.parent)} {d.parent.subject}
                     </Link>
                   )}
                 </>
@@ -574,7 +593,7 @@ export function TicketPane({ number }: { number: number }) {
             {can && <FollowButton number={t.number} state={people} />}
             {can && !closed && can$("tickets.change_status") && (
               <span className="inline-flex">
-                <Button icon={<CircleCheck />} busy={busy} onClick={() => patch({ status: "solved" }, `#${t.number} solved.`)} className="rounded-r-none">
+                <Button icon={<CircleCheck />} busy={busy} onClick={() => patch({ status: "solved" }, `${ticketRef(t)} solved.`)} className="rounded-r-none">
                   Solve
                 </Button>
                 <PickMenu
@@ -617,9 +636,16 @@ export function TicketPane({ number }: { number: number }) {
           number={t.number}
           canWork={can}
           refreshKey={`${d.messages.length}:${t.requester_id ?? ""}:${t.requester_email}`}
-          onReply={can && !merged ? () => (elsewhere.away ? elsewhere.show() : composer.current?.focus("public")) : undefined}
+          onReply={can && !merged ? () => (elsewhere.away ? elsewhere.show() : toReply("public")) : undefined}
           onRequesterChanged={can && !merged && !t.deleted_at ? () => void load(true).then(() => { refreshQueue(); people.reload(); }) : undefined}
         />
+        )}
+
+        {hasSteps && <TicketTabs tab={tab} go={goTab} href={tabHref} done={steps.view?.done ?? 0} of={steps.view?.of ?? 0} />}
+        {tab === "steps" && (
+          <div data-testid="ticket-steps-pane" tabIndex={-1} className="mt-3 min-w-0 pb-5 outline-none @2xl:-mx-6 @2xl:min-h-80 @2xl:flex-1 @2xl:overflow-y-auto @2xl:overscroll-contain @2xl:px-6 print:m-0 print:overflow-visible print:p-0">
+            <StepsPane number={number} steps={steps} onChanged={() => void load(true).then(refreshQueue)} banner={<BlockedRunBanner detail={d} onChanged={() => void load(true).then(refreshQueue)} />} />
+          </div>
         )}
 
         {/* One column: the grid is plain flow inside the article's scroll. Two (@2xl): it takes the
@@ -627,11 +653,11 @@ export function TicketPane({ number }: { number: number }) {
             little), each column is its own scroll reaching the pane's edge (the scrollbar at the edge,
             the padding inside), and overscroll-contain keeps a wheel at one column's end from moving
             anything else. pt-1 keeps a focus ring on the first card inside the clip. */}
-        <div className="mt-3 grid shrink-0 grid-cols-1 items-start gap-4 pb-4 sm:pb-5 @2xl:min-h-80 @2xl:flex-1 @2xl:grid-cols-[minmax(0,1fr)_15.5rem] @2xl:grid-rows-[minmax(0,1fr)] @2xl:items-stretch @2xl:gap-0 @2xl:pb-0 @5xl:grid-cols-[minmax(0,1fr)_18.5rem] print:pb-0">
+        <div className={`mt-3 ${tab === "steps" ? "hidden" : "grid"} shrink-0 grid-cols-1 items-start gap-4 pb-4 sm:pb-5 @2xl:min-h-80 @2xl:flex-1 @2xl:grid-cols-[minmax(0,1fr)_15.5rem] @2xl:grid-rows-[minmax(0,1fr)] @2xl:items-stretch @2xl:gap-0 @2xl:pb-0 @5xl:grid-cols-[minmax(0,1fr)_18.5rem] print:pb-0`}>
           <div
             data-testid="ticket-conversation-pane"
             tabIndex={-1}
-            className="relative outline-none flex min-w-0 flex-col gap-3 pt-1 @2xl:-ml-6 @2xl:min-h-0 @2xl:overflow-x-hidden @2xl:overflow-y-auto @2xl:overscroll-contain @2xl:pb-5 @2xl:pl-6 @2xl:pr-4 print:m-0 print:overflow-visible print:p-0"
+            className={`relative outline-none ${tab === "details" ? "hidden @2xl:flex print:flex" : "flex"} min-w-0 flex-col gap-3 pt-1 @2xl:-ml-6 @2xl:min-h-0 @2xl:overflow-x-hidden @2xl:overflow-y-auto @2xl:overscroll-contain @2xl:pb-5 @2xl:pl-6 @2xl:pr-4 print:m-0 print:overflow-visible print:p-0`}
           >
             <BlockedRunBanner detail={d} onChanged={() => void load(true).then(refreshQueue)} />
             <TaskOutcomeBar detail={d} onChanged={() => void load(true).then(refreshQueue)} />
@@ -665,13 +691,13 @@ export function TicketPane({ number }: { number: number }) {
           <div
             data-testid="ticket-side-pane"
             tabIndex={-1}
-            className="relative outline-none min-w-0 @2xl:-mr-6 @2xl:min-h-0 @2xl:overflow-x-hidden @2xl:overflow-y-auto @2xl:overscroll-contain @2xl:pb-5 @2xl:pl-2 @2xl:pr-6 @2xl:pt-1 print:m-0 print:overflow-visible print:p-0"
+            className={`relative outline-none min-w-0 ${hasSteps && tab === "conversation" ? "hidden @2xl:block print:block" : ""} @2xl:-mr-6 @2xl:min-h-0 @2xl:overflow-x-hidden @2xl:overflow-y-auto @2xl:overscroll-contain @2xl:pb-5 @2xl:pl-2 @2xl:pr-6 @2xl:pt-1 print:m-0 print:overflow-visible print:p-0`}
           >
             <SidePanel
               d={d}
               onPatch={patch}
               onInsertArticle={(title, url) => composer.current?.insertLink(title, url)}
-              onReply={() => (elsewhere.away ? elsewhere.show() : composer.current?.focus("public"))}
+              onReply={() => (elsewhere.away ? elsewhere.show() : toReply("public"))}
               onReload={() => void load(true)}
             />
           </div>
@@ -759,12 +785,12 @@ function TicketMoreMenu({
   if (!share.any && !canDelete && !mergeFrom && !incident.any && !workflow.any && !tabs) return null;
   return (
     <div>
-      <MoreMenu name={`ticket #${number}`} variant="bordered" size="md" width="w-64">
+      <MoreMenu name={`ticket ${refOf(number)}`} variant="bordered" size="md" width="w-64">
         {(close) => (
           <>
             {/* 1.19.4 order (mock-up u1): share, copy link, print (C6) | incidents | start a workflow (1.20.21) | merge | delete (C7). */}
             {tabs && (
-              <MenuItem icon={<PanelTop />} onClick={() => { close(); openTicketTab(href, ticket.subject); }}>
+              <MenuItem icon={<PanelTop />} onClick={() => { close(); openTicketTab(href, ticket.subject, ticket.step_ref); }}>
                 Open in a new tab
               </MenuItem>
             )}

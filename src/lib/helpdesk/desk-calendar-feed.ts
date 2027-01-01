@@ -45,6 +45,7 @@ import { agentTeamIds, hdRateLimited, helpdeskLicensed, HD_LICENCE_ERROR, isAgen
 import { buildCalendar, type FeedEvent } from "./desk-calendar-ics";
 import { HD_CALENDAR_FEED_PREFIX, leadLabel, readyByLabel, zoneLabel, type HdCalendarFeedView } from "./desk-calendar-shared";
 import { toEvent, viewerZone, type EventRow } from "./desk-calendar";
+import { ticketRef } from "./ticket-ref";
 
 export const FEED_TOKEN_RE = /^cdf_[A-Za-z0-9_-]{43}$/;
 const FEED_BACK_DAYS = 30;
@@ -181,6 +182,7 @@ const NOT_FOUND: FeedResponse = { status: 404, body: "Not found.\n", headers: TE
 
 interface FeedEventRow extends EventRow {
   number: number;
+  step_ref: string;
   subject: string;
 }
 
@@ -227,7 +229,7 @@ export async function serveFeed(rawToken: string, ctx: { origin: string; ip: str
   const rows = await hq<FeedEventRow>(
     `SELECT e.ticket_id, e.starts_at, e.ends_at, e.all_day, to_char(e.start_date, 'YYYY-MM-DD') AS start_date, to_char(e.end_date, 'YYYY-MM-DD') AS end_date,
             e.timezone, e.place, e.place_key, e.setup_minutes, e.ready_at, e.setup_done_at, e.setup_done_by, e.setup_done_by_name, e.cancelled_at,
-            e.source, e.ics_uid, e.ics_sequence, e.repeats, e.time_rev, e.updated_at, t.number, t.subject
+            e.source, e.ics_uid, e.ics_sequence, e.repeats, e.time_rev, e.updated_at, t.number, t.step_ref, t.subject
        FROM hd_ticket_events e JOIN hd_tickets t ON t.id = e.ticket_id
       WHERE ${scope} AND t.deleted_at IS NULL AND t.merged_into IS NULL AND e.ends_at >= $1 AND e.starts_at <= $2
       ORDER BY e.starts_at, t.number LIMIT ${FEED_MAX}`,
@@ -248,7 +250,7 @@ export async function serveFeed(rawToken: string, ctx: { origin: string; ip: str
     const done = e.cancelled ? "" : e.setup_complete ? "Setup complete: yes." : "Setup complete: not yet.";
     return {
       uid: `ticket-${r.number}@${host}`,
-      summary: `#${r.number} ${r.subject}`,
+      summary: `${ticketRef(r)} ${r.subject}`,
       location: e.place,
       description: [setup, done, `Ticket: ${url}`].filter(Boolean).join("\n"),
       url,
