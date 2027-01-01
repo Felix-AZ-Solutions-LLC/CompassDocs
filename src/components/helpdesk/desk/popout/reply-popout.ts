@@ -195,6 +195,10 @@ function cleanMacro(v: unknown): HdMacro | null {
     const tags = a.tags_add.filter((t): t is string => typeof t === "string" && t.length > 0 && t.length <= 100).slice(0, 50);
     if (tags.length) actions.tags_add = tags;
   }
+  if (Array.isArray(a.checklist_ids)) {
+    const ids = a.checklist_ids.map(posInt).filter((x): x is number => !!x).slice(0, 10);
+    if (ids.length) actions.checklist_ids = ids;
+  }
   return {
     id,
     title: m.title,

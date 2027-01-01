@@ -24,6 +24,7 @@ import { LoadingRow } from "@/components/Spinner";
 import { PageHeader } from "@/components/PageHeader";
 import { isTaskTicket } from "../workflow-multi/TaskOutcome";
 import { askOpenSteps } from "../workflow-multi/open-steps";
+import { addMacroChecklists } from "../checklists/TicketChecklists";
 import type { HdMacro, HdStatus, HdTicketDetail, HdTicketPatch } from "@/lib/helpdesk/types";
 import { ApiError, getJson } from "../api";
 import { useCan, useDeskMe } from "../me";
@@ -140,6 +141,10 @@ export function ReplyPopout({ number }: { number: number }) {
           headers: { "content-type": "application/json", accept: "application/json" },
           body: JSON.stringify(p),
         }).catch(() => null);
+        owner.changed();
+      }
+      if (macro.actions.checklist_ids?.length) {
+        await addMacroChecklists(number, macro.id);
         owner.changed();
       }
     }

@@ -59,9 +59,12 @@ export async function sendJson<T = unknown>(
   url: string,
   method: "POST" | "PATCH" | "PUT" | "DELETE",
   body?: unknown,
-  fallback = "Couldn't save that."
+  fallback = "Couldn't save that.",
+  /** `keepalive`: still sent when the window closes straight after. */
+  opts: { keepalive?: boolean } = {}
 ): Promise<T> {
   const res = await fetch(url, {
+    ...opts,
     method,
     headers: { "content-type": "application/json", accept: "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),

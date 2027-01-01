@@ -23,11 +23,12 @@
 
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, Inbox } from "lucide-react";
+import { CalendarDays, Inbox, ListChecks } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { LoadingRow } from "@/components/Spinner";
 import { SectionEmpty } from "@/components/form";
 import { UserAvatar } from "@/components/UserAvatar";
+import type { HdChecklistProgress } from "@/lib/helpdesk/checklists-shared";
 import { HD_PRIORITY_LABEL, HD_STATUS_LABEL, type HdQueueGroups, type HdTicketListRow } from "@/lib/helpdesk/types";
 import { VipChip } from "@/components/helpdesk/contacts/VipChip";
 import { stepPlaceLabel } from "@/lib/helpdesk/workflow-steps-shared";
@@ -215,6 +216,7 @@ export function TicketList({
                     ) : (
                       t.parent_ticket_id && <span className={chipClass("neutral", "sm")}>Step</span>
                     )}
+                    {t.checklist && <ChecklistChip p={t.checklist} />}
                     {t.team_name && <span className="hidden text-slate-500 sm:inline lg:hidden">{t.team_name}</span>}
                     {/* 1.20.2: the address it came in on; since 1.28.0 only when that isn't the desk's usual one. */}
                     {t.mailbox_address && usual !== null && t.mailbox_id !== usual && (
@@ -296,5 +298,20 @@ function RowCheck({ t, selection }: { t: HdTicketListRow; selection: RowSelectio
       aria-label={`Select ${ticketRef(t)} ${t.subject}`}
       className="absolute left-6.5 top-[0.9375rem] z-10 h-4 w-4 cursor-pointer accent-compass-600 print:hidden"
     />
+  );
+}
+
+/** 1.43.0: how far the ticket's checklists are ("12/40"), red while an item on them is late. */
+function ChecklistChip({ p }: { p: HdChecklistProgress }) {
+  return (
+    <span className={chipClass(p.late ? "error" : p.done === p.of ? "ok" : "neutral", "sm", "tabular-nums")} data-testid="card-checklist">
+      <ListChecks className="h-3 w-3 shrink-0" aria-hidden />
+      <span aria-hidden>
+        {p.done}/{p.of}
+      </span>
+      <span className="sr-only">
+        , checklists {p.done} of {p.of} done{p.late ? `, ${p.late} late` : ""}
+      </span>
+    </span>
   );
 }
