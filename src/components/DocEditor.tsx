@@ -1786,9 +1786,11 @@ export function DocEditor({
         </div>
         {/* On a phone the buttons share the width, so none is left crooked. */}
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>a]:grow max-sm:[&>button]:grow">
-          <span className="mr-1 hidden items-center gap-3 sm:inline-flex">
+          {/* One over the other (1.39.2): side by side they pushed the buttons
+              onto a second row, and the page down, at the first letter typed. */}
+          <span className="mr-1 hidden flex-col items-end justify-center leading-tight sm:inline-flex">
+            <UnsavedHint dirty={dirty} saved={savedHere} className="-my-0.5" />
             <DraftKept draft={draft} />
-            <UnsavedHint dirty={dirty} saved={savedHere} />
           </span>
           {/* On a phone the sheet is the screen's width, and the row is the three buttons'. */}
           <span className="max-sm:hidden">

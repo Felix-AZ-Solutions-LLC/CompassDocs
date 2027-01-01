@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.39.2",
+      "date": "2027-01-01",
+      "title": "Small fixes for writing and reading",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "The right name after an approval",
+          "text": "\"Updated by\" now names the person whose change was approved, not the editor before them."
+        },
+        {
+          "for": "everyone",
+          "title": "A steadier editor",
+          "text": "The buttons no longer jump as you start typing, and comparing two versions side by side gives the text more room."
+        },
+        {
+          "for": "everyone",
+          "title": "Diagrams with reduced motion",
+          "text": "If your device is set to reduce motion, diagrams are drawn properly again."
+        },
+        {
+          "for": "admins",
+          "title": "Your logo keeps its shape in emails",
+          "text": "A wide logo is no longer squeezed into a square."
+        }
+      ]
+    },
+    {
       "version": "1.39.1",
       "date": "2027-01-01",
       "title": "Helpdesk fixes: reply times and the calendar",

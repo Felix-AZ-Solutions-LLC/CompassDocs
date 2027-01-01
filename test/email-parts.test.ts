@@ -438,7 +438,7 @@ describe("the frame is HTML-email safe and its text is plain", () => {
     assert.ok(html.includes("border-bottom:3px solid #4f46e5"), "the accent rule, as hex");
     assert.doesNotMatch(html, /background|bgcolor/i, "no painted background: a client's dark mode recolours the mail");
     assert.doesNotMatch(html, /color:#(?:000|fff)/i, "no black or white text that flips badly");
-    assert.ok(html.includes(`<img src="${ORIGIN}/uploads/logo.png" alt="Acme" width="28" height="28"`), html);
+    assert.ok(html.includes(`<img src="${ORIGIN}/uploads/logo.png" alt="Acme" height="28"`), html);
     assert.equal(out.text, "Acme\n\nWe got x.\n\nIT · Acme\n\nSent by Acme · Manage your notifications: " + `${ORIGIN}/account/notifications`);
 
     // A header with an image and HTML: the text keeps the words only.
@@ -669,7 +669,7 @@ describe("composition and rendering", () => {
       ORIGIN,
       settings
     );
-    assert.ok(out.html.includes(`<img src="${ORIGIN}/uploads/logo.png" alt="Acme" width="28" height="28"`), out.html);
+    assert.ok(out.html.includes(`<img src="${ORIGIN}/uploads/logo.png" alt="Acme" height="28"`), out.html);
     assert.ok(out.html.includes("<strong>Acme</strong>"));
     assert.equal(out.text, "Acme\n\nB");
     const none = await renderComposedEmail(EV_PLAIN, { header: "{{logo}}", subject: "S", body: "B", signature: "", footer: "" }, {}, ORIGIN, {

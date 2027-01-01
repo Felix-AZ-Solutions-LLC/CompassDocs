@@ -239,7 +239,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   // The shield popover (A5) for holders of document.ack_require: the counts
   // (never names) for its question and status line, the per-document edit
   // default, and the one sentence "42 of 50 confirmed · v12 · asked 3 Mar
-  // 2026 by Matt" (the roster's own clause, minus the reason). The approver
+  // 2026 by Jordan" (the roster's own clause, minus the reason). The approver
   // progress row left the notice strip for this popover (B1).
   const showAckSettings = ackEnabled && canRequireAck && doc.branch_of === null;
   // scope 'all' (D4, 1.13.0): a per-person re-ask writes a 'reset' row of

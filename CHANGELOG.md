@@ -4,6 +4,23 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.39.2] - 2027-01-01
+
+Small faults, found while retaking the website's pictures.
+
+### Fixed
+- **"Updated by" after an approval** names the person whose change was approved. It kept the editor
+  before them, in the dashboard, the document and everywhere else that says who updated it. The
+  version history had it right. Documents nothing has touched since their approval are corrected.
+- **The editor's buttons stay where they are** as you start typing. "Unsaved changes" and "Kept on
+  this device" pushed them onto a second row on a laptop, and moved the page down.
+- **Comparing two versions side by side** in Markdown gives the text the room. The line numbers took
+  half of it.
+- **Diagrams with "reduce motion" on** are drawn like anyone else's, not as small scattered boxes.
+- **Analytics:** the last two dates under the chart no longer run together.
+- **A wide logo in emails and newsletters** keeps its shape. It was squeezed into a square.
+- The sample values in email template previews use a made-up person.
+
 ## [1.39.1] - 2027-01-01
 
 Two fixes for the helpdesk: reply times, and events in the calendar.

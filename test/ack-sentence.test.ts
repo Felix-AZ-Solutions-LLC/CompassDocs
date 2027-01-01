@@ -14,13 +14,13 @@ const base = {
   current: 42,
   eligible: 50,
   rev: 12,
-  author: "Matt",
+  author: "Jordan",
   resetAt: "2026-01-01T00:00:00Z",
   formatDate,
 };
 const asked = {
   decided_at: "2026-03-03T09:00:00Z",
-  decided_by_name: "Matt",
+  decided_by_name: "Jordan",
   source: "manual",
   reason: "Section 4 now covers contractors",
 };
@@ -28,20 +28,20 @@ const asked = {
 test("the full sentence: count, version, date, name and the quoted reason", () => {
   assert.equal(
     confirmationSentence({ ...base, asked }),
-    '42 of 50 people have confirmed version 12 · asked 3 Mar 2026 by Matt: "Section 4 now covers contractors"'
+    '42 of 50 people have confirmed version 12 · asked 3 Mar 2026 by Jordan: "Section 4 now covers contractors"'
   );
 });
 
 test("an empty reason drops the quote", () => {
   assert.equal(
     confirmationSentence({ ...base, asked: { ...asked, reason: "  " } }),
-    "42 of 50 people have confirmed version 12 · asked 3 Mar 2026 by Matt"
+    "42 of 50 people have confirmed version 12 · asked 3 Mar 2026 by Jordan"
   );
 });
 
 test("an edit by the version's own author drops 'by'; anyone else keeps it", () => {
   assert.equal(
-    confirmationSentence({ ...base, asked: { ...asked, source: "edit", decided_by_name: "matt " } }),
+    confirmationSentence({ ...base, asked: { ...asked, source: "edit", decided_by_name: "jordan " } }),
     '42 of 50 people have confirmed version 12 · asked 3 Mar 2026: "Section 4 now covers contractors"'
   );
   assert.equal(
@@ -49,7 +49,7 @@ test("an edit by the version's own author drops 'by'; anyone else keeps it", () 
     '42 of 50 people have confirmed version 12 · asked 3 Mar 2026 by Priya: "Section 4 now covers contractors"'
   );
   // The rule is about edits: a manual ask by the author still names them.
-  assert.match(confirmationSentence({ ...base, asked }), / by Matt: /);
+  assert.match(confirmationSentence({ ...base, asked }), / by Jordan: /);
 });
 
 test("before the ledger has a row, the marker date stands in", () => {

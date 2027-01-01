@@ -1117,14 +1117,14 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     ticket_number: "1047",
     subject: "VPN drops every few minutes",
     author_name: "Priya Shah",
-    message: "Thanks Matthew. Can you try the new VPN profile I've just pushed and tell me if it still drops?",
+    message: "Thanks Jordan. Can you try the new VPN profile I've just pushed and tell me if it still drops?",
     ticket_url: "/help/requests/1047",
     thread_ref: "[#1047 ref:k7q2xz9m4pqa1b2c]",
   },
   hd_assigned: {
     ticket_number: "1047",
     subject: "VPN drops every few minutes",
-    requester_name: "Matthew Felix",
+    requester_name: "Jordan Blake",
     assigner_name: "Dana Whitfield",
     priority_label: "High",
     team_name: "IT",
@@ -1348,7 +1348,7 @@ export const COMMON_OPTIONAL_TAGS = ["recipient_name", "sender_name", "sender_ti
 
 /** Values for the frame tags in the admin preview. */
 export const SAMPLE_FRAME_VARS: Record<string, string> = {
-  recipient_name: "Matthew Felix",
+  recipient_name: "Jordan Blake",
   sender_name: "Priya Shah",
   sender_title: "IT Support Lead",
   team_name: "IT",
@@ -1552,8 +1552,10 @@ function logoHtml(settings: AppSettings, origin: string, orgName: string): strin
   const abs = url.startsWith("/") && !url.startsWith("//") ? `${origin}${url}` : url;
   if (!/^(https?:|data:image\/)/i.test(abs) && !abs.startsWith("/")) return "";
   return (
-    `<img src="${escapeAttr(abs)}" alt="${escapeAttr(orgName)}" width="28" height="28" ` +
-    `style="display:inline-block;width:28px;height:28px;border:0;vertical-align:middle;border-radius:6px;margin-right:8px">`
+    // The height alone: a wide logo keeps its shape (1.39.2), where a fixed
+    // square squashed it.
+    `<img src="${escapeAttr(abs)}" alt="${escapeAttr(orgName)}" height="28" ` +
+    `style="display:inline-block;width:auto;max-width:160px;height:28px;border:0;vertical-align:middle;border-radius:6px;margin-right:8px">`
   );
 }
 

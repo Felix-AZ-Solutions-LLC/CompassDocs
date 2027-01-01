@@ -271,7 +271,7 @@ before(async () => {
   agent = { id: a.id, session: a.session };
   const ad = await newUser("admin", "Ada Admin");
   admin = { id: ad.id, session: ad.session };
-  requester = await newUser("req", "Matthew Felix");
+  requester = await newUser("req", "Jordan Blake");
   const assign = (user: number, role: string) =>
     fixtureQuery(`INSERT INTO role_assignments (role_id, user_id, scope_type, space_id) SELECT r.id, $1, 'global', NULL FROM roles r WHERE r.key = $2`, [user, role]);
   await assign(agent.id, "helpdesk-agent");

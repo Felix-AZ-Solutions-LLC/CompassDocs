@@ -42,7 +42,7 @@ export function confirmationSentence({
   return `${current} of ${eligible} ${people} confirmed ${version} · ${askedClause({ asked, author, resetAt, formatDate })}`;
 }
 
-/** 'asked 3 Mar 2026 by Matt: "Section 4 now covers contractors"'. */
+/** 'asked 3 Mar 2026 by Jordan: "Section 4 now covers contractors"'. */
 export function askedClause({
   asked,
   author,

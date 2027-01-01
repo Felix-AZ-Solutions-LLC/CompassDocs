@@ -203,7 +203,7 @@ describe("the page updates by itself", () => {
 
   test("Get help: the same people as the request; an internal note moves nothing there either", async () => {
     const { GET } = await import("../src/app/api/helpdesk/requests/[number]/version/route");
-    const asker = await P.person("asker", "Matthew Felix");
+    const asker = await P.person("asker", "Jordan Blake");
     const stranger = await P.person("stranger", "Robin Vale");
     const { createTicket } = await import("../src/lib/helpdesk/tickets");
     const t = await createTicket({ subject: "Mine", body: "Please.", requester: { id: asker.id, name: asker.name, email: asker.email }, team_id: team }, { silent: true });

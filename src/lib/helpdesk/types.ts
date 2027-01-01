@@ -1048,7 +1048,7 @@ export interface HdRequestSummary {
   waiting_on_me?: boolean;
   solved_at: string | null;
   csat_score: number | null;
-  /** "Matthew replied 2m ago" style hint data: who wrote the latest public message. */
+  /** "Jordan replied 2m ago" style hint data: who wrote the latest public message. */
   last_public_author: string | null;
   last_public_at: string | null;
   /** The active workflow step: "step 3 of 4: IT is setting it up" (null when not in a workflow). */
