@@ -57,7 +57,7 @@ try {
     env: { ...process.env, DATABASE_URL: url, COMPASSDOCS_DB_URL: url, COMPASSDOCS_UPLOAD_DIR: join(dir, "template") },
   });
   if (boot.status !== 0) throw new Error("The schema did not boot into an empty database.");
-  const child = spawn(process.execPath, [...tsx, "--import", "./test/support/own-database.mjs", "--test", ...flags, ...files], {
+  const child = spawn(process.execPath, [...tsx, "--import", "./test/support/own.mjs", "--test", ...flags, ...files], {
     stdio: "inherit",
     env: { ...process.env, COMPASS_TEST_TEMPLATE: template, COMPASS_TEST_SERVER: server, COMPASS_TEST_DIR: dir },
   });

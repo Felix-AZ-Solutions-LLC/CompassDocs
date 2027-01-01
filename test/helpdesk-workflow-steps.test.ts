@@ -223,7 +223,8 @@ before(async () => {
   await team("byhand", "By hand", [["ann", "agent"], ["ben", "agent"]]);
   await team("hr", "HR", [["hana", "lead"]]);
   await team("other", "Other", [["out", "agent"]]);
-  await settings("it", { mode: "round_robin", include_roles: ["agent"] });
+  // At any hour: out of office hours a step waits in the queue, and these tests would only pass from nine to five on a weekday.
+  await settings("it", { mode: "round_robin", include_roles: ["agent"], respect_shift: 0 });
   notify.setAgentDeliverySpyForTests((userId, event, payload) => told.push({ userId, event, number: payload.ticketNumber, title: payload.title }));
   webhooks.setWebhookAutoSendForTests(false);
   const dp = await pool().query("INSERT INTO directory_people (name, email, office, department) VALUES ($1, $2, 'London', 'Sales') RETURNING id", [
