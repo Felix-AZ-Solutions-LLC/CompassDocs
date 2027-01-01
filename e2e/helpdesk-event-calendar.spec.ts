@@ -131,6 +131,11 @@ test.describe("event calendar (licensed)", () => {
     const item = grid.locator("[data-cal-item]").filter({ hasText: `#${number}` }).first();
     await slow(item).toBeVisible({ timeout: 120_000 });
     await slow(grid.locator("[data-cal-item]").filter({ hasText: `#${other}` }).first()).toBeVisible();
+    // At its hour: a block stands where its style says. They all stood at midnight from 1.29.3 to 1.39.0.
+    const placed = await item.evaluate((e: HTMLElement) => ({ position: getComputedStyle(e).position, wanted: parseFloat(e.style.top) / 100, is: (e.getBoundingClientRect().top - e.offsetParent!.getBoundingClientRect().top) / e.offsetParent!.clientHeight }));
+    expect(placed.position).toBe("absolute");
+    expect(placed.wanted).toBeGreaterThan(0);
+    expect(Math.abs(placed.is - placed.wanted)).toBeLessThan(0.005);
     await expect(page.getByTestId("calendar-team")).toHaveValue(String(teamId));
     await expect(page.getByRole("radio", { name: "Week", exact: true })).toHaveAttribute("aria-checked", "true");
     for (const name of ["Day", "Month"]) await expect(page.getByRole("radio", { name, exact: true })).toBeVisible();

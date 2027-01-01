@@ -1745,8 +1745,10 @@ table {
  * data-tt-pos stays as the explicit override.
  * The bubble needs a positioned element. One that is placed already (the ×
  * inside a filter box) keeps its own place: this rule is in no layer, so it
- * would beat the utility (1.29.3). */
-[data-tt]:not(.absolute, .fixed, .sticky) {
+ * would beat the utility (1.29.3). :where() lets any class of ours that places
+ * its element win as well: the desk calendar's events, in a CSS module, all
+ * stood at midnight (1.39.1). */
+:where([data-tt]:not(.absolute, .fixed, .sticky)) {
   position: relative;
 }
 [data-tt]::after {

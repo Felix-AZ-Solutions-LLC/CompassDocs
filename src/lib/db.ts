@@ -49,6 +49,8 @@ import { HD_APPEARANCE_SCHEMA } from "./helpdesk/appearance-schema";
 import { HD_SHARE_SCHEMA } from "./helpdesk/share-schema";
 // 1.20.28: earlier field-change lines get their activity-line marker, once (lib/helpdesk/change-lines).
 import { migrateChangeLinesInBackground } from "./helpdesk/change-lines";
+// 1.39.1: first reply times stored wrong since 1.30.0 are put right (lib/helpdesk/first-reply).
+import { repairFirstReplies } from "./helpdesk/first-reply";
 import { HD_CLAUDE_SCHEMA } from "./helpdesk/claude-schema";
 import { HD_MAILBOXES_SCHEMA } from "./helpdesk/mailboxes-schema";
 import { HD_M365_MAIL_SCHEMA } from "./helpdesk/m365-mail-schema";
@@ -367,6 +369,7 @@ async function initialize(): Promise<void> {
     await migrateTempPasswordExpiry(client);
     await migratePageOrder(client);
     await migrateFrontPage(client);
+    await repairFirstReplies(client);
     await bootstrapAuth(client);
   } finally {
     await client.query("SELECT pg_advisory_unlock(728341)").catch(() => {});
