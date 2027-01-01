@@ -174,6 +174,35 @@ export function newItemKey(taken: Iterable<string>): string {
   }
 }
 
+/**
+ * 1.40.0: text pasted from a document, an email or a sheet as item titles, one per line: blank lines are left out,
+ * and so is what marked each line there (a bullet, a number, a tick box). One line is nobody's list.
+ */
+export function pastedItems(text: string): string[] {
+  return text
+    .split(/\r\n|[\r\n\u2028\u2029]/)
+    .map((l) =>
+      l
+        .replace(/[\s\u00a0]+/g, " ")
+        .trim()
+        // Markers can stack: "- [ ] Order the laptop", "1. ☐ Order the laptop".
+        .replace(/^(?:(?:[-*+•◦▪‣–—·o]|\(?\d{1,3}[.)]|\(?[a-z][.)]|\[[ xX✓✔]?\]|[☐☑☒✓✔□])\s+)+/, "")
+        .trim()
+        .slice(0, CHECKLIST_LIMITS.itemTitle)
+        .trim()
+    )
+    .filter((l) => /[\p{L}\p{N}]/u.test(l));
+}
+
+/** `list` with the entry at `from` at `to` (0-based, kept inside the list). */
+export function moveTo<T>(list: readonly T[], from: number, to: number): T[] {
+  const out = [...list];
+  if (from < 0 || from >= out.length) return out;
+  const [it] = out.splice(from, 1);
+  out.splice(Math.max(0, Math.min(to, out.length)), 0, it);
+  return out;
+}
+
 /** Check a template body (create, or an update merged over the stored one). */
 export function checkTemplateInput(raw: unknown): Checked<HdChecklistTemplateInput> {
   if (!isObj(raw)) return { ok: false, error: "Send the checklist as { name, items, request_type_ids }." };

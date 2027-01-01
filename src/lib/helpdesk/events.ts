@@ -58,7 +58,12 @@ async function rules(event: "ticket_created" | "ticket_updated" | "requester_mes
   });
 }
 
-export async function afterTicketCreated(
+/** 1.40.0: what this event sets off tells each person once (lib/helpdesk/notify oneNoticeEach). */
+export async function afterTicketCreated(...args: Parameters<typeof onTicketCreated>): Promise<void> {
+  await (await import("./notify")).oneNoticeEach(() => onTicketCreated(...args));
+}
+
+async function onTicketCreated(
   ticket: { id: number; request_type_id: number | null; source: string; parent_ticket_id: number | null },
   ctx: HdHookContext = {}
 ): Promise<void> {
@@ -114,7 +119,11 @@ export async function afterTicketCreated(
  * its author gave to a team); then, when neither the step nor a rule named someone, the team's own way (never the
  * assignment rules, for the same reason). One notice: to the owner, or to the whole team when nobody got it.
  */
-export async function afterTaskStarted(ticketId: number, info: { dueLabel?: string } = {}): Promise<void> {
+export async function afterTaskStarted(...args: Parameters<typeof onTaskStarted>): Promise<void> {
+  await (await import("./notify")).oneNoticeEach(() => onTaskStarted(...args));
+}
+
+async function onTaskStarted(ticketId: number, info: { dueLabel?: string } = {}): Promise<void> {
   const { hqOne } = await import("./db-core");
   const owner = async () => (await hqOne<{ assignee_id: number | null }>("SELECT assignee_id FROM hd_tickets WHERE id = $1", [ticketId]))?.assignee_id ?? null;
   const named = await owner();
@@ -148,7 +157,12 @@ export async function afterTaskReopened(ticketId: number): Promise<void> {
   await safely("notify.taskReopened", async () => (await import("./notify")).notifyTaskAssigned(ticketId));
 }
 
-export async function afterMessageAdded(
+/** 1.40.0: what this event sets off tells each person once (lib/helpdesk/notify oneNoticeEach). */
+export async function afterMessageAdded(...args: Parameters<typeof onMessageAdded>): Promise<void> {
+  await (await import("./notify")).oneNoticeEach(() => onMessageAdded(...args));
+}
+
+async function onMessageAdded(
   ticketId: number,
   messageId: number,
   info: { kind: string; fromRequester: boolean; reopened: boolean },
@@ -179,7 +193,12 @@ export async function afterMessageAdded(
   );
 }
 
-export async function afterTicketUpdated(
+/** 1.40.0: what this event sets off tells each person once (lib/helpdesk/notify oneNoticeEach). */
+export async function afterTicketUpdated(...args: Parameters<typeof onTicketUpdated>): Promise<void> {
+  await (await import("./notify")).oneNoticeEach(() => onTicketUpdated(...args));
+}
+
+async function onTicketUpdated(
   ticketId: number,
   change: {
     assigneeChangedTo: number | null | undefined;

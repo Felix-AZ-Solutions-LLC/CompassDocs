@@ -79,6 +79,7 @@ import {
   type MemberRow,
   type PendingDecision,
 } from "./store";
+import { HD_ASSIGNMENT_AUTHOR, HD_CHANGE_EVENT } from "../conversation-shared";
 import { HD_LANGUAGE_SOURCE_LABEL, languageName, type HdSkillCriteria } from "../skills/shared";
 
 /** pg_advisory_xact_lock(class, user_id): one capacity decision per person at a time. */
@@ -86,7 +87,7 @@ const AGENT_LOCK_CLASS = 7_281_962;
 /** pg_try_advisory_lock key for the periodic sweep. */
 export const ASSIGNMENT_SWEEP_LOCK = 7_281_963;
 
-const NOTE_AUTHOR = "Assignment";
+const NOTE_AUTHOR = HD_ASSIGNMENT_AUTHOR;
 const OPEN_STATUSES = ["new", "open", "pending", "on_hold"];
 
 // --- Loading -----------------------------------------------------------------------------
@@ -400,9 +401,10 @@ type Plan =
 // wording carries no Markdown, built around names (agents, rules, skills, a VIP reason),
 // so the whole line goes through mdInline at the three writers below. The raw sentence
 // is still what the log, the queue reason and the caller see.
+// 1.40.0: event 'change', so the desk draws each as a quiet activity line, not a note card.
 async function writeNote(client: import("pg").PoolClient, ticketId: number, body: string, now: Date) {
   await client.query(
-    `INSERT INTO hd_messages (ticket_id, author_id, author_name, kind, body, via, created_at) VALUES ($1, NULL, $2, 'internal', $3, 'system', $4)`,
+    `INSERT INTO hd_messages (ticket_id, author_id, author_name, kind, body, via, created_at, event) VALUES ($1, NULL, $2, 'internal', $3, 'system', $4, '${HD_CHANGE_EVENT}')`,
     [ticketId, NOTE_AUTHOR, mdInline(body.slice(0, 2000)), now]
   );
 }
@@ -459,7 +461,7 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
   if (reassign && (state?.auto_reassigns ?? 0) >= ASSIGNMENT_LIMITS.maxAutoReassigns) {
     if (await claimCapNote(ticketId)) {
       await hq(
-        `INSERT INTO hd_messages (ticket_id, author_name, kind, body, via, created_at) VALUES ($1, $2, 'internal', $3, 'system', $4)`,
+        `INSERT INTO hd_messages (ticket_id, author_name, kind, body, via, created_at, event) VALUES ($1, $2, 'internal', $3, 'system', $4, '${HD_CHANGE_EVENT}')`,
         [ticketId, NOTE_AUTHOR, `Reassigned automatically ${ASSIGNMENT_LIMITS.maxAutoReassigns} times already, so it stays with its owner. Reassign it by hand if needed.`, now]
       );
     }
@@ -736,7 +738,7 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
 
 async function finishLeave(ticketId: number, note: string | undefined, rule: HdAssignmentRule | null, now: Date): Promise<AssignResult> {
   if (note) {
-    await hq(`INSERT INTO hd_messages (ticket_id, author_name, kind, body, via, created_at) VALUES ($1, $2, 'internal', $3, 'system', $4)`, [ticketId, NOTE_AUTHOR, mdInline(note), now]);
+    await hq(`INSERT INTO hd_messages (ticket_id, author_name, kind, body, via, created_at, event) VALUES ($1, $2, 'internal', $3, 'system', $4, '${HD_CHANGE_EVENT}')`, [ticketId, NOTE_AUTHOR, mdInline(note), now]);
   }
   return { outcome: "left", reason: note ?? "Left in the queue.", rule_id: rule?.id ?? null };
 }
@@ -744,7 +746,7 @@ async function finishLeave(ticketId: number, note: string | undefined, rule: HdA
 async function finishQueue(ticketId: number, reason: string, decision: PendingDecision, now: Date): Promise<AssignResult> {
   const fresh = await queueTicket(ticketId, reason, decision, now);
   if (fresh) {
-    await hq(`INSERT INTO hd_messages (ticket_id, author_name, kind, body, via, created_at) VALUES ($1, $2, 'internal', $3, 'system', $4)`, [
+    await hq(`INSERT INTO hd_messages (ticket_id, author_name, kind, body, via, created_at, event) VALUES ($1, $2, 'internal', $3, 'system', $4, '${HD_CHANGE_EVENT}')`, [
       ticketId,
       NOTE_AUTHOR,
       `No one available; waiting in the queue. (${mdInline(reason)}.)`,

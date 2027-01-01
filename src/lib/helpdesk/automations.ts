@@ -1278,9 +1278,20 @@ export async function runAutomations(
   event: HdAutomationEvent,
   ticketId: number,
   /** 1.20.33: `messageId`, the message that set off requester_message rules (lib/helpdesk/events). */
-  /** 1.40.0: `onlySource`, only the rules that name this way in (a workflow step's ticket, lib/helpdesk/events afterTaskStarted). */
-  opts: { triggeredBy?: number | null; messageId?: number | null; onlySource?: HdSource } = {}
+  opts: {
+    triggeredBy?: number | null;
+    messageId?: number | null;
+    /** 1.40.0: only the rules that name this way in (a workflow step's ticket, lib/helpdesk/events afterTaskStarted). */
+    onlySource?: HdSource;
+    /** 1.40.0: which targets an SLA rule runs for (lib/helpdesk/notify onSlaEvent). */
+    slaTargets?: import("./notify").SlaTarget[];
+  } = {}
 ): Promise<RunResult> {
+  const { oneNoticeEach } = await import("./notify");
+  return oneNoticeEach(() => runRules(event, ticketId, opts));
+}
+
+async function runRules(event: HdAutomationEvent, ticketId: number, opts: NonNullable<Parameters<typeof runAutomations>[2]>): Promise<RunResult> {
   const parent = chainStore.getStore();
   const chain: Chain = parent ? { depth: parent.depth + 1, fired: parent.fired } : { depth: 0, fired: new Set() };
   if (chain.depth >= MAX_DEPTH) {
@@ -1303,12 +1314,14 @@ export async function runAutomations(
     const { teamDeskDepartmentId } = await import("./desk-departments");
     // 1.20.33: the message every rule of this run reads, read once (as the run starts).
     let message: TriggeringMessage | undefined;
+    let teamBefore: number | null | undefined;
     for (const rule of rules) {
       const key = `${rule.id}:${ticketId}`;
       if (chain.fired.has(key)) continue;
       try {
         const t = await hqOne<HdTicketRow>("SELECT * FROM hd_tickets WHERE id = $1", [ticketId]);
         if (!t) break;
+        if (teamBefore === undefined) teamBefore = t.team_id;
         // 1.20.23: only the ticket's desk department's rules and All departments' (NULL), the department as it is now.
         if (rule.desk_department_id !== null && rule.desk_department_id !== undefined) {
           if (!deptOfTeam.has(t.team_id)) deptOfTeam.set(t.team_id, await teamDeskDepartmentId(t.team_id));
@@ -1317,7 +1330,17 @@ export async function runAutomations(
         message ??= await triggeringMessage(event, t, opts.messageId);
         const target = await matchTarget(event, t, message);
         if (!automationMatches(rule.conditions ?? {}, target)) continue;
-        const acted = await applyRule(rule, t, opts.triggeredBy ?? null, target);
+        const couldnt: string[] = [];
+        let acted = false;
+        try {
+          acted = await applyRule(rule, t, opts.triggeredBy ?? null, target, { couldnt, slaTargets: opts.slaTargets });
+        } catch (e) {
+          const { HdTicketError } = await import("./tickets");
+          couldnt.push(e instanceof HdTicketError ? `couldn't finish: ${lowerFirst(e.message)}` : "couldn't finish: something went wrong");
+          throw e;
+        } finally {
+          await recordRun(rule.id, ticketId, acted, couldnt);
+        }
         if (!acted) continue;
         chain.fired.add(key);
         result.ran.push(rule.id);
@@ -1326,8 +1349,86 @@ export async function runAutomations(
         logEvent("error", "helpdesk.automation_failed", { automation: rule.id, ticket_id: ticketId, error: e instanceof Error ? e.message : String(e) });
       }
     }
+    // 1.40.0: a rule that moved the ticket to a team that shares tickets out finds it an owner there, once every rule
+    // has had its say (one of them may name the person). Moving it by hand always did (lib/helpdesk/events).
+    if (!parent && result.ran.length && teamBefore !== undefined) {
+      try {
+        const after = await hqOne<{ team_id: number | null; assignee_id: number | null }>("SELECT team_id, assignee_id FROM hd_tickets WHERE id = $1", [ticketId]);
+        if (after?.team_id && after.team_id !== teamBefore && !after.assignee_id) await (await import("./assignment/engine")).assignTicket(ticketId, { trigger: "team_changed" });
+      } catch (e) {
+        logEvent("error", "helpdesk.hook_failed", { step: "assignment.rule_moved", error: e instanceof Error ? e.message : String(e) });
+      }
+    }
     return result;
   });
+}
+
+// --- Did it run? (1.40.0, lib/helpdesk/automation-runs-schema) ----------------------
+
+/**
+ * Keep that a rule ran on a ticket, or that it matched and couldn't do something. A rule that keeps matching and
+ * keeps failing on one ticket for one reason is one row, its time moved on. Never in the way of the run.
+ */
+async function recordRun(ruleId: number, ticketId: number, acted: boolean, couldnt: string[]): Promise<void> {
+  const reason = [...new Set(couldnt)].join("; ").slice(0, 500);
+  if (!acted && !reason) return;
+  try {
+    if (!acted) {
+      const again = await hq("UPDATE hd_automation_runs SET ran_at = now() WHERE automation_id = $1 AND ticket_id = $2 AND acted = 0 AND reason = $3 RETURNING id", [ruleId, ticketId, reason]);
+      if (again.length) return;
+    }
+    await hq("INSERT INTO hd_automation_runs (automation_id, ticket_id, acted, reason) VALUES ($1, $2, $3, $4)", [ruleId, ticketId, acted ? 1 : 0, reason]);
+  } catch (e) {
+    logEvent("error", "helpdesk.automation_failed", { automation: ruleId, ticket_id: ticketId, error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** What the rule list says about each rule: how often it ran this week, where it last did, and what it last couldn't do. */
+export interface AutomationRuns {
+  /** Times it did something in the last 7 days. */
+  week: number;
+  last_at: string | null;
+  last_ticket: number | null;
+  /** Tickets it matched and couldn't do something on, in the last 7 days, and the latest one. */
+  couldnt_week: number;
+  couldnt: { at: string; ticket: number | null; reason: string } | null;
+}
+
+export async function automationRuns(ids: number[]): Promise<Map<number, AutomationRuns>> {
+  const out = new Map<number, AutomationRuns>();
+  if (!ids.length) return out;
+  const rows = await hq<{ id: number; week: number; couldnt_week: number; last_at: string | null; last_ticket: number | null; c_at: string | null; c_ticket: number | null; c_reason: string | null }>(
+    `SELECT a.id, n.week, n.couldnt_week, COALESCE(l.ran_at, a.last_run_at) AS last_at, l.number AS last_ticket, c.ran_at AS c_at, c.number AS c_ticket, c.reason AS c_reason
+       FROM hd_automations a
+       LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE acted = 1)::int AS week, count(DISTINCT ticket_id) FILTER (WHERE reason <> '')::int AS couldnt_week
+                            FROM hd_automation_runs r WHERE r.automation_id = a.id AND r.ran_at > now() - interval '7 days') n ON true
+       LEFT JOIN LATERAL (SELECT r.ran_at, t.number FROM hd_automation_runs r LEFT JOIN hd_tickets t ON t.id = r.ticket_id AND t.deleted_at IS NULL
+                           WHERE r.automation_id = a.id AND r.acted = 1 ORDER BY r.ran_at DESC, r.id DESC LIMIT 1) l ON true
+       LEFT JOIN LATERAL (SELECT r.ran_at, r.reason, t.number FROM hd_automation_runs r LEFT JOIN hd_tickets t ON t.id = r.ticket_id AND t.deleted_at IS NULL
+                           WHERE r.automation_id = a.id AND r.reason <> '' AND r.ran_at > now() - interval '7 days' ORDER BY r.ran_at DESC, r.id DESC LIMIT 1) c ON true
+      WHERE a.id = ANY($1::int[])`,
+    [ids]
+  );
+  for (const r of rows) {
+    out.set(r.id, {
+      week: r.week,
+      last_at: r.last_at,
+      last_ticket: r.last_ticket,
+      couldnt_week: r.couldnt_week,
+      couldnt: r.c_at ? { at: r.c_at, ticket: r.c_ticket, reason: r.c_reason ?? "" } : null,
+    });
+  }
+  return out;
+}
+
+let lastRunsPurge = 0;
+
+/** Forget runs older than 30 days (lib/periodic, at most hourly per process). How many went. */
+export async function purgeAutomationRuns(opts: { force?: boolean } = {}): Promise<number> {
+  if (!opts.force && Date.now() - lastRunsPurge < 3_600_000) return 0;
+  lastRunsPurge = Date.now();
+  const r = await hqOne<{ n: number }>("WITH gone AS (DELETE FROM hd_automation_runs WHERE ran_at < now() - interval '30 days' RETURNING 1) SELECT count(*)::int AS n FROM gone");
+  return r?.n ?? 0;
 }
 
 /** 1.20.20: the agent whose action set an automation off, for the reply lock: someone who works the ticket and isn't its requester. */
@@ -1345,12 +1446,19 @@ async function agentWhoSetItOff(userId: number | null, t: HdTicketRow): Promise<
  * Apply one rule's actions. Answers whether it did anything. Exported for tests (1.19.2, W3).
  * 1.20.33: `target`, what the rule read for its event (runAutomations passes it; read here when a body action needs it).
  */
-export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy: number | null = null, target?: MatchTarget): Promise<boolean> {
+export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy: number | null = null, target?: MatchTarget, run: { couldnt?: string[]; slaTargets?: import("./notify").SlaTarget[] } = {}): Promise<boolean> {
   const a = rule.actions ?? {};
   const actor = { id: null, name: `Automation: ${rule.name}` };
   const ctx = { fromAutomation: true, actorName: actor.name };
   // 1.20.33: the requester and the values the body actions find; what they couldn't do is one line on the ticket.
-  const skipped: string[] = [];
+  // 1.40.0: `run.couldnt` gives the caller the same list, for the rule's run record.
+  const skipped: string[] = run.couldnt ?? [];
+  // What it did another way than the rule says: on the ticket too, but not a thing it couldn't do.
+  const instead: string[] = [];
+  // 1.40.0: a target rule says which target it ran for.
+  const missed = run.slaTargets?.length
+    ? `${rule.event === "sla_nearing" ? "Nearing" : "Missed"} its ${(await import("./notify")).slaTargetWords(run.slaTargets)} ${run.slaTargets.length > 1 ? "targets" : "target"}`
+    : "";
   const found = a.requester_set || a.requester_from_message || a.copy_values?.length ? await bodyFindings(rule, t, target ?? (await matchTarget(rule.event, t)), skipped) : {};
   const { requester, ...patch } = effectivePatch(a, t, found);
   let acted = false;
@@ -1383,11 +1491,12 @@ export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy:
     }
   }
   if (Object.keys(patch).length) {
-    const { updateTicket } = await import("./tickets");
+    const { updateTicket, NOT_THEIR_AGENT, NO_SUCH_TEAM } = await import("./tickets");
     // Refusals peel off only what was refused, then the rest applies: a blocked
     // solve (1.19.2, required checklist items, agent W3) drops the status alone;
-    // an assignee who is not on the team, or a team that was deleted, drops the
-    // assignee and team. At most three tries (each drops something).
+    // an assignee who is not on the team drops the assignee alone (1.40.0: the move
+    // stands); a team that was deleted drops the team and the person picked for it.
+    // Each is said on the ticket. At most three tries (each drops something).
     let left: typeof patch = { ...patch };
     for (let attempt = 0; attempt < 3 && Object.keys(left).length; attempt++) {
       try {
@@ -1424,8 +1533,18 @@ export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy:
         if (code === "category_not_listed" || code === "subcategory_not_listed") {
           delete next.category;
           delete next.subcategory;
-        } else if ((await import("./checklists-shared")).isChecklistBlock(msg) || (await import("./solve-requirements-shared")).isSolveRequirementBlock(msg)) delete next.status;
-        else {
+        } else if ((await import("./checklists-shared")).isChecklistBlock(msg) || (await import("./solve-requirements-shared")).isSolveRequirementBlock(msg) || ((e as { status?: unknown }).status === 409 && next.status !== undefined)) {
+          // (409: a workflow task's hand-off isn't filled in, or the ticket was merged.)
+          const { HD_STATUS_LABEL } = await import("./types");
+          if (next.status) skipped.push(`couldn't set the status to ${HD_STATUS_LABEL[next.status]}: ${lowerFirst(msg)}`);
+          delete next.status;
+        } else if (msg === NOT_THEIR_AGENT && next.assignee_id) {
+          const who = await hqOne<{ name: string }>("SELECT COALESCE(NULLIF(name, ''), username) AS name FROM users WHERE id = $1", [next.assignee_id]);
+          const team = await hqOne<{ name: string }>("SELECT name FROM hd_teams WHERE id = $1", [next.team_id ?? t.team_id]);
+          skipped.push(`couldn't assign it to ${who?.name ?? "the person it names"}: they aren't in ${team?.name ?? "any team"}`);
+          delete next.assignee_id;
+        } else {
+          if (msg === NO_SUCH_TEAM) skipped.push(`couldn't move it${next.assignee_id ? " or assign it" : ""}: the team was deleted`);
           delete next.assignee_id;
           delete next.team_id;
           // 1.20.33: values copied into custom fields were checked before (bodyFindings); one refused now (a field
@@ -1444,7 +1563,7 @@ export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy:
     const { addMessage } = await import("./messages");
     await addMessage(
       t.id,
-      { kind: "internal", body: a.internal_note, author: { id: null, name: actor.name, email: "" }, via: "system", asRequester: false },
+      { kind: "internal", body: missed ? `${a.internal_note}\n\n${missed}.` : a.internal_note, author: { id: null, name: actor.name, email: "" }, via: "system", asRequester: false },
       ctx
     );
     acted = true;
@@ -1476,6 +1595,9 @@ export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy:
     try {
       const r = await applyMacroToTicket(t.id, a.macro_id, { id: null, name: actor.name, email: "" }, { fromAutomation: true, lockAs });
       if (r.ok) acted = true;
+      // 1.40.0: its reply went, its solve didn't.
+      const held = r.ok ? (r as { status_unchanged?: string }).status_unchanged : undefined;
+      if (held) skipped.push(`sent its macro but couldn't change the status: ${lowerFirst(held)}`);
     } catch (e) {
       if (!(e instanceof Error && (e as { extra?: { code?: unknown } }).extra?.code === "reply_locked")) throw e;
       logEvent("info", "helpdesk.automation_reply_locked", { automation: rule.id, ticket_id: t.id });
@@ -1483,10 +1605,13 @@ export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy:
   }
   if (a.notify) {
     const { notifyFromAutomation } = await import("./notify");
-    await notifyFromAutomation(t.id, a.notify, rule.name);
-    acted = true;
+    // 1.40.0: only a rule that told someone did something.
+    const r = await notifyFromAutomation(t.id, a.notify, rule.name, missed);
+    if (r.told) acted = true;
+    if (r.instead) instead.push(r.instead);
+    if (r.nobody) skipped.push(r.nobody);
   }
-  if (skipped.length) await recordSkips(rule, t.id, skipped);
+  if (skipped.length || instead.length) await recordSkips(rule, t.id, [...skipped, ...instead]);
   return acted;
 }
 

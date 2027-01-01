@@ -29,6 +29,9 @@ import type { HdAttachment, HdMessage } from "./types";
 
 /** hd_messages.event of a field-change line (lib/helpdesk/tickets updateTicket). */
 export const HD_CHANGE_EVENT = "change";
+/** Who the automatic lines are from: an owner found (lib/helpdesk/assignment/engine), a checklist a request type or a workflow added (lib/helpdesk/checklists). 1.40.0. */
+export const HD_ASSIGNMENT_AUTHOR = "Assignment";
+export const HD_CHECKLIST_AUTHOR = "Checklist";
 /** The author name an automation writes with (lib/helpdesk/automations applyRule). */
 export const HD_AUTOMATION_PREFIX = "Automation: ";
 
@@ -97,6 +100,7 @@ export type HdActivityIcon =
   | "requester"
   | "status"
   | "files"
+  | "checklist"
   | "other";
 
 /** The icon an activity line carries (cheap: the verb after the name; never decides what the line is). */
@@ -112,7 +116,11 @@ export function activityIcon(m: Line): HdActivityIcon {
   }
   // 1.20.34 (lib/helpdesk/desk-calendar-park): the desk's own parking lines ("Woke for the event on …", "Parked until …").
   if (!split && /^(?:Woke\b|Parked until |Not parked: |The event moved to .* so the ticket now wakes|The event was cancelled\. Close this ticket|(?:The ticket moved to another team|The desk's prep window changed|Its team's business calendar changed), so the ticket now wakes)/.test(m.body)) return "park";
+  // 1.40.0: what no person did: the desk found an owner, or a request type or a workflow brought a checklist.
+  if (!split && m.author_name === HD_ASSIGNMENT_AUTHOR) return /^(?:Assigned|Reassigned from) /.test(m.body) ? "assign" : "unassign";
+  if (!split && (m.author_name === HD_CHECKLIST_AUTHOR || AUTO_CHECKLIST_RE.test(m.body))) return "checklist";
   if (!split) return "other";
+  if (CHECKLIST_LINE_RE.test(what)) return "checklist";
   if (/^renamed the ticket/.test(what)) return "rename";
   if (/^(?:moved the ticket to|took the ticket out of its team)/.test(what)) return "team";
   if (/^unassigned the ticket/.test(what)) return "unassign";
@@ -128,6 +136,70 @@ export function activityIcon(m: Line): HdActivityIcon {
   if (/^(?:set|cleared) /.test(what)) return "field";
   return "other";
 }
+
+// --- Checklist lines (1.40.0, lib/helpdesk/checklists timeline) ---------------------------
+
+const TICK_RE = /^(ticked|unticked) "([^\r\n]*)" \(([^\r\n]*)\)((?: via (?:Claude in the desk|Claude|API))?)$/;
+/** What a person did to a ticket's checklists, after their name. */
+export const CHECKLIST_LINE_RE = /^(?:(?:un)?ticked "[^\r\n]*" \([^\r\n]*\)|(?:added|removed) the checklist "[^\r\n]*"|added "[^\r\n]*" to \S[^\r\n]*?)(?: via (?:Claude in the desk|Claude|API))?$/;
+/** What was added without a person. */
+export const AUTO_CHECKLIST_RE = /^(?:(?:The workflow|The request type [^\r\n]*|An automatic rule|Someone) (?:added|didn't add) the checklist "|The workflow's checklist for this task no longer exists)/;
+
+/** A line that ticks or unticks one item, or null. `item` and `checklist` are plain text. */
+export function tickOf(m: Line): { ticked: boolean; item: string; checklist: string; via: string } | null {
+  if (!isChangeLine(m)) return null;
+  const split = splitChangeLine(m);
+  const hit = split && !split.automation ? TICK_RE.exec(split.rest) : null;
+  return hit ? { ticked: hit[1] === "ticked", item: plainChangeText(hit[2]), checklist: plainChangeText(hit[3]), via: hit[4].trim() } : null;
+}
+
+/** A run of ticks by one person, drawn as one line that opens. */
+export interface HdTickRun<M> {
+  /** The first line's id: stays the run's own as more ticks join it. */
+  id: number;
+  actor: string;
+  /** "ticked 12 items in New starter", "ticked 3 items and unticked 1", and how ("via Claude") when all came one way. */
+  words: string;
+  /** The one checklist they are all in, or null. */
+  checklist: string | null;
+  lines: M[];
+}
+
+/**
+ * The messages (oldest first) with each run of two or more ticks by one person, with nothing between them, as one
+ * entry. Working through a 40-item list then takes one line of the conversation, not 40.
+ */
+export function foldTicks<M extends Line & { id: number; author_id?: number | null }>(messages: readonly M[]): (M | HdTickRun<M>)[] {
+  const out: (M | HdTickRun<M>)[] = [];
+  let run: M[] = [];
+  const end = () => {
+    if (run.length < 2) out.push(...run);
+    else {
+      const ticks = run.map((m) => tickOf(m)!);
+      const on = ticks.filter((t) => t.ticked).length;
+      const off = ticks.length - on;
+      const items = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
+      const lists = new Set(ticks.map((t) => t.checklist));
+      const vias = new Set(ticks.map((t) => t.via));
+      const what = on && off ? `ticked ${items(on)} and unticked ${off}` : on ? `ticked ${items(on)}` : `unticked ${items(off)}`;
+      out.push({ id: run[0].id, actor: run[0].author_name, words: `${what}${lists.size === 1 ? ` in ${ticks[0].checklist}` : ""}${vias.size === 1 && ticks[0].via ? ` ${ticks[0].via}` : ""}`, checklist: lists.size === 1 ? ticks[0].checklist : null, lines: run });
+    }
+    run = [];
+  };
+  for (const m of messages) {
+    if (!tickOf(m)) {
+      end();
+      out.push(m);
+      continue;
+    }
+    if (run.length && (run[0].author_id !== m.author_id || run[0].author_name !== m.author_name)) end();
+    run.push(m);
+  }
+  end();
+  return out;
+}
+
+export const isTickRun = <M>(x: M | HdTickRun<M>): x is HdTickRun<M> => typeof x === "object" && x !== null && "lines" in x && "words" in x;
 
 /** Who a public message is from, for newest first's fold. */
 export type HdMessageSide = "requester" | "agent" | "other";

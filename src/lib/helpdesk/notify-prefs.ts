@@ -236,6 +236,8 @@ export interface HdAgentNotification {
   /** The email for this event; without it the email channel is skipped. */
   email?: { template: HdEmailTemplate; vars: Record<string, string> };
   origin?: string;
+  /** 1.40.0: channels that already told this person of the same event (lib/helpdesk/notify oneNoticeEach). */
+  skip?: readonly HdNotifyChannel[];
 }
 
 export interface HdDeliveryResult {
@@ -404,6 +406,7 @@ export async function deliverAgentNotification(
       })
     )
   );
+  for (const [ch, d] of [["bell", bell], ["email", email], ["push", push]] as const) if (n.skip?.includes(ch)) d.send = false;
   for (const d of [email, push]) {
     if (!d.send && (d.reason === "paused" || d.reason === "quiet")) out.held = d.reason;
   }

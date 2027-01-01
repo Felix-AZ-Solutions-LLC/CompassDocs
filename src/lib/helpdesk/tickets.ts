@@ -531,6 +531,10 @@ export interface UpdateActor {
   via?: "mcp" | "api" | "claude_desk";
 }
 
+/** updateTicket's refusals of a person and of a team, which a rule peels off one at a time (lib/helpdesk/automations applyRule). */
+export const NOT_THEIR_AGENT = "That person is not an agent of this ticket's team.";
+export const NO_SUCH_TEAM = "That team does not exist.";
+
 /** May `userId` be assigned a ticket of `teamId`: active, and a member of that team (any team when none) or an agent_all holder. */
 export async function assignable(userId: number, teamId: number | null, client?: HdQueryable): Promise<boolean> {
   const u = await hqOne<{ id: number; role: Role }>("SELECT id, role FROM users WHERE id = $1 AND status = 'active'", [userId], client);
@@ -606,10 +610,12 @@ export async function updateTicket(
       lines.push({ kind: "internal", body: `${whoMd} renamed the ticket from "${mdInline(before.subject)}"` });
     }
     let teamId = before.team_id;
+    let movedTo = "";
     if (patch.team_id !== undefined && patch.team_id !== before.team_id) {
       if (patch.team_id !== null) {
         const team = (await client.query<{ name: string }>("SELECT name FROM hd_teams WHERE id = $1", [patch.team_id])).rows[0];
-        if (!team) throw new HdTicketError("That team does not exist.");
+        if (!team) throw new HdTicketError(NO_SUCH_TEAM);
+        movedTo = team.name;
         lines.push({ kind: "internal", body: `${whoMd} moved the ticket to ${mdInline(team.name)}` });
       } else lines.push({ kind: "internal", body: `${whoMd} took the ticket out of its team` });
       set("team_id", patch.team_id);
@@ -617,10 +623,11 @@ export async function updateTicket(
       changed.push("team_id");
     }
     let assigneeChangedTo: number | null | undefined;
+    let ownerCleared = false;
     if (patch.assignee_id !== undefined && patch.assignee_id !== before.assignee_id) {
       if (patch.assignee_id !== null) {
         if (!(await assignable(patch.assignee_id, teamId, client))) {
-          throw new HdTicketError("That person is not an agent of this ticket's team.");
+          throw new HdTicketError(NOT_THEIR_AGENT);
         }
         const name = (await client.query<{ name: string }>("SELECT name FROM users WHERE id = $1", [patch.assignee_id])).rows[0]?.name ?? "";
         lines.push({
@@ -631,6 +638,16 @@ export async function updateTicket(
       set("assignee_id", patch.assignee_id);
       assigneeChangedTo = patch.assignee_id;
       changed.push("assignee_id");
+    } else if (movedTo && before.assignee_id !== null && HD_OPEN_STATUSES.includes(patch.status ?? before.status) && !(await assignable(before.assignee_id, teamId, client))) {
+      // 1.40.0: an owner who can't work the team an open ticket moves to would keep a ticket they may not even open, and
+      // the team would think someone has it. It is left without one, and then the team's own way of assigning applies
+      // (lib/helpdesk/events). One who can work it keeps it, and a solved ticket keeps who solved it.
+      const owner = (await client.query<{ name: string }>("SELECT COALESCE(NULLIF(name, ''), username) AS name FROM users WHERE id = $1", [before.assignee_id])).rows[0]?.name ?? "The owner";
+      lines.push({ kind: "internal", body: `${whoMd} unassigned the ticket, because ${before.assignee_id === actor.id ? "they aren't" : `${mdInline(owner)} isn't`} in ${mdInline(movedTo)}` });
+      set("assignee_id", null);
+      assigneeChangedTo = null;
+      changed.push("assignee_id");
+      ownerCleared = true;
     }
     // 1.20.6 (lib/helpdesk/categories): a category and a sub-category are picked from the admin's list. What is set
     // must be on it and not archived (400, naming the allowed values); a new category without a sub-category clears
@@ -830,7 +847,7 @@ export async function updateTicket(
       }
     }
     // 1.20.6: a change to custom fields alone sets no column of the ticket, but still stamps it and leaves its lines.
-    if (!sets.length && !changed.includes("custom_fields")) return { before, changed, assigneeChangedTo, solved: false, setupCompleted: false };
+    if (!sets.length && !changed.includes("custom_fields")) return { before, changed, assigneeChangedTo, ownerCleared, solved: false, setupCompleted: false };
     set("updated_at", now);
     await client.query(`UPDATE hd_tickets SET ${sets.join(", ")} WHERE id = $1`, params);
     if (parkingEnded) await client.query((await import("./desk-calendar-schema")).PARK_HISTORY_CLOSE_SQL, [ticketId, now]);
@@ -851,9 +868,13 @@ export async function updateTicket(
         ]
       );
     }
-    return { before, changed, assigneeChangedTo, solved, setupCompleted };
+    return { before, changed, assigneeChangedTo, ownerCleared, solved, setupCompleted };
   });
   if (!tx) return undefined;
+  if (tx.ownerCleared) {
+    // In the assignment record before anyone new is found, so the two stand in order.
+    await (await import("./assignment/engine")).recordManualAssignment(ticketId, { fromUserId: tx.before.assignee_id, toUserId: null, teamId: patch.team_id ?? null, actorId: actor.id, method: actor.id ? "manual" : "automation" });
+  }
   // 1.20.34: a parked ticket moved to another team counts its wake time in that team's calendar (lib/helpdesk/desk-calendar-park).
   if (tx.changed.includes("team_id") && tx.before.parked_until && !tx.changed.includes("status")) {
     await (await import("./desk-calendar-park")).recomputeParked({ kind: "team", ticketId }, { now, origin: ctx.origin });
@@ -875,7 +896,8 @@ export async function updateTicket(
       { actorId: actor.id, actorName: actor.name, ...ctx }
     );
   }
-  return { ticket: (await getTicketById(ticketId))!, changed: tx.changed, before: tx.before };
+  // An owner cleared by the move is recorded above: callers record the owners they were asked to set.
+  return { ticket: (await getTicketById(ticketId))!, changed: tx.ownerCleared ? tx.changed.filter((k) => k !== "assignee_id") : tx.changed, before: tx.before };
 }
 
 /** Delete a ticket (admin). Its messages, runs and approvals go with it. */

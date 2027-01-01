@@ -1,6 +1,6 @@
 // PUT    /api/helpdesk/admin/checklists/[id]  { name?, items?, request_type_ids? } → { template }.
 //        Tickets keep the copy they have. Audited (helpdesk.checklist_template.updated, what changed).
-// DELETE /api/helpdesk/admin/checklists/[id] → { ok }. 409 while a workflow task adds it.
+// DELETE /api/helpdesk/admin/checklists/[id] → { ok, kept }: put back for 30 days by `kept` (1.40.0). 409 while a workflow task adds it.
 //        Tickets keep their copies. Audited (helpdesk.checklist_template.deleted).
 // Helpdesk 1.19.2 (agent W3). Desk capability settings.manage, request_types.manage or
 // workflows.manage (lib/helpdesk/checklists-caps).
@@ -138,7 +138,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
   const refused = itemRefusal(g.access, cur.desk_department_id);
   if (refused) return refused;
   try {
-    const t = await deleteTemplate(id);
+    const t = await deleteTemplate(id, { id: gate.id, name: gate.name || gate.username });
     if (!t) return notFound();
     await audit({
       actor: actorFrom(gate),
@@ -149,7 +149,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
       details: { items: t.items.length },
       ip: ipFrom(req),
     });
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, kept: t.kept });
   } catch (e) {
     if (e instanceof ChecklistError) return NextResponse.json({ error: e.message }, { status: e.status });
     throw e;

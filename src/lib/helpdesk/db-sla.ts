@@ -185,10 +185,18 @@ export async function claimSlaEvents(now = new Date(), ticketIds?: number[]): Pr
 export async function slaSweep(now = new Date(), opts: { ticketIds?: number[]; deliver?: boolean } = {}): Promise<SlaSweepResult> {
   const result = await claimSlaEvents(now, opts.ticketIds);
   if (opts.deliver === false) return result;
+  // 1.40.0: a ticket that missed both its targets at once is one event, so its rules and its notices come once.
+  const together = new Map<string, { ticket_id: number; kind: SlaSweepEvent["kind"]; targets: SlaTarget[] }>();
   for (const e of result.events) {
+    const key = `${e.kind}:${e.ticket_id}`;
+    const had = together.get(key);
+    if (had) had.targets.push(e.target);
+    else together.set(key, { ticket_id: e.ticket_id, kind: e.kind, targets: [e.target] });
+  }
+  for (const e of together.values()) {
     try {
       const { onSlaEvent } = await import("./notify");
-      await onSlaEvent(e.ticket_id, e.kind, e.target);
+      await onSlaEvent(e.ticket_id, e.kind, e.targets);
     } catch (err) {
       console.error("[helpdesk] sla event:", err);
     }
