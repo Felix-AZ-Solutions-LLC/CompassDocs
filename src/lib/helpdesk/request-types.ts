@@ -264,6 +264,15 @@ export async function answerRows(form: HdFormField[], answers: HdFormAnswers): P
     .filter((r) => r.value !== "");
 }
 
+/** The answers with each person's name beside their id, as `<key>__name`: what the request's pages print (1.42.0). */
+export async function namedAnswers(form: HdFormField[], answers: HdFormAnswers): Promise<HdFormAnswers> {
+  const people = form.filter((f) => f.type === "user" && answers[f.key]);
+  if (!people.length) return answers;
+  const out: HdFormAnswers = { ...answers };
+  for (const r of await answerRows(people, answers)) out[`${r.key}__name`] = r.value;
+  return out;
+}
+
 // --- Request type input ------------------------------------------------------------
 
 export interface RequestTypeInput {

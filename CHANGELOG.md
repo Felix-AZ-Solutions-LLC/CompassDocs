@@ -26,6 +26,7 @@ Build a workflow the way you would write a list.
 
 ### For the person who asked
 - Their request shows each stage with how much of it is done: "Before day one, 3 of 4 done".
+- A person chosen in a form shows by name on the request and in the desk. Before, both showed a number.
 
 ## [1.41.0] - 2027-01-01
 

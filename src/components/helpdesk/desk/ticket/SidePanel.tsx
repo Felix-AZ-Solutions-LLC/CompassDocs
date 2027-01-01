@@ -393,9 +393,10 @@ function labelCaseAvail(a: string): string {
   return a.charAt(0).toUpperCase() + a.slice(1);
 }
 
-function answerText(f: HdFormField, v: HdFormAnswers[string], day: (v: string) => string): string {
+function answerText(f: HdFormField, v: HdFormAnswers[string], day: (v: string) => string, name?: HdFormAnswers[string]): string {
   if (v === null || v === undefined || v === "") return "";
   if (f.type === "checkbox") return v ? "Yes" : "No";
+  if (f.type === "user") return typeof name === "string" && name ? name : String(v);
   if (f.options?.length) return f.options.find((o) => o.value === String(v))?.label ?? String(v);
   if (f.type === "datetime") return String(v).replace("T", ", "); // 1.20.6: "2026-11-20, 14:00"
   if (f.type === "date") return day(String(v)) || String(v);
@@ -404,7 +405,7 @@ function answerText(f: HdFormField, v: HdFormAnswers[string], day: (v: string) =
 
 function Answers({ form, answers }: { form: HdFormField[]; answers: HdFormAnswers }) {
   const fmt = useFormatDate();
-  const rows = form.map((f) => ({ f, text: answerText(f, answers?.[f.key], fmt.day) })).filter((r) => r.text);
+  const rows = form.map((f) => ({ f, text: answerText(f, answers?.[f.key], fmt.day, answers?.[`${f.key}__name`]) })).filter((r) => r.text);
   if (rows.length === 0) return null;
   return (
     <section aria-labelledby="answers-h" className={`${CARD_CLASS} p-4`}>

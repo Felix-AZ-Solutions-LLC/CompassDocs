@@ -145,7 +145,7 @@ export async function ticketDetail(user: { id: number; role: Role }, t: HdTicket
     policy ? slaTargetNote(t).catch(() => "") : Promise.resolve(""),
   ]);
   return {
-    ticket: t,
+    ticket: { ...t, form_answers: await (await import("./request-types")).namedAnswers(form, t.form_answers ?? {}) },
     messages,
     requester,
     form,
@@ -280,7 +280,7 @@ export async function requestDetail(
   const shown = workflow?.steps_hidden ? messages.filter((m) => !isWorkflowLine(m) || ASKER_LINE.test(m.body)) : messages;
   const safe = requesterSafe(t, shown, user.id);
   const { markInlineAttachments } = await import("./email-html");
-  const { answerRows } = await import("./request-types");
+  const { answerRows, namedAnswers } = await import("./request-types");
   const answers = form.length ? await answerRows(form, t.form_answers ?? {}) : [];
   const isRequester = t.requester_id === user.id;
   let myApproval: HdRequestDetail["my_approval"] = null;
@@ -299,7 +299,7 @@ export async function requestDetail(
     current_step: currentStep(workflow),
     requester_name: t.requester_name,
     form,
-    form_answers: t.form_answers ?? {},
+    form_answers: await namedAnswers(form, t.form_answers ?? {}),
     messages: await markInlineAttachments(safe.messages),
     answers,
     workflow,
