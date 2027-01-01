@@ -1,111 +1,74 @@
 "use client";
 
-// The workflow builder (/desk/workflows/[slug]): a vertical list of steps
-// starting from the request form that triggers it, with a "+" between any
-// two steps, parallel groups drawn as a dashed box of task cards ("At the
-// same time"), and the selected step's settings in the right-hand panel.
+// The workflow builder (/desk/workflows/[slug]). Since 1.42.0 it is an
+// outline (./WorkflowOutline, STYLEGUIDE §The workflow outline): what starts
+// the workflow on one line, then its steps in stages, one line each, edited
+// where they stand. Picture shows the same workflow as cards, to look at and
+// to print. This file is the workflow around it: loading, saving, undo,
+// publishing, its name and its desk department.
+//
 // Edits go into a working draft: Save draft keeps it unpublished, Test run
 // shows what each step would do (a dry run on the server), Publish changes
 // makes it what new requests run. Running requests keep the version they
-// started with.
-//
-// Moving steps is a menu on each card's grip (Move up, Move down, Remove),
-// so it works from the keyboard as well as the pointer.
+// started with. What keeps a draft from being saved is said on the line it
+// belongs to (./outline problems).
 //
 // 1.20.23: the Desk department field under the header moves the workflow
 // (saved at once, like Rename); a workflow of a department the person
 // doesn't manage opens read-only (Test run only).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  ArrowDown,
-  ArrowUp,
-  CalendarClock,
-  CircleCheck,
-  Copy,
-  GripVertical,
-  ListChecks,
-  ListPlus,
-  Mail,
-  Pencil,
-  Plus,
-  Split,
-  Stamp,
-  Trash2,
-  Undo2,
-  Workflow,
-  Wrench,
-} from "lucide-react";
+import { Copy, Layers, ListTree, Pencil, Printer, Redo2, SquareCheck, Trash2, Undo2, Workflow, Waypoints } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
+import { CARD_CLASS } from "@/components/Card";
 import { MoreMenu } from "@/components/MoreMenu";
-import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
 import { PageHeader } from "@/components/PageHeader";
+import { Segmented } from "@/components/Segmented";
 import { LoadingRow } from "@/components/Spinner";
-import { EmptyState, Toggle } from "@/components/form";
+import { EmptyState, Select, Toggle } from "@/components/form";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
-import { toastUndo } from "@/components/toast-undo";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
-import type { HdFormField, HdWorkflowDefinition, HdWorkflowStep } from "@/lib/helpdesk/types";
+import type { HdFormField, HdRequestType, HdWorkflowDefinition } from "@/lib/helpdesk/types";
 import type { HdWorkflowListRow } from "@/lib/helpdesk/workflows";
 import { getJson, itemOf, sendJson } from "../api";
 import { useTeams } from "../admin-data";
 import { usePeople } from "../people";
-import { TeamIcon } from "../TeamIcon";
 import { useWorkflows, workflowHref } from "./WorkflowsLayout";
-import { StepSettings, TriggerSettings } from "./StepSettings";
 import { TestRunModal } from "./TestRunModal";
 import { toastDeletedSetting } from "../settings/DeletedSettings";
 import { showsSteps } from "@/lib/helpdesk/run-steps-shared";
 import { DeskDepartmentSelect, deptPayload, deptValue, deskDepartmentsChanged, useDeskDepartmentChoices } from "../settings/DeskDepartmentField";
 import { deskDepartmentLabel } from "@/lib/helpdesk/desk-departments-shared";
 import { WorkflowStartersLine } from "../settings/WorkflowStarters";
-import { StepBadges } from "../workflow-multi/StepBadges";
-import {
-  ADD_OPTIONS,
-  KIND_LABEL,
-  addToGroup,
-  canMove,
-  countSteps,
-  findStep,
-  insertAt,
-  moveStep,
-  newStep,
-  removeStep,
-  stepSummary,
-  ungroupTask,
-  teamBefore,
-  putBack,
-  startedBy,
-  updateStep,
-  type AddKind,
-} from "./model";
+import { BuilderCtx, type Builder } from "./builder-context";
+import { startedBy } from "./model";
+import { brokeSaid, changeLines, nobodyGets, problems as problemsOf, read, suggestStages, withoutBlanks, type Known } from "./outline";
+import { useHistory } from "./use-history";
+import { WorkflowOutline, useFocusAfter } from "./WorkflowOutline";
+import { WorkflowPicture } from "./WorkflowPicture";
 
-const TRIGGER = "__trigger";
-
-const KIND_ICON: Record<string, React.ReactNode> = {
-  approval: <Stamp className="h-4 w-4" aria-hidden />,
-  task: <Wrench className="h-4 w-4" aria-hidden />,
-  wait: <CalendarClock className="h-4 w-4" aria-hidden />,
-  notify: <Mail className="h-4 w-4" aria-hidden />,
-  finish: <CircleCheck className="h-4 w-4" aria-hidden />,
-};
-
-const TILE = "grid h-8 w-8 shrink-0 place-items-center rounded-full";
-const TILE_ACCENT = `${TILE} bg-compass-50 text-compass-700`;
-const TILE_TRIGGER = `${TILE} bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300`;
-const TILE_FINISH = `${TILE} bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300`;
+const NO_FORM: HdFormField[] = [];
 
 export function WorkflowBuilder({ slug }: { slug: string }) {
   const router = useRouter();
-  const { workflows, types, reload } = useWorkflows();
+  const { workflows, types, reload, reloadTypes } = useWorkflows();
   const { teams } = useTeams();
   const people = usePeople();
   const listRow = workflows?.find((w) => w.slug === slug || String(w.id) === slug) ?? null;
   const [wf, setWf] = useState<HdWorkflowListRow | null>(null);
-  const [def, setDef] = useState<HdWorkflowDefinition | null>(null);
-  const [selected, setSelected] = useState<string>(TRIGGER);
+  const { def, load: setDef, change: changeDef, undo, redo, canUndo, canRedo } = useHistory();
+  const [view, setView] = useState<"outline" | "picture">("outline");
+  const [picking, setPicking] = useState(false);
+  const [settings, setSettings] = useState<ReadonlySet<string>>(new Set());
+  /** A save was tried: everything missing is said, not only what a move or the form broke. */
+  const [tried, setTried] = useState(false);
+  /** What just happened, for a screen reader. */
+  const [said, setSaid] = useState("");
+  const focus = useFocusAfter();
+  const pane = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState<"" | "save" | "publish">("");
   const [testOpen, setTestOpen] = useState(false);
   const [error, setError] = useState("");
@@ -125,26 +88,25 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
           setError("");
         })
         .catch((e: Error) => setError(e.message)),
-    []
+    [setDef]
   );
 
   useEffect(() => {
     if (listRow && listRow.id !== wf?.id) {
-      setSelected(TRIGGER);
+      setSettings(new Set());
+      setTried(false);
+      setPicking(false);
       void load(listRow.id);
     }
   }, [listRow, wf?.id, load]);
 
   const teamOptions = useMemo(() => (teams ?? []).map((t) => ({ id: t.id, name: t.name, member_ids: t.members.map((m) => m.user_id), manual: t.assignment_mode === "manual" })), [teams]);
   const trigger = types?.find((t) => t.id === def?.trigger.request_type_id) ?? types?.find((t) => t.workflow_id === wf?.id) ?? null;
-  const form: HdFormField[] = trigger?.form ?? [];
-  const names = {
-    team: (id: number) => teamOptions.find((t) => t.id === id)?.name ?? "no team yet",
-    user: (id: number) => {
-      const p = people?.find((x) => x.id === id);
-      return p ? p.name || p.username : people && id ? "someone who is no longer an active account" : "a named person";
-    },
-  };
+  const form: HdFormField[] = trigger?.form ?? NO_FORM;
+  const outline = useMemo(() => (def ? read(def) : null), [def]);
+  const known: Known = useMemo(() => ({ form, hasForm: !!trigger, teams: teamOptions, people }), [form, trigger, teamOptions, people]);
+  // The teams and people load after the workflow: nothing is missing until they are here.
+  const problems = useMemo(() => (def && teams && people && types ? problemsOf(def, known) : []), [def, known, teams, people, types]);
 
   if (workflows && !listRow) {
     return (
@@ -162,44 +124,93 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
   }
   if (!wf || !def) return <LoadingRow className="flex-1 py-16" />;
 
-  function change(next: HdWorkflowDefinition) {
+  const readOnly = (wf as HdWorkflowListRow & { can_edit?: boolean }).can_edit === false;
+
+  const change: Builder["change"] = (next, tag) => {
+    if (readOnly) return;
     markDirty();
-    setDef(next);
+    changeDef(next, tag);
+  };
+  const builder: Builder = {
+    def,
+    outline: outline!,
+    form,
+    teams: teamOptions,
+    people: people ?? [],
+    requestTeamId: trigger?.team_id ?? null,
+    readOnly,
+    change,
+    focus,
+    edit: (keys, fn, tag) => change((now) => changeLines(now, keys, fn), tag),
+    run: (r, then) => {
+      if (!r.ok) {
+        toast("error", r.why);
+        return false;
+      }
+      if (then?.focus) focus(then.focus, "end");
+      change(r.def);
+      const at = read(r.def).lines;
+      const i = at.findIndex((l) => l.step.key === r.keys[0]);
+      // A move says where it went, and what it put before the step it reads from.
+      const broke = brokeSaid(def, r.def, known);
+      setSaid(then?.said === "moved" ? (i >= 0 ? `Moved to place ${i + 1} of ${at.length}.` : "") : (then?.said ?? ""));
+      if (broke) toast("error", broke);
+      return true;
+    },
+  };
+  const openSettings = (key: string, on: boolean) =>
+    setSettings((was) => {
+      const next = new Set(was);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+
+  /** Say what is missing on its lines and go to the first; true when nothing is. */
+  function complete(): boolean {
+    if (!problems.length) return true;
+    setTried(true);
+    setView("outline");
+    const first = problems[0];
+    if (first.at === "settings") openSettings(first.key, true);
+    requestAnimationFrame(() => {
+      const line = document.querySelector<HTMLElement>(`[data-line="${CSS.escape(first.key)}"]`);
+      const to = (first.at === "who" || first.at === "due" ? line?.querySelector<HTMLElement>(`[data-cell="${first.at === "who" ? "who" : "when"}"]`) : null) ?? document.querySelector<HTMLElement>(`[data-outline] [data-name="${CSS.escape(first.key)}"]`);
+      to?.focus();
+      to?.scrollIntoView({ block: "center" });
+    });
+    const n = new Set(problems.map((p) => p.key)).size;
+    toast("error", n === 1 ? "One step needs something first. It is said on its line." : `${n} steps need something first. It is said on their lines.`);
+    return false;
   }
 
-  function add(index: number, kind: AddKind) {
-    if (!def) return;
-    const step = newStep(def, kind, teamBefore(def, index));
-    change(insertAt(def, index, step));
-    setSelected(step.kind === "parallel" ? step.steps[0].key : step.key);
+  /** Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) anywhere in the outline; a list's search box keeps its own. */
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || readOnly) return;
+    const k = e.key.toLowerCase();
+    if (k !== "z" && k !== "y") return;
+    if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
+    e.preventDefault();
+    takeBack(k === "z" && !e.shiftKey);
   }
-
-  /** 1.40.0: a step goes at once, and the notice puts it back (./model putBack). */
-  function removeWithUndo(key: string, title: string, then: string) {
-    if (!def) return;
-    const before = def;
-    const after = removeStep(before, key);
-    change(after);
-    setSelected(then);
-    toastUndo(
-      `Removed ${title}.`,
-      () => {
-        markDirty();
-        setDef((now) => (now ? putBack(now, before, after, key) : now));
-        setSelected(key);
-        return { ok: true, text: `${title} is back.` };
-      },
-      { refresh: false }
-    );
+  function takeBack(back: boolean) {
+    if (back ? !canUndo : !canRedo) return;
+    markDirty();
+    (back ? undo : redo)();
+    setSaid(back ? "Undone." : "Redone.");
+    // The line that had the cursor may be gone with it.
+    requestAnimationFrame(() => document.activeElement === document.body && pane.current?.focus({ preventScroll: true }));
   }
 
   async function save(): Promise<boolean> {
-    if (!wf || !def) return false;
+    if (!wf || !def || !complete()) return false;
     setBusy("save");
     try {
-      const d = await sendJson(`/api/helpdesk/admin/workflows/${wf.id}`, "PATCH", { draft: def }, "Couldn't save the draft.");
+      // A line nobody filled in is no step.
+      const d = await sendJson(`/api/helpdesk/admin/workflows/${wf.id}`, "PATCH", { draft: withoutBlanks(def) }, "Couldn't save the draft.");
       const w = itemOf<HdWorkflowListRow>(d, "workflow");
       markClean(snapshot);
+      setTried(false);
       if (w?.id) setWf(w);
       reload();
       return true;
@@ -213,7 +224,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
 
   async function publish() {
     if (!wf) return;
-    if (dirty && !(await save())) return;
+    if (!complete() || (dirty && !(await save()))) return;
     const ok = await confirmDialog({
       title: `Publish ${wf.title}?`,
       body:
@@ -231,12 +242,31 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
         setWf(d.workflow);
         setDef(d.workflow.draft ?? d.workflow.definition);
       }
-      markClean();
+      markClean(d.workflow ? JSON.stringify(d.workflow.draft ?? d.workflow.definition) : undefined);
       reload();
+      if (trigger && !trigger.active) await offerForm(trigger);
     } catch (e) {
       toast("error", (e as Error).message);
     } finally {
       setBusy("");
+    }
+  }
+
+  /** A ready-made workflow's form is made switched off: published, it is time to show it. */
+  async function offerForm(t: HdRequestType) {
+    const ok = await confirmDialog({
+      title: `Show ${t.title} in Get help?`,
+      body: "Its request form is switched off, so nobody can send it yet. Read its questions first if you haven't: Desk settings → Request types.",
+      confirmLabel: "Show it",
+      cancelLabel: "Not yet",
+    });
+    if (ok !== true) return;
+    try {
+      await sendJson(`/api/helpdesk/admin/request-types/${t.id}`, "PATCH", { active: 1 }, "Couldn't switch the form on.");
+      toast("ok", `${t.title} is in Get help now.`);
+      reloadTypes();
+    } catch (e) {
+      toast("error", (e as Error).message);
     }
   }
 
@@ -330,67 +360,67 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
     }
   }
 
-  const n = countSteps(def);
+  const lines = outline!.lines.filter((l) => l.step.title?.trim() || l.step.kind !== "task");
+  const n = lines.length;
+  const stages = outline!.stages.length;
   const state = !wf.published ? "not published yet" : dirty || wf.has_changes ? "unpublished changes" : "published";
-  const readOnly = (wf as HdWorkflowListRow & { can_edit?: boolean }).can_edit === false;
-  const sel = selected === TRIGGER ? null : findStep(def, selected);
+  const starters = startedBy(wf, types ?? []);
+  const said_now = tried ? problems : problems.filter((p) => p.broken);
+  const waiting = lines.filter((l) => nobodyGets(l.step, teamOptions));
+  const waitTeams = [...new Set(waiting.map((l) => (l.step.kind === "task" ? l.step.team_id : 0)))].map((id) => teamOptions.find((t) => t.id === id)?.name).filter(Boolean) as string[];
+  const inStages = readOnly || stages ? null : suggestStages(withoutBlanks(def), form);
 
   return (
-    // Under xl the steps and the settings panel are one scrolling column;
-    // from xl each scrolls on its own beside the other.
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto print:overflow-visible">
       {/* 1.20.27: sm:py-8, so the title sits where every PageContainer page puts it. */}
-      <section aria-label="Steps" className="min-w-0 px-4 py-5 sm:px-6 sm:py-8 xl:min-h-0 xl:flex-1 xl:overflow-y-auto">
+      <section ref={pane} tabIndex={-1} aria-label="Steps" onKeyDown={onKeyDown} className="mx-auto w-full min-w-0 max-w-5xl px-4 py-5 outline-none sm:px-6 sm:py-8">
         <PageHeader
           icon={<Workflow />}
           title={wf.title}
-          subtitle={`${trigger ? `Started from Get help by the ${trigger.title} form` : "No request form starts it yet"} · ${n} ${n === 1 ? "step" : "steps"} · ${state}`}
+          subtitle={`${n} ${n === 1 ? "step" : "steps"}${stages ? ` in ${stages} ${stages === 1 ? "stage" : "stages"}` : ""} · ${state}`}
           className="mb-5"
           actions={
-            readOnly ? (
-              <>
-                <Button variant="secondary" onClick={() => setTestOpen(true)}>
-                  Test run
-                </Button>
+            <span className="contents print:hidden">
+              <Button variant="secondary" onClick={() => complete() && setTestOpen(true)}>
+                Test run
+              </Button>
+              {readOnly ? (
                 <Button variant="secondary" icon={<Copy />} onClick={duplicate}>
                   Duplicate
                 </Button>
-              </>
-            ) : (
-            <>
-              <Button variant="secondary" onClick={() => setTestOpen(true)}>
-                Test run
-              </Button>
-              {dirty && (
-                <Button variant="secondary" busy={busy === "save"} disabled={!!busy} onClick={() => void save().then((ok) => ok && toast("ok", "Draft saved."))}>
-                  Save draft
-                </Button>
+              ) : (
+                <>
+                  {dirty && (
+                    <Button variant="secondary" busy={busy === "save"} disabled={!!busy} onClick={() => void save().then((ok) => ok && toast("ok", "Draft saved."))}>
+                      Save draft
+                    </Button>
+                  )}
+                  <Button busy={busy === "publish"} disabled={!!busy || (!dirty && !wf.has_changes && !!wf.published)} onClick={publish}>
+                    {wf.published ? "Publish changes" : "Publish"}
+                  </Button>
+                  <MoreMenu
+                    name={wf.title}
+                    variant="bordered"
+                    size="md"
+                    items={[
+                      { key: "rename", label: "Rename…", icon: <Pencil />, onClick: rename },
+                      { key: "copy", label: "Duplicate", icon: <Copy />, onClick: duplicate },
+                      wf.has_changes && { key: "discard", label: "Discard unpublished changes…", icon: <Undo2 />, onClick: discard },
+                      { key: "delete", label: "Delete workflow…", icon: <Trash2 />, danger: true, onClick: remove },
+                    ]}
+                  />
+                </>
               )}
-              <Button busy={busy === "publish"} disabled={!!busy || (!dirty && !wf.has_changes && !!wf.published)} onClick={publish}>
-                {wf.published ? "Publish changes" : "Publish"}
-              </Button>
-              <MoreMenu
-                name={wf.title}
-                variant="bordered"
-                size="md"
-                items={[
-                  { key: "rename", label: "Rename…", icon: <Pencil />, onClick: rename },
-                  { key: "copy", label: "Duplicate", icon: <Copy />, onClick: duplicate },
-                  wf.has_changes && { key: "discard", label: "Discard unpublished changes…", icon: <Undo2 />, onClick: discard },
-                  { key: "delete", label: "Delete workflow…", icon: <Trash2 />, danger: true, onClick: remove },
-                ]}
-              />
-            </>
-            )
+            </span>
           }
         />
-        {dirty && <p className="-mt-3 mb-4 text-xs ink-warn">Unsaved changes</p>}
+        {dirty && <p className="-mt-3 mb-4 text-xs ink-warn print:hidden">Unsaved changes</p>}
         {readOnly ? (
           <p className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700" role="note">
             This workflow belongs to {deskDepartmentLabel(wf.desk_department_id, depts?.departments ?? [])}, which you don&apos;t manage. You can read it and test it, not change it.
           </p>
         ) : (
-          <div className="-mt-2 mb-5 max-w-sm">
+          <div className="-mt-2 mb-5 max-w-sm print:hidden">
             <DeskDepartmentSelect
               choices={depts}
               value={deptValue(wf.desk_department_id)}
@@ -409,278 +439,105 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
           </div>
         )}
 
-        <ol className="mx-auto max-w-[40rem]" aria-label={`Steps of ${wf.title}`}>
-          <li>
-            <StepCard
-              selected={selected === TRIGGER}
-              onSelect={() => setSelected(TRIGGER)}
-              tile={<span className={TILE_TRIGGER}><ListChecks className="h-4 w-4" aria-hidden /></span>}
-              kind="Starts when"
-              title={trigger ? `Someone sends the ${trigger.title} form` : "Choose the request form that starts it"}
-              sub={form.length ? `Asks: ${form.map((f) => f.label.toLowerCase()).join(", ")}` : "Select to choose a request form"}
-            />
-          </li>
-          {def.steps.map((s, i) => (
-            <li key={s.key}>
-              <AddBetween onAdd={(k) => add(i, k)} />
-              {s.kind === "parallel" ? (
-                <div
-                  className={`rounded-xl border border-dashed p-3 transition ${
-                    selected === s.key ? "border-compass-500 bg-compass-50/40" : "border-slate-300 bg-slate-50/60"
-                  }`}
-                >
-                  <div className="mb-2 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelected(s.key)}
-                      aria-pressed={selected === s.key}
-                      className="flex flex-1 items-center gap-1.5 rounded-md px-1 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-700"
-                    >
-                      <Split className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      {s.title ? <><span className="min-w-0 truncate normal-case tracking-normal text-slate-700">{s.title}</span> · at the same time</> : "At the same time"}
-                    </button>
-                    <StepMenu
-                      label={s.title || `Tasks at the same time (${s.steps.length})`}
-                      canUp={canMove(def, s.key, -1)}
-                      canDown={canMove(def, s.key, 1)}
-                      onUp={() => change(moveStep(def, s.key, -1))}
-                      onDown={() => change(moveStep(def, s.key, 1))}
-                      onRemove={() => removeWithUndo(s.key, s.title || "the tasks at the same time", TRIGGER)}
-                      onAddTask={() => {
-                        const r = addToGroup(def, s.key, s.steps[s.steps.length - 1]?.team_id || null);
-                        change(r.def);
-                        setSelected(r.key);
-                      }}
-                    />
-                  </div>
-                  <StepBadges step={s} form={form} def={def} teams={teamOptions} userName={names.user} className="-mt-1 mb-2 px-1" />
-                  <ul className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))]">
-                    {s.steps.map((t) => (
-                      <li key={t.key} className="relative">
-                        <StepCard
-                          compact
-                          selected={selected === t.key}
-                          onSelect={() => setSelected(t.key)}
-                          tile={<span className={TILE_ACCENT}><TeamIcon name={teams?.find((x) => x.id === t.team_id)?.icon} /></span>}
-                          kind={`Task · ${names.team(t.team_id)}`}
-                          title={t.title}
-                          sub={stepSummary(t, names, form)}
-                          badges={<StepBadges step={t} form={form} def={def} teams={teamOptions} userName={names.user} rtTeamId={trigger?.team_id ?? null} className="mt-1.5" />}
-                          menu={
-                            <StepMenu
-                              label={t.title}
-                              canUp={canMove(def, t.key, -1)}
-                              canDown={canMove(def, t.key, 1)}
-                              upLabel="Move left"
-                              downLabel="Move right"
-                              onUp={() => change(moveStep(def, t.key, -1))}
-                              onDown={() => change(moveStep(def, t.key, 1))}
-                              onRemove={() => removeWithUndo(t.key, t.title, s.steps.length > 2 ? s.key : TRIGGER)}
-                            />
-                          }
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+        <BuilderCtx.Provider value={builder}>
+          <div className={CARD_CLASS}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 px-4 py-3">
+              <label htmlFor="wf-form" className="text-sm text-slate-600">
+                Starts when someone sends
+              </label>
+              <span className="min-w-0 max-w-full flex-1 basis-48 sm:max-w-xs">
+                <Select id="wf-form" dense disabled={readOnly} value={def.trigger.request_type_id ?? ""} onChange={(e) => change({ ...def, trigger: { request_type_id: e.target.value ? Number(e.target.value) : null } })}>
+                  <option value="">Choose a request form</option>
+                  {(types ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </Select>
+              </span>
+              <span className="text-xs text-slate-500 print:hidden">
+                {starters.length ? `Started now by ${starters.map((l) => l.title).join(", ")}.` : def.trigger.request_type_id ? "From when you publish." : ""}{" "}
+                <Link href="/desk/settings/request-types" className="link">
+                  Request types
+                </Link>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2 print:hidden">
+              <Segmented
+                size="sm"
+                label="View"
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "outline", label: "Outline", icon: ListTree },
+                  { value: "picture", label: "Picture", icon: Waypoints },
+                ]}
+              />
+              <span className="flex-1" />
+              {view === "picture" ? (
+                <Button variant="secondary" size="sm" icon={<Printer />} onClick={() => window.print()}>
+                  Print
+                </Button>
               ) : (
-                <StepCard
-                  selected={selected === s.key}
-                  onSelect={() => setSelected(s.key)}
-                  tile={<span className={s.kind === "finish" ? TILE_FINISH : TILE_ACCENT}>{KIND_ICON[s.kind]}</span>}
-                  kind={s.kind === "task" ? `Task · ${names.team(s.team_id)}` : KIND_LABEL[s.kind]}
-                  title={s.title || KIND_LABEL[s.kind]}
-                  sub={stepSummary(s, names, form, { rtTeamId: trigger?.team_id ?? null })}
-                  badges={<StepBadges step={s} form={form} def={def} teams={teamOptions} userName={names.user} rtTeamId={trigger?.team_id ?? null} className="mt-1.5" />}
-                  menu={
-                    <StepMenu
-                      label={s.title || KIND_LABEL[s.kind]}
-                      canUp={canMove(def, s.key, -1)}
-                      canDown={canMove(def, s.key, 1)}
-                      onUp={() => change(moveStep(def, s.key, -1))}
-                      onDown={() => change(moveStep(def, s.key, 1))}
-                      onRemove={() => removeWithUndo(s.key, s.title || KIND_LABEL[s.kind], TRIGGER)}
-                    />
-                  }
-                />
+                !readOnly && (
+                  <>
+                    {inStages && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<Layers />}
+                        onClick={() => {
+                          change(inStages);
+                          toast("ok", `In ${inStages.stages!.length} stages, by ${form.some((f) => f.type === "date") ? "their dates" : "what comes first"}. No step moved: rename the stages, or undo.`);
+                        }}
+                      >
+                        Put these in stages
+                      </Button>
+                    )}
+                    {n > 1 && (
+                      <Button variant={picking ? "secondary" : "ghost"} size="sm" icon={<SquareCheck />} aria-pressed={picking} onClick={() => setPicking(!picking)}>
+                        Select
+                      </Button>
+                    )}
+                    <button type="button" aria-label="Undo" data-tt="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => takeBack(true)} className={iconButtonClass("quiet", "sm")}>
+                      <Undo2 aria-hidden />
+                    </button>
+                    <button type="button" aria-label="Redo" data-tt="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => takeBack(false)} className={iconButtonClass("quiet", "sm")}>
+                      <Redo2 aria-hidden />
+                    </button>
+                  </>
+                )
               )}
-            </li>
-          ))}
-          <li>
-            <AddBetween onAdd={(k) => add(def.steps.length, k)} last />
-          </li>
-        </ol>
+            </div>
+            {waiting.length > 0 && !readOnly && view === "outline" && (
+              <p className="border-b border-slate-200 px-4 py-2 text-xs ink-warn" role="status">
+                {waiting.length === 1 ? "1 step waits" : `${waiting.length} steps wait`} until someone takes {waiting.length === 1 ? "it" : "them"}: {waitTeams.length > 1 ? `${waitTeams.slice(0, -1).join(", ")} and ${waitTeams[waitTeams.length - 1]} don't share their tickets out` : `${waitTeams[0]} doesn't share its tickets out`}. Choose people, or{" "}
+                <Link href="/desk/settings/assignment" className="link">
+                  change how {waitTeams.length > 1 ? "they share" : `${waitTeams[0]} shares`} tickets
+                </Link>
+                .
+              </p>
+            )}
+            {view === "picture" ? (
+              <WorkflowPicture
+                trigger={trigger ? `Someone sends the ${trigger.title} form` : "No request form starts it yet"}
+                teamIcon={(id) => teams?.find((t) => t.id === id)?.icon}
+                onOpen={(key) => {
+                  setView("outline");
+                  focus(key);
+                }}
+              />
+            ) : (
+              <WorkflowOutline key={wf.id} problems={said_now} picking={picking} onPicking={setPicking} settings={settings} onSettings={openSettings} />
+            )}
+          </div>
+          <p className="sr-only" role="status">
+            {said}
+          </p>
+        </BuilderCtx.Provider>
       </section>
 
-      <aside aria-label="Step settings" className="shrink-0 border-t border-slate-200 bg-surface px-5 py-5 xl:w-80 xl:overflow-y-auto xl:border-l xl:border-t-0">
-        {selected === TRIGGER || !sel ? (
-          <TriggerSettings def={def} types={types ?? []} starters={startedBy(wf, types ?? [])} onChange={change} />
-        ) : (
-          <StepSettings
-            key={sel.step.key}
-            step={sel.step}
-            inGroup={sel.parent !== null}
-            teams={teamOptions}
-            people={people ?? []}
-            form={form}
-            def={def}
-            coordinatorTeamId={trigger?.team_id ?? null}
-            onChange={(next: HdWorkflowStep) => change(updateStep(def, sel.step.key, next))}
-            onUngroup={() => change(ungroupTask(def, sel.step.key))}
-            onAddToGroup={() => {
-              const r = addToGroup(def, sel.step.key, sel.step.kind === "parallel" ? sel.step.steps[sel.step.steps.length - 1]?.team_id || null : null);
-              change(r.def);
-              setSelected(r.key);
-            }}
-          />
-        )}
-      </aside>
-
-      <TestRunModal open={testOpen} onClose={() => setTestOpen(false)} workflowId={wf.id} definition={def} form={form} />
-    </div>
-  );
-}
-
-function StepCard({
-  selected,
-  onSelect,
-  tile,
-  kind,
-  title,
-  sub,
-  menu,
-  badges,
-  compact = false,
-}: {
-  badges?: React.ReactNode;
-  selected: boolean;
-  onSelect: () => void;
-  tile: React.ReactNode;
-  kind: string;
-  title: string;
-  sub: string;
-  menu?: React.ReactNode;
-  compact?: boolean;
-}) {
-  return (
-    <div
-      className={`relative flex gap-3 rounded-xl border bg-surface shadow-xs transition ${compact ? "h-full flex-col p-3" : "items-start p-4"} ${
-        selected ? "border-compass-500 ring-2 ring-compass-500/20" : "border-slate-200 hover:border-slate-300"
-      }`}
-    >
-      {tile}
-      <div className="min-w-0 flex-1">
-        <p className="text-2xs font-semibold uppercase tracking-wider text-slate-500">{kind}</p>
-        {/* The whole card selects the step; the button's box is stretched over it. */}
-        <button type="button" onClick={onSelect} aria-pressed={selected} className="mt-0.5 block text-left text-sm font-semibold text-slate-900 after:absolute after:inset-0 after:rounded-xl">
-          {title}
-        </button>
-        <p className="mt-0.5 text-xs text-slate-500">{sub}</p>
-        {badges}
-      </div>
-      {menu && <div className={compact ? "absolute right-2 top-2 z-10" : "relative z-10"}>{menu}</div>}
-    </div>
-  );
-}
-
-function StepMenu({
-  label,
-  canUp,
-  canDown,
-  onUp,
-  onDown,
-  onRemove,
-  onAddTask,
-  upLabel = "Move up",
-  downLabel = "Move down",
-}: {
-  label: string;
-  canUp: boolean;
-  canDown: boolean;
-  onUp: () => void;
-  onDown: () => void;
-  onRemove: () => void;
-  onAddTask?: () => void;
-  upLabel?: string;
-  downLabel?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const act = (fn: () => void) => () => {
-    setOpen(false);
-    fn();
-  };
-  return (
-    <div className="relative">
-      <button
-        ref={btn}
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Move or remove ${label}`}
-        data-tt="Move or remove"
-        className={iconButtonClass("quiet", "sm")}
-      >
-        <GripVertical aria-hidden />
-      </button>
-      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label={`Step: ${label}`} align="end" width="w-48">
-        <MenuItem icon={<ArrowUp />} disabled={!canUp} onClick={act(onUp)}>
-          {upLabel}
-        </MenuItem>
-        <MenuItem icon={<ArrowDown />} disabled={!canDown} onClick={act(onDown)}>
-          {downLabel}
-        </MenuItem>
-        {onAddTask && (
-          <MenuItem icon={<ListPlus />} onClick={act(onAddTask)}>
-            Add a task
-          </MenuItem>
-        )}
-        <MenuSeparator />
-        <MenuItem icon={<Trash2 />} danger onClick={act(onRemove)}>
-          Remove
-        </MenuItem>
-      </Popover>
-    </div>
-  );
-}
-
-function AddBetween({ onAdd, last = false }: { onAdd: (kind: AddKind) => void; last?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  return (
-    <div className="relative flex flex-col items-center">
-      <span className="h-4 w-0.5 bg-slate-200" aria-hidden />
-      <button
-        ref={btn}
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={last ? "Add a step at the end" : "Add a step here"}
-        data-tt={last ? "Add a step at the end" : "Add a step here"}
-        className="grid h-7 w-7 place-items-center rounded-full border border-dashed border-slate-300 bg-surface text-slate-400 transition hover:border-compass-500 hover:text-compass-600"
-      >
-        <Plus className="h-3.5 w-3.5" aria-hidden />
-      </button>
-      {!last && <span className="h-4 w-0.5 bg-slate-200" aria-hidden />}
-      <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label="Add a step" width="w-72" className="left-1/2! -translate-x-1/2">
-        {ADD_OPTIONS.map((o) => (
-          <button
-            key={o.kind}
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onAdd(o.kind);
-            }}
-            className="block w-full rounded-md px-2 py-1.5 text-left hover:bg-slate-50"
-          >
-            <span className="block text-sm font-medium text-slate-800">{o.label}</span>
-            <span className="block text-xs text-slate-500">{o.hint}</span>
-          </button>
-        ))}
-      </Popover>
+      <TestRunModal open={testOpen} onClose={() => setTestOpen(false)} workflowId={wf.id} definition={withoutBlanks(def)} form={form} />
     </div>
   );
 }

@@ -9,6 +9,8 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import * as o from "../src/components/helpdesk/desk/workflows/outline";
 import { insertList, kindOf, parseList, parseWhen, parseWho } from "../src/components/helpdesk/desk/workflows/paste-list";
+import { EMPTY_HISTORY, history, type History, type HistoryAction } from "../src/components/helpdesk/desk/workflows/use-history";
+import { filterWho, whenText, whoChoices, whoText } from "../src/components/helpdesk/desk/workflows/who-text";
 import { parseWorkflowDefinition } from "../src/lib/helpdesk/workflows";
 import type { HdFormField, HdTaskStepDefB, HdWorkflowDefinition, HdWorkflowStepB } from "../src/lib/helpdesk/types";
 
@@ -20,7 +22,7 @@ const d = (...steps: HdWorkflowStepB[]): HdWorkflowDefinition => ({ trigger: {},
 const staged = (): HdWorkflowDefinition => ({
   trigger: {},
   stages: [{ key: "one", title: "One" }, { key: "two", title: "Two" }],
-  steps: [{ ...ok, stage: "one" }, { ...group("g", [task("a"), task("b"), task("c")]), stage: "one" }, { ...task("x"), stage: "two" }, { ...end, stage: "two" }] as HdWorkflowDefinition["steps"],
+  steps: [{ ...ok, stage: "one" }, { ...group("g", [task("a"), task("b"), task("c")]), stage: "one" }, { ...task("x"), stage: "two" }, { ...end, stage: "two" }] as unknown as HdWorkflowDefinition["steps"],
 });
 const START: HdFormField = { key: "start", label: "Start date", type: "date" };
 const known = (form: HdFormField[] = [START]): o.Known => ({ form, hasForm: true, teams: [{ id: 7 }, { id: 8 }], people: [{ id: 1 }] });
@@ -237,6 +239,12 @@ describe("stages", () => {
     assert.equal(shape(good(o.removeStage(staged(), "two"))), "one: ok (a b c) end");
   });
 
+  test("a new stage from a line down: what stands above it stays", () => {
+    assert.equal(shape(good(o.stageFrom(staged(), "b"))), "one: ok (a) | stage1: (b c) | two: x end".replace("(a)", "a"));
+    assert.equal(shape(good(o.stageFrom(d(task("a"), task("b"), end), "b"))), "stage1: a | stage2: b end");
+    assert.equal(shape(good(o.stageFrom(d(task("a"), task("b"), end), "a"))), "stage1: a b end");
+  });
+
   test("put an older workflow in stages by its dates, moving nothing", () => {
     const due = (n: number) => ({ due: { field: "start", offset_days: n } });
     const def = d(ok, group("g", [task("a", due(-7)), task("b", due(-3))]), { key: "w", kind: "wait", title: "w", until: { field: "start", offset_days: -1 } }, task("c", due(0)), task("e", due(1)), task("f", due(30)), end);
@@ -334,5 +342,72 @@ describe("a pasted list", () => {
     const r = insertList(staged(), { after: "ok" }, parseList("Extra:\nOne", k), k);
     assert.equal(shape(good(r)), "one: ok (a b c) | stage1: t1 | two: x end");
     assert.match(why(insertList(d(), { stage: "" }, parseList(Array.from({ length: 31 }, (_, i) => `Step ${i}`).join("\n"), k), k)), /up to 30 steps/);
+  });
+});
+
+describe("what a line says", () => {
+  const teams = [{ id: 7, name: "IT Support", member_ids: [1] }, { id: 8, name: "Finance", member_ids: [2], manual: true }];
+  const people = [{ id: 1, name: "Ivy Chen", username: "ivy" }, { id: 2, name: "Greta Lind", username: "greta" }, { id: 3, name: "Isa Holm", username: "isa" }];
+  const n = { teams, people };
+  const title = (k: string) => (k === "a" ? "Order the laptop" : undefined);
+
+  test("who", () => {
+    const say = (s: unknown) => whoText(s as o.LineStep, n, title);
+    assert.equal(say(task("x")), "IT Support");
+    assert.equal(say(task("x", { team_id: 0 })), "", "nobody yet: the button asks");
+    assert.equal(say(task("x", { assign: { kind: "user", user_id: 1 } })), "Ivy Chen, IT Support");
+    assert.equal(say(task("x", { assign: { kind: "step", step_key: "a" } })), "Same as Order the laptop");
+    assert.equal(say(task("x", { assign: { kind: "user", user_id: 99 } })), "No longer active, IT Support");
+    assert.equal(say(ok), "Their manager");
+  });
+
+  test("when, short with one date on the form and named with two", () => {
+    const two = [START, { key: "end", label: "Last day", type: "date" as const }];
+    const due = (offset_days: number, more = {}) => task("x", { due: { field: "start", offset_days }, ...more }) as o.LineStep;
+    assert.deepEqual([due(-7), due(0), due(1), due(-3, { count: "business" })].map((s) => whenText(s, [START])), ["7 days before", "That day", "1 day after", "3 business days before"]);
+    assert.deepEqual([due(-7), due(0)].map((s) => whenText(s, two)), ["7 days before start date", "On the start date"]);
+    assert.equal(whenText(task("x", { due: { after_hours: 48 } }) as o.LineStep, []), "2 days after it starts");
+    assert.equal(whenText({ key: "w", kind: "wait", title: "w", until: { after_hours: 24 } }, []), "1 day");
+    assert.equal(whenText({ ...ok, remind_after_hours: 8, count: "business" } as o.LineStep, []), "Reminder after 1 business day");
+  });
+
+  test("a step nobody would get", () => {
+    assert.equal(o.nobodyGets(task("x", { team_id: 8 }), teams), true);
+    assert.equal(o.nobodyGets(task("x", { team_id: 8, assign: { kind: "user", user_id: 2 } }), teams), false, "a person is named");
+    assert.equal(o.nobodyGets(task("x"), teams), false, "the team takes turns");
+  });
+
+  test("the list: each person with their team, typed names first", () => {
+    const def = d(task("a"), task("b"), end);
+    const all = whoChoices("task", n, def, "b");
+    assert.ok(all.some((c) => c.label === "Same as a"), "an earlier step's person");
+    assert.ok(!whoChoices("task", n, def, "a").some((c) => c.label.startsWith("Same as")), "none before the first");
+    assert.deepEqual(filterWho(all, "i", 7).slice(0, 3).map((c) => c.label), ["Ivy Chen", "IT Support", "Isa Holm"], "the step's own team's person first");
+    assert.equal(filterWho(all, "greta", 7)[0].hint, "Finance");
+    assert.equal(filterWho(all, "finance", 7)[0].label, "Finance", "a team by its name before its people");
+    assert.equal(filterWho(all, "", 7)[0].label, "Ivy Chen", "nothing typed: the step's own people first");
+    assert.deepEqual(whoChoices("approval", n, def, null)[0].who, { kind: "manager" });
+    assert.ok(!whoChoices("notify", n, def, null).some((c) => c.who.kind === "manager" || c.who.kind === "request_owner"));
+  });
+});
+
+describe("undo and redo", () => {
+  const run = (...actions: HistoryAction[]) => actions.reduce<History>(history, { ...EMPTY_HISTORY, def: d(task("a")) });
+  const to = (title: string, at: number, tag?: string): HistoryAction => ({ type: "change", next: (now) => o.changeLines(now, ["a"], (s) => ({ ...s, title })), at, tag });
+  const title = (s: History) => (s.def!.steps[0] as { title: string }).title;
+
+  test("a word typed is one step back; a pause or another place starts the next", () => {
+    const s = run(to("O", 0, "a:title"), to("Or", 300, "a:title"), to("Ord", 600, "a:title"), to("Order", 9000, "a:title"));
+    assert.equal(title(s), "Order");
+    assert.equal(title(history(s, { type: "undo" })), "Ord");
+    assert.equal(title(history(history(s, { type: "undo" }), { type: "undo" })), "a");
+    assert.equal(run(to("x", 0), to("y", 1)).past.length, 2, "without a tag each change is its own");
+  });
+
+  test("redo until something else changes", () => {
+    const back = history(run(to("x", 0)), { type: "undo" });
+    assert.equal(title(history(back, { type: "redo" })), "x");
+    assert.equal(history(back, to("z", 5)).future.length, 0);
+    assert.equal(history(back, { type: "undo" }), back, "nothing before the first");
   });
 });

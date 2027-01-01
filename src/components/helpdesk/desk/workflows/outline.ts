@@ -552,6 +552,26 @@ export function addStage(def: HdWorkflowDefinition, index: number, title = "New 
   return { ...settle({ ...o, stages, lines }, []), stage: stage.key };
 }
 
+/** A new stage that starts at this line: it and what stands under it in its stage move in. */
+export function stageFrom(def: HdWorkflowDefinition, key: string, title = "New stage"): Done & { stage?: string } {
+  const o = read(def);
+  const i = indexOf(o, key);
+  const l = o.lines[i];
+  if (!l || l.step.kind === "finish") return done(def);
+  const at = o.stages.findIndex((s) => s.key === l.stage);
+  if (at < 0 && i === 0) {
+    // From the first step of a plain list: one stage for all of it.
+    const stage = { key: fresh(keysOf(o), "stage"), title };
+    return { ...settle({ ...o, stages: [stage] }, []), stage: stage.key };
+  }
+  const made = addStage(def, Math.max(at, 0) + 1, title);
+  if (!made.ok || !made.stage) return made;
+  const now = read(made.def);
+  const old = now.lines[i].stage;
+  const lines = now.lines.map((x, j) => (j >= i && x.stage === old ? { ...x, stage: made.stage! } : x));
+  return { ...settle({ ...now, lines }, []), stage: made.stage };
+}
+
 export function renameStage(def: HdWorkflowDefinition, key: string, title: string): HdWorkflowDefinition {
   return { ...def, stages: (def.stages ?? []).map((s) => (s.key === key ? { ...s, title } : s)) };
 }
@@ -714,6 +734,11 @@ export function setWho(s: LineStep, w: Who, teamOf: (key: string) => number | nu
   return s;
 }
 
+/** Would nobody get this step when it starts? Its team shares nothing out (1.40.0), and the step names nobody. */
+export function nobodyGets(s: LineStep, teams: readonly { id: number; manual?: boolean }[]): boolean {
+  return s.kind === "task" && !s.assign && !!s.team_id && !!teams.find((t) => t.id === s.team_id)?.manual;
+}
+
 /** When a line is due; a wait's is when it ends. */
 export function setDue(s: LineStep, due: HdDueDef | undefined, count?: HdCountDef): LineStep {
   if (s.kind !== "task" && s.kind !== "wait") return s;
@@ -758,7 +783,7 @@ export function problems(def: HdWorkflowDefinition, k: Known): Problem[] {
     else if (w?.kind === "team" && k.teams.length && !k.teams.some((t) => t.id === w.team_id)) say("who", "That team was deleted. Choose another.", true);
     else if (w?.kind === "user" && !w.user_id) say("who", "Choose a person.");
     else if (w?.kind === "user" && gone(w.user_id)) say("who", "That person no longer has an active account. Choose somebody else.", true);
-    else if (s.kind === "task" && !s.team_id) say("who", "Choose the team it belongs to.");
+    else if (s.kind === "task" && !s.team_id) say("settings", "Choose the team it belongs to.");
     if (w?.kind === "step" && !earlierTasks(def, s.key).some((t) => t.key === w.step_key)) {
       const from = o.lines.find((l) => l.step.key === w.step_key)?.step.title;
       say("who", from ? `“${from}” is no longer before this step, so nobody has done it yet. Choose who does this.` : "The step this one followed was removed. Choose who does it.", true);

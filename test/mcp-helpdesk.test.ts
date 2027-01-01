@@ -761,10 +761,26 @@ describe("admin tools", () => {
     const one = await tool("manager", "hd_list_workflows", { id: wfId });
     assert.equal(one.out.definition.steps.length, 2);
     assert.equal(one.out.unpublished_changes, true);
+    // 1.42.0: stages, and steps done in the request itself, are kept and handed back.
+    const staged = {
+      trigger: {},
+      stages: [{ key: "before", title: "Before they start" }, { key: "day", title: "The first day" }],
+      steps: [
+        { key: "t1", kind: "task", title: "Set up the laptop", team_id: T1, where: "ticket", stage: "before" },
+        { key: "t2", kind: "task", title: "Welcome", team_id: T1, where: "line", stage: "day" },
+        { key: "f", kind: "finish", title: "Done", stage: "day" },
+      ],
+    };
+    const st = await tool("manager", "hd_draft_workflow", { id: wfId, definition: staged });
+    assert.equal(st.isError, false, st.text);
+    const kept = (await tool("manager", "hd_list_workflows", { id: wfId })).out.definition;
+    assert.deepEqual([kept.stages, kept.steps.map((x: { where?: string; stage: string }) => [x.where ?? null, x.stage])], [staged.stages, [["ticket", "before"], ["line", "day"], [null, "day"]]]);
+    const wrong = await tool("manager", "hd_draft_workflow", { id: wfId, definition: { ...staged, steps: [staged.steps[1], staged.steps[0], staged.steps[2]] } });
+    assert.equal(wrong.isError, true, "steps out of their stages' order");
     const bad = await tool("manager", "hd_draft_workflow", { title: `${STAMP} Bad`, definition: { trigger: {}, steps: [{ key: "x", kind: "launch" }] } });
     assert.equal(bad.isError, true);
     const rows = [...(await auditRows("helpdesk.workflow.created", P.manager.id)), ...(await auditRows("helpdesk.workflow.updated", P.manager.id))];
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 3);
     assert.ok(rows.every((x) => x.details.via === "mcp"));
   });
 

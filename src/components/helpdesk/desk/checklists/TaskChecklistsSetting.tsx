@@ -58,7 +58,7 @@ export function TaskChecklistsSetting({ step, onChange }: { step: HdTaskStepDefB
         <ListChecks className="h-3.5 w-3.5 text-slate-400" aria-hidden />
         Checklists
       </h3>
-      <p className="text-xs text-slate-500">Added to the task&apos;s ticket when it starts. Its required items must be ticked before the task is done.</p>
+      <p className="text-xs text-slate-500">Added when the step starts. Its required items must be ticked before the step is done.</p>
       {error && <p className="mt-2 text-xs ink-warn">{error}</p>}
       {ids.length > 0 && (
         <ul className="mt-2">
@@ -76,7 +76,7 @@ export function TaskChecklistsSetting({ step, onChange }: { step: HdTaskStepDefB
                 <button
                   type="button"
                   onClick={() => set(ids.filter((x) => x !== id))}
-                  aria-label={`Take ${o?.name ?? "this checklist"} off the task`}
+                  aria-label={`Take ${o?.name ?? "this checklist"} off the step`}
                   data-tt="Remove"
                   className={iconButtonClass("quiet", "sm", "hover-danger")}
                 >
