@@ -155,7 +155,7 @@ function EmptyForm({ busy, onClose, onSend }: { busy: boolean; onClose: () => vo
     >
       <div className="min-h-0 overflow-y-auto px-5 py-5">
         <Field label="Name" error={error || undefined}>
-          <TextInput data-autofocus value={title} placeholder="Office move" onChange={(e) => setTitle(e.target.value)} />
+          <TextInput data-autofocus autoFocus value={title} placeholder="Office move" onChange={(e) => setTitle(e.target.value)} />
         </Field>
       </div>
       <div className={FOOT}>
@@ -197,7 +197,7 @@ function TeamsForm({ t, busy, onClose, onSend }: { t: ReadyMade; busy: boolean; 
     >
       <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-5">
         <Field label="Name" error={nameError(title) || undefined}>
-          <TextInput value={title} onChange={(e) => setTitle(e.target.value)} />
+          <TextInput data-autofocus autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
         </Field>
         {!picked && !loadError && <LoadingRow className="py-2" />}
         {picked && teams.length === 0 && (

@@ -6133,8 +6133,8 @@ order the server refuses.
   its tooltip. They are the only chips that act; everywhere else a chip is
   status. Steps that start at the same time share a `border-l-2` accent bar
   beside their names, and the first of them says how many there are. A step
-  with a ticket of its own has a `Ticket` glyph alone, so an older workflow
-  isn't a wall of chips.
+  with a ticket of its own has a `Ticket` glyph alone, beside its name
+  (`TicketMark`), so an older workflow isn't a wall of chips.
 - **Settings open under the line**, never in a panel beside it: a `region`
   named "Settings of {step}", two columns from `@3xl`. First **Kind of
   step**, then for a task **Where it is done** (`RadioCards`: "In the

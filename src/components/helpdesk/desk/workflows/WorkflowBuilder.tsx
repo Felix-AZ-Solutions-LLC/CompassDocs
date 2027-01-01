@@ -104,7 +104,8 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
   const trigger = types?.find((t) => t.id === def?.trigger.request_type_id) ?? types?.find((t) => t.workflow_id === wf?.id) ?? null;
   const form: HdFormField[] = trigger?.form ?? NO_FORM;
   const outline = useMemo(() => (def ? read(def) : null), [def]);
-  const known: Known = useMemo(() => ({ form, hasForm: !!trigger, teams: teamOptions, people }), [form, trigger, teamOptions, people]);
+  const saved = useMemo(() => new Set(wf ? read(wf.draft ?? wf.definition).lines.map((l) => l.step.key) : []), [wf]);
+  const known: Known = useMemo(() => ({ form, hasForm: !!trigger, teams: teamOptions, people, saved }), [form, trigger, teamOptions, people, saved]);
   // The teams and people load after the workflow: nothing is missing until they are here.
   const problems = useMemo(() => (def && teams && people && types ? problemsOf(def, known) : []), [def, known, teams, people, types]);
 
@@ -207,7 +208,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
     setBusy("save");
     try {
       // A line nobody filled in is no step.
-      const d = await sendJson(`/api/helpdesk/admin/workflows/${wf.id}`, "PATCH", { draft: withoutBlanks(def) }, "Couldn't save the draft.");
+      const d = await sendJson(`/api/helpdesk/admin/workflows/${wf.id}`, "PATCH", { draft: withoutBlanks(def, saved) }, "Couldn't save the draft.");
       const w = itemOf<HdWorkflowListRow>(d, "workflow");
       markClean(snapshot);
       setTried(false);
@@ -368,7 +369,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
   const said_now = tried ? problems : problems.filter((p) => p.broken);
   const waiting = lines.filter((l) => nobodyGets(l.step, teamOptions));
   const waitTeams = [...new Set(waiting.map((l) => (l.step.kind === "task" ? l.step.team_id : 0)))].map((id) => teamOptions.find((t) => t.id === id)?.name).filter(Boolean) as string[];
-  const inStages = readOnly || stages ? null : suggestStages(withoutBlanks(def), form);
+  const inStages = readOnly || stages ? null : suggestStages(withoutBlanks(def, saved), form);
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto print:overflow-visible">
@@ -537,7 +538,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
         </BuilderCtx.Provider>
       </section>
 
-      <TestRunModal open={testOpen} onClose={() => setTestOpen(false)} workflowId={wf.id} definition={withoutBlanks(def)} form={form} />
+      <TestRunModal open={testOpen} onClose={() => setTestOpen(false)} workflowId={wf.id} definition={withoutBlanks(def, saved)} form={form} />
     </div>
   );
 }

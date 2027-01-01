@@ -88,6 +88,9 @@ describe("adding", () => {
     const blank = o.changeLines(r, ["t1"], (s) => ({ ...s, title: " " }));
     assert.equal(shape(o.withoutBlanks(blank)), "a");
     assert.equal(o.problems(blank, known()).length, 0, "and is not in the way");
+    const saved = new Set(["t1"]);
+    assert.equal(shape(o.withoutBlanks(blank, saved)), "a t1", "a saved step isn't thrown away with its name");
+    assert.deepEqual(o.problems(blank, { ...known(), saved }).map((p) => [p.key, p.text]), [["t1", "Give this step a name."]]);
     const due = o.changeLines(blank, ["t1"], (s) => o.setDue(s, { after_hours: 24 }));
     assert.equal(shape(o.withoutBlanks(due)), "a t1");
     assert.deepEqual(o.problems(due, known()).map((p) => p.text), ["Give this step a name."]);
@@ -368,7 +371,7 @@ describe("what a line says", () => {
     assert.deepEqual([due(-7), due(0)].map((s) => whenText(s, two)), ["7 days before start date", "On the start date"]);
     assert.equal(whenText(task("x", { due: { after_hours: 48 } }) as o.LineStep, []), "2 days after it starts");
     assert.equal(whenText({ key: "w", kind: "wait", title: "w", until: { after_hours: 24 } }, []), "1 day");
-    assert.equal(whenText({ ...ok, remind_after_hours: 8, count: "business" } as o.LineStep, []), "Reminder after 1 business day");
+    assert.equal(whenText({ ...ok, remind_after_hours: 8, count: "business" } as o.LineStep, []), "Reminder: 1 business day");
   });
 
   test("a step nobody would get", () => {

@@ -17,7 +17,7 @@ import { iconButtonClass } from "@/components/Button";
 import { MoreMenu } from "@/components/MoreMenu";
 import { useBuilder } from "./builder-context";
 import { KIND_LABEL } from "./model";
-import { LineMarks } from "./LineMarks";
+import { LineMarks, TicketMark } from "./LineMarks";
 import { OUTLINE_MAX, addLines, duplicateLines, joinAbove, leaveGroup, setWho, splitAbove, stageFrom, withAbove, type Line, type Problem } from "./outline";
 import { StepSettings } from "./StepSettings";
 import { WhenCell } from "./WhenCell";
@@ -206,26 +206,31 @@ export function OutlineLine({
         <div className="grid min-w-0 flex-1 gap-x-2 @2xl:grid-cols-[minmax(0,1fr)_13rem_11rem]">
           <div className={`min-w-0 ${line.group ? "border-l-2 border-compass-300 pl-1.5 dark:border-compass-500/40" : ""}`}>
             {line.group && <span className="sr-only">{joined ? "At the same time as the step above." : "The first of those that start at the same time."}</span>}
-            {b.readOnly ? (
-              <p className="px-2 py-1.5 text-sm font-medium leading-6 text-slate-900 [overflow-wrap:anywhere]">{title}</p>
-            ) : (
-              <NameBox
-                value={title}
-                label={`Name of step ${n}`}
-                placeholder={finish ? KIND_LABEL.finish : "Name this step"}
-                bad={at("title")}
-                dataKey={s.key}
-                onChange={(v) => b.edit([s.key], (x) => ({ ...x, title: v }), `${s.key}:title`)}
-                onKeyDown={onKeyDown}
-                onPaste={(e) => {
-                  const t = e.clipboardData.getData("text/plain");
-                  // One line goes into the name; a list becomes steps.
-                  if (!/\r?\n/.test(t.trim())) return;
-                  e.preventDefault();
-                  onPasteList(t, s.key);
-                }}
-              />
-            )}
+            <div className="flex min-w-0 items-start gap-1">
+              <div className="min-w-0 flex-1">
+                {b.readOnly ? (
+                  <p className="px-2 py-1.5 text-sm font-medium leading-6 text-slate-900 [overflow-wrap:anywhere]">{title}</p>
+                ) : (
+                  <NameBox
+                    value={title}
+                    label={`Name of step ${n}`}
+                    placeholder={finish ? KIND_LABEL.finish : "Name this step"}
+                    bad={at("title")}
+                    dataKey={s.key}
+                    onChange={(v) => b.edit([s.key], (x) => ({ ...x, title: v }), `${s.key}:title`)}
+                    onKeyDown={onKeyDown}
+                    onPaste={(e) => {
+                      const t = e.clipboardData.getData("text/plain");
+                      // One line goes into the name; a list becomes steps.
+                      if (!/\r?\n/.test(t.trim())) return;
+                      e.preventDefault();
+                      onPasteList(t, s.key);
+                    }}
+                  />
+                )}
+              </div>
+              <TicketMark line={line} onOpen={() => onOpen(!open)} />
+            </div>
             <div className="pl-2">
               <LineMarks line={line} name={name} onOpen={() => onOpen(!open)} />
             </div>
@@ -270,7 +275,7 @@ export function OutlineLine({
                 joined && { key: "split", label: "Start after the step above", icon: <Unlink />, onClick: () => b.run(splitAbove(b.def, s.key), { said: "Starts after the step above." }) },
                 s.kind === "task" && (s.where === "line"
                   ? { key: "where", label: "Give it its own ticket", icon: <Ticket />, onClick: () => b.edit([s.key], (x) => (x.kind === "task" ? { ...x, where: "ticket" } : x)) }
-                  : { key: "where", label: "Do it in the request, without a ticket", icon: <Inbox />, onClick: () => b.edit([s.key], (x) => (x.kind === "task" ? { ...x, where: "line" } : x)) }),
+                  : { key: "where", label: "Do it in the request", icon: <Inbox />, onClick: () => b.edit([s.key], (x) => (x.kind === "task" ? { ...x, where: "line" } : x)) }),
                 { key: "remove", label: "Remove", icon: <Trash2 />, danger: true, onClick: () => onRemove([s.key]) },
               ]}
             />

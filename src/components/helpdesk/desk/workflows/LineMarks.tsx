@@ -16,8 +16,7 @@ interface Mark {
   key: string;
   tone: ChipTone;
   icon: ReactNode;
-  /** What it says; an icon alone when it has none. */
-  text?: string;
+  text: string;
   /** The whole sentence. */
   says: string;
 }
@@ -64,7 +63,6 @@ export function LineMarks({ line, name, onOpen }: { line: Line; name: string; on
       says: `Hands on: ${task.outputs.map((o) => `${o.label || o.key}${o.required ? "" : " (optional)"}`).join(", ")}.`,
     });
   if (task?.on_cant_do === "continue") marks.push({ key: "cant", tone: "neutral", icon: <CircleSlash className={icon} aria-hidden />, text: "Carries on", says: "If the team can't do it, the workflow carries on." });
-  if (task && task.where !== "line") marks.push({ key: "where", tone: "neutral", icon: <Ticket className={icon} aria-hidden />, says: "Gets a ticket of its own." });
   if (!marks.length) return null;
   return (
     <ul className="flex min-w-0 flex-wrap gap-1 pb-1.5" aria-label={`Set on ${name}`}>
@@ -73,16 +71,26 @@ export function LineMarks({ line, name, onOpen }: { line: Line; name: string; on
           <button
             type="button"
             onClick={onOpen}
-            aria-label={m.text ? `${m.text}. ${m.says}` : m.says}
+            aria-label={`${m.text}. ${m.says}`}
             data-tt={m.says}
             data-tt-wrap
             className={chipClass(m.tone, "sm", "min-h-5 max-w-full hover:ring-1 hover:ring-slate-300")}
           >
             {m.icon}
-            {m.text && <span className="min-w-0 truncate">{m.text}</span>}
+            <span className="min-w-0 truncate">{m.text}</span>
           </button>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Beside the name rather than under it, so a workflow of tickets is no taller than one of lines. */
+export function TicketMark({ line, onOpen }: { line: Line; onOpen: () => void }) {
+  if (line.step.kind !== "task" || line.step.where === "line") return null;
+  return (
+    <button type="button" onClick={onOpen} aria-label="Gets a ticket of its own." data-tt="Gets a ticket of its own" className={chipClass("neutral", "sm", "mt-2 min-h-5 shrink-0 hover:ring-1 hover:ring-slate-300")}>
+      <Ticket className="h-3 w-3 shrink-0" aria-hidden />
+    </button>
   );
 }

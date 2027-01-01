@@ -55,7 +55,7 @@ const shortDate = (form: readonly HdFormField[], key: string) => {
 /** "7 days before", "That day", "2 days after it starts"; a wait says when it ends, an approval when it reminds. */
 export function whenText(s: LineStep, form: readonly HdFormField[]): string {
   const mode = countMode(s as HdCountDef);
-  if (s.kind === "approval") return s.remind_after_hours ? `Reminder after ${countedHoursLabel(s.remind_after_hours, mode)}` : "";
+  if (s.kind === "approval") return s.remind_after_hours ? `Reminder: ${countedHoursLabel(s.remind_after_hours, mode)}` : "";
   const d = s.kind === "task" ? s.due : s.kind === "wait" ? s.until : undefined;
   if (!d) return "";
   if ("after_hours" in d) return s.kind === "wait" ? countedHoursLabel(d.after_hours, mode) : `${countedHoursLabel(d.after_hours, mode)} after it starts`;

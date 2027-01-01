@@ -284,11 +284,11 @@ test("a ready-made workflow: teams guessed, a draft and its form, published and 
     await page.getByRole("button", { name: /^Leaver/ }).click();
     const dialog = page.getByRole("dialog", { name: "Leaver" });
     await dialog.getByLabel("Name").fill(`Leaver ${d!.s}`);
-    await expect(dialog.getByLabel("HR"), "a team is guessed from its name").not.toHaveValue("");
-    await dialog.getByLabel("HR").selectOption({ label: `HR ${d!.s}` });
-    await dialog.getByLabel("IT", { exact: true }).selectOption({ label: `IT Support ${d!.s}` });
-    await dialog.getByLabel("Facilities").selectOption({ label: "Nobody: leave these steps out" });
-    await dialog.getByLabel("Finance").selectOption({ label: "Nobody: leave these steps out" });
+    await expect(dialog.getByRole("combobox", { name: "HR", exact: true }), "a team is guessed from its name").not.toHaveValue("");
+    await dialog.getByRole("combobox", { name: "HR", exact: true }).selectOption({ label: `HR ${d!.s}` });
+    await dialog.getByRole("combobox", { name: "IT", exact: true }).selectOption({ label: `IT Support ${d!.s}` });
+    await dialog.getByRole("combobox", { name: "Facilities", exact: true }).selectOption({ label: "Nobody: leave these steps out" });
+    await dialog.getByRole("combobox", { name: "Finance", exact: true }).selectOption({ label: "Nobody: leave these steps out" });
     await expect(dialog.getByText("don't share their tickets out, so their steps wait")).toBeVisible();
     await dialog.getByRole("button", { name: "Create workflow" }).click();
     await expect(page.getByRole("heading", { level: 1, name: `Leaver ${d!.s}` })).toBeVisible({ timeout: 30_000 });

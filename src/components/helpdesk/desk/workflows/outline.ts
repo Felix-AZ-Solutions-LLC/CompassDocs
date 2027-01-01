@@ -159,15 +159,15 @@ export function withAbove(o: Outline, key: string): boolean {
   return i > 0 && !!o.lines[i].group && o.lines[i - 1].group === o.lines[i].group;
 }
 
-/** A line nobody has filled in: Enter's last one, dropped when the workflow is saved. */
-export function isBlank(s: LineStep): boolean {
-  if (s.kind !== "task" || s.title.trim()) return false;
+/** A line nobody has filled in: Enter's last one, dropped when the workflow is saved. A step that is already saved (`saved`, the keys) never is: with its name cleared it asks for one. */
+export function isBlank(s: LineStep, saved?: ReadonlySet<string>): boolean {
+  if (s.kind !== "task" || s.title.trim() || saved?.has(s.key)) return false;
   return !s.due && !s.when && !s.assign && !s.route && !s.outputs?.length && !s.checklist_ids?.length && !s.description?.trim();
 }
 
-export function withoutBlanks(def: HdWorkflowDefinition): HdWorkflowDefinition {
+export function withoutBlanks(def: HdWorkflowDefinition, saved?: ReadonlySet<string>): HdWorkflowDefinition {
   const o = read(def);
-  return o.lines.some((l) => isBlank(l.step)) ? write({ ...o, lines: o.lines.filter((l) => !isBlank(l.step)) }) : def;
+  return o.lines.some((l) => isBlank(l.step, saved)) ? write({ ...o, lines: o.lines.filter((l) => !isBlank(l.step, saved)) }) : def;
 }
 
 // --- Adding -------------------------------------------------------------------------
@@ -767,6 +767,8 @@ export interface Known {
   hasForm: boolean;
   teams: { id: number }[];
   people: { id: number }[] | null;
+  /** The steps the saved workflow has: see isBlank. */
+  saved?: ReadonlySet<string>;
 }
 
 /** Everything that would keep the workflow from being saved, line by line, in the lines' order. */
@@ -774,7 +776,7 @@ export function problems(def: HdWorkflowDefinition, k: Known): Problem[] {
   const o = read(def);
   const out: Problem[] = [];
   for (const { step: s, group } of o.lines) {
-    if (isBlank(s)) continue;
+    if (isBlank(s, k.saved)) continue;
     const say = (at: Problem["at"], text: string, broken = false) => out.push({ key: s.key, at, text, ...(broken ? { broken } : {}) });
     if (!s.title?.trim()) say("title", "Give this step a name.");
     const w = whoOf(s);
