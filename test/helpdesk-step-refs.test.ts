@@ -64,7 +64,7 @@ describe("a ticket's number", () => {
     for (const s of ["1003-4", "#1003-4", " # 1003 - 4 ", "#1003\u20134", "1003\u20114"]) assert.deepEqual(parseTypedRef(s), { kind: "step", ref: "1003-4" }, s);
     assert.deepEqual(parseTypedRef("1003-4-2"), { kind: "step", ref: "1003-4-2" });
     for (const s of ["1003", "#1003", 1003]) assert.deepEqual(parseTypedRef(s), { kind: "number", number: 1003 });
-    for (const s of ["", "0", "-4", "1003-", "1003-0", "1003-04", "laptop 1003", "1003-4x", "99999999999", "2000000000-1", null, {}, 1.5]) assert.equal(parseTypedRef(s), null, String(s));
+    for (const s of ["", "0", "-4", "1003-", "1003-0", "1003-04", "laptop 1003", "1003-4x", "99999999999", "2000000000-1", `1003${" ".repeat(200_000)}x`, null, {}, 1.5]) assert.equal(parseTypedRef(s), null, String(s));
   });
 });
 

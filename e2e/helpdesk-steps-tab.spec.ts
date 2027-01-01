@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN, login, api, ensureUser } from "./helpers";
 
@@ -14,7 +15,7 @@ import { ADMIN, login, api, ensureUser } from "./helpers";
 // carries a stamp and is deleted at the end. E2E_SHOTS=<folder> keeps the
 // pictures the review wants.
 
-const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+const stamp = () => `${Date.now()}${randomInt(1000)}`;
 const idOf = (b: any, key: string) => Number(b?.[key]?.id ?? b?.id);
 
 async function shot(page: Page, name: string) {

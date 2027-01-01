@@ -39,14 +39,17 @@ const NUMBER_RE = /^#?\s*([1-9]\d{0,9})$/;
 // A hyphen, or what a phone or a word processor makes of one.
 const STEP_RE = /^#?\s*([1-9]\d{0,9}(?:\s*[-\u2010-\u2015\u2212]\s*[1-9]\d{0,2}){1,4})$/;
 const MAX_NUMBER = 2_000_000_000;
+/** The longest thing read as a number: five of them, with a hyphen and spaces between. */
+const MAX_TYPED = 64;
 
 /** What someone typed: "1003", "#1003", "1003-4", "#1003–4"; null when it is neither. */
 export function parseTypedRef(raw: unknown): TypedRef | null {
   const s = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : "";
+  if (s.length > MAX_TYPED) return null;
   const n = NUMBER_RE.exec(s);
   if (n) return Number(n[1]) < MAX_NUMBER ? { kind: "number", number: Number(n[1]) } : null;
   const m = STEP_RE.exec(s);
   if (!m) return null;
-  const ref = m[1].replace(/\s*[-\u2010-\u2015\u2212]\s*/g, "-");
+  const ref = m[1].replace(/\s/g, "").replace(/[\u2010-\u2015\u2212]/g, "-");
   return Number(ref.split("-")[0]) < MAX_NUMBER ? { kind: "step", ref } : null;
 }

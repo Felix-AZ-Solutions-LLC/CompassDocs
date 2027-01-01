@@ -955,7 +955,7 @@ describe("connecting mailboxes", () => {
     assert.deepEqual([mine.mode, mine.addresses], ["idle", []]);
     assert.equal(shared.modeSentence("idle", 2, ""), "No help address lives here yet, so it is not being read.");
     fake.addMessage(OTHER, { subject: `${STAMP} the CEO's private mail` });
-    const calls = () => fake.calls(new RegExp(`/users/${encodeURIComponent(OTHER).replace(/[.+]/g, "\\$&")}/`, "i")).length;
+    const calls = () => fake.calls(new RegExp(`/users/${encodeURIComponent(OTHER).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`, "i")).length;
     const before = calls();
     await pool().query("UPDATE hd_m365_mailboxes SET poll_due = true WHERE id = $1", [otherId]);
     await m365.m365MailSweep();
