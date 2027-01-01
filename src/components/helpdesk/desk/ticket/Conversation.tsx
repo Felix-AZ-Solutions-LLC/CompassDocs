@@ -19,6 +19,8 @@
 // left out of it), and `order="newest"` (the ticket pane's default) shows the
 // newest first with older history folded behind "Show N earlier messages".
 // Every other caller keeps oldest first, unfolded.
+// 1.40.0: a run of checklist ticks by one person is one line that opens to
+// name the items (conversation-shared foldTicks).
 
 import { Component, createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
@@ -27,12 +29,14 @@ import {
   Handshake,
   Hourglass,
   ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   Flag,
   FolderTree,
   Forward,
   History,
   Languages,
+  ListChecks,
   Lock,
   Mail,
   MessageCircle,
@@ -56,15 +60,19 @@ import {
   automationRule,
   fileKind,
   foldLabel,
+  foldTicks,
   foldedIds,
   isActivityLine,
   isChangeLine,
   isPicture,
+  isTickRun,
   listedFiles,
   plainChangeText,
   splitChangeLine,
+  tickOf,
   type HdActivityIcon,
   type HdFileTone,
+  type HdTickRun,
   type HdTicketOrder,
 } from "@/lib/helpdesk/conversation-shared";
 import { ReviewStateChip } from "../roles/role-ui";
@@ -107,6 +115,7 @@ const ACTIVITY_ICON: Record<HdActivityIcon, LucideIcon> = {
   requester: UserRoundPen,
   status: RotateCw,
   files: Paperclip,
+  checklist: ListChecks,
   other: History,
 };
 
@@ -238,6 +247,10 @@ export function Conversation({
     );
   };
 
+  // 1.40.0: ticks fold into runs oldest first, then the order is the list's.
+  const entries = (list: HdMessage[]) => (newest ? foldTicks(list).reverse() : foldTicks(list));
+  const entry = (e: HdMessage | HdTickRun<HdMessage>, offscreen = false) =>
+    isTickRun(e) ? <TickRunLine key={`ticks-${e.id}`} run={e} newest={newest} origins={origins} display={offscreen ? "hidden print:block" : "block"} /> : item(e, offscreen);
   const rows = newest ? [...shown].reverse() : shown;
   const folded = newest ? [...hidden].reverse() : hidden;
   // Newest first prints oldest first, like every printed conversation.
@@ -256,7 +269,7 @@ export function Conversation({
       {held.length > 0 && <TicketMailHoldBanner held={held.length} reason={held[0].mail_delivery?.reason ?? ""} />}
       <KeepPlace list={list} watch={newest ? `${messages.length}:${messages[messages.length - 1]?.id ?? 0}` : ""}>
         <ol ref={list} className={listClass} aria-label="Conversation" data-order={order}>
-          {rows.map((m) => item(m))}
+          {entries(shown).map((e) => entry(e))}
           {folding && (
             <li className="print:hidden" data-testid="conversation-fold">
               <button
@@ -275,7 +288,7 @@ export function Conversation({
               </button>
             </li>
           )}
-          {folding ? folded.map((m) => item(m, true)) : null}
+          {folding ? entries(hidden).map((e) => entry(e, true)) : null}
         </ol>
       </KeepPlace>
       {/* The dialog is a portal to <body> (components/Modal): nothing of it renders inside the list. */}
@@ -359,6 +372,43 @@ function ActivityLine({ m, origin, display = "flex" }: { m: HdMessage; origin?: 
         · <RelativeTime value={m.created_at} />
         {origin && ` · from #${origin}`}
       </span>
+    </li>
+  );
+}
+
+/**
+ * 1.40.0: a run of ticks by one person ("Sara ticked 12 items in New starter"), closed to one line; opened (and in
+ * print) each item is under it with its own time. STYLEGUIDE §Helpdesk: the desk, "Activity lines".
+ */
+function TickRunLine({ run, newest, origins, display }: { run: HdTickRun<HdMessage>; newest: boolean; origins?: Record<number, number>; display: string }) {
+  // A link to one of its lines opens it.
+  const [open, setOpen] = useState(() => typeof window !== "undefined" && run.lines.some((m) => window.location.hash === `#${messageAnchor(m.id)}`));
+  const lines = newest ? [...run.lines].reverse() : run.lines;
+  const last = run.lines[run.lines.length - 1];
+  return (
+    <li className={`${display} px-1 text-xs text-slate-500`} data-testid="tick-run">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="group flex max-w-full items-start gap-2 rounded-md text-left hover:text-slate-700">
+        <ListChecks className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+        <span className="min-w-0 break-words">
+          <span className="font-medium text-slate-700" data-testid="activity-actor">
+            {run.actor}
+          </span>{" "}
+          {run.words} · <RelativeTime value={last.created_at} />
+        </span>
+        <ChevronRight className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform motion-reduce:transition-none print:hidden ${open ? "rotate-90" : ""}`} aria-hidden />
+      </button>
+      <ol aria-label={`${run.actor} ${run.words}`} className={`mt-1 space-y-1 border-l border-slate-200 pl-3 ml-1.5 ${open ? "" : "hidden print:block"}`}>
+        {lines.map((m) => {
+          const t = tickOf(m)!;
+          return (
+            <li key={m.id} id={messageAnchor(m.id)} tabIndex={-1} className="break-words outline-none">
+              {t.ticked ? "Ticked" : "Unticked"} <span className="text-slate-700">{t.item}</span>
+              {run.checklist !== null ? "" : ` (${t.checklist})`} · <RelativeTime value={m.created_at} />
+              {origins?.[m.id] && ` · from #${origins[m.id]}`}
+            </li>
+          );
+        })}
+      </ol>
     </li>
   );
 }

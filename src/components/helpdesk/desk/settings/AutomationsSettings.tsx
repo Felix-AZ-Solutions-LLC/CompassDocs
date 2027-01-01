@@ -28,7 +28,8 @@
 // custom field of the rule's desk department's teams, or a tag).
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Bot, Copy, FlaskConical, Pencil, Plus, Trash2, X } from "lucide-react";
+import Link from "next/link";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bot, Copy, FlaskConical, ListOrdered, Pencil, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Chip, chipClass } from "@/components/Chip";
@@ -38,7 +39,8 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
 import { LoadingRow } from "@/components/Spinner";
-import { confirmDialog } from "@/components/Dialog";
+import { confirmDialog, promptDialog } from "@/components/Dialog";
+import { RelativeTime } from "@/components/RelativeTime";
 import { toast } from "@/components/Toasts";
 import {
   HD_PRIORITIES,
@@ -58,7 +60,6 @@ import {
 } from "@/lib/helpdesk/types";
 import { getJson, listOf, sendJson } from "../api";
 import { useRequestTypes, useTeams } from "../admin-data";
-import { categoryLabel } from "@/lib/helpdesk/categories-shared";
 import { CategoryChecks, type CategoryPairs } from "../categories/CategoryChecks";
 import { CategoryFields } from "../categories/CategoryFields";
 import { draftChipLabel, waitsForReview } from "@/lib/helpdesk/claude-drafts-shared";
@@ -76,6 +77,8 @@ import {
 } from "./DeskDepartmentField";
 import { DeletedSettings, toastDeletedSetting } from "./DeletedSettings";
 import { TryRule, TryRuleDialog } from "./TryRule";
+import { keywordHelp, notInTeam, placeAmong, ruleRunWords, ruleSentence, type RuleRuns, type RuleWords } from "./rule-list";
+import { moveTo } from "@/lib/helpdesk/checklists-shared";
 import { copyName } from "@/lib/copy-name";
 import type { HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
 import {
@@ -96,8 +99,9 @@ import {
 } from "./AutomationBodyFields";
 
 /** 1.20.16: a rule as GET lists it, with its plain words (and its draft's). 1.20.23: can_edit (its desk department is one the person manages). */
-type RuleWords = { when: string; if: string[]; then: string[] };
-type RuleRow = HdAutomation & { in_words?: RuleWords; draft_in_words?: RuleWords | null; can_edit?: boolean };
+type RuleRow = HdAutomation & { in_words?: RuleWords; draft_in_words?: RuleWords | null; can_edit?: boolean; runs?: RuleRuns | null };
+/** 1.40.0: with the teams each may be given tickets of. */
+type RulePerson = { id: number; name: string; team_ids: number[]; all_teams: boolean };
 
 const EVENT_FALLBACK: Record<HdAutomationEvent, string> = {
   ticket_created: "A ticket is created",
@@ -111,7 +115,7 @@ export function AutomationsSettings() {
   const [rows, setRows] = useState<RuleRow[] | null>(null);
   const [events, setEvents] = useState<Record<string, string>>(EVENT_FALLBACK);
   // 1.20.16 review fix: who a rule may assign or notify (desk agents), and the names of the macros rules send.
-  const [people, setPeople] = useState<{ id: number; name: string }[]>([]);
+  const [people, setPeople] = useState<RulePerson[]>([]);
   const [ruleMacros, setRuleMacros] = useState<{ id: number; title: string; shared: boolean }[]>([]);
   // 1.20.33: the people rules make the requester (by name), and the custom fields rules can copy into.
   const [requesters, setRequesters] = useState<{ id: number; name: string }[]>([]);
@@ -134,7 +138,7 @@ export function AutomationsSettings() {
     getJson<{
       automations: RuleRow[];
       events?: Record<string, string>;
-      people?: { id: number; name: string }[];
+      people?: RulePerson[];
       macros?: { id: number; title: string; shared: boolean }[];
       requesters?: { id: number; name: string }[];
       fields?: RuleField[];
@@ -166,8 +170,6 @@ export function AutomationsSettings() {
       .catch((e: Error) => setError(e.message));
   useEffect(() => void load(), []);
 
-  const teamName = (id: number) => teams?.find((t) => t.id === id)?.name ?? "a team";
-
   async function toggle(a: HdAutomation) {
     try {
       await sendJson(`/api/helpdesk/admin/automations/${a.id}`, "PATCH", { active: a.active ? 0 : 1 }, "Couldn't change the rule.");
@@ -179,13 +181,10 @@ export function AutomationsSettings() {
   }
 
   /** 1.20.23: the rules this person manages swap places among themselves; others' order is never touched (the reorder route). */
-  async function move(id: number, dir: -1 | 1) {
-    if (!rows) return;
-    const ids = [...mine];
-    const i = ids.indexOf(id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j], ids[i]];
+  async function move(id: number, to: number) {
+    const i = mine.indexOf(id);
+    if (i < 0 || to < 0 || to >= mine.length || to === i) return;
+    const ids = moveTo(mine, i, to);
     setBusy(true);
     try {
       await sendJson<{ automations: HdAutomation[] }>("/api/helpdesk/admin/automations/reorder", "POST", { ids }, "Couldn't change the order.");
@@ -195,6 +194,22 @@ export function AutomationsSettings() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** 1.40.0: to a place in the list by its number, for a list too long for one step at a time. */
+  async function moveToPosition(a: RuleRow) {
+    const all = (rows ?? []).map((r) => r.id);
+    const v = await promptDialog({
+      title: `Move ${a.name}`,
+      label: "Position",
+      type: "number",
+      min: 1,
+      max: all.length,
+      initial: String(all.indexOf(a.id) + 1),
+      help: `From 1, which runs first, to ${all.length}.`,
+      confirmLabel: "Move",
+    });
+    if (v !== null) await move(a.id, placeAmong(mine, all, Number(v)));
   }
 
   async function remove(a: HdAutomation) {
@@ -210,35 +225,6 @@ export function AutomationsSettings() {
   /** 1.29.14: a new rule that starts as this one runs, switched off. Nothing is saved until it is, and changes waiting on it stay with it. */
   function duplicate(a: RuleRow) {
     setCopying({ ...a, name: copyName(a.name, (rows ?? []).map((r) => r.name)), draft: null, published: true });
-  }
-
-  function summary(a: HdAutomation): string {
-    const c = a.conditions ?? {};
-    const parts: string[] = [];
-    if (c.team_ids?.length) parts.push(c.team_ids.map(teamName).join(" or "));
-    if (c.priorities?.length) parts.push(c.priorities.map((p) => HD_PRIORITY_LABEL[p]).join(" or "));
-    if (c.keywords?.length) parts.push(`mentions ${c.keywords.map((k) => `"${k}"`).join(" or ")}`);
-    const cats = [...(c.categories ?? []), ...(c.subcategories ?? []).map((p) => categoryLabel(p.category, p.subcategory))];
-    if (cats.length) parts.push(`category ${cats.join(" or ")}`);
-    if (c.sources?.length) parts.push(`from ${c.sources.map((s) => HD_SOURCE_LABEL[s]).join(" or ")}`);
-    if (c.request_type_ids?.length) parts.push(c.request_type_ids.map((id) => types?.find((t) => t.id === id)?.title ?? "a request type").join(" or "));
-    // 1.20.33: the subject and the body.
-    if (c.subject_contains?.length || c.subject_not_contains?.length || c.subject_pattern) parts.push("subject check");
-    if (c.body_contains?.length || c.body_not_contains?.length || c.body_pattern) parts.push("message check");
-    const x = a.actions ?? {};
-    const then: string[] = [];
-    if (x.team_id) then.push(`move to ${teamName(x.team_id)}`);
-    if (x.priority) then.push(`set ${HD_PRIORITY_LABEL[x.priority]}`);
-    if (x.status) then.push(`set ${HD_STATUS_LABEL[x.status]}`);
-    if (x.category) then.push(`category ${categoryLabel(x.category, x.subcategory)}`);
-    if (x.tags_add?.length) then.push(`tag ${x.tags_add.join(", ")}`);
-    if (x.internal_note) then.push("add a note");
-    if (x.macro_id) then.push("send a macro");
-    if (x.notify) then.push("notify");
-    if (x.assignee_id) then.push("assign");
-    if (x.requester_set || x.requester_from_message) then.push(x.requester_from_message ? "requester from the message" : "change the requester");
-    if (x.copy_values?.length) then.push(x.copy_values.length === 1 ? "copy a value" : `copy ${x.copy_values.length} values`);
-    return `If ${parts.length ? parts.join(", ") : "any ticket"}, then ${then.join(", ") || "nothing"}.`;
   }
 
   return (
@@ -285,9 +271,12 @@ export function AutomationsSettings() {
                       <span className={chipClass("accent", "sm")}>{draftChipLabel({ published: a.published !== false, draft: a.draft })}</span>
                     )}
                   </p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    When {(events[a.event] ?? a.event).charAt(0).toLowerCase() + (events[a.event] ?? a.event).slice(1)}. {summary(a)}
-                  </p>
+                  {a.in_words && (
+                    <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]" data-testid="rule-words">
+                      {ruleSentence(a.in_words).when} <span className="text-slate-700">{ruleSentence(a.in_words).then}</span>
+                    </p>
+                  )}
+                  {a.runs && a.published !== false && <RunLine runs={a.runs} />}
                 </div>
                 <div className={`flex shrink-0 items-center gap-1 max-sm:ml-8 ${a.can_edit === false ? "hidden" : ""}`}>
                   {a.published === false ? (
@@ -302,10 +291,10 @@ export function AutomationsSettings() {
                       <span className="sr-only"> {a.name}</span>
                     </Button>
                   )}
-                  <button type="button" disabled={busy || mine.indexOf(a.id) <= 0} onClick={() => move(a.id, -1)} aria-label={`Move ${a.name} up`} data-tt="Move up" className={iconButtonClass("quiet", "sm")}>
+                  <button type="button" disabled={busy || mine.indexOf(a.id) <= 0} onClick={() => move(a.id, mine.indexOf(a.id) - 1)} aria-label={`Move ${a.name} up`} data-tt="Move up" className={iconButtonClass("quiet", "sm")}>
                     <ArrowUp aria-hidden />
                   </button>
-                  <button type="button" disabled={busy || mine.indexOf(a.id) === mine.length - 1} onClick={() => move(a.id, 1)} aria-label={`Move ${a.name} down`} data-tt="Move down" className={iconButtonClass("quiet", "sm")}>
+                  <button type="button" disabled={busy || mine.indexOf(a.id) === mine.length - 1} onClick={() => move(a.id, mine.indexOf(a.id) + 1)} aria-label={`Move ${a.name} down`} data-tt="Move down" className={iconButtonClass("quiet", "sm")}>
                     <ArrowDown aria-hidden />
                   </button>
                   <button type="button" onClick={() => setEditing(a)} aria-label={`Edit ${a.name}`} data-tt="Edit" className={iconButtonClass("quiet", "sm")}>
@@ -317,6 +306,9 @@ export function AutomationsSettings() {
                   items={[
                     { key: "try", label: "Try it on recent tickets", icon: <FlaskConical />, onClick: () => setTrying(a) },
                     { key: "copy", label: "Duplicate", icon: <Copy />, onClick: () => duplicate(a) },
+                    a.can_edit !== false && mine.length > 2 && { key: "top", label: "Move to top", icon: <ArrowUpToLine />, separated: true, disabled: busy || mine[0] === a.id, onClick: () => move(a.id, 0) },
+                    a.can_edit !== false && mine.length > 2 && { key: "bottom", label: "Move to bottom", icon: <ArrowDownToLine />, disabled: busy || mine[mine.length - 1] === a.id, onClick: () => move(a.id, mine.length - 1) },
+                    a.can_edit !== false && mine.length > 2 && { key: "position", label: "Move to position…", icon: <ListOrdered />, disabled: busy, onClick: () => moveToPosition(a) },
                     a.can_edit !== false && { key: "delete", label: "Delete", icon: <Trash2 />, danger: true, onClick: () => remove(a) },
                   ]}
                 />
@@ -357,6 +349,43 @@ export function AutomationsSettings() {
   );
 }
 
+/** 1.40.0: did it run? How often this week and where last, and under it what it matched and couldn't do. */
+function RunLine({ runs }: { runs: RuleRuns }) {
+  const at = (n: number | null) =>
+    n ? (
+      <>
+        {" "}
+        on{" "}
+        <Link href={`/desk/tickets/${n}`} className="font-medium text-compass-700 hover:underline">
+          #{n}
+        </Link>
+      </>
+    ) : null;
+  return (
+    <>
+      <p className="mt-1 text-xs text-slate-500" data-testid="rule-runs">
+        {ruleRunWords(runs)}
+        {runs.last_at && (
+          <>
+            {" · last "}
+            <RelativeTime value={runs.last_at} />
+            {at(runs.last_ticket)}
+          </>
+        )}
+      </p>
+      {runs.couldnt && (
+        <p className="mt-1 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300" data-testid="rule-couldnt">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {runs.couldnt_week === 1 ? "It matched a ticket but couldn't do all of it" : `It matched ${runs.couldnt_week} tickets this week but couldn't do all of it`}. Last <RelativeTime value={runs.couldnt.at} />
+            {at(runs.couldnt.ticket)}: {runs.couldnt.reason}.
+          </span>
+        </p>
+      )}
+    </>
+  );
+}
+
 const split = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
 function RuleDialog({
@@ -380,7 +409,7 @@ function RuleDialog({
   events: Record<string, string>;
   teams: { id: number; name: string }[];
   types: { id: number; name: string }[];
-  people: { id: number; name: string }[];
+  people: RulePerson[];
   ruleMacros: { id: number; title: string; shared: boolean }[];
   requesters: { id: number; name: string }[];
   fields: RuleField[];
@@ -466,6 +495,8 @@ function RuleDialog({
     const f = c.field_key ? fields.find((y) => y.key === c.field_key) : undefined;
     if (f && !offered.some((o) => o.key === f.key)) offered.push({ ...f, label: `${f.label} (${f.archived ? "archived" : "not a field of this department's teams"})` });
   }
+
+  const leftOut = notInTeam(people.find((p) => p.id === x.assignee_id), teams.find((t) => t.id === x.team_id));
 
   const conditions: HdAutomationConditions = {
     ...bodyConditionsOf(bodyC),
@@ -617,7 +648,7 @@ function RuleDialog({
                   gone={{ label: "A deleted request type", onRemove: () => setC({ ...c, request_type_ids: (c.request_type_ids ?? []).filter((id) => types.some((t) => t.id === id)) }) }}
                 />
               )}
-              <Field label="Mentions any of these words" help="In the subject or the first message. Comma-separated.">
+              <Field label="Mentions any of these words" help={keywordHelp(event)}>
                 <TextInput value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="vpn, wifi, network" />
               </Field>
               {/* 1.20.6: ticked from the desk admin's list (Desk settings → Categories), never typed. */}
@@ -699,7 +730,7 @@ function RuleDialog({
                   {x.assignee_id && !people.some((p) => p.id === x.assignee_id) && <option value={x.assignee_id}>{`Not on the desk (person ${x.assignee_id})`}</option>}
                 </Select>
               </Field>
-              <Field label="Notify">
+              <Field label="Notify" help={x.notify === "assignee" ? "With no owner, the team is told." : undefined}>
                 <Select
                   value={typeof x.notify === "string" ? x.notify : x.notify ? `user:${x.notify.user_id}` : ""}
                   onChange={(e) => {
@@ -721,6 +752,12 @@ function RuleDialog({
                   )}
                 </Select>
               </Field>
+              {/* 1.40.0: said here, before it is saved; the rule would keep the move and drop the person. */}
+              {leftOut && (
+                <p role="status" className="notice-warn rounded-lg border px-3 py-2 text-sm sm:col-span-2" data-testid="rule-left-out">
+                  {leftOut}
+                </p>
+              )}
               <Field label="Add an internal note" className="sm:col-span-2">
                 <Textarea value={x.internal_note ?? ""} onChange={(e) => setX({ ...x, internal_note: e.target.value || undefined })} className="h-20" maxLength={5000} />
               </Field>

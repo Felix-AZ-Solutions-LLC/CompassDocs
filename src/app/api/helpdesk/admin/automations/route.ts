@@ -87,8 +87,9 @@ export async function GET(req: Request) {
     listCustomFields(),
   ]);
   return NextResponse.json({
-    // 1.40.0: `runs`, whether and where each rule ran lately, and what it couldn't do (null for one that never has).
-    automations: withWords.map((a) => ({ ...a, runs: runs.get(a.id) ?? null })),
+    // 1.40.0: `runs`, whether and where each rule ran lately, and what it couldn't do; only to who may change the rule,
+    // as it names tickets a reader of it may not work.
+    automations: withWords.map((a) => ({ ...a, runs: a.can_edit ? (runs.get(a.id) ?? null) : null })),
     events: HD_AUTOMATION_EVENT_LABEL,
     // 1.40.0: with the teams each may be given tickets of, so the editor can say when a rule's person isn't in the team it moves to.
     people: await ruleAgents(agents),
