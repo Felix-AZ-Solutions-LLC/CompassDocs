@@ -525,6 +525,7 @@ describe("effective role: every pre-1.19 permission combination keeps its access
       agent_all: false,
       admin: false,
       reports: false,
+      start_workflows: false,
     });
   });
 

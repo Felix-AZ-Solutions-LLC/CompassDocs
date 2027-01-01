@@ -4,6 +4,48 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.41.0] - 2027-01-01
+
+A request with a workflow, followed in one place, and workflows started from the desk.
+
+### Steps of a request
+- **One number for everything.** A step's ticket is its request's number and its place: #1003-4 is step
+  4 of #1003. Steps made before this version get theirs too, and old links still work. Type 1003-4 in
+  search, in a dialog or to Claude to find it. The API, webhooks and Claude's tools add `ref`; `number`
+  stays the key.
+- **The Steps tab** on a request shows what is next, how far along it is, and every step: who has it,
+  when it is due and how it stands. Finish a step there, give it out before it starts,
+  skip it, add one, send it back, or say it can't be done. It takes the place of the workflow cards
+  beside the ticket.
+- **Add a step to one request** as it runs. It is a line in the request, with its own owner and due day,
+  and no ticket. Rules don't see these steps.
+- **The queue folds steps under their request,** with the next one and how many are open. Show each step
+  as a card of its own from the sort menu.
+- **Late steps are chased.** Whoever has a step hears the working day before it is due, and when it is
+  late. Steps already late when you update are not announced again.
+- **Cover.** When someone is away, their steps move the way their team's tickets do. Steps of someone who
+  has left always move.
+- **Choose what the person who asked sees.** They see each step, as today. Switch off a workflow's "The
+  person who asked sees each step" and they see only how many are done.
+- A workflow's lines in the conversation fold into one. Notices and emails say "step", not "task".
+
+### Start a workflow from the desk
+- **Start a workflow** in the queue and on the Workflows page: choose one, say who it is for, fill in
+  its form. No ticket is needed first.
+- **You list the groups who can,** in Desk settings, Workflows, for the whole desk or for one workflow.
+  They also need a desk role. Until you list a group, only desk Admins can start one this way, and
+  starting one from a ticket works as before. Once you do, the list decides that too.
+
+### Reports
+- **A request counts once.** Created, solved, backlog, first reply, resolution and target figures leave
+  out its steps' tickets, so they can be lower than before, for past dates too. Open now, unassigned and
+  each agent's workload still count them. Choose the Workflow channel to report on steps.
+- New Steps dashboard: where requests wait, and which steps run late. The CSV export adds Type and Step of.
+- New webhook events: `step.started`, `step.updated`, `step.done`, for steps without a ticket.
+
+### Fixed
+- The list of people under a policy: its search box stuck out at most phone widths.
+
 ## [1.40.0] - 2027-01-01
 
 Workflows, rules and checklists: a full review, and the faults it found.

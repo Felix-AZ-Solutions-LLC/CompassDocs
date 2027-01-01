@@ -5,23 +5,19 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { RecycleBinSplit } from "@/components/helpdesk/desk/recycle-bin/RecycleBinSplit";
+import { pageTicketNumber, pageTicketRef } from "@/lib/helpdesk/ticket-page";
 
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ number: string }> };
 
-function ticketNumber(raw: string): number | null {
-  const n = Number(raw);
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const n = ticketNumber((await params).number);
-  return { title: n ? `Deleted ticket #${n}` : "Recycle bin" };
+  const n = pageTicketNumber((await params).number);
+  return { title: n ? `Deleted ticket ${await pageTicketRef(n)}` : "Recycle bin" };
 }
 
 export default async function BinnedTicketPage({ params }: Props) {
-  const n = ticketNumber((await params).number);
+  const n = pageTicketNumber((await params).number);
   if (!n) notFound();
   return <RecycleBinSplit number={n} />;
 }

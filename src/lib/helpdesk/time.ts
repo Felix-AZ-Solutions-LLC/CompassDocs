@@ -80,8 +80,8 @@ export async function getTimeEntry(id: number): Promise<EntryRow | undefined> {
 
 /** The viewer's running timer, wherever it is. */
 export async function getTimer(userId: number): Promise<HdTimer | null> {
-  const r = await hqOne<{ ticket_id: number; ticket_number: number; started_at: string }>(
-    "SELECT tm.ticket_id, t.number AS ticket_number, tm.started_at FROM hd_timers tm JOIN hd_tickets t ON t.id = tm.ticket_id WHERE tm.user_id = $1",
+  const r = await hqOne<{ ticket_id: number; ticket_number: number; ticket_ref: string; started_at: string }>(
+    "SELECT tm.ticket_id, t.number AS ticket_number, t.step_ref AS ticket_ref, tm.started_at FROM hd_timers tm JOIN hd_tickets t ON t.id = tm.ticket_id WHERE tm.user_id = $1",
     [userId]
   );
   return r ?? null;
@@ -141,7 +141,7 @@ function elapsedMinutes(startedAt: string | Date, now: number): number {
 export interface TimerResult {
   timer: HdTimer | null;
   /** The entry a stop (or a start elsewhere) logged. */
-  logged: (EntryRow & { ticket_number: number }) | null;
+  logged: (EntryRow & { ticket_number: number; ticket_ref: string }) | null;
 }
 
 /**
@@ -192,10 +192,10 @@ export async function stopTimer(userId: number, opts: { ticketId?: number; note?
   return { timer: null, logged: loggedId ? await entryWithNumber(loggedId) : null };
 }
 
-async function entryWithNumber(id: number): Promise<(EntryRow & { ticket_number: number }) | null> {
-  const r = await hqOne<EntryRow & { ticket_number: number }>(
+async function entryWithNumber(id: number): Promise<(EntryRow & { ticket_number: number; ticket_ref: string }) | null> {
+  const r = await hqOne<EntryRow & { ticket_number: number; ticket_ref: string }>(
     `SELECT e.id, e.ticket_id, e.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS user_name, e.minutes, e.note, e.started_at, e.logged_at, e.source,
-            t.team_id, t.number AS ticket_number
+            t.team_id, t.number AS ticket_number, t.step_ref AS ticket_ref
        FROM hd_time_entries e JOIN hd_tickets t ON t.id = e.ticket_id LEFT JOIN users u ON u.id = e.user_id WHERE e.id = $1`,
     [id]
   );
@@ -267,6 +267,7 @@ export async function exportTimeCsv(user: SessionUser, f: TimeExportFilters, tz:
   const rows = await hq<{
     logged: string;
     number: number;
+    step_ref: string;
     subject: string;
     team: string | null;
     request_type: string | null;
@@ -277,7 +278,7 @@ export async function exportTimeCsv(user: SessionUser, f: TimeExportFilters, tz:
     note: string;
     source: string;
   }>(
-    `SELECT to_char(e.logged_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI') AS logged, t.number, t.subject, tm.name AS team, ${RT_TITLE_SQL} AS request_type,
+    `SELECT to_char(e.logged_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI') AS logged, t.number, t.step_ref, t.subject, tm.name AS team, ${RT_TITLE_SQL} AS request_type,
             COALESCE(t.category, '') AS category, COALESCE(t.subcategory, '') AS subcategory,
             COALESCE(NULLIF(u.name, ''), u.username) AS agent, e.minutes, e.note, e.source
        FROM hd_time_entries e JOIN hd_tickets t ON t.id = e.ticket_id
@@ -291,7 +292,7 @@ export async function exportTimeCsv(user: SessionUser, f: TimeExportFilters, tz:
   const out = [line(["Logged", "Ticket", "Subject", "Team", "Request type", "Category", "Agent", "Minutes", "Hours", "Note", "Source", "Sub-category"])];
   for (const r of rows) {
     out.push(
-      line([r.logged, r.number, r.subject, r.team ?? "", r.request_type ?? "", r.category, r.agent ?? "Former agent", r.minutes, Math.round((r.minutes / 60) * 100) / 100, r.note, r.source === "timer" ? "Timer" : "Manual", r.subcategory])
+      line([r.logged, r.step_ref || r.number, r.subject, r.team ?? "", r.request_type ?? "", r.category, r.agent ?? "Former agent", r.minutes, Math.round((r.minutes / 60) * 100) / 100, r.note, r.source === "timer" ? "Timer" : "Manual", r.subcategory])
     );
   }
   return { csv: `${out.join("\r\n")}\r\n`, rows: rows.length };

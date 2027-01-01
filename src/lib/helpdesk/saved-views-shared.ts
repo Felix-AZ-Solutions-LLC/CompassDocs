@@ -90,6 +90,7 @@ export function filterSummary(
   if (f.tag) parts.push(`Tagged ${f.tag}`);
   // 1.20.2: the help address the tickets came in on.
   if (f.mailbox) parts.push(`Address ${f.mailbox}`);
+  if (f.requests_only) parts.push("Requests only");
   if (f.breached) parts.push(f.breached === "now" ? "Past a target now" : "Missed a target");
   if (f.origin) parts.push(ORIGIN_LABEL[f.origin] ?? f.origin);
   if (f.vip) parts.push(f.vip === "yes" ? "VIP requesters" : "Not VIP requesters");

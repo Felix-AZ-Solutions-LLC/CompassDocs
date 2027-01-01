@@ -432,16 +432,18 @@ describe("whitelists", () => {
 
 describe("measures (hand-computed, team A + B, October 2026)", () => {
   test("volume: created, solved, reopened, the day boundary in London", async () => {
-    // Created in October: a1 a2 a3 a4 b1 + the workflow task (1 Oct) = 6.
-    assert.equal((await q(manager(), { measure: "created" })).total.value, 6);
-    assert.equal((await q(manager(), { measure: "solved" })).total.value, 4); // a1 a2 b1 task
+    // Created in October: a1 a2 a3 a4 b1. The workflow step's own ticket (1 Oct) is part of a2's request (1.41.0) …
+    assert.equal((await q(manager(), { measure: "created" })).total.value, 5);
+    assert.equal((await q(manager(), { measure: "solved" })).total.value, 3); // a1 a2 b1
+    // … and still counts for a report that picks the Workflow channel.
+    assert.equal((await q(manager(), { measure: "created", filters: { team: [teamA, teamB], channel: ["workflow"] } })).total.value, 1);
     assert.equal((await q(manager(), { measure: "reopened" })).total.value, 1);
     // a4 was created at 23:30 UTC on 1 October, which is 2 October in London.
     const oct2 = await q(manager(), { measure: "created", range: { from: "2026-10-02", to: "2026-10-02" } });
     assert.equal(oct2.total.value, 2); // a1 (16:30 BST) and a4 (00:30 BST)
     const byDay = await q(manager(), { measure: "created", groupBy: ["day"] });
     assert.equal(byDay.rows.length, 31, "every day is there, zero-filled");
-    assert.equal(byDay.rows.find((r) => r.keys[0] === "2026-10-01")!.value, 1); // the task only
+    assert.equal(byDay.rows.find((r) => r.keys[0] === "2026-10-01")!.value, 0); // a step only
     assert.equal(byDay.rows.find((r) => r.keys[0] === "2026-10-05")!.value, 3);
   });
 
@@ -463,9 +465,8 @@ describe("measures (hand-computed, team A + B, October 2026)", () => {
   });
 
   test("resolution time, less the time paused", async () => {
-    // a1 630, a2 60, b1 240 (11:00–15:00 BST), the task Thu 1 Oct 10:00 BST → Fri 2 Oct 11:00 BST = 450 + 120 = 570.
-    // Sorted 60, 240, 570, 630 → median (240 + 570) / 2 = 405.
-    assert.equal((await q(manager(), { measure: "resolution_median" })).total.value, 405);
+    // a1 630, a2 60, b1 240 (11:00–15:00 BST): the median is 240.
+    assert.equal((await q(manager(), { measure: "resolution_median" })).total.value, 240);
   });
 
   test("SLA attainment and breaches", async () => {
@@ -490,8 +491,8 @@ describe("measures (hand-computed, team A + B, October 2026)", () => {
   });
 
   test("replies per ticket and one-touch resolution count only sent agent replies", async () => {
-    // Solved: a1 3 (two of Ada's + the newbie's approved one), a2 1 (the returned one never went), b1 1, task 0 → 5 / 4 = 1.25.
-    assert.equal((await q(manager(), { measure: "replies_per_ticket" })).total.value, 1.25);
+    // Solved: a1 3 (two of Ada's + the newbie's approved one), a2 1 (the returned one never went), b1 1 → 5 / 3 = 1.67.
+    assert.equal((await q(manager(), { measure: "replies_per_ticket" })).total.value, 1.67);
     // One-touch among those with a reply: a2 and b1 of a1, a2, b1 → 66.7%.
     assert.equal((await q(manager(), { measure: "one_touch_pct" })).total.value, 66.7);
   });
@@ -531,21 +532,21 @@ describe("measures (hand-computed, team A + B, October 2026)", () => {
     const by = Object.fromEntries(tags.rows.map((r) => [r.labels[0], r.value]));
     assert.equal(by.vpn, 2);
     assert.equal(by.network, 1);
-    assert.equal(tags.total.value, 6, "the total is still tickets, not tag rows");
+    assert.equal(tags.total.value, 5, "the total is still tickets, not tag rows");
     const ch = await q(manager(), { measure: "created", groupBy: ["channel"] });
-    assert.deepEqual(Object.fromEntries(ch.rows.map((r) => [r.keys[0], r.value])), { portal: 3, email: 1, desk: 1, workflow: 1 });
+    assert.deepEqual(Object.fromEntries(ch.rows.map((r) => [r.keys[0], r.value])), { portal: 3, email: 1, desk: 1 });
     // VIP is today's list (agent O's contact cards); nobody here is one.
-    assert.equal((await q(manager(), { measure: "created", filters: { team: [teamA, teamB], vip: ["no"] } })).total.value, 6);
+    assert.equal((await q(manager(), { measure: "created", filters: { team: [teamA, teamB], vip: ["no"] } })).total.value, 5);
     assert.equal((await q(manager(), { measure: "created", filters: { team: [teamA, teamB], vip: ["yes"] } })).total.value, 0);
     const vip = await q(manager(), { measure: "created", groupBy: ["vip"] });
-    assert.deepEqual(vip.rows.map((r) => [r.keys[0], r.labels[0], r.value]), [["no", "Not a VIP", 6]]);
+    assert.deepEqual(vip.rows.map((r) => [r.keys[0], r.labels[0], r.value]), [["no", "Not a VIP", 5]]);
   });
 
   test("comparison with the previous period", async () => {
     const r = await q(manager(), { measure: "created", compare: "previous_period" });
     assert.equal(r.compare!.total.value, 2); // s1 s2 (31 Aug–30 Sep)
-    assert.equal(r.compare!.delta, 4);
-    assert.equal(r.compare!.delta_pct, 200);
+    assert.equal(r.compare!.delta, 3);
+    assert.equal(r.compare!.delta_pct, 150);
     const series = await q(manager(), { measure: "created", groupBy: ["week"], compare: "previous_period" });
     assert.ok(series.compare!.rows!.length >= 4);
   });
@@ -554,10 +555,10 @@ describe("measures (hand-computed, team A + B, October 2026)", () => {
     const id = await ticket({ assignee: P.agentA.id, created: "2026-10-12T10:00:00Z", source: "alert", solved_at: "2026-10-12T11:00:00Z", csat: 1, csat_at: "2026-10-12T12:00:00Z" });
     await pool().query("UPDATE hd_tickets SET automated = 1 WHERE id = $1", [id]);
     try {
-      assert.equal((await q(manager(), { measure: "created" })).total.value, 6, "people-raised by default");
-      assert.equal((await q(manager(), { measure: "created", automated: true })).total.value, 7);
+      assert.equal((await q(manager(), { measure: "created" })).total.value, 5, "people-raised by default");
+      assert.equal((await q(manager(), { measure: "created", automated: true })).total.value, 6);
       const origin = await q(manager(), { measure: "created", groupBy: ["origin"] });
-      assert.deepEqual(Object.fromEntries(origin.rows.map((r) => [r.keys[0], r.value])), { people: 6, automated: 1 });
+      assert.deepEqual(Object.fromEntries(origin.rows.map((r) => [r.keys[0], r.value])), { people: 5, automated: 1 });
       assert.equal((await q(manager(), { measure: "csat_pct", automated: true })).total.value, 66.7, "its rating of 1 never counts");
       assert.equal(shared.dimensionsFor("csat_pct").includes("origin"), false);
       const ch = await q(manager(), { measure: "created", groupBy: ["channel"], automated: true });
@@ -598,7 +599,7 @@ describe("measures (hand-computed, team A + B, October 2026)", () => {
 describe("scope is SQL", () => {
   test("a team lead sees their teams only, whatever the filters or the split", async () => {
     const all = await q(lead(), { measure: "created" });
-    assert.equal(all.total.value, 5, "team A's five (a1 a2 a3 a4 task), never b1");
+    assert.equal(all.total.value, 4, "team A's four (a1 a2 a3 a4), never b1");
     const onlyB = await q(lead(), { measure: "created", filters: { team: [teamB] } });
     assert.equal(onlyB.total.value, 0);
     const split = await q(lead(), { measure: "created", groupBy: ["team"] });
@@ -609,7 +610,7 @@ describe("scope is SQL", () => {
 
   test("an agent with reports.own sees only tickets assigned to them", async () => {
     const r = await q(agent(), { measure: "created" });
-    assert.equal(r.total.value, 3); // a1 a2 task
+    assert.equal(r.total.value, 2); // a1 a2
     const s = await engine.reportScope(agent());
     assert.deepEqual(s, { kind: "own", userId: P.agentA.id });
   });
@@ -633,14 +634,14 @@ describe("scope is SQL", () => {
   test("the query route returns the viewer's numbers, and CSV needs tickets.export", async () => {
     const ok = await call(queryRoute.POST as Handler, req("/query", P.lead.session, { measure: "created", range: OCT, filters: { team: [teamA, teamB] } }));
     assert.equal(ok.status, 200);
-    assert.equal(ok.body.result.total.value, 5);
+    assert.equal(ok.body.result.total.value, 4);
     const csvLead = await call(queryRoute.POST as Handler, req("/query", P.lead.session, { measure: "created", range: OCT, format: "csv" }));
     assert.equal(csvLead.status, 403);
     const csv = await call(queryRoute.POST as Handler, req("/query", P.mgr.session, { measure: "created", groupBy: ["team"], range: OCT, filters: { team: [teamA, teamB] }, format: "csv", title: "By team" }));
     assert.equal(csv.status, 200);
     assert.match(csv.headers.get("content-type") ?? "", /text\/csv/);
-    assert.match(csv.text, new RegExp(`"${STAMP} A",5,5`));
-    assert.match(csv.text, /"Total",6,6/);
+    assert.match(csv.text, new RegExp(`"${STAMP} A",4,4`));
+    assert.match(csv.text, /"Total",5,5/);
     assert.doesNotMatch(csv.text, /secret internal note/);
     const audit = await pool().query("SELECT details FROM audit_log WHERE actor_id = $1 AND action = 'helpdesk.report.exported' ORDER BY id DESC LIMIT 1", [P.mgr.id]);
     assert.equal(audit.rows[0]?.details?.measure, "created");
@@ -724,7 +725,7 @@ describe("dashboards", () => {
     const csv = await call(exportRoute.GET as Handler, req(`/dashboards/${d.id}/export?format=csv`, P.mgr.session), d.id);
     assert.equal(csv.status, 200);
     assert.match(csv.text, /"Dashboard",".*Export"/);
-    assert.match(csv.text, /"Created","2026-10-01","2026-10-31",6,6,2,4,200/);
+    assert.match(csv.text, /"Created","2026-10-01","2026-10-31",5,5,2,3,150/);
     assert.match(csv.text, new RegExp(`"${STAMP} B",1,1`));
     // @react-pdf/renderer is ESM-only and node:test loads this file as CommonJS, so the PDF itself is
     // checked where it can load (the PDF smoke script in the report); here the route and its audit.
@@ -797,8 +798,8 @@ describe("schedules", () => {
     assert.equal(sent.length, 1, "Ned has no report capability: nothing for him");
     assert.equal(sent[0].to, `${STAMP}-lead@example.test`);
     assert.match(sent[0].subject, /Digest: 1 October to 31 October/);
-    // The lead's October: team A's five; the typed title cannot become a link.
-    assert.match(sent[0].text, /\| 5 \|/);
+    // The lead's October: team A's four; the typed title cannot become a link.
+    assert.match(sent[0].text, /\| 4 \|/);
     assert.doesNotMatch(sent[0].text, /\]\(https:\/\/evil/);
     assert.match(sent[0].text, /export\?format=csv&from=2026-10-01&to=2026-10-31/);
     const r2 = await schedules.sendDueReportSchedules(new Date("2026-11-01T09:01:00Z"), { only: [sid] });

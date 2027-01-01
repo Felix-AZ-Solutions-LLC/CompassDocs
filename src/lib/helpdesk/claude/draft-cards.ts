@@ -15,6 +15,7 @@ import { audit, actorFrom } from "../../audit";
 import { claimSettingsDraftCard, releaseClaimedCard } from "./chats";
 import type { SessionUser } from "../../types";
 import type { ClaudeSettingsDraftTarget } from "./shared";
+import { ticketRef } from "../ticket-ref";
 
 export interface ClaimedDraftCard {
   id: number;
@@ -22,6 +23,7 @@ export interface ClaimedDraftCard {
   target_id: number | null;
   draft: Record<string, unknown>;
   number: number | null;
+  step_ref: string;
 }
 
 /**
@@ -42,6 +44,7 @@ export async function claimDraftCard(userId: number, rawCardId: unknown, target:
     target_id: typeof tid === "number" && Number.isInteger(tid) && tid > 0 ? tid : null,
     draft: c.payload.draft as Record<string, unknown>,
     number: typeof c.payload.number === "number" ? c.payload.number : null,
+    step_ref: typeof c.payload.step_ref === "string" ? c.payload.step_ref : "",
   };
 }
 
@@ -57,7 +60,7 @@ export async function auditDraftCardApplied(user: SessionUser, card: ClaimedDraf
     action: "helpdesk.claude.card",
     targetType: card.ticket_id ? "helpdesk_ticket" : "helpdesk_claude",
     targetId: card.ticket_id,
-    targetLabel: card.number ? `#${card.number}` : "Claude in the desk",
+    targetLabel: card.number ? ticketRef({ number: card.number, step_ref: card.step_ref }) : "Claude in the desk",
     details: { card_id: card.id, kind: "change", state: "applied", number: card.number, via: "claude_desk" },
     ip,
   });

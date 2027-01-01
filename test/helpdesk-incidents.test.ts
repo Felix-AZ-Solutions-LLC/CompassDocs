@@ -405,7 +405,7 @@ describe("declare", () => {
       [hr.number, task.number]
     );
     assert.match(r.body.refusals[0].reason, /wasn't found in your queues/);
-    assert.match(r.body.refusals[1].reason, /task in a workflow/);
+    assert.match(r.body.refusals[1].reason, /step of a request/);
     assert.equal((await pool().query("SELECT count(*)::int AS n FROM hd_incident_links WHERE ticket_id = $1", [ok.id])).rows[0].n, 0, "all or nothing");
     const first = await declare(P.lead, { numbers: [ok.number], notify_on_link: false });
     assert.equal(first.status, 201);

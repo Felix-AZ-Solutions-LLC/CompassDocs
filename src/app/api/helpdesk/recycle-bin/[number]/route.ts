@@ -10,7 +10,7 @@ import { helpdeskGate } from "@/lib/helpdesk/access";
 import { ticketDetail } from "@/lib/helpdesk/detail";
 import { binnedTicketFor } from "@/lib/helpdesk/recycle-bin";
 import { notFound } from "@/lib/helpdesk/routes";
-import { parseTicketNumber } from "@/lib/helpdesk/tickets";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ type Ctx = { params: Promise<{ number: string }> };
 export async function GET(_req: Request, { params }: Ctx) {
   const gate = await helpdeskGate("agent");
   if (gate instanceof NextResponse) return gate;
-  const n = parseTicketNumber((await params).number);
+  const n = await ticketNumberFor((await params).number);
   if (!n) return notFound();
   const found = await binnedTicketFor(gate, n);
   if (!found) return notFound();

@@ -19,6 +19,9 @@
 // explicit ?sort= wins for its list and is never saved; the Parked view keeps
 // its wake order and shows the Sort control off.
 //
+// 1.41.0 (./queue-steps, ./CardSteps): a request and its open steps are one
+// card, or each step its own, as the person chose; the server lays them out.
+//
 // 1.27.0 (./groups): every list but a parked one comes in groups, what needs
 // a reply first; the sort orders Everything else.
 
@@ -26,12 +29,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useScrollMemory } from "@/lib/scroll-memory";
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowDownUp, ArrowUp, ChevronDown, Filter, MessageSquareText, Plus } from "lucide-react";
+import { ArrowDownUp, ArrowUp, Check, ChevronDown, Filter, MessageSquareText, Plus, Workflow } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { useCan, useDeskMe } from "../me";
 import { buttonClass, iconButtonClass } from "@/components/Button";
 import { railIconClass, railRowClass, RAIL_GROUP_TEXT } from "@/components/RailLink";
-import { Popover } from "@/components/Popover";
+import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
 import { Tooltip } from "@/components/Tooltip";
 import { PARKED_ORDER_LABEL, PARKED_ORDER_REASON, cleanQueueSort } from "@/lib/helpdesk/queue-sort-shared";
 import type { HdQueueGroups, HdTicketListRow } from "@/lib/helpdesk/types";
@@ -44,8 +47,10 @@ import { TicketList } from "./TicketList";
 import { BulkBar } from "../merge/BulkBar";
 import { useRowSelection } from "../merge/selection";
 import { NewTicketModal } from "./NewTicketModal";
+import { useDeskStart } from "../workflow-start/DeskStart";
 import { SORTS, VIEWS, VIEW_EMPTY, apiQs, fixSavedOrder, fixedOrder, readSel, selQs, type QueueSel } from "./views";
 import { chooseQueueSort, useQueueSortPref } from "./queue-sort";
+import { chooseQueueSteps, openableNumbers, selectableRows, useQueueSteps, useQueueStepsSaved, useStepFolds } from "./queue-steps";
 import { savedApiQs, useSavedViews } from "../views/saved";
 import { SavedViewsNav } from "../views/SavedViewsNav";
 import { EditViewButton, SaveViewButton } from "../views/ViewControls";
@@ -61,9 +66,12 @@ import { LiveCount } from "../LiveCount";
 import { useQueueMotion, type QueueMotion } from "./motion";
 import { useQueueGroups } from "./groups";
 import { SEND_SETTLED } from "../ticket/undo-send";
+import { rememberRefs } from "@/lib/helpdesk/ref-memory";
 
 interface QueueCtx {
   rows: HdTicketListRow[] | null;
+  /** 1.41.0: the tickets of the list in order, a step's own for a card that is here for its steps (Next and Previous). */
+  places: { number: number }[] | null;
   /** How many tickets the list has in all (it may show fewer); null while it loads. */
   total: number | null;
   qs: string;
@@ -73,7 +81,7 @@ interface QueueCtx {
   title: string;
 }
 
-const Ctx = createContext<QueueCtx>({ rows: null, total: null, qs: "", sel: { view: "mine", team: null, sort: "due", drill: null }, refresh: () => {}, title: "My open" });
+const Ctx = createContext<QueueCtx>({ rows: null, places: null, total: null, qs: "", sel: { view: "mine", team: null, sort: "due", drill: null }, refresh: () => {}, title: "My open" });
 export const useQueue = () => useContext(Ctx);
 
 export function QueueLayout({ children }: { children: ReactNode }) {
@@ -125,12 +133,14 @@ export function QueueLayout({ children }: { children: ReactNode }) {
       return;
     }
     const key = listQs;
-    const req: Promise<void> = getJson(`/api/helpdesk/tickets?${key}${grouped ? "&groups=1" : ""}`, "Couldn't load the tickets.")
+    const req: Promise<void> = getJson(`/api/helpdesk/tickets?${key}&cards=1${grouped ? "&groups=1" : ""}`, "Couldn't load the tickets.")
       .then((d) => {
         if (loading.current !== req) return; // the list changed meanwhile: this answer is for another one
         if (shownKey.current === key) snapshotMotion(key);
         shownKey.current = key;
-        setRows(listOf<HdTicketListRow>(d, "tickets", "rows"));
+        const next = listOf<HdTicketListRow>(d, "tickets", "rows");
+        rememberRefs([...next, ...next.flatMap((t) => (t.steps?.items ?? []).map((s) => ({ number: s.ticket_number ?? 0, step_ref: s.ref })))]);
+        setRows(next);
         setCounted((d as { groups?: HdQueueGroups } | null)?.groups ?? null);
         const n = (d as { total?: unknown } | null)?.total;
         setTotal(typeof n === "number" ? n : null);
@@ -158,6 +168,8 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   // arrive: the list never blanks, and the place, focus and bulk selection (the same tickets) stay.
   const listBase = listQs === null ? null : listQs.replace(/(^|&)sort=[^&]*/, "");
   const shownBase = useRef<string | null>(null);
+  // 1.41.0: how steps are shown changed: the server lays the same list out again.
+  const stepsSaved = useQueueStepsSaved();
   useEffect(() => {
     const sortOnly = listBase !== null && shownBase.current === listBase;
     shownBase.current = listBase;
@@ -169,7 +181,8 @@ export function QueueLayout({ children }: { children: ReactNode }) {
     load();
     const t = setInterval(() => document.visibilityState === "visible" && load(), 60_000);
     return () => clearInterval(t);
-  }, [load, resetMotion, listBase]);
+  }, [load, resetMotion, listBase, stepsSaved]);
+  useEffect(() => void (stepsSaved && (refreshCounts(), sv.refresh())), [stepsSaved]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshViews = sv.refresh;
 
@@ -201,6 +214,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const can = useCan();
+  const deskStart = useDeskStart();
   // Replies from newbies waiting for a lead (agent J's review queue), in the counts.
   const reviewer = can("replies.review");
   const reviews = reviewer ? counts?.reviews_pending ?? 0 : 0;
@@ -221,7 +235,11 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   };
   // Row selection and the bulk bar (1.19.1, agent V2, ../merge): x toggles the focused row.
   const selectable = can("tickets.bulk") || can("tickets.merge") || can("tickets.delete"); // 1.19.4: bulk delete (C7)
-  const selection = useRowSelection(visible);
+  const folds = useStepFolds();
+  const steps = useQueueSteps();
+  const pickable = useMemo(() => selectableRows(visible, folds.isOpen), [visible, folds.isOpen]);
+  const places = useMemo(() => openableNumbers(rows), [rows]);
+  const selection = useRowSelection(pickable.rows, pickable.all);
   useDeskKeys({
     j: () => move(1),
     k: () => move(-1),
@@ -313,7 +331,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <Ctx.Provider value={{ rows, total, qs, sel, refresh, title }}>
+    <Ctx.Provider value={{ rows, places, total, qs, sel, refresh, title }}>
       <div className="flex min-h-0 min-w-0 flex-1">
         <nav aria-label="Ticket views" className="hidden w-rail shrink-0 overflow-y-auto border-r border-slate-200 px-2 py-3 xl:block">
           {viewLinks()}
@@ -354,6 +372,22 @@ export function QueueLayout({ children }: { children: ReactNode }) {
                     void chooseQueueSort(me.id, sort, cleanQueueSort(me.queue_sort));
                     if (sel.sortFrom === "url") router.push(`${selected ? `/desk/tickets/${selected}` : "/desk"}${selQs({ ...sel, sort, sortFrom: undefined })}`);
                   }}
+                  footer={(close) => (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        role="menuitemcheckbox"
+                        aria-checked={steps === "own"}
+                        icon={steps === "own" ? <Check /> : <Workflow />}
+                        onClick={() => {
+                          close();
+                          void chooseQueueSteps(steps === "own" ? "folded" : "own", steps);
+                        }}
+                      >
+                        Steps as their own cards
+                      </MenuItem>
+                    </>
+                  )}
                   trigger={(p) => (
                     <button {...p} type="button" aria-label={`Sort: ${SORTS.find((s) => s.value === sel.sort)?.label}`} className={SORT_TRIGGER}>
                       <ArrowDownUp className="h-3.5 w-3.5 sm:hidden" aria-hidden />
@@ -372,6 +406,12 @@ export function QueueLayout({ children }: { children: ReactNode }) {
               >
                 <Plus aria-hidden />
               </button>
+              {/* 1.41.0: with no ticket first (../workflow-start/DeskStart). */}
+              {deskStart.allowed && (
+                <button type="button" onClick={deskStart.open} data-tt="Start a workflow" aria-label="Start a workflow" className={iconButtonClass("quiet", "sm")}>
+                  <Workflow aria-hidden />
+                </button>
+              )}
             </div>
           </div>
           {sel.drill && (
@@ -402,7 +442,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
           )}
           {/* A followed Status page service in trouble (1.19.2, agent W6, ../team-status). */}
           {sel.team && !sel.drill && <TeamStatusBanner teamId={sel.team} />}
-          {selectable && <BulkBar selection={selection} shown={visible?.length ?? 0} onDone={refresh} />}
+          {selectable && <BulkBar selection={selection} onDone={refresh} />}
           {/* 1.20.19: the pill sits over the list; the browser's own scroll anchoring is off (./motion keeps the place). */}
           <div className="relative flex min-h-0 flex-1 flex-col">
             <NewAbovePill motion={motion} />
@@ -419,6 +459,9 @@ export function QueueLayout({ children }: { children: ReactNode }) {
                 title={title}
                 emptyHint={sel.saved || sel.drill ? "Tickets that match appear here." : sel.team ? "New tickets for this team appear here as they arrive." : VIEW_EMPTY[sel.view as keyof typeof VIEW_EMPTY]}
                 selection={selectable ? selection : undefined}
+                stepsOpen={folds.isOpen}
+                onSteps={folds.toggle}
+                onChanged={refresh}
                 motion={motion}
                 listKey={listQs ?? ""}
                 showAssignee={!!sel.saved || !!sel.drill || !!sel.team || (sel.view !== "mine" && sel.view !== "unassigned")}
@@ -428,7 +471,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
         </section>
         <div className={`min-h-0 min-w-0 flex-1 ${selected || binPage ? "flex" : "hidden lg:flex"}`}>{children}</div>
       </div>
-      <NewTicketModal open={newOpen} onClose={() => setNewOpen(false)} onCreated={(n) => { setNewOpen(false); refresh(); router.push(`/desk/tickets/${n}${qs}`); }} />
+      <NewTicketModal open={newOpen} onClose={() => setNewOpen(false)} onCreated={(n, href) => { setNewOpen(false); refresh(); if (href !== null) router.push(href?.startsWith("/desk/requests/") ? href : `/desk/tickets/${n}${qs}`); }} />
       <ViewDialogs sv={sv} sel={sel} teams={counts?.teams ?? []} title={title} basePath={selected ? `/desk/tickets/${selected}` : "/desk"} />
     </Ctx.Provider>
   );
@@ -523,6 +566,7 @@ function drillSummary(d: Record<string, string>, teams: { team_id: number; name:
     if (k === "team") parts.push(teams.find((t) => String(t.team_id) === v)?.name ?? `team ${v}`);
     else if (k === "breached") parts.push(v === "now" ? "past a target now" : "missed a target");
     else if (k === "origin") parts.push(v === "automated" ? "automated only" : "people only");
+    else if (k === "steps") parts.push("requests only");
     else if (k === "status_group") parts.push("open");
     else if (k === "vip") parts.push(v === "yes" ? "VIP requesters" : "not VIP requesters");
     else if (k === "integration") parts.push(v === "none" ? "no integration" : `integration ${v}`);

@@ -10,10 +10,11 @@ import { controlClass, SectionEmpty } from "@/components/form";
 import { Spinner } from "@/components/Spinner";
 import { HD_STATUS_LABEL, type HdTicketListRow } from "@/lib/helpdesk/types";
 import { getJson, listOf } from "./api";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export type FoundTicket = Pick<
   HdTicketListRow,
-  "number" | "subject" | "requester_id" | "requester_name" | "status" | "created_at" | "due_label" | "sla_state"
+  "number" | "step_ref" | "subject" | "requester_id" | "requester_name" | "status" | "created_at" | "due_label" | "sla_state"
 >;
 
 export function TicketFinder({
@@ -72,7 +73,7 @@ export function TicketFinder({
   if (picked) {
     return (
       <p className="mt-3 text-sm text-slate-600">
-        {chosen} #{picked.number} {picked.subject}.{" "}
+        {chosen} {ticketRef(picked)} {picked.subject}.{" "}
         <button type="button" className="link" onClick={() => onPick(null)}>
           Choose another
         </button>
@@ -108,7 +109,7 @@ export function TicketFinder({
             <li key={t.number}>
               <button type="button" onClick={() => onPick(t)} className="block w-full px-3 py-2 text-left hover:bg-slate-50">
                 <span className="block truncate text-sm font-medium text-slate-800">
-                  #{t.number} {t.subject}
+                  {ticketRef(t)} {t.subject}
                 </span>
                 <span className="block truncate text-xs text-slate-500">
                   {t.requester_name} · {HD_STATUS_LABEL[t.status]}

@@ -40,16 +40,43 @@ export type HdTicketOrder = (typeof HD_TICKET_ORDERS)[number];
 export const HD_TICKET_ORDER_LABEL: Record<HdTicketOrder, string> = { newest: "Newest first", oldest: "Oldest first" };
 export const HD_TICKET_ORDER_HINT: Record<HdTicketOrder, string> = { newest: "Reply box on top", oldest: "Reply box at the bottom" };
 
-type Line = Pick<HdMessage, "kind" | "body" | "author_name"> & { event?: string | null };
+type Line = Pick<HdMessage, "kind" | "body" | "author_name"> & { event?: string | null; author_id?: number | null };
 
 /** A field change updateTicket wrote: an activity line, not a note card. */
 export function isChangeLine(m: Line): boolean {
   return m.kind === "internal" && m.event === HD_CHANGE_EVENT;
 }
 
+/** The name the workflow engine writes with (lib/helpdesk/engine sysMsg). */
+const HD_WORKFLOW_AUTHOR = "Workflow";
+
+/** 1.41.0: one thing a workflow did, in one line. What it writes over several (a hand-off, a list of tasks) stays a note. */
+export function isWorkflowLine(m: Line): boolean {
+  return m.author_name === HD_WORKFLOW_AUTHOR && !m.author_id && (m.kind === "system" || (m.kind === "internal" && !m.body.trim().includes("\n")));
+}
+
+/**
+ * 1.41.0: a workflow's lines that follow one another, three or more, fold to the newest with "N more from the workflow".
+ * Takes the messages in either order; answers each run with its ids oldest first. The steps themselves are on the
+ * Steps tab.
+ */
+export function workflowRuns(messages: readonly (Line & { id: number })[]): number[][] {
+  const out: number[][] = [];
+  let run: number[] = [];
+  for (const m of messages) {
+    if (isWorkflowLine(m)) run.push(m.id);
+    else {
+      if (run.length >= 3) out.push(run);
+      run = [];
+    }
+  }
+  if (run.length >= 3) out.push(run);
+  return messages.length > 1 && messages[0].id > messages[messages.length - 1].id ? out.map((r) => [...r].reverse()) : out;
+}
+
 /** Drawn as a line (status, CC, change and share lines), so not counted as a message. */
 export function isActivityLine(m: Line): boolean {
-  return m.kind === "system" || (m.kind === "internal" && (m.event === HD_CHANGE_EVENT || m.event === "share"));
+  return m.kind === "system" || isWorkflowLine(m) || (m.kind === "internal" && (m.event === HD_CHANGE_EVENT || m.event === "share"));
 }
 
 /** The rule's name when an automation wrote it, else null. */

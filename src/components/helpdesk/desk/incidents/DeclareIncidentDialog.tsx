@@ -31,6 +31,7 @@ import { incidentsChanged } from "./data";
 import { sendJson } from "../api";
 import { useClock } from "../team-status/clock";
 import type { DeclarePrefill } from "@/lib/helpdesk/status-teams-shared";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export interface DeclareTicket {
   number: number;
@@ -228,7 +229,7 @@ export function DeclareIncidentDialog({
                   {fromTicket ? `This ticket` : n === 1 ? "The selected ticket" : `The ${n} selected tickets`}
                 </span>
                 <span className="mt-0.5 block truncate text-xs text-slate-500">
-                  {fromTicket && tickets[0]?.subject ? `#${tickets[0].number} ${tickets[0].subject}` : tickets.map((t) => `#${t.number}`).join(", ")}
+                  {fromTicket && tickets[0]?.subject ? `${refOf(tickets[0].number)} ${tickets[0].subject}` : tickets.map((t) => `${refOf(t.number)}`).join(", ")}
                 </span>
               </span>
             </label>

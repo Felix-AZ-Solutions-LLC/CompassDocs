@@ -87,6 +87,7 @@ import {
   retentionCutoff,
 } from "./retention-shared";
 import type { HdRetentionItem, HdRetentionPlan, HdRetentionSettings } from "./retention-shared";
+import { ticketRef } from "./ticket-ref";
 
 /** pg advisory lock key for retention batches (calendars use 7_281_917). */
 export const RETENTION_LOCK = 7_281_931;
@@ -203,13 +204,13 @@ export async function planRetention(
     purgeOn ? hqOne<{ n: number }>(`SELECT count(*)::int AS n FROM hd_tickets WHERE ${purgeWhere(s.action)}`, [purgeBefore, only]) : NONE,
     closeOn || purgeOn ? hqOne<{ n: number }>(`SELECT count(*)::int AS n FROM hd_tickets WHERE ${heldWhere(s)}`, [closeBefore, purgeBefore, only]) : NONE,
     !closeOn ? Promise.resolve([]) : hq<Omit<HdRetentionItem, "what">>(
-      `SELECT t.id, t.number, t.subject, tm.name AS team_name, t.solved_at AS since
+      `SELECT t.id, t.number, t.step_ref, t.subject, tm.name AS team_name, t.solved_at AS since
          FROM hd_tickets t LEFT JOIN hd_teams tm ON tm.id = t.team_id
         WHERE t.id IN (SELECT id FROM hd_tickets WHERE ${CLOSE_WHERE}) ORDER BY t.solved_at, t.id LIMIT $3`,
       [closeBefore, only, limit]
     ),
     !purgeOn ? Promise.resolve([]) : hq<Omit<HdRetentionItem, "what">>(
-      `SELECT t.id, t.number, t.subject, tm.name AS team_name, coalesce(t.closed_at, t.solved_at, t.updated_at) AS since
+      `SELECT t.id, t.number, t.step_ref, t.subject, tm.name AS team_name, coalesce(t.closed_at, t.solved_at, t.updated_at) AS since
          FROM hd_tickets t LEFT JOIN hd_teams tm ON tm.id = t.team_id
         WHERE t.id IN (SELECT id FROM hd_tickets WHERE ${purgeWhere(s.action)}) ORDER BY since, t.id LIMIT $3`,
       [purgeBefore, only, limit]
@@ -355,6 +356,7 @@ export async function anonymiseTicketTx(client: PoolClient, ticketId: number, no
   const t = await hqOne<{
     id: number;
     number: number;
+    step_ref: string;
     requester_id: number | null;
     requester_name: string;
     requester_email: string;
@@ -408,8 +410,17 @@ export async function anonymiseTicketTx(client: PoolClient, ticketId: number, no
   );
   await client.query("UPDATE hd_approvals SET note = '' WHERE ticket_id = $1 AND note <> ''", [ticketId]);
   await client.query(
-    `UPDATE hd_workflow_steps SET result = result - 'note' - 'outputs' - 'handoff_note' - 'attempt_log'
+    `UPDATE hd_workflow_steps SET result = (result - 'note' - 'outputs' - 'handoff_note' - 'attempt_log' - 'description')
+            || CASE WHEN step_key LIKE 'added\\_%' THEN '{"title": "Added step"}'::jsonb ELSE '{}'::jsonb END
       WHERE run_id IN (SELECT id FROM hd_workflow_runs WHERE ticket_id = $1)`,
+    [ticketId]
+  );
+  // 1.41.0: a step added to this one request by hand is text about it, in the run's own copy of the workflow.
+  await client.query(
+    `UPDATE hd_workflow_runs SET current = jsonb_set(current, '{definition,steps}', (
+              SELECT jsonb_agg(CASE WHEN x.s ->> 'key' LIKE 'added\\_%' THEN (x.s - 'description') || '{"title": "Added step"}'::jsonb ELSE x.s END ORDER BY x.n)
+                FROM jsonb_array_elements(current #> '{definition,steps}') WITH ORDINALITY AS x(s, n)))
+      WHERE ticket_id = $1 AND current #> '{definition,steps}' @> '[{}]' AND current::text LIKE '%"added\\_%'`,
     [ticketId]
   );
   if (opt.has("hd_ticket_ccs")) await client.query("DELETE FROM hd_ticket_ccs WHERE ticket_id = $1", [ticketId]);
@@ -451,7 +462,7 @@ export async function anonymiseTicketTx(client: PoolClient, ticketId: number, no
   await client.query(
     `UPDATE notifications SET title = $4, body = '', actor_name = CASE WHEN actor_name = ANY($5::text[]) THEN $6 ELSE actor_name END
       WHERE link = ANY($1::text[]) OR link LIKE $2 OR link LIKE $3`,
-    [links, `${links[0]}?%`, `${links[1]}?%`, `#${t.number} ${ANONYMISED_SUBJECT}`, nameList, HD_FORMER_REQUESTER]
+    [links, `${links[0]}?%`, `${links[1]}?%`, `${ticketRef(t)} ${ANONYMISED_SUBJECT}`, nameList, HD_FORMER_REQUESTER]
   );
   // Its audit rows keep the action, actor, time and ids; the subject, names and addresses go.
   const audits = await hq<{ id: number; details: unknown; target_label: string | null; actor_id: number | null; actor_name: string; ip: string | null }>(
@@ -463,7 +474,7 @@ export async function anonymiseTicketTx(client: PoolClient, ticketId: number, no
   );
   for (const a of audits) {
     const details = a.details == null ? a.details : redactAuditDetails(a.details, names);
-    const label = `#${t.number}`;
+    const label = `${ticketRef(t)}`;
     if (JSON.stringify(details) !== JSON.stringify(a.details) || a.target_label !== label) {
       await client.query("UPDATE audit_log SET details = $2, target_label = $3 WHERE id = $1", [a.id, details == null ? null : JSON.stringify(details), label]);
     }

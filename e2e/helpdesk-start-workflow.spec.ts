@@ -176,8 +176,8 @@ test.describe("start a workflow from the desk (licensed)", () => {
       await dialog.getByRole("button", { name: "Start on this ticket" }).click();
       await see(sam.page.getByText(`${wfTitle} started on #${n1}.`)).toBeVisible({ timeout: 60_000 });
       await see(dialog).toHaveCount(0);
-      // The run lives here: the Workflow card, the answers, the note.
-      await see(sam.page.getByRole("heading", { name: `Workflow · ${wfTitle}` })).toBeVisible({ timeout: 60_000 });
+      // The run lives here: the Steps tab, the answers, the note.
+      await see(sam.page.getByTestId("ticket-tabs").getByRole("link", { name: /^Steps/ })).toBeVisible({ timeout: 60_000 });
       await see(sam.page.getByRole("heading", { name: "Request details" })).toBeVisible();
       await see(sam.page.getByText("ThinkPad X1 Carbon")).toBeVisible();
       await see(sam.page.getByText(`Workflow started by Sam Lee: ${wfTitle} (version 1).`, { exact: false })).toBeVisible();
@@ -253,7 +253,7 @@ test.describe("start a workflow from the desk (licensed)", () => {
       await sam.page.waitForURL(/\/desk\/tickets\/\d+/);
       const n4 = Number(sam.page.url().match(/\/desk\/tickets\/(\d+)/)![1]);
       made.tickets.push(n4);
-      await see(sam.page.getByRole("heading", { name: `Workflow · ${wfTitle}` })).toBeVisible({ timeout: 60_000 });
+      await see(sam.page.getByTestId("ticket-tabs").getByRole("link", { name: /^Steps/ })).toBeVisible({ timeout: 60_000 });
       await see(sam.page.getByText("Dell XPS 13").first()).toBeVisible();
 
       // --- Permission off ----------------------------------------------------------------------------

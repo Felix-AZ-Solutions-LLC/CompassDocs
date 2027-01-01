@@ -145,6 +145,16 @@ async function worksTicket(user: U, ticket: TicketRef): Promise<boolean> {
   return ticket.team_id !== null && teams.includes(ticket.team_id);
 }
 
+/** 1.41.0: canWorkTicket for many at once (a queue page's steps): the person's facts read once, the same answer for each. */
+export async function workReach(user: U): Promise<(t: { team_id: number | null; assignee_id: number | null }) => boolean> {
+  if (owesDeskDuo(user)) return () => false;
+  const teams = await queuesOf(user);
+  if (teams === "all") return () => true;
+  // Somebody in a queue is an agent already (queuesOf).
+  if (!teams.length && !(await isAgent(user))) return () => false;
+  return (t) => t.assignee_id === user.id || (t.team_id !== null && teams.includes(t.team_id));
+}
+
 /**
  * Is the Duo desk rule the only thing between this person and the ticket
  * (they would work it as an agent, and their session owes the approval)?
@@ -254,6 +264,7 @@ export function requesterSafe(
   ticket: Pick<
     HdTicket,
     | "number"
+    | "step_ref"
     | "subject"
     | "status"
     | "in_workflow"
@@ -273,6 +284,7 @@ export function requesterSafe(
   return {
     summary: {
       number: ticket.number,
+      step_ref: ticket.step_ref,
       subject: ticket.subject,
       status: ticket.status,
       status_label: ticket.in_workflow ? HD_IN_WORKFLOW_LABEL : HD_STATUS_LABEL_REQUESTER[ticket.status],
@@ -339,17 +351,21 @@ export async function helpdeskCapabilities(user: U): Promise<{
   agent_all: boolean;
   admin: boolean;
   reports: boolean;
+  /** 1.41.0: may start a workflow on the desk with no ticket first. */
+  start_workflows: boolean;
 }> {
   const licensed = await helpdeskLicensed();
-  if (!licensed) return { licensed, request: false, agent: false, agent_all: false, admin: false, reports: false };
-  const [request, agent, agentAll, admin, reports] = await Promise.all([
+  if (!licensed) return { licensed, request: false, agent: false, agent_all: false, admin: false, reports: false, start_workflows: false };
+  const { mayStartOnDesk, starterOf } = await import("./workflow-starters");
+  const [request, agent, agentAll, admin, reports, starter] = await Promise.all([
     hdHolds(user, "helpdesk.request"),
     isAgent(user),
     hasAgentAll(user),
     isHelpdeskAdmin(user),
     canReadReports(user),
+    starterOf(user),
   ]);
-  return { licensed, request, agent, agent_all: agentAll, admin, reports };
+  return { licensed, request, agent, agent_all: agentAll, admin, reports, start_workflows: mayStartOnDesk(starter) };
 }
 
 /** JSON body helper with a size limit (bytes). Null on bad JSON or too big. */

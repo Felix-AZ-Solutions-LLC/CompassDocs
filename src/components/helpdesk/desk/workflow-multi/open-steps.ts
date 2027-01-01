@@ -22,7 +22,7 @@ export async function askOpenSteps(wf: HdWorkflowProgress | null | undefined, st
   const verb = status === "closed" ? "Close" : "Solve";
   const yes = await confirmDialog({
     title: `${verb} with ${steps} still open?`,
-    body: `Not done yet in ${wf.workflow_title}: ${named}. The workflow stops here.${underWay ? ` ${underWay === 1 ? "The open task is" : `The ${underWay} open tasks are`} closed, and whoever has ${underWay === 1 ? "it" : "them"} is told.` : ""}`,
+    body: `Not done yet in ${wf.workflow_title}: ${named}. The workflow stops here.${underWay ? ` ${underWay === 1 ? "The step under way is" : `The ${underWay} steps under way are`} closed, and whoever has ${underWay === 1 ? "it" : "them"} is told.` : ""}`,
     confirmLabel: `${verb} anyway`,
     cancelLabel: "Keep it open",
   });

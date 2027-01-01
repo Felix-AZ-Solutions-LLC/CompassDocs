@@ -28,6 +28,7 @@ import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { HD_RETENTION_LIMITS, planSentence } from "@/lib/helpdesk/retention-shared";
 import type { HdRetentionItem, HdRetentionPlan, HdRetentionSettings } from "@/lib/helpdesk/retention-shared";
 import { getJson, sendJson } from "../api";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 const WHAT: Record<HdRetentionItem["what"], { label: string; tone: "neutral" | "warn" | "error" }> = {
   close: { label: "Closes", tone: "neutral" },
@@ -321,7 +322,7 @@ function PlanList({ open, onClose, plan, dateOf }: { open: boolean; onClose: () 
           <ul aria-label="Tickets in the next run" className="divide-y divide-slate-100">
             {plan.items.map((t) => (
               <li key={`${t.what}-${t.id}`} className="flex items-center gap-3 py-2.5">
-                <span className="w-14 shrink-0 text-sm tabular-nums text-slate-500">#{t.number}</span>
+                <span className="w-14 shrink-0 text-sm tabular-nums text-slate-500">{ticketRef(t)}</span>
                 <span className="min-w-0 flex-1">
                   <a href={`/desk/tickets/${t.number}`} className="block truncate text-sm font-medium text-slate-900 hover:underline">
                     {t.subject}

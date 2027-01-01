@@ -71,6 +71,8 @@ export interface HdTicketEvent {
 export interface HdEventConflict {
   /** Null when the viewer may not see that ticket: only its team and time are told. */
   number: number | null;
+  /** 1.41.0: a workflow step's number ("1003-4"); '' otherwise. */
+  step_ref: string;
   subject: string | null;
   team_name: string | null;
   starts_at: string;
@@ -207,6 +209,7 @@ export function resolveCalendarPrefs(raw: unknown): HdCalendarPrefs {
 /** One event on the Calendar page. */
 export interface HdCalendarEvent {
   number: number;
+  step_ref: string;
   subject: string;
   status: string;
   status_label: string;
@@ -231,6 +234,7 @@ export interface HdCalendarEvent {
 /** A ticket's due time (the Due dates layer). */
 export interface HdCalendarDue {
   number: number;
+  step_ref: string;
   subject: string;
   at: string;
   kind: "first_reply" | "resolve";

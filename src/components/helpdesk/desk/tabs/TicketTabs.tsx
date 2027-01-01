@@ -40,8 +40,8 @@ function save(next: TicketTab[]) {
 }
 
 /** Open a ticket in a tab, behind the page on screen. */
-export function openTicketTab(href: string, title = ""): void {
-  const next = withTab(list, href, title);
+export function openTicketTab(href: string, title = "", ref = ""): void {
+  const next = withTab(list, href, title, ref);
   if (next === "full") toast("error", `You can keep ${MAX_TABS} tickets open. Close one first.`);
   else save(next);
 }
@@ -50,10 +50,10 @@ export function openTicketTab(href: string, title = ""): void {
 export const useTicketTabsOn = (): boolean => useSyncExternalStore(subscribe, () => on, () => false);
 
 /** The ticket on screen has loaded: its tab, when it has one, knows its subject. */
-export function useTicketTabTitle(n: number, title: string | undefined): void {
+export function useTicketTabTitle(n: number, title: string | undefined, ref = ""): void {
   useEffect(() => {
-    if (title) save(list.map((t) => (t.n === n && t.title !== title ? { ...t, title } : t)));
-  }, [n, title]);
+    if (title) save(list.map((t) => (t.n === n && (t.title !== title || (ref && t.ref !== ref)) ? { ...t, title, ...(ref ? { ref } : {}) } : t)));
+  }, [n, title, ref]);
 }
 
 /** Where each open ticket was scrolled: the conversation's own scroll, or the page's on a narrow window. */
@@ -223,7 +223,7 @@ function Strip({ userId, buttons }: { userId: number; buttons: boolean }) {
                   href={t.href}
                   data-tab={t.n}
                   aria-current={t.n === active ? "page" : undefined}
-                  data-tt={t.title ? `#${t.n} ${t.title}` : undefined}
+                  data-tt={t.title ? `#${t.ref ?? t.n} ${t.title}` : undefined}
                   data-tt-pos="bottom"
                   data-tt-wrap=""
                   onKeyDown={(e) => {
@@ -233,9 +233,9 @@ function Strip({ userId, buttons }: { userId: number; buttons: boolean }) {
                   }}
                   className="min-w-0 flex-1 truncate"
                 >
-                  <span className="tabular-nums">#{t.n}</span> {t.title}
+                  <span className="tabular-nums">#{t.ref ?? t.n}</span> {t.title}
                 </Link>
-                <button type="button" onClick={() => close(t.n, true)} aria-label={`Close #${t.n}`} data-tt="Close" data-tt-pos="bottom" className={iconButtonClass("quiet", "sm", "scale-90")}>
+                <button type="button" onClick={() => close(t.n, true)} aria-label={`Close #${t.ref ?? t.n}`} data-tt="Close" data-tt-pos="bottom" className={iconButtonClass("quiet", "sm", "scale-90")}>
                   <X aria-hidden />
                 </button>
               </li>

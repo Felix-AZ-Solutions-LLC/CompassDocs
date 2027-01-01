@@ -18,7 +18,7 @@ export function loadWorkflowContext(number: number): Promise<HdWorkflowContext> 
   let p = cache.get(number);
   if (!p) {
     // The route answers { context: {...} }; accept the bare object too.
-    p = getJson(`/api/helpdesk/tickets/${number}/workflow-context`, "Couldn't load the request this task belongs to.").then((d) =>
+    p = getJson(`/api/helpdesk/tickets/${number}/workflow-context`, "Couldn't load the request this step belongs to.").then((d) =>
       itemOf<HdWorkflowContext>(d, "context")
     );
     p.catch(() => cache.delete(number));

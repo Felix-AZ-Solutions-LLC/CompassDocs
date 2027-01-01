@@ -168,6 +168,8 @@ interface CardRow {
   step_title: string | null;
   ticket_id: number;
   ticket_number: number;
+  /** 1.41.0: its step's number ("1003-4") when the request is itself a step; '' otherwise. */
+  ticket_ref: string;
   subject: string;
   request_type_title: string | null;
   requester_id: number | null;
@@ -187,7 +189,7 @@ interface CardRow {
 const CARD_SELECT = (userCol: string) => `
   SELECT a.id, a.decision, a.approver_kind, a.approver_user_id, tm.name AS team_name,
          s.result->>'title' AS step_title,
-         t.id AS ticket_id, t.number AS ticket_number, t.subject, ${RT_TITLE_SQL} AS request_type_title,
+         t.id AS ticket_id, t.number AS ticket_number, t.step_ref AS ticket_ref, t.subject, ${RT_TITLE_SQL} AS request_type_title,
          t.requester_id, t.requester_name, a.created_at, a.decided_at, a.decided_by_name, a.note,
          ${RT_FORM_SQL} AS form, t.form_answers, a.decided_by, sp.name AS space_name,
          -- The opening message: the requester's own (or the ticket's very
@@ -260,6 +262,7 @@ async function toCard(row: CardRow, userId: number, attachments: HdAttachment[])
     step_title: row.step_title ?? "Approval",
     reason: reasonFor(row, userId),
     ticket_number: row.ticket_number,
+    ticket_ref: row.ticket_ref,
     subject: row.subject,
     request_type_title: row.request_type_title,
     requester_id: row.requester_id,

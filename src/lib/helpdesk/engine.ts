@@ -87,10 +87,15 @@ import type {
   HdNotifyStepDef,
   HdRunStep,
   HdRunStepKind,
+  HdStageProgress,
   HdTicketRow,
   HdWaitStepDef,
   HdWorkflowRun,
 } from "./types";
+import { groupSkipped, memberKeys, showsSteps, stageCounts } from "./run-steps-shared";
+import { stepRefOf, type RefTicket } from "./ticket-ref";
+import type { HdStartBy } from "./workflow-start-shared";
+import { stepPlaces } from "./workflow-steps-shared";
 import type {
   HdApproverDefB,
   HdApproverKindB,
@@ -108,19 +113,20 @@ import type {
   HdWorkflowRunStateB,
   HdWorkflowStepB,
 } from "./types";
+import { ticketRef } from "./ticket-ref";
 
-type RunState = HdWorkflowRunStateB;
+export type RunState = HdWorkflowRunStateB;
 type StepState = HdRunStepStateB;
-type Run = Omit<HdWorkflowRun, "state"> & { state: RunState };
-type Row = Omit<HdRunStep, "state" | "kind"> & { state: StepState; kind: HdRunStepKind | "parallel" };
+export type Run = Omit<HdWorkflowRun, "state"> & { state: RunState };
+export type Row = Omit<HdRunStep, "state" | "kind"> & { state: StepState; kind: HdRunStepKind | "parallel" };
 
 const OPEN_STATES: readonly RunState[] = ["running", "waiting"];
-const LIVE_STATES: readonly RunState[] = ["running", "waiting", "blocked"];
+export const LIVE_STATES: readonly RunState[] = ["running", "waiting", "blocked"];
 const DONE_TICKET = new Set(["solved", "closed"]);
 const SYSTEM_AUTHOR = "Workflow";
 export const TASK_NOTE_MAX = 2_000;
 
-type Effect = () => Promise<unknown>;
+export type Effect = () => Promise<unknown>;
 
 interface Blocked {
   step_key: string;
@@ -169,7 +175,7 @@ export class EngineRefusal extends Error {
 
 // --- Small helpers -------------------------------------------------------------------
 
-function cursorOf(run: Pick<HdWorkflowRun, "current">): Cursor {
+export function cursorOf(run: Pick<HdWorkflowRun, "current">): Cursor {
   const c = (run.current ?? {}) as Partial<Cursor>;
   return {
     definition: c.definition && Array.isArray(c.definition.steps) ? c.definition : { trigger: {}, steps: [] },
@@ -180,7 +186,7 @@ function cursorOf(run: Pick<HdWorkflowRun, "current">): Cursor {
 }
 
 /** A task definition of a pinned definition by key (top level or in a group). */
-function taskDef(def: HdWorkflowDefinitionB, key: string): HdTaskStepDefB | undefined {
+export function taskDef(def: HdWorkflowDefinitionB, key: string): HdTaskStepDefB | undefined {
   for (const s of def.steps) {
     if (s.kind === "task" && s.key === key) return s;
     if (s.kind === "parallel") {
@@ -202,7 +208,7 @@ async function runEffects(effects: Effect[]): Promise<void> {
 }
 
 
-async function sysMsg(client: PoolClient, ticketId: number, body: string, kind: "system" | "internal" = "system"): Promise<void> {
+export async function sysMsg(client: PoolClient, ticketId: number, body: string, kind: "system" | "internal" = "system"): Promise<void> {
   await client.query(
     `INSERT INTO hd_messages (ticket_id, author_id, author_name, author_email, kind, body, via)
      VALUES ($1, NULL, $2, '', $3, $4, 'system')`,
@@ -263,7 +269,7 @@ async function setStep(client: PoolClient, row: Row, state: StepState, now: Date
     `UPDATE hd_workflow_steps
         SET state = $2,
             finished_at = CASE WHEN $2 IN ('done', 'declined', 'skipped', 'cancelled', 'failed') THEN $3::timestamptz ELSE finished_at END,
-            result = result || $4::jsonb
+            result = (CASE WHEN is_line AND task_ticket_id IS NULL THEN result - 'needs_ticket' ELSE result END) || $4::jsonb
       WHERE id = $1 RETURNING *`,
     [row.id, state, now, JSON.stringify(result)],
     client
@@ -576,7 +582,7 @@ async function whoDoesTx(c: Ctx, t: HdTaskStepDefB, teamId: number | null, team:
   } else {
     const row = c.rows.get(a.step_key);
     const held = row?.task_ticket_id ? await hqOne<{ assignee_id: number | null }>("SELECT assignee_id FROM hd_tickets WHERE id = $1", [row.task_ticket_id], c.client) : undefined;
-    id = (row?.result?.solved_by_id as number | null | undefined) ?? held?.assignee_id ?? null;
+    id = (row?.result?.solved_by_id as number | null | undefined) ?? held?.assignee_id ?? row?.assignee_id ?? null;
     if (!id) return { id: null, why: `Nobody did "${mdInline(taskDef(c.cursor.definition, a.step_key)?.title ?? a.step_key)}", ${instead}` };
   }
   const who = await userName(c.client, id);
@@ -585,21 +591,88 @@ async function whoDoesTx(c: Ctx, t: HdTaskStepDefB, teamId: number | null, team:
   return { id, why: "" };
 }
 
+/** The end of a calendar day for a team: its close, or the next working day's when it is closed that day. */
+async function dueOnDay(client: PoolClient, day: string, teamId: number | null): Promise<Date | null> {
+  return countedTaskDue({ field: "day" }, { day }, new Date(), "business", await hoursForTeam(teamId, client));
+}
+
+/** 1.41.0: a line in the request, or a ticket of its own. A step that already has a ticket keeps being one. */
+function isLine(t: HdTaskStepDefB, row?: Row): boolean {
+  return row ? row.is_line === true && !row.task_ticket_id : t.where === "line";
+}
+
+/**
+ * 1.41.0: start a step that is a line in the request. What a ticket's step keeps on its ticket (team, owner, due date,
+ * the note, the checklists) sits on the step's row; the team, the owner, the notices and the finish are the same rules
+ * (lib/helpdesk/assignment/step-lines, notify, recordStepOutcome).
+ */
+async function startLine(
+  c: Ctx,
+  t: HdTaskStepDefB,
+  again: Row | undefined,
+  s: { teamId: number | null; name: string | null; due: Date | null; zone: string; person: { id: number | null; why: string }; routeReason: string | null; late: boolean; planned: Date | null }
+): Promise<void> {
+  const parts = await templateParts(c, mdInline);
+  const result: Record<string, unknown> = {
+    title: t.title,
+    team_id: s.teamId,
+    team_name: s.name,
+    on_cant_do: t.on_cant_do ?? "stop",
+    route_reason: s.routeReason,
+    // See lib/helpdesk/steps-schema: what an older image reads after a roll back.
+    needs_ticket: true,
+    description: t.description ? renderTemplate(t.description, parts.vars, parts.answers, parts.outputs) : "",
+    ...(s.due && s.zone !== "UTC" ? { day_zone: s.zone } : {}),
+    ...(s.late ? { late_start: true, planned_due: s.planned!.toISOString() } : {}),
+    ...(s.person.why ? { who_why: s.person.why } : {}),
+    // Who it was given to: a line with this and nobody on it lost its person (lib/helpdesk/step-chase).
+    ...(s.person.id ? { gave_to: s.person.id } : {}),
+  };
+  let row: Row;
+  if (again) {
+    row = (await hqOne<Row>(
+      `UPDATE hd_workflow_steps
+          SET state = 'active', finished_at = NULL, started_at = $5, team_id = $2, assignee_id = $3, due_at = $4, queued_since = NULL,
+              due_soon_at = NULL, late_at = NULL, owner_late_at = NULL,
+              result = (result - 'try_again' - 'outcome' - 'note' - 'outputs' - 'handoff_note' - 'solved_by' - 'solved_by_id' - 'outcome_at' - 'late_start' - 'planned_due' - 'who_why')
+                       || $6::jsonb
+        WHERE id = $1 RETURNING *`,
+      [again.id, s.teamId, s.person.id, s.due, c.now, JSON.stringify({ ...result, attempts: Number(again.result?.attempts ?? 1) + 1 })],
+      c.client
+    ))!;
+  } else {
+    const made = await insertStep(c, t.key, "task", "active", { ...result, started_team_id: s.teamId, transfers: [], attempts: 1 });
+    row = (await hqOne<Row>("UPDATE hd_workflow_steps SET is_line = true, team_id = $2, assignee_id = $3, due_at = $4 WHERE id = $1 RETURNING *", [made.id, s.teamId, s.person.id, s.due], c.client))!;
+    await (await import("./checklists")).addStepChecklistsTx(c.client, c.ticket.id, row.id, t.checklist_ids, t.key, c.now);
+  }
+  c.rows.set(t.key, row);
+  await sysMsg(c.client, c.ticket.id, again ? `Trying again: ${t.title}${s.name ? ` (${s.name})` : ""}.` : s.name ? `${s.name} is on it: ${t.title}.` : `Step started: ${t.title}.`);
+  if (!s.name) await sysMsg(c.client, c.ticket.id, `The team for "${mdInline(t.title)}" no longer exists, so nobody has this step yet.`, "internal");
+  const stepId = row.id;
+  const dueLabel = s.due ? c.day.text(s.due, s.zone) : undefined;
+  c.effects.push(async () => (await import("./events")).afterStepStarted(stepId, { dueLabel }));
+}
+
 /**
  * Start a task: its team (routed when the task routes), its child ticket
  * and the step row (inserted, or, on a retry, the existing row reused).
  */
 async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<void> {
   const facts = await factsOf(c);
-  const keepTeam = retryRow ? (retryRow.result?.team_id as number | undefined) : undefined;
+  // 1.41.0: what was decided for this request before the step's turn came wins over the workflow.
+  const plan = retryRow ? undefined : c.run.plan?.[t.key];
+  const keepTeam = retryRow ? (retryRow.result?.team_id as number | undefined) : plan?.team_id;
   const routed = keepTeam ? { team_id: keepTeam, reason: "", routed: false } : pickRouteTeam(t.route, facts, t.team_id);
   const name = await teamName(c.client, routed.team_id);
   const teamId = name ? routed.team_id : null;
-  let zone = t.due && "after_hours" in t.due ? c.day.zone : "UTC";
-  const planned = await countedTime(c, t, teamId, (mode, hours) => {
-    if (hours) zone = hours.timezone;
-    return countedTaskDue(t.due, c.ticket.form_answers ?? {}, c.now, mode, hours);
-  });
+  let zone = (t.due && "after_hours" in t.due) || plan?.due ? c.day.zone : "UTC";
+  const planned = plan?.due
+    ? await dueOnDay(c.client, plan.due, teamId)
+    : await countedTime(c, t, teamId, (mode, hours) => {
+        if (hours) zone = hours.timezone;
+        return countedTaskDue(t.due, c.ticket.form_answers ?? {}, c.now, mode, hours);
+      });
+  if (plan?.due) zone = (await hoursForTeam(teamId, c.client)).timezone;
   const wasDue = planned ? c.day.text(planned, zone) : "";
   // 1.40.0: a request sent late began with steps already overdue: never due before it starts.
   const late = planned !== null && planned < c.now;
@@ -607,7 +680,12 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
   const due = lateHours ? lateStartDue(c.now, lateHours) : planned;
   if (lateHours) zone = lateHours.timezone;
   // 1.40.0: who does it, when the step says so (lib/helpdesk/workflow-steps-shared). Nobody: the team's usual way, after the commit.
-  const person = await whoDoesTx(c, t, teamId, name);
+  const again = retryRow && isLine(t, retryRow) ? retryRow.assignee_id : null; // a line done again stays with who had it
+  const person = await whoDoesTx(c, again ? { ...t, assign: { kind: "user", user_id: again } } : plan?.assignee_id ? { ...t, assign: { kind: "user", user_id: plan.assignee_id } } : plan?.team_id ? { ...t, assign: undefined } : t, teamId, name);
+  if (isLine(t, retryRow)) {
+    await startLine(c, t, retryRow, { teamId, name, due, zone, person, routeReason: t.route ? routed.reason : null, late, planned });
+    return;
+  }
   const subject = `${t.title}: ${c.ticket.subject}`.slice(0, 300);
   // The core's own insert (number, SLA policy, reply token), inside this
   // transaction; no hooks run for a task ticket (no acknowledgement to a
@@ -627,7 +705,12 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
     parent_ticket_id: c.ticket.id,
     created_at: c.now,
   });
-  await c.client.query("UPDATE hd_tickets SET first_reply_due = NULL, resolve_due = coalesce($2::timestamptz, resolve_due) WHERE id = $1", [child.id, due]);
+  const place = stepPlaces(c.cursor.definition.steps).get(t.key);
+  await c.client.query("UPDATE hd_tickets SET first_reply_due = NULL, resolve_due = coalesce($2::timestamptz, resolve_due), step_ref = $3 WHERE id = $1", [
+    child.id,
+    due,
+    place ? stepRefOf(c.ticket, place.n) : "",
+  ]);
   // 1.19.2: the task's checklists on its ticket (agent W3, lib/helpdesk/checklists).
   await (await import("./checklists")).addTaskChecklistsTx(c.client, child.id, t.checklist_ids, t.key, c.now);
   const base = {
@@ -666,7 +749,7 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
   await sysMsg(
     c.client,
     child.id,
-    `Task from the ${c.cursor.workflow_title} workflow for request #${c.ticket.number} (${c.ticket.subject}). Record the outcome (or solve this ticket) when it's done; the workflow then moves on.`
+    `A step of the ${c.cursor.workflow_title} workflow for request ${ticketRef(c.ticket)} (${c.ticket.subject}). Record the outcome (or solve this ticket) when it's done; the workflow then moves on.`
   );
   const answers = answersMarkdown(c.ticket.rt_form, c.ticket.form_answers ?? {}, facts.names, c.day.ymd);
   const outputsAsked = t.outputs?.length ? `**Hand back when done**\n\n${t.outputs.map((o) => `- ${md(o.label)}${o.required ? " (required)" : ""}`).join("\n")}` : "";
@@ -675,8 +758,8 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
   if (person.why) await sysMsg(c.client, child.id, person.why, "internal");
   if (late) await sysMsg(c.client, child.id, `Started late: it was due ${wasDue}, before this step could start, so it is due ${c.day.text(due!, zone)} instead.`, "internal");
   if (t.route && name) await sysMsg(c.client, c.ticket.id, `Routed to ${name} (${routed.reason}): ${t.title}.`);
-  await sysMsg(c.client, c.ticket.id, retryRow ? `Trying again: ${t.title}${name ? ` (${name})` : ""}.` : name ? `${name} is on it: ${t.title}.` : `Task started: ${t.title}.`);
-  if (!name) await sysMsg(c.client, c.ticket.id, `The team for "${mdInline(t.title)}" no longer exists, so its task is in no queue yet.`, "internal");
+  await sysMsg(c.client, c.ticket.id, retryRow ? `Trying again: ${t.title}${name ? ` (${name})` : ""}.` : name ? `${name} is on it: ${t.title}.` : `Step started: ${t.title}.`);
+  if (!name) await sysMsg(c.client, c.ticket.id, `The team for "${mdInline(t.title)}" no longer exists, so its step is in no queue yet.`, "internal");
   const childId = child.id;
   const dueLabel = due ? c.day.text(due, zone) : undefined;
   // 1.40.0: the same as any new ticket: the webhook, the rules that name workflow steps, an owner, one notice (lib/helpdesk/events).
@@ -688,7 +771,8 @@ type TaskState = "done" | "open" | "stop";
 /** Start a task or check it: done (finished, or failed and carrying on), open, or stop (failed, the run blocks). */
 async function evalTask(c: Ctx, t: HdTaskStepDefB): Promise<TaskState> {
   const row = c.rows.get(t.key);
-  if (!row || row.result?.needs_ticket) {
+  const line = isLine(t, row);
+  if (!row || (line ? row.result?.try_again : row.result?.needs_ticket)) {
     if (!row && t.when) {
       const cond = evaluateWhen(t.when, await factsOf(c));
       if (!cond.pass) {
@@ -725,7 +809,7 @@ async function evalTask(c: Ctx, t: HdTaskStepDefB): Promise<TaskState> {
   }
   // Finished: an outcome recorded, or its ticket solved or closed (a task
   // ticket deleted by an admin counts too: nothing is left to wait for).
-  if (row.result?.outcome !== "done" && child && !DONE_TICKET.has(child.status)) return "open";
+  if (row.result?.outcome !== "done" && (line || (child && !DONE_TICKET.has(child.status)))) return "open";
   const deleted = row.result?.outcome !== "done" && !child;
   const done = await setStep(
     c.client,
@@ -742,7 +826,7 @@ async function evalTask(c: Ctx, t: HdTaskStepDefB): Promise<TaskState> {
     c.rows
   );
   if (deleted) {
-    await sysMsg(c.client, c.ticket.id, `The task ticket for "${mdInline(t.title)}" was deleted, so the workflow carries on without it.`, "internal");
+    await sysMsg(c.client, c.ticket.id, `The ticket of the step "${mdInline(t.title)}" was deleted, so the workflow carries on without it.`, "internal");
     await sysMsg(c.client, c.ticket.id, `Finished: ${t.title}.`);
   } else await sysMsg(c.client, c.ticket.id, `${team ? `${team} finished` : "Finished"}: ${t.title}.`);
   const lines = handoffLines(t.outputs, done);
@@ -774,14 +858,14 @@ async function blockRun(c: Ctx, t: HdTaskStepDefB): Promise<void> {
     `The workflow is on hold: ${mdInline((row.result?.team_name as string | undefined) ?? "a team")} couldn't do "${mdInline(t.title)}". ${coordName ? mdInline(coordName) : "The coordinating team"} decides: try the step again, skip it or stop the workflow.`,
     "internal"
   );
-  const number = c.ticket.number;
+  const ticket = { number: c.ticket.number, step_ref: c.ticket.step_ref };
   const ticketTeam = coordTeam;
   const title = t.title;
-  c.effects.push(() => notifyBlocked(number, ticketTeam, title, note));
+  c.effects.push(() => notifyBlocked(ticket, ticketTeam, title, note));
 }
 
 /** Tell the coordinating team's leads (its members when it has none) that a run is blocked. */
-async function notifyBlocked(number: number, teamId: number | null, title: string, note: string): Promise<void> {
+async function notifyBlocked(ticket: RefTicket, teamId: number | null, title: string, note: string): Promise<void> {
   if (!teamId) return;
   let ids = await teamLeadIds(teamId);
   if (!ids.length) {
@@ -795,10 +879,10 @@ async function notifyBlocked(number: number, teamId: number | null, title: strin
   const { deliverAgentNotification } = await import("./notify-prefs");
   for (const id of ids) {
     await deliverAgentNotification(id, "workflow_blocked", {
-      ticketNumber: number,
-      title: `Workflow on hold on #${number}: ${title}`,
+      ticketNumber: ticket.number,
+      title: `Workflow on hold on ${ticketRef(ticket)}: ${title}`,
       body: note.slice(0, 300),
-      url: `/desk/tickets/${number}`,
+      url: `/desk/tickets/${ticket.number}`,
       teamId,
     });
   }
@@ -905,7 +989,7 @@ async function evalFinish(c: Ctx, s: HdWorkflowStepB & { kind: "finish" }): Prom
     const message = heldByItems
       ? `The ${c.cursor.workflow_title} workflow has finished, but the request stays open until its required checklist items are ticked. ${held.error}`
       : `The ${c.cursor.workflow_title} workflow has finished, but the request stays open until someone solves it with its details filled in. ${held.error}`;
-    const heading = heldByItems ? `Checklist to finish on #${c.ticket.number}` : `Details to fill in on #${c.ticket.number}`;
+    const heading = heldByItems ? `Checklist to finish on ${ticketRef(c.ticket)}` : `Details to fill in on ${ticketRef(c.ticket)}`;
     if (ids.length) c.effects.push(async () => (await notifyMod()).notifyWorkflowMessage(ticketId, ids, heading, message, { actorName: SYSTEM_AUTHOR }));
   }
 }
@@ -914,6 +998,12 @@ async function evalFinish(c: Ctx, s: HdWorkflowStepB & { kind: "finish" }): Prom
 
 async function drive(c: Ctx): Promise<void> {
   const steps = c.cursor.definition.steps;
+  // 1.41.0: after "send back to an earlier step", steps further on stay open and can finish before their turn comes again.
+  for (const s of steps.slice(c.cursor.index + 1)) {
+    for (const t of s.kind === "task" ? [s] : s.kind === "parallel" ? s.steps : []) {
+      if (c.rows.get(t.key)?.state === "active") await evalTask(c, t);
+    }
+  }
   for (let guard = 0; guard < 500; guard++) {
     if (!OPEN_STATES.includes(c.state)) return;
     if (c.cursor.index >= steps.length) {
@@ -1054,6 +1144,19 @@ export async function advanceRun(runId: number, opts: AdvanceOptions = {}): Prom
 
 // --- Entry points ----------------------------------------------------------------------
 
+/** A published workflow with steps, as the ways to start one read it. */
+export interface StartableWorkflow {
+  id: number;
+  title: string;
+  description: string;
+  version: number;
+  definition: HdWorkflowDefinitionB;
+  desk_department_id: number | null;
+  /** 1.41.0: who may start it from the desk (lib/helpdesk/workflow-starters). */
+  start_by: HdStartBy;
+}
+const STARTABLE_COLS = "w.id, w.title, w.description, w.version, w.definition, w.desk_department_id, w.start_by";
+
 /**
  * The workflow a request of this type starts: the type's own link
  * (hd_request_types.workflow_id) when it is published, else, for a type
@@ -1064,10 +1167,10 @@ export async function advanceRun(runId: number, opts: AdvanceOptions = {}): Prom
 export async function workflowForRequestType(
   typeId: number,
   client?: HdQueryable
-): Promise<{ id: number; title: string; version: number; definition: HdWorkflowDefinitionB; desk_department_id: number | null } | undefined> {
+): Promise<StartableWorkflow | undefined> {
   // 1.20.23: with its desk department (workflow-start offers a type to an agent only when both are theirs).
-  const w = await hqOne<{ id: number; title: string; version: number; definition: HdWorkflowDefinitionB; desk_department_id: number | null }>(
-    `SELECT w.id, w.title, w.version, w.definition, w.desk_department_id FROM hd_workflows w
+  const w = await hqOne<StartableWorkflow>(
+    `SELECT ${STARTABLE_COLS} FROM hd_workflows w
       WHERE w.published = 1
         AND (w.id = (SELECT rt.workflow_id FROM hd_request_types rt WHERE rt.id = $1)
              OR ((SELECT rt.workflow_id FROM hd_request_types rt WHERE rt.id = $1) IS NULL
@@ -1078,6 +1181,12 @@ export async function workflowForRequestType(
   );
   if (!w || !Array.isArray(w.definition?.steps) || w.definition.steps.length === 0) return undefined;
   return w;
+}
+
+/** 1.41.0: one workflow by id, when it is published and has steps (Start a workflow with no request type). */
+export async function startableWorkflow(id: number, client?: HdQueryable): Promise<StartableWorkflow | undefined> {
+  const w = await hqOne<StartableWorkflow>(`SELECT ${STARTABLE_COLS} FROM hd_workflows w WHERE w.id = $1 AND w.published = 1`, [id], client);
+  return w && Array.isArray(w.definition?.steps) && w.definition.steps.length ? w : undefined;
 }
 
 /** 1.20.21: what startWorkflowForRequest's `onStarted` is told about the run it just created. */
@@ -1102,7 +1211,8 @@ export interface StartedRun {
  */
 export async function startWorkflowForRequest(
   ticketId: number,
-  opts: { now?: Date; onStarted?: (client: PoolClient, run: StartedRun) => Promise<void> } = {}
+  /** `workflowId` (1.41.0): this workflow, whatever the request's type starts, if it has one. */
+  opts: { now?: Date; workflowId?: number; onStarted?: (client: PoolClient, run: StartedRun) => Promise<void> } = {}
 ): Promise<{ run_id: number } | null> {
   const runId = await withTx(async (client) => {
     const t = await hqOne<{ id: number; request_type_id: number | null; parent_ticket_id: number | null; workflow_run_id: number | null; source: string; status: string }>(
@@ -1110,9 +1220,9 @@ export async function startWorkflowForRequest(
       [ticketId],
       client
     );
-    if (!t || !t.request_type_id || t.parent_ticket_id || t.workflow_run_id || t.source === "workflow" || DONE_TICKET.has(t.status)) return null;
+    if (!t || (!t.request_type_id && !opts.workflowId) || t.parent_ticket_id || t.workflow_run_id || t.source === "workflow" || DONE_TICKET.has(t.status)) return null;
     if (await hqOne("SELECT 1 FROM hd_workflow_runs WHERE ticket_id = $1", [ticketId], client)) return null;
-    const w = await workflowForRequestType(t.request_type_id, client);
+    const w = opts.workflowId ? await startableWorkflow(opts.workflowId, client) : await workflowForRequestType(t.request_type_id!, client);
     if (!w) return null;
     const cursor: Cursor = { definition: w.definition, index: 0, workflow_title: w.title };
     const run = await hqOne<{ id: number }>(
@@ -1175,7 +1285,8 @@ export async function cancelRun(
   opts: { reason?: "solved" | "cancelled"; now?: Date; actorId?: number | null; actorName?: string; note?: string } = {}
 ): Promise<boolean> {
   const now = opts.now ?? new Date();
-  const closed: { id: number; number: number; assignee_id: number | null }[] = [];
+  const closed: { id: number; number: number; step_ref: string; assignee_id: number | null }[] = [];
+  const lines: number[] = [];
   const stopped = await withTx(async (client) => {
     const run = await hqOne<Run>("SELECT * FROM hd_workflow_runs WHERE id = $1 FOR UPDATE", [runId], client);
     if (!run || !LIVE_STATES.includes(run.state)) return false;
@@ -1192,10 +1303,10 @@ export async function cancelRun(
         [runId]
       );
     }
-    const request = await hqOne<{ number: number; status: string }>("SELECT number, status FROM hd_tickets WHERE id = $1", [run.ticket_id], client);
-    const why = opts.reason === "solved" ? `request #${request?.number ?? "?"} was ${request?.status === "closed" ? "closed" : "solved"}` : `the workflow of request #${request?.number ?? "?"} was stopped`;
-    const tasks = await hq<{ id: number; number: number; assignee_id: number | null }>(
-      `SELECT t.id, t.number, t.assignee_id FROM hd_workflow_steps s JOIN hd_tickets t ON t.id = s.task_ticket_id
+    const request = await hqOne<{ number: number; step_ref: string; status: string }>("SELECT number, step_ref, status FROM hd_tickets WHERE id = $1", [run.ticket_id], client);
+    const why = opts.reason === "solved" ? `request ${request ? ticketRef(request) : "#?"} was ${request?.status === "closed" ? "closed" : "solved"}` : `the workflow of request ${request ? ticketRef(request) : "#?"} was stopped`;
+    const tasks = await hq<{ id: number; number: number; step_ref: string; assignee_id: number | null }>(
+      `SELECT t.id, t.number, t.step_ref, t.assignee_id FROM hd_workflow_steps s JOIN hd_tickets t ON t.id = s.task_ticket_id
         WHERE s.run_id = $1 AND s.state = 'active' AND t.status NOT IN ('solved', 'closed') AND t.deleted_at IS NULL
         ORDER BY t.id FOR UPDATE OF t`,
       [runId],
@@ -1215,6 +1326,8 @@ export async function cancelRun(
       await sysMsg(client, t.id, `Closed: ${why} before this step was done, so it isn't needed any more.`);
       closed.push(t);
     }
+    // 1.41.0: and the lines under way: nothing to close, and whoever had one is told.
+    lines.push(...(await hq<{ id: number }>("SELECT id FROM hd_workflow_steps WHERE run_id = $1 AND state = 'active' AND is_line AND task_ticket_id IS NULL ORDER BY id", [runId], client)).map((l) => l.id));
     await client.query(`UPDATE hd_workflow_steps SET state = 'cancelled', finished_at = $2 WHERE run_id = $1 AND state IN ('pending', 'active')`, [runId, now]);
     await client.query(`UPDATE hd_approvals SET decision = 'cancelled' WHERE run_id = $1 AND decision = 'pending'`, [runId]);
     await client.query(`UPDATE hd_workflow_runs SET state = 'cancelled', finished_at = $2, current = current - 'blocked' WHERE id = $1`, [runId, now]);
@@ -1227,7 +1340,7 @@ export async function cancelRun(
       opts.reason === "solved" ? `The ${title} workflow stopped because the request was solved.` : `The ${title} workflow was stopped${by}.${note}`
     );
     if (closed.length) {
-      await sysMsg(client, run.ticket_id, `Closed with it: ${closed.map((t) => `#${t.number}`).join(", ")}.`, "internal");
+      await sysMsg(client, run.ticket_id, `Closed with it: ${closed.map(ticketRef).join(", ")}.`, "internal");
     }
     return true;
   });
@@ -1235,6 +1348,7 @@ export async function cancelRun(
     for (const t of closed) {
       await (await import("./events")).afterTaskCalledOff(t.id, { actorId: opts.actorId ?? null, actorName: opts.actorName });
     }
+    for (const id of lines) await (await import("./events")).afterStepCalledOff(id, { actorId: opts.actorId ?? null, actorName: opts.actorName });
   }
   return stopped;
 }
@@ -1288,6 +1402,9 @@ export async function resumeRun(r: StoppedRun, opts: { now?: Date } = {}): Promi
   await advanceRun(r.id, { now: opts.now });
   // Whoever was told "not needed any more" hears that it is.
   for (const id of opened) await (await import("./events")).afterTaskReopened(id);
+  for (const l of await hq<{ id: number }>("SELECT id FROM hd_workflow_steps WHERE run_id = $1 AND state = 'active' AND is_line AND task_ticket_id IS NULL AND id = ANY($2::int[])", [r.id, r.steps.map((x) => x.id)])) {
+    await (await import("./events")).afterStepReopened(l.id);
+  }
   return true;
 }
 
@@ -1306,14 +1423,15 @@ export async function decide(
   const actor: AuditActor = { id: user.id, name, role: user.role ?? null };
   let final: RunState | undefined;
   let number = 0;
+  let label = "";
   let stepTitle = "";
   try {
     final = await advanceRun(a.run_id, {
       now: opts.now,
       actor,
       mutate: async (client, run, effects) => {
-        const row = await hqOne<{ id: number; decision: string; ticket_id: number; title: string | null; number: number }>(
-          `SELECT a.id, a.decision, a.ticket_id, s.result->>'title' AS title, t.number
+        const row = await hqOne<{ id: number; decision: string; ticket_id: number; title: string | null; number: number; step_ref: string }>(
+          `SELECT a.id, a.decision, a.ticket_id, s.result->>'title' AS title, t.number, t.step_ref
              FROM hd_approvals a JOIN hd_workflow_steps s ON s.id = a.step_id JOIN hd_tickets t ON t.id = a.ticket_id
             WHERE a.id = $1 FOR UPDATE OF a`,
           [approvalId],
@@ -1324,6 +1442,7 @@ export async function decide(
           throw new EngineRefusal(409, "This approval has already been decided.");
         }
         number = row.number;
+        label = ticketRef(row);
         stepTitle = row.title ?? "Approval";
         await client.query(`UPDATE hd_approvals SET decision = $2, note = $3, decided_by = $4, decided_by_name = $5, decided_at = $6 WHERE id = $1`, [
           approvalId,
@@ -1356,7 +1475,7 @@ export async function decide(
             action: decision === "approved" ? "helpdesk.approval.approved" : "helpdesk.approval.declined",
             targetType: "helpdesk_ticket",
             targetId: number,
-            targetLabel: `#${number}`,
+            targetLabel: label,
             details: { approval_id: approvalId, step: stepTitle, note: note.slice(0, 500), run_id: run.id },
           })
         );
@@ -1384,11 +1503,25 @@ interface TaskRowRef {
   result: Record<string, unknown>;
   current: Record<string, unknown>;
   run_state: RunState;
+  /** The step's ticket; null for a line in the request (1.41.0). */
+  task_ticket_id: number | null;
+  request_id: number;
+}
+
+/** A task step by its own id (1.41.0: the only way to name a line). */
+async function stepRowFor(stepId: number, client?: PoolClient, lock = false): Promise<TaskRowRef | undefined> {
+  return hqOne<TaskRowRef>(
+    `SELECT s.id, s.run_id, s.step_key, s.state, s.result, s.task_ticket_id, r.ticket_id AS request_id, r.current, r.state AS run_state
+       FROM hd_workflow_steps s JOIN hd_workflow_runs r ON r.id = s.run_id
+      WHERE s.id = $1 AND s.kind = 'task' ${lock ? "FOR UPDATE OF s" : ""}`,
+    [stepId],
+    client
+  );
 }
 
 async function taskRowFor(childTicketId: number, client?: PoolClient, lock = false): Promise<TaskRowRef | undefined> {
   return hqOne<TaskRowRef>(
-    `SELECT s.id, s.run_id, s.step_key, s.state, s.result, r.current, r.state AS run_state
+    `SELECT s.id, s.run_id, s.step_key, s.state, s.result, s.task_ticket_id, r.ticket_id AS request_id, r.current, r.state AS run_state
        FROM hd_workflow_steps s JOIN hd_workflow_runs r ON r.id = s.run_id
       WHERE s.task_ticket_id = $1 ORDER BY s.id DESC LIMIT 1 ${lock ? "FOR UPDATE OF s" : ""}`,
     [childTicketId],
@@ -1445,8 +1578,33 @@ export async function recordTaskOutcome(
   opts: { now?: Date } = {}
 ): Promise<TaskOutcomeResult> {
   const ref = await taskRowFor(childTicketId);
-  if (!ref) return { ok: false, status: 404, error: "This ticket is not a workflow task." };
-  const raw = input as Record<string, unknown>;
+  if (!ref) return { ok: false, status: 404, error: "This ticket is not a step of a workflow." };
+  return recordOutcome(user, ref, childTicketId, input as Record<string, unknown>, opts);
+}
+
+/**
+ * 1.41.0: the same for a step that is a line in the request, named by the step. Its own ticket is absent, so the
+ * outcome is on the step alone, and its required checklist items are the step's. The caller checks the person may
+ * finish it (lib/helpdesk/run-steps).
+ */
+export async function recordStepOutcome(
+  user: { id: number; name: string; username: string },
+  stepId: number,
+  input: HdTaskOutcomeInput | Record<string, unknown>,
+  opts: { now?: Date } = {}
+): Promise<TaskOutcomeResult> {
+  const ref = await stepRowFor(stepId);
+  if (!ref) return { ok: false, status: 404, error: "Not found." };
+  return recordOutcome(user, ref, ref.task_ticket_id, input as Record<string, unknown>, opts);
+}
+
+async function recordOutcome(
+  user: { id: number; name: string; username: string },
+  ref: TaskRowRef,
+  childTicketId: number | null,
+  raw: Record<string, unknown>,
+  opts: { now?: Date }
+): Promise<TaskOutcomeResult> {
   const outcome = raw.outcome;
   if (outcome !== "done" && outcome !== "cant_do") return { ok: false, status: 400, error: "Say whether it's done or can't be done." };
   const note = typeof raw.note === "string" ? raw.note.trim() : "";
@@ -1463,7 +1621,8 @@ export async function recordTaskOutcome(
   }
   // 1.19.2: "Done" waits for the task ticket's required checklist items; "can't be done" never does (agent W3).
   if (outcome === "done") {
-    const held = await (await import("./checklists")).checklistSolveRefusal(childTicketId);
+    const checklists = await import("./checklists");
+    const held = childTicketId ? await checklists.checklistSolveRefusal(childTicketId) : await checklists.stepChecklistRefusal(ref.id);
     if (held) return { ok: false, status: 409, error: held.error };
   }
 
@@ -1476,8 +1635,8 @@ export async function recordTaskOutcome(
     final = await advanceRun(ref.run_id, {
       now,
       mutate: async (client, run) => {
-        const row = await taskRowFor(childTicketId, client, true);
-        if (!row || row.state !== "active" || row.result?.outcome) throw new EngineRefusal(409, "This task is already finished.");
+        const row = childTicketId ? await taskRowFor(childTicketId, client, true) : await stepRowFor(ref.id, client, true);
+        if (!row || row.id !== ref.id || row.state !== "active" || row.result?.outcome) throw new EngineRefusal(409, "This step is already finished.");
         if (!LIVE_STATES.includes(run.state)) throw new EngineRefusal(409, "The workflow has ended.");
         await client.query(`UPDATE hd_workflow_steps SET result = result || $2::jsonb WHERE id = $1`, [
           row.id,
@@ -1491,6 +1650,11 @@ export async function recordTaskOutcome(
             outcome_at: now.toISOString(),
           }),
         ]);
+        if (!childTicketId) {
+          // A line nobody had is done by whoever says so, as with a ticket (lib/helpdesk/tickets). Why it can't be done is on the step.
+          await client.query("UPDATE hd_workflow_steps SET assignee_id = coalesce(assignee_id, $2), queued_since = NULL WHERE id = $1", [row.id, user.id]);
+          return;
+        }
         const t = await hqOne<{ number: number }>("SELECT number FROM hd_tickets WHERE id = $1", [childTicketId], client);
         childNumber = t?.number ?? 0;
         const lines = handoffLines(def?.outputs, { result: { outputs: outputs.value, handoff_note: handoffNote } } as unknown as Row, mdInline);
@@ -1511,6 +1675,10 @@ export async function recordTaskOutcome(
   stepState = after?.state ?? stepState;
   // The task ticket closes as solved, through the core (its hooks; the
   // engine's own onTicketSolved finds the step finished and does nothing).
+  if (!childTicketId) {
+    await (await import("./events")).afterStepFinished(ref.id, { actorId: user.id, actorName: name });
+    return { ok: true, run_state: final ?? ref.run_state, step_state: stepState };
+  }
   const child = await hqOne<{ status: string }>("SELECT status FROM hd_tickets WHERE id = $1", [childTicketId]);
   if (child && !DONE_TICKET.has(child.status)) {
     try {
@@ -1558,7 +1726,7 @@ export async function onTaskTransferred(
     ]);
     const title = String(row.result?.title ?? row.step_key);
     // A system line (the requester reads it): who moved it and why stay in the agents' transfers record.
-    await sysMsg(client, run.ticket_id, `Task moved from ${fromName ?? "no team"} to ${toName ?? "no team"}: ${title}.`);
+    await sysMsg(client, run.ticket_id, `Step moved from ${fromName ?? "no team"} to ${toName ?? "no team"}: ${title}.`);
   });
 }
 
@@ -1606,7 +1774,7 @@ export async function retryStep(user: { id: number; name: string; username: stri
       ].slice(-20);
       await client.query(
         `UPDATE hd_workflow_steps SET result = result || $2::jsonb WHERE id = $1`,
-        [row.id, JSON.stringify({ needs_ticket: true, attempt_log: log, retried_by: name })]
+        [row.id, JSON.stringify({ ...(row.is_line && !row.task_ticket_id ? { try_again: true } : { needs_ticket: true }), attempt_log: log, retried_by: name })]
       );
       await sysMsg(client, run.ticket_id, `${mdInline(name)} asked for "${mdInline(String(row.result?.title ?? row.step_key))}" to be tried again.`, "internal");
     },
@@ -1751,7 +1919,8 @@ export async function sweepWorkflows(opts: { now?: Date; claim?: boolean; runIds
              OR (s.kind = 'task' AND (s.result ? 'outcome'
                                        OR (s.task_ticket_id IS NOT NULL AND t.status IN ('solved', 'closed'))
                                        -- Its ticket was deleted (task_ticket_id is ON DELETE SET NULL): nothing is left to wait for.
-                                       OR (s.task_ticket_id IS NULL AND NOT (s.result ? 'needs_ticket')))))
+                                       -- 1.41.0: a line in the request never had one.
+                                       OR (s.task_ticket_id IS NULL AND NOT s.is_line AND NOT (s.result ? 'needs_ticket')))))
       LIMIT 500`,
     [now, only]
   );
@@ -1882,6 +2051,9 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
       [run.id]
     ),
   ]);
+  // 1.41.0: who has each line (a step with no ticket of its own).
+  const held = rows.flatMap((r) => (r.assignee_id ? [r.assignee_id] : []));
+  const names = new Map(held.length ? (await hq<{ id: number; name: string }>("SELECT id, coalesce(nullif(name, ''), username) AS name FROM users WHERE id = ANY($1::int[])", [held])).map((u) => [u.id, u.name]) : []);
   const byKey = new Map(rows.map((r) => [r.step_key, r]));
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   const stopped = !LIVE_STATES.includes(run.state);
@@ -1919,7 +2091,7 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
       if (row.state === "done") return [team, row.result?.solved_by ? `done by ${row.result.solved_by}` : "done"].filter(Boolean).join(" · ");
       if (row.state === "failed") return [team, agent ? "can't be done" : "delayed"].filter(Boolean).join(" · ");
       if (row.state === "cancelled") return [team, "stopped"].filter(Boolean).join(" · ");
-      const due = child?.resolve_due;
+      const due = child?.resolve_due ?? (row.is_line && !row.task_ticket_id ? row.due_at : null);
       return [team, due ? `due ${day.text(new Date(due), zoneOf(row))}` : "", agent && row.result?.late_start ? "started late" : ""].filter(Boolean).join(" · ");
     });
     if (!r) return out;
@@ -1934,7 +2106,7 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
     if (!out.reason && r.result?.route_reason) out.reason = `Routed: ${r.result.route_reason}`;
     if (agent) {
       out.task_ticket_number = child?.number ?? null;
-      out.assignee_name = child?.assignee_name ?? null;
+      out.assignee_name = child?.assignee_name ?? (r.assignee_id ? (names.get(r.assignee_id) ?? null) : null);
       if (r.result?.note) out.note = String(r.result.note);
       const transfers = (r.result?.transfers as HdTaskTransfer[] | undefined) ?? [];
       if (transfers.length) out.transfers = transfers;
@@ -2004,12 +2176,57 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
     }
   }
   const blocked = run.state === "blocked" && cursor.blocked ? cursor.blocked : null;
+  const stages = stageProgress(cursor.definition, rows, run.state);
+  // 1.41.0: the asker reads how far along it is, and each step only where the workflow says so.
+  const hidden = !agent && !showsSteps(cursor.definition);
   return {
     run_id: run.id,
     workflow_title: cursor.workflow_title,
     state: run.state,
-    steps,
-    blocked: blocked ? { ...blocked, note: agent ? blocked.note : "" } : null,
+    steps: hidden ? stages.map((g) => stageLine(g, rows, cursor.definition)) : steps,
+    ...(cursor.definition.stages?.length ? { stages } : {}),
+    ...(hidden ? { steps_hidden: true } : {}),
+    blocked: blocked ? { ...blocked, ...(hidden ? { step_key: "", title: "" } : {}), note: agent ? blocked.note : "" } : null,
+  };
+}
+
+/** How far along each stage is; a workflow with none counts as one. An empty stage isn't shown. */
+function stageProgress(def: HdWorkflowDefinitionB, rows: readonly Row[], state: string): HdStageProgress[] {
+  const finished = new Set(rows.filter((r) => r.state === "done" || r.state === "skipped").map((r) => r.step_key));
+  const live = LIVE_STATES.includes(state as (typeof LIVE_STATES)[number]);
+  const all = memberKeys(def.steps);
+  const counts = def.stages?.length
+    ? stageCounts(def.stages, def.steps, finished)
+    : [{ key: "all", title: live ? "In progress" : state === "done" ? "Done" : "Stopped", done: all.filter((k) => finished.has(k) || groupSkipped(def.steps, k, finished)).length, of: all.length }];
+  let now = false;
+  return counts
+    .filter((g) => g.of > 0)
+    .map((g) => {
+      const keys = new Set(def.stages?.length ? memberKeys(def.steps.filter((s) => s.stage === g.key)) : all);
+      let st: StepState = "pending";
+      if (rows.some((r) => keys.has(r.step_key) && r.state === "declined")) st = "declined";
+      else if (g.done === g.of || state === "done") st = "done";
+      else if (!live) st = "cancelled";
+      else if (!now) {
+        st = "active";
+        now = true;
+      }
+      return { ...g, state: st };
+    });
+}
+
+function stageLine(g: HdStageProgress, rows: readonly Row[], def: HdWorkflowDefinitionB): HdProgressStepB {
+  const keys = new Set(memberKeys(def.stages?.length ? def.steps.filter((s) => s.stage === g.key) : def.steps));
+  const mine = rows.filter((r) => keys.has(r.step_key));
+  const at = (pick: (r: Row) => string | null) => mine.map(pick).filter((x): x is string => Boolean(x)).map((x) => new Date(x).toISOString()).sort();
+  return {
+    key: g.key,
+    kind: "task",
+    title: g.title,
+    state: g.state,
+    detail: g.state === "declined" ? "" : `${g.done} of ${g.of} done`,
+    started_at: at((r) => r.started_at)[0] ?? null,
+    finished_at: g.state === "done" ? (at((r) => r.finished_at).pop() ?? null) : null,
   };
 }
 
@@ -2039,9 +2256,9 @@ export async function getRunForTicket(ticketId: number): Promise<Run | undefined
 }
 
 /** A run by id with its request (the coordinator routes). */
-export async function getRun(runId: number): Promise<(Run & { ticket_number: number }) | undefined> {
-  return hqOne<Run & { ticket_number: number }>(
-    "SELECT r.*, t.number AS ticket_number FROM hd_workflow_runs r JOIN hd_tickets t ON t.id = r.ticket_id WHERE r.id = $1",
+export async function getRun(runId: number): Promise<(Run & { ticket_number: number; ticket_ref: string }) | undefined> {
+  return hqOne<Run & { ticket_number: number; ticket_ref: string }>(
+    "SELECT r.*, t.number AS ticket_number, t.step_ref AS ticket_ref FROM hd_workflow_runs r JOIN hd_tickets t ON t.id = r.ticket_id WHERE r.id = $1",
     [runId]
   );
 }

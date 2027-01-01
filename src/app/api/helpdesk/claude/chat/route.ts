@@ -16,10 +16,11 @@ import { ipFrom } from "@/lib/audit";
 import { getUserById } from "@/lib/db";
 import { canWorkTicket, helpdeskGate, readJson } from "@/lib/helpdesk/access";
 import { badRequest, originOf } from "@/lib/helpdesk/routes";
-import { getTicketByNumber, parseTicketNumber } from "@/lib/helpdesk/tickets";
+import { getTicketByNumber } from "@/lib/helpdesk/tickets";
 import { chatHistory } from "@/lib/helpdesk/claude/chats";
 import { prepareTurn, runTurn } from "@/lib/helpdesk/claude/turn";
 import type { ClaudeIntent, ClaudeStreamEvent } from "@/lib/helpdesk/claude/shared";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -33,7 +34,7 @@ export async function GET(req: Request) {
   const raw = url.searchParams.get("ticket");
   let ticketId: number | null = null;
   if (raw) {
-    const n = parseTicketNumber(raw);
+    const n = await ticketNumberFor(raw);
     const t = n ? await getTicketByNumber(n) : undefined;
     if (!t || !(await canWorkTicket(gate, t))) return NextResponse.json({ error: `No ticket #${raw} that you can see.` }, { status: 404 });
     ticketId = t.id;

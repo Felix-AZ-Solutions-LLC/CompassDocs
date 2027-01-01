@@ -10,5 +10,5 @@ export interface RuleTry {
   checked: number;
   matched: number;
   /** The newest matches, RULE_TRY.shown at most. */
-  tickets: { number: number; subject: string; status: HdStatus; created_at: string; requester: string }[];
+  tickets: { number: number; step_ref: string; subject: string; status: HdStatus; created_at: string; requester: string }[];
 }

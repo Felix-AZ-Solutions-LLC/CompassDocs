@@ -15,6 +15,11 @@
 // 1.27.0: the rows come in groups (./groups), each under a heading that folds
 // it; a row that needs a reply shows the reply's first two lines and how long
 // it has waited, a calendar one its event.
+//
+// 1.41.0: a request in a workflow is one card with how far it is, and its open
+// steps under it (./CardSteps): the card is then a box that holds the link and
+// the steps, each step its own link. Someone who has a step and not the request
+// gets the same card, opening the request read-only.
 
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -37,6 +42,10 @@ import { IncidentChip } from "../incidents/IncidentChip";
 import { useDeskMailboxes } from "../mailboxes";
 import { EventLine, GroupHead, QUEUE_GROUPS, ReplyPreview, cardNote, cardTime, groupOf, type QueueGroup } from "./groups";
 import { useAgentFaces } from "./faces";
+import { CardSteps, StepsProgress, stepsTabHref } from "./CardSteps";
+import { rowKey } from "./queue-steps";
+import { requestViewHref } from "../workflow-multi/RequestPanels";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 import { leftRows, prefersReducedMotion, withGhosts, type QueueMotion } from "./motion";
 // 1.20.20: who is replying on each row (lib/helpdesk/reply-lock).
 import { useQueueReplyLocks } from "../reply-lock/reply-lock";
@@ -57,6 +66,9 @@ export function TicketList({
   folded,
   onFold,
   showAssignee = true,
+  stepsOpen = () => false,
+  onSteps = () => {},
+  onChanged = () => {},
 }: {
   rows: HdTicketListRow[] | null;
   error: string;
@@ -77,6 +89,10 @@ export function TicketList({
   onFold?: (g: QueueGroup) => void;
   /** 1.28.0: who has each ticket. Off where the view already says it (My open, Unassigned). */
   showAssignee?: boolean;
+  /** 1.41.0 (./queue-steps): whether a card's steps are unfolded, a click on their line, and after one was finished. */
+  stepsOpen?: (t: HdTicketListRow) => boolean;
+  onSteps?: (t: HdTicketListRow) => void;
+  onChanged?: () => void;
 }) {
   // The desk's usual help address; null until known, or while there is only one (then no card names it).
   const boxes = useDeskMailboxes();
@@ -97,7 +113,7 @@ export function TicketList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
   const locks = useQueueReplyLocks((rows ?? []).map((r) => r.number));
-  const face = useAgentFaces(showAssignee ? (rows ?? []).map((r) => r.assignee_id) : []);
+  const face = useAgentFaces((rows ?? []).flatMap((r) => [...(showAssignee ? [r.assignee_id] : []), ...(r.steps?.items.map((s) => s.assignee_id) ?? [])]));
   const { timezone: tz, time_format } = useAppSettings();
   if (error && !rows) {
     return (
@@ -128,7 +144,8 @@ export function TicketList({
         <Fragment key={g}>
         {groups && groups[g] > 0 && <GroupHead group={g} count={groups[g]} folded={!!folded?.has(g)} onToggle={() => onFold?.(g)} />}
         {drawn.filter((_, i) => !groups || section[i] === g).map((t) => {
-        const on = t.number === selected;
+        const on = !t.line_step && (t.number === selected || (!!t.steps && t.steps.items.some((s) => s.ticket_number !== null && s.ticket_number === selected)));
+        const canPick = !!selection && !t.steps_only && !t.line_step;
         const leaving = !!t.leaving;
         const picked = !!selection?.has(t.number);
         const chip = statusChip(t, true, { parked: true });
@@ -137,28 +154,27 @@ export function TicketList({
         // One line under the person for what no single time can say: "Wakes Tue 3 Mar · event Sun 15 Mar", or why the clock is stopped.
         const parked = t.parked_until && t.status === "on_hold" ? `${t.park_reason === "until" ? "Back" : "Wakes"} ${wakeDay(t.parked_until, tz)}${t.parked_event && t.park_reason !== "until" ? ` · event ${eventDay(t.parked_event, tz)}` : ""}` : null;
         const note = parked ?? cardNote(t);
-        return (
-          <li
-            key={t.id}
-            className="relative px-3 pb-2.5"
-            data-number={t.number}
-            data-leaving={leaving ? "" : undefined}
-            aria-hidden={leaving || undefined}
-            inert={leaving || undefined}
-          >
-            {selection && <RowCheck t={t} selection={selection} />}
+        const look = `rounded-xl border shadow-xs transition ${
+          on ? "border-compass-600 bg-surface ring-1 ring-compass-600" : picked ? "border-compass-600 bg-compass-50" : "border-slate-200 bg-surface hover:border-slate-300 hover:shadow-sm"
+        }`;
+        const holdsSteps = !!t.steps?.items.length;
+        const card = (
             <Link
               data-row
               data-ticket-name={t.subject}
-              href={ticketHref(t.number, qs)}
-              aria-current={on ? "page" : undefined}
-              className={`block rounded-xl border shadow-xs transition ${
-                on ? "border-compass-600 bg-surface ring-1 ring-compass-600" : picked ? "border-compass-600 bg-compass-50" : "border-slate-200 bg-surface hover:border-slate-300 hover:shadow-sm"
-              }`}
+              href={
+                t.steps_only
+                  ? requestViewHref(t.number, t.line_step ? undefined : t.steps?.items.find((s) => s.ticket_number !== null)?.ticket_number ?? undefined)
+                  : t.line_step
+                    ? stepsTabHref(t.number, qs)
+                    : ticketHref(t.number, qs)
+              }
+              aria-current={on && t.number === selected ? "page" : undefined}
+              className={`block ${holdsSteps ? "rounded-t-xl outline-offset-[-2px]" : look}`}
             >
               <span className="block px-3.5 py-3">
-                <span className={`flex min-h-5 items-center gap-2 text-xs text-slate-500 ${selection ? "pl-6.5" : ""}`}>
-                  <span className="shrink-0">#{t.number}</span>
+                <span className={`flex min-h-5 items-center gap-2 text-xs text-slate-500 ${canPick ? "pl-6.5" : ""}`}>
+                  <span className="shrink-0">{ticketRef(t)}</span>
                   {t.priority === "urgent" || t.priority === "high" ? (
                     <span className={`shrink-0 font-semibold ${t.priority === "urgent" ? "text-red-600" : "ink-warn"}`}>
                       {HD_PRIORITY_LABEL[t.priority]}
@@ -182,6 +198,7 @@ export function TicketList({
                   )}
                 </span>
                 <span className="mt-1 line-clamp-2 break-words text-base font-semibold leading-snug text-slate-900">{t.subject}</span>
+                {t.steps && <StepsProgress done={t.steps.done} of={t.steps.of} />}
                 <span className="mt-1 flex min-h-5 items-start gap-2 text-xs leading-5 text-slate-600">
                   <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
                     <ContactHoverCard ticket={t.number} userId={t.requester_id} name={t.requester_name} inLink className="max-w-full truncate">
@@ -193,10 +210,10 @@ export function TicketList({
                     <IncidentChip chip={t.incident} />
                     {t.step ? (
                       <span className={chipClass("neutral", "sm", "max-w-full")} data-testid="step-place">
-                        <span className="min-w-0 truncate">{stepPlaceLabel(t.step)}</span>
+                        <span className="min-w-0 truncate">{t.step_ref ? `Step ${t.step.n} of ${t.step.of}` : stepPlaceLabel(t.step)}</span>
                       </span>
                     ) : (
-                      t.parent_ticket_id && <span className={chipClass("neutral", "sm")}>Task</span>
+                      t.parent_ticket_id && <span className={chipClass("neutral", "sm")}>Step</span>
                     )}
                     {t.team_name && <span className="hidden text-slate-500 sm:inline lg:hidden">{t.team_name}</span>}
                     {/* 1.20.2: the address it came in on; since 1.28.0 only when that isn't the desk's usual one. */}
@@ -208,7 +225,7 @@ export function TicketList({
                       </span>
                     )}
                   </span>
-                  {showAssignee && !lock && (
+                  {showAssignee && !lock && !t.steps_only && (
                     t.assignee_id === null ? (
                       <span className="shrink-0 text-slate-500">Unassigned</span>
                     ) : (
@@ -229,6 +246,36 @@ export function TicketList({
               </span>
               {lock && <ReplyLockCardBar lock={lock} />}
             </Link>
+        );
+        return (
+          <li
+            key={t.id}
+            className="relative px-3 pb-2.5"
+            data-number={rowKey(t)}
+            data-leaving={leaving ? "" : undefined}
+            aria-hidden={leaving || undefined}
+            inert={leaving || undefined}
+          >
+            {canPick && <RowCheck t={t} selection={selection} />}
+            {holdsSteps ? (
+              <div data-card className={look}>
+                {card}
+                <CardSteps
+                  t={t}
+                  open={stepsOpen(t)}
+                  onToggle={() => onSteps(t)}
+                  qs={qs}
+                  selected={selected}
+                  selection={selection}
+                  face={face}
+                  tz={tz}
+                  showAssignee={showAssignee || !t.steps!.reason}
+                  onChanged={onChanged}
+                />
+              </div>
+            ) : (
+              card
+            )}
           </li>
         );
         })}
@@ -246,7 +293,7 @@ function RowCheck({ t, selection }: { t: HdTicketListRow; selection: RowSelectio
       checked={selection.has(t.number)}
       onChange={() => {}}
       onClick={(e) => selection.toggle(t.number, e.shiftKey)}
-      aria-label={`Select #${t.number} ${t.subject}`}
+      aria-label={`Select ${ticketRef(t)} ${t.subject}`}
       className="absolute left-6.5 top-[0.9375rem] z-10 h-4 w-4 cursor-pointer accent-compass-600 print:hidden"
     />
   );

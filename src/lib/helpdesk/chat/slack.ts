@@ -20,6 +20,7 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { ChatHttpError, chatRequest } from "./http";
 import type { ChatMsg } from "./types";
+import { ticketRef } from "../ticket-ref";
 
 const SLACK_HOSTS = ["slack.com"];
 export const SLACK_WINDOW_S = 300;
@@ -207,9 +208,9 @@ export function slackBlocks(msg: ChatMsg): { text: string; blocks?: unknown[] } 
     case "approval": {
       const rows = msg.rows.slice(0, 10).map(([k, v]) => ({ type: "mrkdwn", text: `*${esc(k)}*\n${esc(v.slice(0, 300))}` }));
       return {
-        text: `${msg.requester} needs your approval: #${msg.number}`,
+        text: `${msg.requester} needs your approval: ${ticketRef(msg)}`,
         blocks: [
-          section(`**${msg.reminder ? "Reminder: approval" : "Approval"} needed**\n${msg.requester} asks for **${msg.typeTitle}** · #${msg.number}`),
+          section(`**${msg.reminder ? "Reminder: approval" : "Approval"} needed**\n${msg.requester} asks for **${msg.typeTitle}** · ${ticketRef(msg)}`),
           ...(rows.length ? [{ type: "section", fields: rows }] : []),
           {
             type: "actions",

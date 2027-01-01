@@ -13,6 +13,8 @@ import { hqOne } from "@/lib/helpdesk/db-core";
 import { WORKFLOW_LIMITS, createWorkflow, getWorkflow, listWorkflows, workingDefinition } from "@/lib/helpdesk/workflows";
 import { deskDepartmentGate, guardDeptRace, mayManageDept, maySeeDept, startingDeptFor, workflowRefsRefusal } from "@/lib/helpdesk/desk-departments";
 
+import { copyStartRule } from "@/lib/helpdesk/workflow-starters";
+
 export const dynamic = "force-dynamic";
 
 async function handler(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -32,6 +34,7 @@ async function handler(req: Request, ctx: { params: Promise<{ id: string }> }) {
   let slug = base;
   for (let n = 2; await hqOne("SELECT 1 FROM hd_workflows WHERE slug = $1", [slug]); n++) slug = `${base}-${n}`;
   const workflow = await createWorkflow({ title, slug, description: from.description }, steps, dept);
+  await copyStartRule(from.id, workflow.id); // 1.41.0: the same people may start the copy
   await audit({
     actor: actorFrom(g.user),
     action: "helpdesk.workflow.created",

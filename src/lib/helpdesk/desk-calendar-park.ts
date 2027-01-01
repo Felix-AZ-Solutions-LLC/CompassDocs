@@ -80,6 +80,7 @@ import {
 } from "./desk-calendar-park-shared";
 import { PARK_HISTORY_CLOSE_SQL } from "./desk-calendar-schema";
 import type { HdBusinessHours, HdPriority, HdScheduled, HdStatus } from "./types";
+import { ticketRef, ticketRefText } from "./ticket-ref";
 
 /** A ticket parks itself only for an event starting within this many days (a by-hand park has no limit). */
 export const AUTO_PARK_MAX_DAYS = 400;
@@ -108,6 +109,7 @@ const viaSuffix = (a: ParkActor) => (a.via === "mcp" ? " via Claude" : a.via ===
 interface ParkRow {
   id: number;
   number: number;
+  step_ref: string;
   subject: string;
   status: HdStatus;
   priority: HdPriority;
@@ -127,7 +129,7 @@ interface ParkRow {
   park_wake_failures: number;
 }
 
-const ROW = `id, number, subject, status, priority, team_id, assignee_id, merged_into, deleted_at, sla_paused_at, sla_paused_ms,
+const ROW = `id, number, step_ref, subject, status, priority, team_id, assignee_id, merged_into, deleted_at, sla_paused_at, sla_paused_ms,
   first_reply_due, resolve_due, first_replied_at, parked_until, parked_at, park_reason, park_prep_days, park_wake_failures`;
 
 export const PARKABLE: readonly HdStatus[] = ["new", "open", "pending", "on_hold"];
@@ -314,7 +316,7 @@ export async function parkTicket(ticketId: number, actor: ParkActor, opts: ParkO
     action: "helpdesk.ticket.parked",
     targetType: "helpdesk_ticket",
     targetId: ticketId,
-    targetLabel: `#${r.ticket.number} ${r.ticket.subject}`.slice(0, 300),
+    targetLabel: `${ticketRef(r.ticket)} ${r.ticket.subject}`.slice(0, 300),
     details: { number: r.ticket.number, parked_until: r.wake_at, reason, prep_days: r.prep, from_status: r.ticket.status, ...(actor.via ? { via: actor.via } : {}) },
   });
   await afterChange(ticketId, ["status", "parking"], actor, opts.origin);
@@ -427,7 +429,7 @@ export async function wakeTicket(ticketId: number, actor: ParkActor, opts: WakeO
     action: "helpdesk.ticket.woke",
     targetType: "helpdesk_ticket",
     targetId: ticketId,
-    targetLabel: `#${t.number} ${t.subject}`.slice(0, 300),
+    targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 300),
     details: { number: t.number, why: opts.why, parked_until: t.parked_until ? new Date(t.parked_until).toISOString() : null, ...(actor.via ? { via: actor.via } : {}) },
   });
   await afterChange(ticketId, res.resumed ? ["status", "parking"] : ["parking"], actor, opts.origin);
@@ -526,9 +528,9 @@ async function notifyWoke(t: ParkRow, event: HdTicketEvent | null, tz: string, w
     const url = hdLinks.ticket(t.number);
     if (t.park_reason === "until") {
       const title = "Back from on hold";
-      const vars = { ticket_number: String(t.number), subject: t.subject, title, message: "The day it was put away until has come. It's open again.", ticket_url: url, thread_ref: "" };
+      const vars = { ticket_number: ticketRefText(t), subject: t.subject, title, message: "The day it was put away until has come. It's open again.", ticket_url: url, thread_ref: "" };
       for (const id of ids) {
-        await deliverToAgent(id, "event_reminder", { ticketNumber: t.number, title: `#${t.number}: ${title}`, body: t.subject, urgent: false, url, teamId: t.team_id, email: { template: "hd_workflow_notify", vars } }, { origin: base, actorId: why === "manual" ? actor.id : null });
+        await deliverToAgent(id, "event_reminder", { ticketNumber: t.number, title: `${ticketRef(t)}: ${title}`, body: t.subject, urgent: false, url, teamId: t.team_id, email: { template: "hd_workflow_notify", vars } }, { origin: base, actorId: why === "manual" ? actor.id : null });
       }
       return;
     }
@@ -545,14 +547,14 @@ async function notifyWoke(t: ParkRow, event: HdTicketEvent | null, tz: string, w
         "event_reminder",
         {
           ticketNumber: t.number,
-          title: `#${t.number}: ${headline}`,
+          title: `${ticketRef(t)}: ${headline}`,
           body: `${t.subject}${event ? ` · ${when}${event.place ? ` · ${event.place}` : ""}` : ""}`,
           urgent: false,
           url,
           teamId: t.team_id,
           email: {
             template: "hd_event_reminder",
-            vars: { ticket_number: String(t.number), subject: t.subject, headline, event_when: when, event_place: event?.place || "No place given", ready_by: readyBy, ticket_url: url },
+            vars: { ticket_number: ticketRefText(t), subject: t.subject, headline, event_when: when, event_place: event?.place || "No place given", ready_by: readyBy, ticket_url: url },
           },
         },
         { origin: base, actorId: why === "manual" ? actor.id : null }
@@ -606,7 +608,7 @@ export async function setPrepDays(ticketId: number, raw: unknown, actor: ParkAct
       action: "helpdesk.ticket.park_changed",
       targetType: "helpdesk_ticket",
       targetId: ticketId,
-      targetLabel: `#${res.t.number} ${res.t.subject}`.slice(0, 300),
+      targetLabel: `${ticketRef(res.t)} ${res.t.subject}`.slice(0, 300),
       details: { number: res.t.number, prep_days: c.value, parked_until: res.wake !== null ? new Date(res.wake).toISOString() : null, ...(actor.via ? { via: actor.via } : {}) },
     });
     if (res.moved) await afterChange(ticketId, ["parking"], actor, opts.origin);

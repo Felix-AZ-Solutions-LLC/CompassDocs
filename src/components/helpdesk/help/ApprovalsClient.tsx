@@ -26,6 +26,7 @@ import type { HdApprovalCard } from "@/lib/helpdesk/types";
 import { AttachmentLinks } from "./attachments";
 import { answerValue, approvalAmount, approvalHeadline, isLongAnswer } from "./approval-text";
 import { fetchJson } from "./shared";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 const NOTE_MAX = 2000;
 
@@ -165,7 +166,7 @@ function ApprovalCard({ item: a, onDone }: { item: HdApprovalCard; onDone: () =>
       toast("ok", `Question sent to ${a.requester_name}. The request waits for your decision.`);
       return;
     }
-    toast("ok", kind === "approved" ? `Approved #${a.ticket_number}. It moves to the next step.` : `Declined #${a.ticket_number}.`);
+    toast("ok", kind === "approved" ? `Approved ${ticketRef({ number: a.ticket_number, step_ref: a.ticket_ref })}. It moves to the next step.` : `Declined ${ticketRef({ number: a.ticket_number, step_ref: a.ticket_ref })}.`);
     onDone();
   }
 
@@ -179,7 +180,7 @@ function ApprovalCard({ item: a, onDone }: { item: HdApprovalCard; onDone: () =>
           </h2>
           <p className="text-sm text-slate-500">
             <Link href={`/help/requests/${a.ticket_number}`} className="hover:text-slate-700">
-              #{a.ticket_number}
+              {ticketRef({ number: a.ticket_number, step_ref: a.ticket_ref })}
             </Link>
             {a.request_type_title && ` · ${a.request_type_title}`} · sent <RelativeTime value={a.created_at} />
             {a.reason && ` · ${a.reason}`}

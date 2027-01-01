@@ -685,7 +685,7 @@ function TestBox({ choices }: { choices: AssignmentChoices }) {
     try {
       const body =
         mode === "ticket"
-          ? { ticket_number: Number(number.replace(/^#/, "")) }
+          ? { ticket_number: number.trim() }
           : { sample: { ...s, team_id: s.team_id ? Number(s.team_id) : null, automated: s.automated || s.source === "alert" || s.source === "api", language: s.language || null } };
       setResult(await sendJson<TestResult>("/api/helpdesk/admin/assignment/rules/test", "POST", body, "Couldn't test the rules."));
     } catch (err) {
@@ -711,7 +711,7 @@ function TestBox({ choices }: { choices: AssignmentChoices }) {
         />
         {mode === "ticket" ? (
           <Field label="Ticket number" size="sm">
-            <TextInput inputMode="numeric" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="1047" />
+            <TextInput value={number} onChange={(e) => setNumber(e.target.value)} placeholder="1047" />
           </Field>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

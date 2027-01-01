@@ -29,6 +29,7 @@ import {
 } from "@/lib/helpdesk/desk-calendar-shared";
 import { getJson, sendJson } from "../api";
 import { spotStart, type CalSpot } from "./calendar-model";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 /** The setup lead times the dialog offers (minutes); a stored value that isn't one of them is added. */
 export const SETUP_CHOICES = [0, 15, 30, 45, 60, 90, 120, 180, 240, 1440];
@@ -174,7 +175,7 @@ export function EventDialog({
       <form onSubmit={submit} noValidate data-testid="event-dialog">
         <h2 id={titleId} className="flex items-center gap-2 text-lg font-semibold text-slate-900">
           <CalendarDays className="h-5 w-5 shrink-0 text-slate-700" aria-hidden />
-          {event ? "Change the event" : "Add an event"} on #{number}
+          {event ? "Change the event" : "Add an event"} on {refOf(number)}
         </h2>
         {subject && <p className="mt-1 text-sm text-slate-600">{subject}</p>}
         {event && at && (

@@ -24,6 +24,7 @@
 //   once, the place is kept and the highlight shows, still, then goes.
 
 import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
+import { rowKey } from "./queue-steps";
 
 export const ENTER_MS = 260;
 export const LEAVE_MS = 220;
@@ -34,7 +35,7 @@ const EASE_OUT = "cubic-bezier(0.2, 0, 0, 1)";
 interface Snapshot {
   /** The list's identity (its query): a different list is never animated. */
   key: string;
-  /** Each row's top on screen, by ticket number. */
+  /** Each row's top on screen, by its key (queue-steps rowKey: the ticket's number). */
   tops: Map<number, number>;
   /** The rows that may hold the agent's place, best first. */
   candidates: number[];
@@ -93,7 +94,7 @@ export function useQueueMotion(scrollRef: RefObject<HTMLDivElement | null>): Que
       }
       const active = document.activeElement;
       const focusedLi = active && ul.contains(active) ? active.closest<HTMLLIElement>("li[data-number]") : null;
-      const openLi = ul.querySelector<HTMLAnchorElement>(":scope > li[data-number] > a[aria-current='page']")?.parentElement ?? null;
+      const openLi = ul.querySelector<HTMLAnchorElement>(":scope > li[data-number] a[aria-current='page']")?.closest("li[data-number]") ?? null;
       const selecting = !!ul.querySelector("input[type='checkbox']:checked");
       let first: HTMLLIElement | null = null;
       if (focusedLi && visible.includes(focusedLi)) first = focusedLi;
@@ -252,25 +253,25 @@ export function useQueueMotion(scrollRef: RefObject<HTMLDivElement | null>): Que
  * The rows to draw: `rows` plus the ones that just left, each kept after
  * the row it followed (or first) until its collapse is done.
  */
-export function withGhosts<T extends { number: number }>(rows: T[], ghosts: { row: T; after: number | null }[]): (T & { leaving?: true })[] {
+export function withGhosts<T extends { number: number; line_step?: number }>(rows: T[], ghosts: { row: T; after: number | null }[]): (T & { leaving?: true })[] {
   if (!ghosts.length) return rows;
   const out: (T & { leaving?: true })[] = [...rows];
   for (const g of ghosts) {
-    if (out.some((r) => r.number === g.row.number)) continue;
-    const i = g.after === null ? -1 : out.findIndex((r) => r.number === g.after);
+    if (out.some((r) => rowKey(r) === rowKey(g.row))) continue;
+    const i = g.after === null ? -1 : out.findIndex((r) => rowKey(r) === g.after);
     out.splice(i + 1, 0, { ...g.row, leaving: true });
   }
   return out;
 }
 
 /** The rows of `prev` missing from `next`, each with the nearest earlier row of `prev` that stayed. */
-export function leftRows<T extends { number: number }>(prev: T[], next: T[]): { row: T; after: number | null }[] {
-  const stay = new Set(next.map((r) => r.number));
+export function leftRows<T extends { number: number; line_step?: number }>(prev: T[], next: T[]): { row: T; after: number | null }[] {
+  const stay = new Set(next.map(rowKey));
   const out: { row: T; after: number | null }[] = [];
   let after: number | null = null;
   for (const r of prev) {
-    if (!stay.has(r.number)) out.push({ row: r, after });
-    after = r.number; // a run of leaving rows keeps its order: each follows the one before
+    if (!stay.has(rowKey(r))) out.push({ row: r, after });
+    after = rowKey(r); // a run of leaving rows keeps its order: each follows the one before
   }
   return out;
 }

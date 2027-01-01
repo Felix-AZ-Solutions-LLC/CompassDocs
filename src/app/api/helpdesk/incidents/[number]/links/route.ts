@@ -14,6 +14,7 @@ import { helpdeskGate, hdRateLimited, readJson, tooMany } from "@/lib/helpdesk/a
 import { incidentErrorBody, linkTickets, validateNumbers } from "@/lib/helpdesk/incidents";
 import { parseTicketNumber } from "@/lib/helpdesk/tickets";
 import { badRequest, notFound, originOf } from "@/lib/helpdesk/routes";
+import { typedNumbers } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const b = await readJson(req, 16 * 1024);
   if (!b) return badRequest("Send the tickets as JSON.");
   try {
-    const numbers = validateNumbers(b.numbers);
+    const numbers = validateNumbers(await typedNumbers(b.numbers));
     const r = await linkTickets(gate, number, numbers, { origin: originOf(req) });
     void r.notices;
     if (r.linked.length) {

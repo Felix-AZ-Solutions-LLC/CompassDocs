@@ -37,9 +37,26 @@
 //   Prefilled answers never carry a directory value the agent may not see
 //   (detail directoryDefaults `viewer`).
 //
+// Who may start one (1.41.0, workflow-starters): once an admin has listed the
+// groups that start workflows (for the desk, or for one workflow), those
+// groups and desk Admins, by every way here, whatever the desk role says.
+// For them:
+//   - a type limited to groups the requester isn't in is offered too: the
+//     admin's list replaces that rule (`by_list`)
+//   - a new request goes to the type's own team, theirs or not
+//     (listDestination). In a team that isn't theirs they read the request as
+//     the person who started it (hd_workflow_runs.started_by, task-context:
+//     the read-only request page) and nothing more
+// With no list everything is as before: workflows.start in the ticket's team,
+// the requester's own types, the agent's own teams. Membership and the lists
+// are read again inside the start's transaction; whoever lost the right while
+// the window was open is refused. Starting with no ticket first is
+// workflow-desk-start.
+//
 // Which tickets (startRefusal): open (not solved or closed), not a workflow
 // task or another child ticket, not merged away, not in the recycle bin.
-// Capability workflows.start in the ticket's team (roles-shared), and the
+// Capability workflows.start in the ticket's team (roles-shared) where no list
+// applies, a listed group where one does, and the
 // agent must work the ticket (lib/helpdesk/routes loadTicketFor "work").
 //
 // The two outcomes (workflow-start-shared HdStartMode), decided under the
@@ -94,15 +111,18 @@ import { hq, hqOne, withTx } from "./db-core";
 import type { HdQueryable } from "./db-core";
 import { mdInline } from "./md-inline";
 import { getRequestType, listRequestTypes, validateAnswers } from "./request-types";
-import { getRunForTicket, startWorkflowForRequest, workflowForRequestType } from "./engine";
-import type { StartedRun } from "./engine";
+import { getRunForTicket, startableWorkflow, startWorkflowForRequest, workflowForRequestType } from "./engine";
+import type { StartableWorkflow, StartedRun } from "./engine";
+import { starterOf, startListsFor, startRight } from "./workflow-starters";
 import { getTicketRow, insertTicketTx, TICKET_LIMITS } from "./tickets";
 import { addSystemMessage } from "./messages";
 import type { HdHookContext } from "./events";
 import type { HdFormAnswers, HdFormField, HdRequestType, HdTicketRow } from "./types";
 import { startedLine, cleanStartId, WORKFLOW_START_CODES } from "./workflow-start-shared";
+import { stepPlaces } from "./workflow-steps-shared";
 import { WORKFLOW_CARD_CODES } from "./claude/shared";
 import type { HdStartMode, HdStartableType, HdStartWorkflowOptions, HdStartWorkflowResult } from "./workflow-start-shared";
+import { ticketRef, type RefTicket } from "./ticket-ref";
 
 /** How long a finished start's key is remembered. */
 export const START_ID_KEEP_SECONDS = 24 * 60 * 60;
@@ -177,6 +197,33 @@ export async function mayFileInto(agent: StartAgent, teamId: number | null): Pro
   return { ok: true, teamId: dest };
 }
 
+/**
+ * 1.41.0: where a request goes when a list, not the desk role, lets the agent
+ * start it: the request type's team; with none, the agent's own when they
+ * are in just one, else the first team in the workflow's steps. They may
+ * not be in that team: they then read the request as the person who started
+ * it (lib/helpdesk/task-context), and its team works it.
+ */
+export async function listDestination(agent: StartAgent, typeTeam: number | null, w: Pick<StartableWorkflow, "definition">): Promise<number | null> {
+  if (typeTeam !== null) return typeTeam;
+  const { memberTeamIds } = await import("./access");
+  const mine = await memberTeamIds(agent.id);
+  if (mine.length === 1) return mine[0];
+  const steps = w.definition.steps.flatMap((s) => (s.kind === "parallel" ? s.steps : [s]));
+  for (const s of steps) {
+    const id = s.kind === "task" ? s.team_id : s.kind === "approval" && s.approver.kind === "team" ? s.approver.team_id : null;
+    if (id && (await hqOne("SELECT 1 FROM hd_teams WHERE id = $1", [id]))) return id;
+  }
+  return null;
+}
+
+/** Where the agent reads a request: the ticket when they may work it, else the read-only request its starter sees (1.41.0). */
+export async function requestHref(agent: StartAgent, t: Pick<HdTicketRow, "id" | "number" | "team_id" | "assignee_id" | "requester_id">, hasRun: boolean): Promise<string | null> {
+  const { canWorkTicket } = await import("./access");
+  if (await canWorkTicket(agent, t)) return `/desk/tickets/${t.number}`;
+  return hasRun ? `/desk/requests/${t.number}` : null;
+}
+
 // --- The rule ---------------------------------------------------------------------------
 
 /** The groups a requester belongs to (none without an account). */
@@ -217,13 +264,15 @@ async function teamNames(): Promise<Map<number, string>> {
 }
 
 /** A portal contact's types (portal offeredTypes), as this module lists them. 1.20.23: `viewer`'s desk departments' only. */
-async function portalTypes(workflowOnly: boolean, viewer?: { id: number; role: Role }): Promise<HdStartableType[]> {
+async function portalTypes(workflowOnly: boolean, viewer?: { id: number; role: Role }, may?: MayStart): Promise<HdStartableType[]> {
   const { offeredTypes } = await import("./portal");
   const [offered, names] = await Promise.all([offeredTypes(), teamNames()]);
   const out: HdStartableType[] = [];
   for (const o of offered) {
     const w = await workflowForRequestType(o.id);
     if (!w && workflowOnly) continue;
+    const right = w && may ? may(w) : null;
+    if (w && may && !right) continue;
     const rt = await getRequestType(o.id);
     if (!rt || Number(rt.active) !== 1) continue;
     if (viewer && !(await typeInAgentDepartments(viewer, rt, w))) continue;
@@ -237,10 +286,24 @@ async function portalTypes(workflowOnly: boolean, viewer?: { id: number; role: R
       team_name: o.team_id ? (names.get(o.team_id) ?? null) : null,
       form: o.form,
       defaults: {},
-      workflow: w ? { id: w.id, title: w.title, version: w.version, steps: w.definition.steps.length } : null,
+      workflow: w ? { id: w.id, title: w.title, version: w.version, steps: stepPlaces(w.definition.steps).size } : null,
+      ...(right === "listed" || right === "admin" ? { by_list: true } : {}),
     });
   }
   return out;
+}
+
+/** 1.41.0: why the viewer may start a workflow (workflow-starters startRight), or null. */
+type MayStart = (w: StartableWorkflow) => "admin" | "listed" | "role" | null;
+
+/** The viewer's rights, with the desk role's own answer where no list applies. */
+async function mayStartOf(viewer: { id: number; role: Role }, teamId: number | null): Promise<MayStart> {
+  const { hdCan } = await import("./roles");
+  const [s, role] = await Promise.all([starterOf(viewer), hdCan(viewer, "workflows.start", { teamId })]);
+  return (w) => {
+    const r = startRight(s, w);
+    return r === "role" && !role ? null : r;
+  };
 }
 
 /**
@@ -251,22 +314,29 @@ async function portalTypes(workflowOnly: boolean, viewer?: { id: number; role: R
  * hidden from them). `team_id` is where a new request of the type goes.
  * 1.20.23: with a `viewer`, only the types (and workflows) of their desk
  * departments and All departments (typeInAgentDepartments).
+ * 1.41.0: with a `viewer`, a type whose workflow goes by a list only for the people on it, and then
+ * for every requester, whatever groups the type is limited to (`by_list`). `teamId`: the ticket's
+ * team, where the desk role is asked when no list applies.
  */
 export async function startableTypes(
   requester: StartRequester | { kind: "account"; id: number; name?: string } | null,
-  opts: { workflowOnly?: boolean; viewer?: { id: number; role: Role } } = {}
+  opts: { workflowOnly?: boolean; viewer?: { id: number; role: Role }; teamId?: number | null } = {}
 ): Promise<HdStartableType[]> {
   const workflowOnly = opts.workflowOnly ?? true;
   // A requester with no account (the 1.20.21 first pass's `null`): the portal path or nothing.
   if (!requester || requester.kind === "none") return [];
-  if (requester.kind === "portal") return portalTypes(workflowOnly, opts.viewer);
+  const may = opts.viewer ? await mayStartOf(opts.viewer, opts.teamId ?? null) : undefined;
+  if (requester.kind === "portal") return portalTypes(workflowOnly, opts.viewer, may);
   const [all, groups] = await Promise.all([listRequestTypes({ activeOnly: true }), requesterGroups(requester.id)]);
   const out: HdStartableType[] = [];
   const { directoryDefaults } = await import("./detail");
   for (const rt of all) {
-    if (!requesterMayUse(rt, groups)) continue;
     const w = await workflowForRequestType(rt.id);
     if (!w && workflowOnly) continue;
+    const right = w && may ? may(w) : null;
+    if (w && may && !right) continue;
+    const byList = right === "listed" || right === "admin";
+    if (!byList && !requesterMayUse(rt, groups)) continue;
     if (opts.viewer && !(await typeInAgentDepartments(opts.viewer, rt, w))) continue;
     const form: HdFormField[] = Array.isArray(rt.form) ? rt.form : [];
     out.push({
@@ -279,19 +349,24 @@ export async function startableTypes(
       team_name: rt.team_name ?? null,
       form,
       defaults: await directoryDefaults(requester.id, form, { viewer: opts.viewer }).catch(() => ({})),
-      workflow: w ? { id: w.id, title: w.title, version: w.version, steps: w.definition.steps.length } : null,
+      workflow: w ? { id: w.id, title: w.title, version: w.version, steps: stepPlaces(w.definition.steps).size } : null,
+      ...(byList ? { by_list: true } : {}),
     });
   }
   return out;
 }
 
 /** Is the type still offered for this account (inside the start's transaction)? Answers the workflow it starts. */
-async function accountOffer(typeId: number, requesterId: number, client: HdQueryable) {
+async function accountOffer(typeId: number, requesterId: number, client: HdQueryable, byList: boolean) {
   const rt = await getRequestType(typeId, client);
-  if (!rt || !requesterMayUse(rt, await requesterGroups(requesterId, client))) return null;
+  if (!rt || Number(rt.active) !== 1) return null;
+  if (!byList && !requesterMayUse(rt, await requesterGroups(requesterId, client))) return null;
   const w = await workflowForRequestType(typeId, client);
   return w ? { rt, w } : null;
 }
+
+/** 1.41.0: the refusal for someone the lists don't name (any more). */
+export const NOT_LISTED = "You're not in a group that can start this workflow.";
 
 type TicketFacts = Pick<HdTicketRow, "status" | "source" | "parent_ticket_id"> & { merged_into?: number | null; deleted_at?: string | null };
 
@@ -299,7 +374,7 @@ type TicketFacts = Pick<HdTicketRow, "status" | "source" | "parent_ticket_id"> &
 export function startRefusal(t: TicketFacts): string | null {
   if (t.deleted_at) return "This ticket is in the recycle bin.";
   if (t.merged_into) return "This ticket was merged into another. Start the workflow there.";
-  if (t.parent_ticket_id || t.source === "workflow") return "This ticket is a task of another request. Start a workflow from the request instead.";
+  if (t.parent_ticket_id || t.source === "workflow") return "This ticket is a step of another request. Start a workflow from the request instead.";
   if (t.status === "solved" || t.status === "closed") return `This ticket is ${t.status}. Reopen it to start a workflow from it.`;
   return null;
 }
@@ -351,11 +426,11 @@ export async function startWorkflowOptions(
   const mode = startModeFor(t, await hasRunOn(t.id));
   let types: HdStartableType[] = [];
   if (!reason) {
-    types = await startableTypes(who, { workflowOnly: true, viewer: agent });
+    types = await startableTypes(who, { workflowOnly: true, viewer: agent, teamId: t.team_id });
     // A new request goes to the type's team: only those the agent may open one in.
     if (mode === "new") {
       const keep: HdStartableType[] = [];
-      for (const x of types) if ((await mayFileInto(agent, x.team_id)).ok) keep.push(x);
+      for (const x of types) if (x.by_list || (await mayFileInto(agent, x.team_id)).ok) keep.push(x);
       types = keep;
     }
   }
@@ -363,7 +438,7 @@ export async function startWorkflowOptions(
     eligible: reason === null,
     reason,
     mode,
-    ticket: { number: t.number, subject: t.subject, request_type_title: t.request_type_title, in_workflow: t.in_workflow },
+    ticket: { number: t.number, step_ref: t.step_ref, subject: t.subject, request_type_title: t.request_type_title, in_workflow: t.in_workflow },
     requester: { id: t.requester_id, name: who.name, portal: who.kind === "portal" },
     types,
   };
@@ -371,7 +446,7 @@ export async function startWorkflowOptions(
 
 // --- The note and the audit ---------------------------------------------------------------
 
-const ticketLink = (n: number, subject: string) => `[#${n} ${mdInline(subject)}](/desk/tickets/${n})`;
+const ticketLink = (t: RefTicket & { subject: string }) => `[${ticketRef(t)} ${mdInline(t.subject)}](/desk/tickets/${t.number})`;
 
 /**
  * The engine `onStarted` hook a desk start passes: it writes the agent's
@@ -387,6 +462,8 @@ export function deskStartTracker(
   const state: { run: StartedRun | null } = { run: null };
   const hook = async (client: PoolClient, run: StartedRun) => {
     state.run = run;
+    // 1.41.0: who started it: they may read the request afterwards (lib/helpdesk/task-context), and find it again.
+    await client.query("UPDATE hd_workflow_runs SET started_by = $2 WHERE id = $1", [run.run_id, agent.id]);
     const line = startedLine(mdInline(agentName(agent)), mdInline(run.workflow_title), run.workflow_version, { suggested: opts.suggested });
     const touched: number[] = [];
     for (const n of notes(line, run)) {
@@ -405,8 +482,11 @@ export async function auditDeskStart(
   run: StartedRun,
   info: {
     requestNumber: number;
-    requestType: { id: number; title: string };
-    mode: HdStartMode | "new_ticket";
+    requestRef?: string;
+    /** Null (1.41.0): a workflow started with no request type. */
+    requestType: { id: number; title: string } | null;
+    /** "desk" (1.41.0): with no ticket first. */
+    mode: HdStartMode | "new_ticket" | "desk";
     fromNumber?: number | null;
     ip?: string | null;
     /** 1.20.22: the Claude in the desk card the agent started it from. */
@@ -419,15 +499,14 @@ export async function auditDeskStart(
     action: "helpdesk.workflow_run.started",
     targetType: "helpdesk_ticket",
     targetId: info.requestNumber,
-    targetLabel: `#${info.requestNumber} · ${run.workflow_title} (version ${run.workflow_version})`,
+    targetLabel: `${ticketRef({ number: info.requestNumber, step_ref: info.requestRef })} · ${run.workflow_title} (version ${run.workflow_version})`,
     details: {
       summary: startedLine(agentName(agent), run.workflow_title, run.workflow_version, { suggested }),
       run_id: run.run_id,
       workflow_id: run.workflow_id,
       workflow_title: run.workflow_title,
       workflow_version: run.workflow_version,
-      request_type_id: info.requestType.id,
-      request_type: info.requestType.title,
+      ...(info.requestType ? { request_type_id: info.requestType.id, request_type: info.requestType.title } : {}),
       mode: info.mode,
       ...(info.fromNumber ? { from_ticket: info.fromNumber } : {}),
       via: "desk",
@@ -442,11 +521,11 @@ export async function auditDeskStart(
  * one is there after all. Kept apart: the workflow gone, the ticket solved
  * before the run could start (by an automation or a person), or an error.
  */
-export async function whyNotStarted(ticketId: number, typeId: number, error: unknown): Promise<string | null> {
+export async function whyNotStarted(ticketId: number, typeId: number | { workflowId: number }, error: unknown): Promise<string | null> {
   if (await getRunForTicket(ticketId)) return null;
   const t = await hqOne<{ status: string }>("SELECT status FROM hd_tickets WHERE id = $1", [ticketId]);
   if (t && (t.status === "solved" || t.status === "closed")) return `the ticket was ${t.status} before its workflow could start (an automation may have done it)`;
-  if (!(await workflowForRequestType(typeId))) return "its workflow is no longer published";
+  if (!(await (typeof typeId === "number" ? workflowForRequestType(typeId) : startableWorkflow(typeId.workflowId)))) return "its workflow is no longer published";
   return error
     ? "something went wrong while starting it. Try Start a workflow again"
     : "it didn't start. Try Start a workflow again";
@@ -499,7 +578,8 @@ export async function startWorkflowFromTicket(
   const rt0 = await getRequestType(typeId);
   if (!rt0) return { ok: false, status: 400, error: "That request type no longer exists.", code: WORKFLOW_START_CODES.typeUnavailable };
   // 1.20.23: the type and its workflow in the agent's desk departments (or All departments), as the dialog offers them.
-  if (!(await typeInAgentDepartments(agent, rt0, await workflowForRequestType(typeId)))) {
+  const w0 = await workflowForRequestType(typeId);
+  if (!(await typeInAgentDepartments(agent, rt0, w0))) {
     return { ok: false, status: 409, error: NOT_IN_AGENT_DEPARTMENTS, code: WORKFLOW_START_CODES.typeUnavailable };
   }
   // Required fields and every value's type, as Get help's own POST checks them (again under the lock below).
@@ -513,8 +593,15 @@ export async function startWorkflowFromTicket(
   const pre = (await getTicketRow(ticketId)) as Locked | undefined;
   if (!pre || pre.deleted_at) return { ok: false, status: 404, error: "Not found." };
   const requester = await requesterOf(pre);
-  const portalOffer = requester.kind === "portal" ? (await portalTypes(true, agent)).find((x) => x.id === typeId) ?? null : null;
-  const destination = requester.kind === "none" ? null : await mayFileInto(agent, portalOffer ? portalOffer.team_id : rt0.team_id);
+  const portalOffer = requester.kind === "portal" ? (await portalTypes(true, agent, undefined)).find((x) => x.id === typeId) ?? null : null;
+  // 1.41.0: by a list, or by the desk role in the ticket's team where no list applies (workflow-starters).
+  const may = await mayStartOf(agent, pre.team_id);
+  const starter = await starterOf(agent);
+  const right = w0 ? may(w0) : null;
+  if (w0 && !right) return { ok: false, status: 403, error: NOT_LISTED };
+  const byList = right === "listed" || right === "admin";
+  const typeTeam = portalOffer ? portalOffer.team_id : rt0.team_id;
+  const destination = requester.kind === "none" ? null : byList && w0 ? { ok: true as const, teamId: await listDestination(agent, typeTeam, w0) } : await mayFileInto(agent, typeTeam);
 
   type Done =
     | { kind: "refused"; out: Extract<StartOutcome, { ok: false }> }
@@ -540,29 +627,37 @@ export async function startWorkflowFromTicket(
     if (why) return refuse(409, why, WORKFLOW_START_CODES.notEligible);
     if (requester.kind === "none") return refuse(409, requester.reason, WORKFLOW_START_CODES.notEligible);
     if ((t.requester_id ?? null) !== (pre.requester_id ?? null) || (t.portal_contact_id ?? null) !== (pre.portal_contact_id ?? null)) {
-      return refuse(409, `#${t.number}'s requester changed while you were choosing. Check and start again.`, WORKFLOW_START_CODES.modeChanged, startModeFor(t, true));
+      return refuse(409, `${ticketRef(t)}'s requester changed while you were choosing. Check and start again.`, WORKFLOW_START_CODES.modeChanged, startModeFor(t, true));
     }
     const mode = startModeFor(t, await hasRunOn(t.id, client));
     if (expect !== null && expect !== mode) {
       return refuse(
         409,
         mode === "new"
-          ? `#${t.number} became a request or started a workflow while you were choosing, so this would now open a new request. Check and start again.`
-          : `#${t.number} changed while you were choosing. Check and start again.`,
+          ? `${ticketRef(t)} became a request or started a workflow while you were choosing, so this would now open a new request. Check and start again.`
+          : `${ticketRef(t)} changed while you were choosing. Check and start again.`,
         WORKFLOW_START_CODES.modeChanged,
         mode
       );
     }
     // Re-checked under the lock: the type may have been switched off, restricted or unlinked meanwhile.
     const unavailable = () => refuse(409, "That request type no longer starts a workflow for this requester. Choose another.", WORKFLOW_START_CODES.typeUnavailable);
+    // 1.41.0: and the agent's groups and the lists as they are now. What let them in must still be the same.
+    const stillMay = (lists: Awaited<ReturnType<typeof startListsFor>>, w: StartableWorkflow) => {
+      const r = startRight({ ...starter, ...lists }, w);
+      return byList ? r === "listed" || r === "admin" : r === "role";
+    };
     let rt: HdRequestType;
     if (requester.kind === "account") {
-      const offer = await accountOffer(typeId, requester.id, client);
+      const offer = await accountOffer(typeId, requester.id, client, byList);
       if (!offer) return unavailable();
       rt = offer.rt;
+      if (!stillMay(await startListsFor(agent.id, client), offer.w)) return refuse(403, NOT_LISTED);
     } else {
       const now = await getRequestType(typeId, client);
-      if (!portalOffer || !now || Number(now.active) !== 1 || !(await workflowForRequestType(typeId, client))) return unavailable();
+      const nowFlow = await workflowForRequestType(typeId, client);
+      if (!portalOffer || !now || Number(now.active) !== 1 || !nowFlow) return unavailable();
+      if (!stillMay(await startListsFor(agent.id, client), nowFlow)) return refuse(403, NOT_LISTED);
       rt = now;
     }
     // The answers against the form as it is now.
@@ -612,7 +707,7 @@ export async function startWorkflowFromTicket(
 
   if (done.kind === "refused") return done.out;
   if (done.kind === "duplicate") {
-    const again = await outcomeOf(done.mode, done.requestTicketId ?? ticketId, true);
+    const again = await outcomeOf(agent, done.mode, done.requestTicketId ?? ticketId, true);
     // 1.20.22 (security review 4): a repeat settles the card too, should the first try have stopped before it could.
     if (cardRef) await cards.finishCardStart(cardRef.id, agent.id, again);
     return { ok: true, result: again };
@@ -643,7 +738,7 @@ export async function startWorkflowFromTicket(
     }
     // Webhooks and the ticket_updated rules hear the change.
     await safely("events.updated", async () => (await import("./events")).afterTicketUpdated(source.id, { assigneeChangedTo: undefined, solved: false, changed: ["request_type_id"] }, hookCtx));
-    if (tracker.state.run) await auditDeskStart(agent, tracker.state.run, { requestNumber: source.number, requestType: done.rt, mode: "this", ip: ctx.ip, claudeCardId });
+    if (tracker.state.run) await auditDeskStart(agent, tracker.state.run, { requestNumber: source.number, requestRef: source.step_ref, requestType: done.rt, mode: "this", ip: ctx.ip, claudeCardId });
     else {
       const reason = await whyNotStarted(source.id, done.rt.id, error);
       if (reason) {
@@ -654,15 +749,15 @@ export async function startWorkflowFromTicket(
         }).catch(() => undefined);
       }
     }
-    return finish(await outcomeOf("this", source.id, false));
+    return finish(await outcomeOf(agent, "this", source.id, false));
   }
 
   const row = done.row;
   const tracker = deskStartTracker(
     agent,
     (line) => [
-      { ticketId: row.id, body: `${line}. Opened from ${ticketLink(source.number, source.subject)}.` },
-      { ticketId: source.id, body: `${line}, on a new request: ${ticketLink(row.number, row.subject)}.` },
+      { ticketId: row.id, body: `${line}. Opened from ${ticketLink(source)}.` },
+      { ticketId: source.id, body: `${line}, on a new request: ${ticketLink(row)}.` },
     ],
     suggested
   );
@@ -675,11 +770,11 @@ export async function startWorkflowFromTicket(
     const reason = await whyNotStarted(row.id, done.rt.id, null);
     if (reason) {
       await markFailed(row.id);
-      const n = `${mdInline(who)} opened ${ticketLink(row.number, row.subject)} from ${ticketLink(source.number, source.subject)} as a ${mdInline(done.rt.title)} request, but its workflow didn't start: ${mdInline(reason)}.`;
+      const n = `${mdInline(who)} opened ${ticketLink(row)} from ${ticketLink(source)} as a ${mdInline(done.rt.title)} request, but its workflow didn't start: ${mdInline(reason)}.`;
       for (const id of [row.id, source.id]) await addSystemMessage(id, n, { internal: true, author: { id: agent.id, name: who } }).catch(() => undefined);
     }
   }
-  return finish(await outcomeOf("new", row.id, false));
+  return finish(await outcomeOf(agent, "new", row.id, false));
 }
 
 async function safely(step: string, fn: () => Promise<unknown>): Promise<void> {
@@ -691,9 +786,9 @@ async function safely(step: string, fn: () => Promise<unknown>): Promise<void> {
 }
 
 /** The answer for a start (or a repeat of one): where the run lives and what it pinned. */
-async function outcomeOf(mode: HdStartMode, requestTicketId: number, duplicate: boolean): Promise<HdStartWorkflowResult> {
+async function outcomeOf(agent: StartAgent, mode: HdStartMode, requestTicketId: number, duplicate: boolean): Promise<HdStartWorkflowResult> {
   const [t, run] = await Promise.all([
-    hqOne<{ number: number; subject: string }>("SELECT number, subject FROM hd_tickets WHERE id = $1", [requestTicketId]),
+    hqOne<Pick<HdTicketRow, "id" | "number" | "subject" | "team_id" | "assignee_id" | "requester_id">>("SELECT id, number, subject, team_id, assignee_id, requester_id FROM hd_tickets WHERE id = $1", [requestTicketId]),
     getRunForTicket(requestTicketId),
   ]);
   const title = run ? String((run.current as { workflow_title?: unknown } | null)?.workflow_title ?? "Workflow") : null;
@@ -702,6 +797,7 @@ async function outcomeOf(mode: HdStartMode, requestTicketId: number, duplicate: 
     started: Boolean(run),
     duplicate,
     request: { number: t?.number ?? 0, subject: t?.subject ?? "" },
+    href: t ? await requestHref(agent, t, Boolean(run)) : null,
     run_id: run?.id ?? null,
     workflow: run && title ? { title, version: Number(run.workflow_version) } : null,
   };
@@ -717,6 +813,13 @@ async function outcomeOf(mode: HdStartMode, requestTicketId: number, duplicate: 
  * "Workflow started by …" note, plus `after` for the audit once the ticket
  * is created. A type with no workflow is filed as before.
  */
+/** 1.41.0: may the agent start this type's workflow by a list (or as a desk Admin one applies to), so into its own team, theirs or not? */
+export async function startsByList(agent: StartAgent, rt: Pick<HdRequestType, "id">): Promise<boolean> {
+  const w = await workflowForRequestType(rt.id);
+  const right = w ? startRight(await starterOf(agent), w) : null;
+  return right === "listed" || right === "admin";
+}
+
 export async function newTicketWorkflowCheck(
   agent: StartAgent,
   rt: HdRequestType,
@@ -731,13 +834,15 @@ export async function newTicketWorkflowCheck(
   // 1.20.23: New ticket files only its desk departments' types (and All departments'), with or without a workflow.
   if (!(await typeInAgentDepartments(agent, rt, w))) return { ok: false, status: 403, error: NOT_IN_AGENT_DEPARTMENTS };
   if (!w) return { ok: true, workflow: false, after: async () => undefined };
-  const { hdCan, HD_FORBIDDEN } = await import("./roles");
-  if (!(await hdCan(agent, "workflows.start", { teamId }))) return { ok: false, status: 403, error: HD_FORBIDDEN };
+  const { HD_FORBIDDEN } = await import("./roles");
+  // 1.41.0: by a list, or by the desk role in the ticket's team where no list applies.
+  const right = (await mayStartOf(agent, teamId))(w);
+  if (!right) return { ok: false, status: 403, error: startRight(await starterOf(agent), w) === "role" ? HD_FORBIDDEN : NOT_LISTED };
   const who = requester.name || "this requester";
   if (!requester.id || !(await accountMayRequest(requester.id))) {
     return { ok: false, status: 400, error: `${who} can't use Get help, so ${rt.title}'s workflow can't start for them.` };
   }
-  if (!requesterMayUse(rt, await requesterGroups(requester.id))) {
+  if (right === "role" && !requesterMayUse(rt, await requesterGroups(requester.id))) {
     return { ok: false, status: 400, error: `${rt.title} isn't a request type ${who} can use, so its workflow can't start for them.` };
   }
   const tracker = deskStartTracker(agent, (line, run) => [{ ticketId: run.ticket_id, body: `${line}.` }]);
@@ -759,5 +864,7 @@ export async function sweepStartIds(now: Date = new Date()): Promise<number> {
     "DELETE FROM hd_workflow_start_ids WHERE created_at < $1::timestamptz - make_interval(secs => $2) RETURNING ticket_id",
     [now.toISOString(), START_ID_KEEP_SECONDS]
   );
-  return r.length;
+  // 1.41.0: and those of a start with no ticket.
+  const d = await hq("DELETE FROM hd_workflow_desk_starts WHERE created_at < $1::timestamptz - make_interval(secs => $2) RETURNING user_id", [now.toISOString(), START_ID_KEEP_SECONDS]);
+  return r.length + d.length;
 }

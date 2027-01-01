@@ -29,6 +29,7 @@ import { RequestTypeCard } from "./RequestTypeCard";
 import { RequestRowMeta } from "./RequestRowMeta";
 import { RequestStatusChip, fetchJson } from "./shared";
 import { approvalHeadline, approvalMeta, approvalAmount } from "./approval-text";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 type Summary = HdRequestSummary & HdRequestSummaryExtras;
 
@@ -163,7 +164,7 @@ function ApprovalsCard({ approvals, onDecided }: { approvals: HdApprovalCard[]; 
         }),
       {
         fallback: decision === "approved" ? "Couldn't approve that request." : "Couldn't decline that request.",
-        ok: decision === "approved" ? `Approved #${a.ticket_number}.` : `Declined #${a.ticket_number}.`,
+        ok: decision === "approved" ? `Approved ${ticketRef({ number: a.ticket_number, step_ref: a.ticket_ref })}.` : `Declined ${ticketRef({ number: a.ticket_number, step_ref: a.ticket_ref })}.`,
         refresh: false,
       }
     );

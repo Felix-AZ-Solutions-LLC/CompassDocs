@@ -12,14 +12,17 @@
 //
 // Never in it: internal notes, replies still waiting for review, the
 // request's internal fields. The access check is this file's own: the
-// viewer must be able to work the request or any task ticket of its run
-// (lib/helpdesk/access canWorkTicket, the desk's own rule).
+// viewer must be able to work the request or any task ticket of its run, or
+// (1.41.0) have started its workflow from the desk (lib/helpdesk/access
+// canWorkTicket, the desk's own rule). 1.41.0: a step
+// that is a line in the request counts like a task ticket, by its own team
+// and owner.
 //
 // Server-only.
 
 import "server-only";
 import type { Role } from "../types";
-import { canWorkTicket, memberTeamIds, requesterMessages } from "./access";
+import { canWorkTicket, memberTeamIds, requesterMessages, workReach } from "./access";
 import { hq } from "./db-core";
 import { requesterCard } from "./detail";
 import { getHandoffs, getRunForTicket, getWorkflowProgress } from "./engine";
@@ -30,6 +33,7 @@ import type { HdFormField, HdStatus, HdTaskStepDefB, HdTicket, HdWorkflowContext
 interface TaskTicketRow {
   id: number;
   number: number;
+  step_ref: string;
   subject: string;
   status: HdStatus;
   requester_id: number | null;
@@ -72,7 +76,7 @@ export async function getWorkflowContext(user: { id: number; role: Role }, ticke
 
   // Every task ticket of the run, retries' earlier tickets included.
   const tasks = await hq<TaskTicketRow>(
-    `SELECT t.id, t.number, t.subject, t.status, t.requester_id, t.team_id, t.assignee_id, tm.name AS team_name,
+    `SELECT t.id, t.number, t.step_ref, t.subject, t.status, t.requester_id, t.team_id, t.assignee_id, tm.name AS team_name,
             coalesce(s.step_key, t.source_ref->>'step_key') AS step_key
        FROM hd_tickets t
        LEFT JOIN hd_teams tm ON tm.id = t.team_id
@@ -84,7 +88,17 @@ export async function getWorkflowContext(user: { id: number; role: Role }, ticke
   );
   const workable = new Map<number, boolean>();
   for (const x of [request, ...tasks]) workable.set(x.id, await canWorkTicket(user, x));
-  if (![...workable.values()].some(Boolean)) return null;
+  // 1.41.0: steps without a ticket.
+  const lines = await hq<{ team_id: number | null; assignee_id: number | null; team_name: string | null }>(
+    `SELECT s.team_id, s.assignee_id, tm.name AS team_name FROM hd_workflow_steps s LEFT JOIN hd_teams tm ON tm.id = s.team_id
+      WHERE s.run_id = $1 AND s.is_line AND s.task_ticket_id IS NULL ORDER BY s.id`,
+    [run.id]
+  );
+  const works = lines.length ? await workReach(user) : () => false;
+  const myLines = lines.filter(works);
+  // Whoever started the workflow from the desk reads the request the same way, whatever team it went to.
+  const startedIt = run.started_by === user.id;
+  if (!startedIt && ![...workable.values()].some(Boolean) && !myLines.length) return null;
 
   const [requester, messages, workflow, handoffs, rt, myTeams] = await Promise.all([
     requesterCard(request, user),
@@ -120,9 +134,14 @@ export async function getWorkflowContext(user: { id: number; role: Role }, ticke
     if (!teamNames.includes(x.team_name)) teamNames.push(x.team_name);
   }
 
+  for (const x of myLines) {
+    if (x.team_name && ((x.team_id !== null && myTeams.includes(x.team_id)) || x.assignee_id === user.id) && !teamNames.includes(x.team_name)) teamNames.push(x.team_name);
+  }
+
   return {
     request: {
       number: request.number,
+      step_ref: request.step_ref,
       subject: request.subject,
       status: request.status,
       request_type_title: request.request_type_title,
@@ -137,6 +156,7 @@ export async function getWorkflowContext(user: { id: number; role: Role }, ticke
     handoffs,
     siblings: tasks.map((x) => ({
       number: x.number,
+      step_ref: x.step_ref,
       subject: x.subject,
       team_name: x.team_name,
       status: x.status,
@@ -144,7 +164,7 @@ export async function getWorkflowContext(user: { id: number; role: Role }, ticke
       can_open: workable.get(x.id) ?? false,
     })),
     task,
-    viewer: { team_names: teamNames, can_work_request: workable.get(request.id) ?? false },
+    viewer: { team_names: teamNames, can_work_request: workable.get(request.id) ?? false, ...(startedIt ? { started_it: true } : {}) },
   };
 }
 
@@ -152,12 +172,12 @@ export async function getWorkflowContext(user: { id: number; role: Role }, ticke
  * The run behind /api/helpdesk/runs/[id]/…, when this person may
  * coordinate it (work its request); undefined otherwise (404).
  */
-export async function runForCoordinator(user: { id: number; role: Role }, rawId: string): Promise<{ id: number; ticket_id: number; ticket_number: number; state: string } | undefined> {
+export async function runForCoordinator(user: { id: number; role: Role }, rawId: string): Promise<{ id: number; ticket_id: number; ticket_number: number; ticket_ref: string; state: string; team_id: number | null } | undefined> {
   if (!/^\d{1,9}$/.test(rawId)) return undefined;
   const { getRun } = await import("./engine");
   const run = await getRun(Number(rawId));
   if (!run) return undefined;
   const request = await getTicketById(run.ticket_id);
   if (!request || !(await canWorkTicket(user, request))) return undefined;
-  return { id: run.id, ticket_id: run.ticket_id, ticket_number: run.ticket_number, state: run.state };
+  return { id: run.id, ticket_id: run.ticket_id, ticket_number: run.ticket_number, ticket_ref: run.ticket_ref, state: run.state, team_id: request.team_id };
 }

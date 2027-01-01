@@ -40,7 +40,7 @@ export interface DeletedBy {
 }
 
 interface Links {
-  /** A request type: its groups, the schedules that file it, its place in the customer portal. */
+  /** A request type: its groups (1.41.0: or a workflow's, who may start it), the schedules that file it, its place in the customer portal. */
   groups?: number[];
   recurring?: number[];
   portal?: { at: number; entry: unknown };
@@ -87,6 +87,7 @@ export async function deleteSettingTx(client: PoolClient, kind: DeletedSettingKi
     await client.query("UPDATE hd_tickets SET former_request_type_id = $1, request_type_id = NULL WHERE request_type_id = $1", [id]);
   } else if (kind === "workflow") {
     links.request_types = await idsOf(client, "SELECT id FROM hd_request_types WHERE workflow_id = $1", [id]);
+    links.groups = await idsOf(client, "SELECT group_id AS id FROM hd_workflow_start_groups WHERE workflow_id = $1", [id]); // 1.41.0: who may start it
     await client.query("UPDATE hd_workflow_runs SET former_workflow_id = $1, workflow_id = NULL WHERE workflow_id = $1", [id]);
   } else if (kind === "canned") {
     const uses = await hq<{ user_id: number | null; ticket_id: number | null; at: string }>("SELECT user_id, ticket_id, used_at AS at FROM hd_canned_uses WHERE canned_id = $1 ORDER BY used_at DESC LIMIT 2000", [id], client);
@@ -231,6 +232,7 @@ export async function restoreDeletedSetting(user: SessionUser, keptId: number, o
             WHERE w.id = $1 AND rt.id = ANY($2::int[]) AND rt.workflow_id IS NULL AND (w.desk_department_id IS NULL OR w.desk_department_id = rt.desk_department_id)`,
           [id, links.request_types ?? []]
         );
+        await client.query("INSERT INTO hd_workflow_start_groups (workflow_id, group_id) SELECT $1, g.id FROM groups g WHERE g.id = ANY($2::int[]) ON CONFLICT DO NOTHING", [id, links.groups ?? []]);
         await client.query("UPDATE hd_workflow_runs SET workflow_id = COALESCE(workflow_id, $1), former_workflow_id = NULL WHERE former_workflow_id = $1", [id]);
       } else if (kind === "checklist") {
         await client.query("UPDATE hd_ticket_checklists SET template_id = $1 WHERE id = ANY($2::int[]) AND template_id IS NULL", [id, links.copies ?? []]);

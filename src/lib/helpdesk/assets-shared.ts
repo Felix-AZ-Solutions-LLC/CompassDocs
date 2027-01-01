@@ -231,6 +231,7 @@ export interface HdAssetPage {
   asset: HdAsset;
   tickets: {
     number: number;
+    step_ref: string;
     subject: string;
     requester_name: string;
     status: string;

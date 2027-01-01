@@ -8,6 +8,7 @@ import { MousePointerClick } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { Kbd } from "@/components/palette/Kbd";
 import { useSingleKeyOn } from "../hotkeys";
+import { useDeskStart } from "../workflow-start/DeskStart";
 
 const KEYS: [string | string[], string][] = [
   ["j", "Next ticket"],
@@ -26,9 +27,12 @@ const KEYS: [string | string[], string][] = [
   [["Shift", "O"], "Pop out the reply"],
   ["/", "Search"],
 ];
+/** 1.41.0: for those who may (../workflow-start/DeskStart). */
+const START: (typeof KEYS)[number] = ["w", "Start a workflow"];
 
 export function NoTicketPane() {
   const keys = useSingleKeyOn();
+  const canStart = useDeskStart().allowed;
   return (
     <div className="flex min-w-0 flex-1 items-center justify-center overflow-y-auto p-8">
       <PageHeader className="sr-only" title="Tickets" />
@@ -38,7 +42,7 @@ export function NoTicketPane() {
         <p className="mt-1 text-sm text-slate-500">It opens here, with the list still beside it.</p>
         {keys && (
           <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-2 text-left text-sm">
-            {KEYS.map(([k, label]) => (
+            {[...KEYS, ...(canStart ? [START] : [])].map(([k, label]) => (
               <div key={String(k)} className="flex items-center gap-2">
                 <dt>
                   <Kbd keys={Array.isArray(k) ? k : [k]} />

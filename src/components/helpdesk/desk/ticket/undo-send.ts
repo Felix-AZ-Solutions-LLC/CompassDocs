@@ -14,6 +14,7 @@ import { getJson, sendJson } from "../api";
 import { POPOUT_DEAD_MS, aliveAge, openChannel, readDraft, readDraftExtras, writeDraft, writeDraftExtras, writeHandoff } from "../popout/reply-popout";
 import { mergeDraft } from "../claude/draft-fill";
 import { contactDraft, keepContact } from "./LogContact";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 /** What the server answers instead of sending at once (202). */
 export interface Wait {
@@ -37,10 +38,10 @@ type What = "reply" | "note" | "contact" | "solve";
 
 /** "Sending", with what else happens as it goes. */
 function words(number: number, what: What, solves: boolean): { doing: string; done: string } {
-  if (what === "solve") return { doing: `Solving #${number}`, done: `#${number} solved.` };
+  if (what === "solve") return { doing: `Solving ${refOf(number)}`, done: `${refOf(number)} solved.` };
   const noun = what === "reply" ? "Reply sent" : what === "contact" ? "Contact logged" : "Note added";
   const doing = what === "reply" ? "Sending" : what === "contact" ? "Logging it" : "Adding the note";
-  return { doing: `#${number} · ${solves ? `${doing} and solving` : doing}`, done: `${noun} on #${number}${solves ? ", and it's solved" : ""}.` };
+  return { doing: `${refOf(number)} · ${solves ? `${doing} and solving` : doing}`, done: `${noun} on ${refOf(number)}${solves ? ", and it's solved" : ""}.` };
 }
 
 /** Undo: the server lets go of it, and its words go back where they were written. Throws the server's sentence. */
@@ -83,7 +84,7 @@ export function announceWait(w: Wait, o: { uid: number; number: number; what: Wh
     try {
       back = true;
       await takeBack(o.uid, w.id, o.macro ?? null, o.go);
-      return { ok: true, text: o.what === "solve" ? `#${o.number} stays open.` : `${o.what === "contact" ? "Nothing was logged" : "Nothing was sent"}. It's back in the box.` };
+      return { ok: true, text: o.what === "solve" ? `${refOf(o.number)} stays open.` : `${o.what === "contact" ? "Nothing was logged" : "Nothing was sent"}. It's back in the box.` };
     } catch (e) {
       back = false;
       return { ok: false, text: (e as Error).message };
@@ -98,8 +99,8 @@ export function announceWait(w: Wait, o: { uid: number; number: number; what: Wh
       return;
     }
     if (p.state === "undone") return;
-    if (p.state === "failed") toast("error", `${o.what === "solve" ? `#${o.number} wasn't solved.` : o.what === "contact" ? `Your contact on #${o.number} wasn't logged.` : `Your ${o.what} on #${o.number} wasn't sent.`} ${p.error}`);
-    else if (p.error) toast("error", `${o.what === "contact" ? "Logged" : "Sent"} on #${o.number}, but not all of it was done. ${p.error}`);
+    if (p.state === "failed") toast("error", `${o.what === "solve" ? `${refOf(o.number)} wasn't solved.` : o.what === "contact" ? `Your contact on ${refOf(o.number)} wasn't logged.` : `Your ${o.what} on ${refOf(o.number)} wasn't sent.`} ${p.error}`);
+    else if (p.error) toast("error", `${o.what === "contact" ? "Logged" : "Sent"} on ${refOf(o.number)}, but not all of it was done. ${p.error}`);
     else toast("ok", done);
     settled(o.number);
   };

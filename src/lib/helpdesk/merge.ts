@@ -42,6 +42,7 @@ import { addCcs, moveCcs, moveFollowers } from "./ccs";
 import { crossRequesterWarning, listNumbers, mergedNote, MERGE_MAX, type CrossRequesterWarning, type HdMergeInfo } from "./merge-shared";
 import type { HdTicket, HdTicketRow } from "./types";
 import type { Role } from "../types";
+import { ticketRef } from "./ticket-ref";
 
 export const MERGE_LIMITS = {
   /** Tickets merged into one at a time. */
@@ -155,19 +156,19 @@ async function refusalFor(
   if (!(await hdCan(user, "tickets.merge", { teamId: t.team_id }))) {
     return t.team_name ? `You can't merge tickets in ${t.team_name}.` : "You can't merge this ticket.";
   }
-  if (t.source === "workflow" || t.parent_ticket_id) return `#${number} is a task in a workflow, so it can't be merged.`;
-  if (t.in_workflow || (await runActive(t.id))) return `#${number} has a workflow running. Let it finish or stop it first.`;
+  if (t.source === "workflow" || t.parent_ticket_id) return `${ticketRef(t)} is a step of a request, so it can't be merged.`;
+  if (t.in_workflow || (await runActive(t.id))) return `${ticketRef(t)} has a workflow running. Let it finish or stop it first.`;
   const mergedInto = (t as HdTicketRow & { merged_into?: number | null }).merged_into ?? null;
   if (mergedInto && !(role === "merge" && mergedInto === keepId)) {
     const into = await hqOne<{ number: number }>("SELECT number FROM hd_tickets WHERE id = $1", [mergedInto]);
-    return `#${number} was already merged into #${into?.number ?? "another ticket"}.`;
+    return `${ticketRef(t)} was already merged into #${into?.number ?? "another ticket"}.`;
   }
-  if (role === "keep" && t.status === "closed") return `#${number} is closed. Keep an open ticket, or reopen it first.`;
+  if (role === "keep" && t.status === "closed") return `${ticketRef(t)} is closed. Keep an open ticket, or reopen it first.`;
   const held = await hqOne<{ n: number }>(
     "SELECT count(*)::int AS n FROM hd_messages WHERE ticket_id = $1 AND review_state = 'pending'",
     [t.id]
   );
-  if ((held?.n ?? 0) > 0) return `#${number} has a reply waiting for review. Approve or return it first.`;
+  if ((held?.n ?? 0) > 0) return `${ticketRef(t)} has a reply waiting for review. Approve or return it first.`;
   if (role === "merge" && keep && isHeld(t) && !isHeld(keep)) return legalHoldRefusal(number, keep.number);
   return null;
 }
@@ -233,10 +234,10 @@ export async function mergeTickets(user: MergeActor, input: MergeInput, ctx: { o
     const byId = new Map(locked.map((r) => [r.id, r]));
     const k = byId.get(keep.id);
     // Re-checked under the locks: a concurrent merge got there first.
-    if (!k || k.merged_into || k.status === "closed") throw new HdMergeError(`#${keep.number} changed while merging. Try again.`, 409);
+    if (!k || k.merged_into || k.status === "closed") throw new HdMergeError(`${ticketRef(keep)} changed while merging. Try again.`, 409);
     // 1.19.4 (C7): a ticket moved to the recycle bin meanwhile is neither kept nor merged.
     const binned = locked.find((r) => (r as { deleted_at?: string | null }).deleted_at);
-    if (binned) throw new HdMergeError(`#${binned.number} was moved to the recycle bin while merging. Try again.`, 409);
+    if (binned) throw new HdMergeError(`${ticketRef(binned)} was moved to the recycle bin while merging. Try again.`, 409);
     const moved = { messages: 0, attachments: 0, ccs: 0, followers: 0, requesters_ccd: 0, time_entries: 0, timers: 0 };
     const attachmentIds: number[] = [];
     const merged: { id: number; number: number; requester_id: number | null }[] = [];
@@ -246,7 +247,7 @@ export async function mergeTickets(user: MergeActor, input: MergeInput, ctx: { o
       if (!m) continue;
       if (m.merged_into) {
         if (m.merged_into === k.id) continue; // a concurrent identical merge
-        throw new HdMergeError(`#${m.number} was merged elsewhere while merging. Try again.`, 409);
+        throw new HdMergeError(`${ticketRef(m)} was merged elsewhere while merging. Try again.`, 409);
       }
       // Re-checked under the locks: a hold set or lifted meanwhile.
       if (isHeld(m) && !isHeld(k)) {
@@ -291,7 +292,7 @@ export async function mergeTickets(user: MergeActor, input: MergeInput, ctx: { o
       );
       // 1.20.34: its parking entry ends (lib/helpdesk/desk-calendar-park).
       await client.query("UPDATE hd_ticket_parkings SET woke_at = $2 WHERE ticket_id = $1 AND woke_at IS NULL", [m.id, now]);
-      await insertLine(client, m.id, user, "system", `Merged into #${k.number}`, now);
+      await insertLine(client, m.id, user, "system", `Merged into ${ticketRef(k)}`, now);
       merged.push({ id: m.id, number: m.number, requester_id: m.requester_id });
     }
     if (!merged.length) return null;
@@ -407,7 +408,7 @@ export async function mergedLock(t: HdTicketRow): Promise<string | null> {
   if (!into) return null;
   const target = await mergedReplyTarget(t);
   // 1.19.4 (C7): never name a kept ticket that is in the recycle bin.
-  if ((target as { deleted_at?: string | null }).deleted_at) return `#${t.number} was merged into a ticket that has since been deleted.`;
+  if ((target as { deleted_at?: string | null }).deleted_at) return `${ticketRef(t)} was merged into a ticket that has since been deleted.`;
   const n = target.id !== t.id ? target.number : null;
-  return n ? `#${t.number} was merged into #${n}. Reply and change its status on #${n}.` : `#${t.number} was merged into another ticket.`;
+  return n ? `${ticketRef(t)} was merged into #${n}. Reply and change its status on #${n}.` : `${ticketRef(t)} was merged into another ticket.`;
 }

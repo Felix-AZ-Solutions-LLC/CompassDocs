@@ -21,6 +21,7 @@ import { HD_STATUS_LABEL } from "@/lib/helpdesk/types";
 import { crossRequesterWarning, listNames, listNumbers, mergedNote, MERGE_MAX, type CrossRequesterWarning } from "@/lib/helpdesk/merge-shared";
 import { compactDue } from "../ui";
 import { TicketFinder, type FoundTicket } from "../TicketFinder";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export type MergeCandidate = FoundTicket;
 
@@ -208,7 +209,7 @@ export function MergeDialog({
                 />
                 <span className="min-w-0">
                   <span id={`${id}-l`} className="block text-sm font-medium text-slate-800">
-                    #{t.number} {t.subject}
+                    {ticketRef(t)} {t.subject}
                   </span>
                   <span id={`${id}-d`} className="mt-0.5 block text-xs text-slate-500">
                     {facts.join(" · ")}
@@ -241,14 +242,14 @@ export function MergeDialog({
         <div className="mt-4 rounded-lg border border-slate-200 bg-canvas px-4 py-3">
           <h3 className={EYEBROW_TEXT}>What happens</h3>
           <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm text-slate-700">
-            <li>#{keepT.number} keeps its number, SLA and assignee; the conversations appear in it in time order.</li>
+            <li>{ticketRef(keepT)} keeps its number, SLA and assignee; the conversations appear in it in time order.</li>
             {ccNames.length > 0 && (
               <li>
-                {listNames(ccNames)} {ccNames.length === 1 ? "is" : "are"} added as {ccNames.length === 1 ? "a CC" : "CCs"} on #{keepT.number}.
+                {listNames(ccNames)} {ccNames.length === 1 ? "is" : "are"} added as {ccNames.length === 1 ? "a CC" : "CCs"} on {ticketRef(keepT)}.
               </li>
             )}
             <li>
-              {listNumbers(others.map((t) => t.number))} close{others.length === 1 ? "s" : ""} as <b className="font-semibold">Merged into #{keepT.number}</b>.
+              {listNumbers(others.map((t) => t.number))} close{others.length === 1 ? "s" : ""} as <b className="font-semibold">Merged into {ticketRef(keepT)}</b>.
             </li>
           </ul>
         </div>
@@ -258,7 +259,7 @@ export function MergeDialog({
         <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-compass-600" />
           <span>
-            Tell the requesters, with a link to #{keepT.number}
+            Tell the requesters, with a link to {ticketRef(keepT)}
             <span className="mt-0.5 block text-xs text-slate-500">&ldquo;{mergedNote(keepT.number)}&rdquo;</span>
           </span>
         </label>
@@ -284,7 +285,7 @@ export function MergeDialog({
           Cancel
         </Button>
         <Button icon={<GitMerge />} busy={busy} disabled={!ready} onClick={() => void submit()}>
-          {keepT && ready ? `Merge into #${keepT.number}` : "Merge"}
+          {keepT && ready ? `Merge into ${ticketRef(keepT)}` : "Merge"}
         </Button>
       </div>
     </Modal>

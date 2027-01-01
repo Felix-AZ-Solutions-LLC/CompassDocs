@@ -6,7 +6,7 @@
 // new tickets per team; quiet hours; preview and sound; Install Desk.
 // 1.20.11: Emails in the conversation (formatted or plain text, the same
 // default the conversation's Plain text switch remembers).
-// 1.20.36: Sorting the ticket list (the queue's Sort, remembered per agent),
+// 1.20.36: The ticket list (the queue's Sort and, 1.41.0, how steps are shown, remembered per agent),
 // with Reset to default.
 // The header's Pause menu holds push and email for an hour, until 08:00
 // tomorrow or until resumed. Every switch saves at once through PUT
@@ -42,6 +42,7 @@ import type { HdEffectiveMatrix, HdNotifyView as NotificationView } from "@/lib/
 import { sendJson } from "../api";
 import { rememberEmailView } from "../ticket/email-view";
 import { chooseQueueSort, useQueueSortPref } from "../queue/queue-sort";
+import { chooseQueueSteps, useQueueSteps } from "../queue/queue-steps";
 import { useDeskMe } from "../me";
 import { InstallDeskCard } from "../pwa/InstallDesk";
 import { DevicesCard } from "./DevicesCard";
@@ -453,7 +454,7 @@ function EmailViewCard({ prefs, onChange }: { prefs: HdNotifyPrefs; onChange: (v
   );
 }
 
-// --- Sorting the ticket list (1.20.36) -----------------------------------------------
+// --- The ticket list (1.20.36) -------------------------------------------------------
 
 /**
  * The same store the queue reads (../queue/queue-sort): a change here shows in the queue at once, joins the same
@@ -462,14 +463,15 @@ function EmailViewCard({ prefs, onChange }: { prefs: HdNotifyPrefs; onChange: (v
 function QueueSortCard() {
   const me = useDeskMe();
   const chosen = useQueueSortPref({ refresh: true });
+  const steps = useQueueSteps();
   const onChange = (v: typeof chosen) => void chooseQueueSort(me.id, v, cleanQueueSort(me.queue_sort));
   return (
     <Card
       id="queue-sort"
       className="scroll-mt-6"
-      title="Sorting the ticket list"
+      title="The ticket list"
       icon={<ArrowDownUp />}
-      description="How the queue sorts tickets in every view, on every device."
+      description="How the queue sorts tickets and shows the steps of a request, in every view, on every device."
     >
       <p aria-hidden className="mb-1 text-xs font-medium text-slate-500">
         Sort tickets
@@ -486,6 +488,14 @@ function QueueSortCard() {
         {chosen === null ? `${queueSortLabel(QUEUE_SORT_DEFAULT)}, the default.` : `The default is ${queueSortLabel(QUEUE_SORT_DEFAULT)}.`} Picking a sort
         in the list changes this too. A link that names a sort, and the Parked view, keep their own.
       </p>
+      <div className="mt-4 border-t border-slate-100 pt-4">
+        <Toggle
+          checked={steps === "own"}
+          onChange={(on) => void chooseQueueSteps(on ? "own" : "folded", steps)}
+          label="Show steps as their own cards"
+          help="Off: a request and its open steps are one card. On: every open step is a card of its own, as is the request."
+        />
+      </div>
     </Card>
   );
 }

@@ -33,7 +33,7 @@ import type { SessionUser, User } from "../../types";
 import { audit, actorFrom } from "../../audit";
 import { anthropicClient, FALLBACK_BETA, getAnthropicKey, getAiModel, modelProfile, thinkingHeadroom, type AiEffort } from "../../ai-config";
 import { agentTeamIds, canWorkTicket, hdRateLimited, helpdeskLicensed, HD_LICENCE_ERROR, isAgent } from "../access";
-import { getTicketByNumber, parseTicketNumber } from "../tickets";
+import { getTicketByNumber } from "../tickets";
 import type { HdTicket } from "../types";
 import { claudeKeyReady, getClaudeDeskConfig, teamAllowed, webSearchAvailable } from "./config";
 import { appendTurn, attachCards, claimChat, createCard, linkTickets, loadReplay, openChat, releaseChat, type ChatRow, type TurnDisplay } from "./chats";
@@ -43,6 +43,8 @@ import { runDeskTool, type ToolCtx } from "./tools";
 import { addUsage, emptyUsage, finishUsage, reservationUsd, reserveTurn } from "./usage";
 import { schemaError } from "./validate";
 import { CLAUDE_DESK_LIMITS, CLAUDE_REFUSAL_MESSAGE, type ClaudeCard, type ClaudeDeskConfig, type ClaudeIntent, type ClaudeSource, type ClaudeStreamEvent } from "./shared";
+import { ticketRef } from "../ticket-ref";
+import { ticketNumberFor } from "../ticket-lookup";
 
 type BetaContentBlock = Anthropic.Beta.BetaContentBlock;
 type BetaToolResultBlockParam = Anthropic.Beta.BetaToolResultBlockParam;
@@ -131,10 +133,10 @@ export async function prepareTurn(input: TurnInput): Promise<{ ok: true; turn: P
   if (!(await hasClaudeTeam(input.user, cfg))) return { ok: false, status: 409, error: "Claude is switched off for your teams." };
   let ticket: HdTicket | null = null;
   if (input.ticketNumber !== null) {
-    const n = parseTicketNumber(String(input.ticketNumber));
+    const n = await ticketNumberFor(String(input.ticketNumber));
     const t = n ? await getTicketByNumber(n) : undefined;
     // A ticket outside the agent's queues answers like one that does not exist.
-    if (!t || !(await canWorkTicket(input.user, t))) return { ok: false, status: 404, error: `No ticket #${input.ticketNumber} that you can see.` };
+    if (!t || !(await canWorkTicket(input.user, t))) return { ok: false, status: 404, error: `No ticket #${String(input.ticketNumber).trim().replace(/^#/, "")} that you can see.` };
     if (!teamAllowed(cfg, t.team_id)) return { ok: false, status: 409, error: `Claude is switched off for this ticket's team.` };
     ticket = t;
   }
@@ -162,15 +164,15 @@ export async function prepareTurn(input: TurnInput): Promise<{ ok: true; turn: P
   // 1.20.22: the workflow tools only for an agent who may start one on the open ticket (workflows.start in its team).
   let workflows = false;
   if (ticket) {
-    const { hdCan } = await import("../roles");
-    workflows = await hdCan(input.user, "workflows.start", { teamId: ticket.team_id });
+    const { mayStartFromTicket } = await import("../workflow-starters");
+    workflows = await mayStartFromTicket(input.user, ticket.team_id);
   }
   const clientTools = toolsFor(cfg, { assets, workflows });
   const web = webSearchAvailable(model) ? webSearchTool(cfg) : null;
   const tools: Anthropic.Beta.BetaToolUnion[] = [...clientTools, ...(web ? [web] : [])];
   const hash = prefixHash(model, tools);
 
-  const chat = await openChat(input.user.id, ticket?.id ?? null, { chatId: input.chatId, fresh: input.fresh, title: ticket ? `#${ticket.number}: ${text}` : text });
+  const chat = await openChat(input.user.id, ticket?.id ?? null, { chatId: input.chatId, fresh: input.fresh, title: ticket ? `${ticketRef(ticket)}: ${text}` : text });
   if (!(await claimChat(chat.id))) return { ok: false, status: 409, error: "Claude is still answering in this chat (perhaps in another tab). Wait for it, then ask again." };
   const maxTokens = REPLY_TOKENS + (profile.current ? thinkingHeadroom(effort) : 0);
   const reserved = await reserveTurn(cfg, { userId: input.user.id, chatId: chat.id, ticketNumber: ticket?.number ?? null, model, reserveUsd: reservationUsd(model, maxTokens), planMetered });
@@ -279,7 +281,7 @@ async function turnBody(turn: PreparedTurn, emit: Emit, usage: ReturnType<typeof
       ticketSeenAt = ticket.updated_at;
     }
   }
-  const preface = turnPreface({ agent: user.name || user.username, teams: await teamNames(user), today: await todayIn(user), ticketNumber: ticket?.number ?? null, ticket: ticketText });
+  const preface = turnPreface({ agent: user.name || user.username, teams: await teamNames(user), today: await todayIn(user), ticketNumber: ticket?.number ?? null, ...(ticket ? { ticketRef: ticketRef(ticket) } : {}), ticket: ticketText });
   const userContent: Anthropic.Beta.BetaTextBlockParam[] = [
     ...(replay.carry ? [{ type: "text" as const, text: replay.carry }] : []),
     { type: "text", text: preface },
@@ -476,7 +478,7 @@ async function turnBody(turn: PreparedTurn, emit: Emit, usage: ReturnType<typeof
       action: "helpdesk.claude.chat",
       targetType: ticket ? "helpdesk_ticket" : "helpdesk_claude",
       targetId: ticket?.id ?? null,
-      targetLabel: ticket ? `#${ticket.number}` : "Claude in the desk",
+      targetLabel: ticket ? `${ticketRef(ticket)}` : "Claude in the desk",
       details: {
         number: ticket?.number ?? null,
         chat_id: chat.id,

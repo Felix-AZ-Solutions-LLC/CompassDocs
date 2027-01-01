@@ -47,7 +47,7 @@ export async function tryRule(user: SessionUser, rule: { event: HdAutomationEven
     if (!automationMatches(rule.conditions, await matchTarget(rule.event, t, message))) continue;
     out.matched++;
     if (out.tickets.length < RULE_TRY.shown) {
-      out.tickets.push({ number: t.number, subject: t.subject, status: t.status, created_at: new Date(t.created_at).toISOString(), requester: t.requester_name || t.requester_email });
+      out.tickets.push({ number: t.number, step_ref: t.step_ref, subject: t.subject, status: t.status, created_at: new Date(t.created_at).toISOString(), requester: t.requester_name || t.requester_email });
     }
   }
   return out;

@@ -111,7 +111,7 @@ function DaySheet({ m }: { m: CalendarPrintModel }) {
                   <td className="whitespace-nowrap tabular-nums">{itemTime(i, m.day, m.tz, m.h12)}</td>
                   <td>
                     <span className={`font-semibold ${i.cancelled ? "line-through" : "text-slate-900"}`}>
-                      #{i.number} {i.title}
+                      {i.ref} {i.title}
                     </span>
                     <span className={`block ${MUTED}`}>
                       {[tone.label !== i.teamName ? i.teamName : null, tone.label, i.cancelled ? "Canceled" : null, i.repeats ? "Repeats" : null, i.conflicts.length && !i.cancelled ? `Double-booked with ${i.conflicts.map((n) => (n ? `#${n}` : "another team's event")).join(", ")}` : null]
@@ -136,7 +136,7 @@ function DaySheet({ m }: { m: CalendarPrintModel }) {
             {layers.map((i) => (
               <li key={i.key}>
                 <span className="tabular-nums">{timeLabel(i.start, m.tz, m.h12)}</span> · <span className="font-semibold">{i.layerLabel}</span>
-                {i.overdue ? " (overdue)" : ""}: {i.number ? `#${i.number} ` : ""}
+                {i.overdue ? " (overdue)" : ""}: {i.number ? `${i.ref} ` : ""}
                 {i.title}
                 {i.teamName ? ` · ${i.teamName}` : ""}
               </li>
@@ -155,7 +155,7 @@ function PrintItem({ i, day, m, full }: { i: CalItem; day: string; m: CalendarPr
       <span className="tabular-nums">{full && i.kind === "event" ? itemTime(i, day, m.tz, m.h12) : itemStartLabel(i, day, m.tz, m.h12)}</span>{" "}
       <span className={`font-semibold ${i.cancelled ? "line-through" : "text-slate-900"}`}>
         {i.kind !== "event" ? `${i.layerLabel}: ` : ""}
-        {i.number ? `#${i.number} ` : ""}
+        {i.number ? `${i.ref} ` : ""}
         {i.title}
       </span>
       {full && (

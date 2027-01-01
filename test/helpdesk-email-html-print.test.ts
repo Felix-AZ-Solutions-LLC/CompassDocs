@@ -668,6 +668,7 @@ describe("the print header", () => {
   test("a document that does not read back in its shape is refused", () => {
     const h: Parameters<typeof printLib.buildOriginalPrintDocument>[1] = {
       number: 7,
+      step_ref: "",
       subject: "Shape",
       from: "a <a@b.example>",
       ccs: "None",
@@ -695,7 +696,7 @@ describe("the print header", () => {
 
   test("the email goes in as the sanitiser wrote it: refused when it is not that shape or could end its template early", async () => {
     const h: Parameters<typeof printLib.buildOriginalPrintDocument>[1] = {
-      number: 8, subject: "Shape", from: "a", ccs: "None", received: "today", printed: "Printed by me.", internal: false, truncated: false, imagesLeftOut: 0, insecure: 0,
+      number: 8, step_ref: "", subject: "Shape", from: "a", ccs: "None", received: "today", printed: "Printed by me.", internal: false, truncated: false, imagesLeftOut: 0, insecure: 0,
     };
     const ok = await sanitize.sanitizeEmailHtml('<html dir="rtl" lang="ar"><body style="color:#123" class="x"><p title="a > b">مرحبا</p></body></html>');
     assert.ok(ok.ok);
@@ -721,7 +722,7 @@ describe("the print header", () => {
 
   test("cost: the email is not parsed again; a large one adds little to the sanitiser's own time", async () => {
     const h: Parameters<typeof printLib.buildOriginalPrintDocument>[1] = {
-      number: 9, subject: "Big", from: "a", ccs: "None", received: "today", printed: "Printed by me.", internal: false, truncated: false, imagesLeftOut: 0, insecure: 0,
+      number: 9, step_ref: "", subject: "Big", from: "a", ccs: "None", received: "today", printed: "Printed by me.", internal: false, truncated: false, imagesLeftOut: 0, insecure: 0,
     };
     // A generous sanitiser limit: on a loaded CI runner this email can take longer than the 3 s production limit.
     sanitize.setSanitizeTimeoutForTests(60_000);

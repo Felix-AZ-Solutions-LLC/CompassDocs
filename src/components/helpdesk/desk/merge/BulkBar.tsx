@@ -28,6 +28,7 @@ import type { RowSelection } from "./selection";
 import { DeclareFromSelection } from "../incidents/IncidentActions";
 import { DeleteTicketsDialog } from "../recycle-bin/DeleteTicketsDialog";
 import { BIN_BULK_MAX } from "@/lib/helpdesk/recycle-bin-shared";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 const MENU_BTN = buttonClass("secondary", "sm", "gap-1");
 
@@ -46,7 +47,7 @@ interface Agent {
   name: string;
 }
 
-export function BulkBar({ selection, shown, onDone }: { selection: RowSelection; shown: number; onDone: () => void }) {
+export function BulkBar({ selection, onDone }: { selection: RowSelection; onDone: () => void }) {
   const can = useCan();
   const me = useDeskMe();
   const { counts } = useDeskCounts();
@@ -64,7 +65,7 @@ export function BulkBar({ selection, shown, onDone }: { selection: RowSelection;
   const rows = selection.rows;
   const bulk = can("tickets.bulk");
   const anyAssign = can("tickets.assign_any") || can("tickets.assign_team");
-  const allShown = n > 0 && n === shown;
+  const { shown, allShown } = selection;
   const any = n > 0;
 
   useEffect(() => {
@@ -298,7 +299,7 @@ export function BulkSkippedDialog({
         {(list ?? []).map(({ row, result }) => (
           <li key={result.number} className="px-3 py-2">
             <span className="block truncate text-sm font-medium text-slate-800">
-              #{result.number} {row?.subject ?? ""}
+              {refOf(result.number)} {row?.subject ?? ""}
             </span>
             <span className="block text-xs text-slate-600">{result.error}</span>
           </li>

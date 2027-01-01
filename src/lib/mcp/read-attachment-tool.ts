@@ -20,7 +20,7 @@ export const READ_ATTACHMENT_TOOL_DEF = {
   inputSchema: {
     type: "object",
     properties: {
-      number: { type: "number", description: "The ticket number." },
+      number: { type: ["number", "string"], description: "The ticket number (a workflow step's as text, \"1047-4\")." },
       name: { type: "string", description: "The file's name, as hd_read_ticket lists it." },
       offset: { type: "number", description: "Where to start, in characters (default 0; next_offset from the answer before)." },
     },

@@ -13,9 +13,10 @@ import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
 import { loadTicketFor } from "@/lib/helpdesk/routes";
 import { getLegalHold, setLegalHold } from "@/lib/helpdesk/retention";
 import { binnedTicketFor } from "@/lib/helpdesk/recycle-bin";
-import { parseTicketNumber } from "@/lib/helpdesk/tickets";
 import type { HdTicket } from "@/lib/helpdesk/types";
 import type { SessionUser } from "@/lib/types";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ type Ctx = { params: Promise<{ number: string }> };
 async function holdTicketFor(gate: SessionUser, raw: string): Promise<{ ticket: HdTicket } | NextResponse> {
   const found = await loadTicketFor(gate, raw, "work");
   if (!(found instanceof NextResponse) || found.status !== 404) return found;
-  const n = parseTicketNumber(raw);
+  const n = await ticketNumberFor(raw);
   const binned = n ? await binnedTicketFor(gate, n) : undefined;
   return binned ? { ticket: binned.ticket } : found;
 }
@@ -59,7 +60,7 @@ export async function PUT(req: Request, { params }: Ctx) {
       action: body.on ? "helpdesk.ticket.legal_hold_set" : "helpdesk.ticket.legal_hold_cleared",
       targetType: "helpdesk_ticket",
       targetId: found.ticket.id,
-      targetLabel: `#${found.ticket.number}`,
+      targetLabel: `${ticketRef(found.ticket)}`,
       ip: ipFrom(req),
     });
   }

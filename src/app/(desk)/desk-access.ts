@@ -18,7 +18,7 @@ import type { SessionUser } from "@/lib/types";
 import type { HdAvailability } from "@/lib/helpdesk/types";
 import type { HdEmailView } from "@/lib/helpdesk/email-html-shared";
 import type { HdTicketOrder } from "@/lib/helpdesk/conversation-shared";
-import type { HdAfterSolve } from "@/lib/helpdesk/notify-prefs-shared";
+import type { HdAfterSolve, HdQueueSteps } from "@/lib/helpdesk/notify-prefs-shared";
 import type { HdQueueSort } from "@/lib/helpdesk/queue-sort-shared";
 
 export interface DeskAccess {
@@ -59,11 +59,11 @@ export async function agentAvailability(userId: number): Promise<HdAvailability>
  * as plain text (1.20.11), the conversation newest first with the reply box on top or oldest first (1.20.28), and
  * how the queue's list is sorted (1.20.36, null for the default), and where Solve leaves them (1.29.8), so the first paint already shows their order.
  */
-export async function agentReadingPrefs(userId: number): Promise<{ emailView: HdEmailView; ticketOrder: HdTicketOrder; queueSort: HdQueueSort | null; afterSolve: HdAfterSolve }> {
+export async function agentReadingPrefs(userId: number): Promise<{ emailView: HdEmailView; ticketOrder: HdTicketOrder; queueSort: HdQueueSort | null; afterSolve: HdAfterSolve; queueSteps: HdQueueSteps }> {
   const { getNotifyPrefs } = await import("@/lib/helpdesk/notify-prefs");
   return getNotifyPrefs(userId)
-    .then((p) => ({ emailView: p.email_view, ticketOrder: p.ticket_order, queueSort: p.queue_sort, afterSolve: p.after_solve }))
-    .catch(() => ({ emailView: "formatted" as const, ticketOrder: "newest" as const, queueSort: null, afterSolve: "stay" as const }));
+    .then((p) => ({ emailView: p.email_view, ticketOrder: p.ticket_order, queueSort: p.queue_sort, afterSolve: p.after_solve, queueSteps: p.queue_steps }))
+    .catch(() => ({ emailView: "formatted" as const, ticketOrder: "newest" as const, queueSort: null, afterSolve: "stay" as const, queueSteps: "folded" as const }));
 }
 
 /**

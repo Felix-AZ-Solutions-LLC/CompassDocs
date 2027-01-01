@@ -42,7 +42,7 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
 import { PageHeader } from "@/components/PageHeader";
 import { LoadingRow } from "@/components/Spinner";
-import { EmptyState } from "@/components/form";
+import { EmptyState, Toggle } from "@/components/form";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
 import { toastUndo } from "@/components/toast-undo";
@@ -57,8 +57,10 @@ import { useWorkflows, workflowHref } from "./WorkflowsLayout";
 import { StepSettings, TriggerSettings } from "./StepSettings";
 import { TestRunModal } from "./TestRunModal";
 import { toastDeletedSetting } from "../settings/DeletedSettings";
+import { showsSteps } from "@/lib/helpdesk/run-steps-shared";
 import { DeskDepartmentSelect, deptPayload, deptValue, deskDepartmentsChanged, useDeskDepartmentChoices } from "../settings/DeskDepartmentField";
 import { deskDepartmentLabel } from "@/lib/helpdesk/desk-departments-shared";
+import { WorkflowStartersLine } from "../settings/WorkflowStarters";
 import { StepBadges } from "../workflow-multi/StepBadges";
 import {
   ADD_OPTIONS,
@@ -396,6 +398,14 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
               disabled={!!busy}
               help="Agents of this desk department's teams can start its request types from the desk. Requests already on their way are not affected."
             />
+            <Toggle
+              className="mt-3"
+              label="The person who asked sees each step"
+              help={def.stages?.length ? "Off: they see the stages, with how much of each is done." : "Off: they see only how many steps are done."}
+              checked={showsSteps(def)}
+              onChange={(on) => change({ ...def, show_steps: on })}
+            />
+            <WorkflowStartersLine key={wf.id} workflowId={wf.id} />
           </div>
         )}
 

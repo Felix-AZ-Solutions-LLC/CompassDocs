@@ -18,6 +18,8 @@ export type HdPendingState = "waiting" | "sending" | "posted" | "done" | "undone
 export interface HdPendingSend {
   id: number;
   ticket_number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); '' otherwise. */
+  ticket_ref: string;
   user_id: number;
   /** Who sent it. */
   name: string;

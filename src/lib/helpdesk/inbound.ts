@@ -112,6 +112,7 @@ import { HD_ATTACHMENT_MB } from "./attachments-shared";
 import { cidKey } from "./email-html-sanitize";
 import type { HdAttachment, HdTicketRow } from "./types";
 import type { Role } from "../types";
+import { ticketRef } from "./ticket-ref";
 
 // --- Limits ----------------------------------------------------------------------
 
@@ -918,7 +919,7 @@ export async function processInboundEmail(
       action: "helpdesk.inbound.taken_in_unlinked",
       targetType: "helpdesk_ticket",
       targetId: ticket.id,
-      targetLabel: `#${ticket.number}`,
+      targetLabel: `${ticketRef(ticket)}`,
       details: { reason: "not_permitted", from: email.from.email, provider: email.provider, ticket: ticket.number, ...(overrides.has("not_permitted") && !outsideSenders ? { taken_in_anyway: true } : {}) },
       ip: opts.ip ?? null,
     }).catch(() => {});

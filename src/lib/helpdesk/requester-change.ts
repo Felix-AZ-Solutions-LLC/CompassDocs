@@ -50,6 +50,7 @@ import { mdInline } from "./md-inline";
 import { HD_CHANGE_EVENT } from "./conversation-shared";
 import type { HdHookContext } from "./events";
 import type { HdTicketRow } from "./types";
+import { ticketRef } from "./ticket-ref";
 
 /** Who to make the requester: an account by id, or an address (with a name to show for someone outside). */
 export interface RequesterPick {
@@ -250,10 +251,10 @@ export async function changeRequester(
     const { getTicketRow } = await import("./tickets");
     const before = await getTicketRow(ticketId, client, true);
     if (!before) return undefined;
-    if (before.deleted_at) throw new RequesterChangeError(`#${before.number} is in the recycle bin.`, 409, "binned");
+    if (before.deleted_at) throw new RequesterChangeError(`${ticketRef(before)} is in the recycle bin.`, 409, "binned");
     if (before.merged_into) {
-      const into = await hqOne<{ number: number }>("SELECT number FROM hd_tickets WHERE id = $1", [before.merged_into], client);
-      throw new RequesterChangeError(into ? `#${before.number} was merged into #${into.number}. Change the requester there.` : `#${before.number} was merged into another ticket.`, 409, "merged");
+      const into = await hqOne<{ number: number; step_ref: string }>("SELECT number, step_ref FROM hd_tickets WHERE id = $1", [before.merged_into], client);
+      throw new RequesterChangeError(into ? `${ticketRef(before)} was merged into ${ticketRef(into)}. Change the requester there.` : `${ticketRef(before)} was merged into another ticket.`, 409, "merged");
     }
     if (opts.by === "automation" && before.requester_set_by_agent_at) throw new RequesterChangeError(AGENT_SET_REQUESTER, 409, "agent_set");
     if (sameRequester(before, who)) {
@@ -318,7 +319,7 @@ export async function changeRequester(
     action: "helpdesk.ticket.requester_changed",
     targetType: "helpdesk_ticket",
     targetId: ticketId,
-    targetLabel: `#${b.number} ${b.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(b)} ${b.subject}`.slice(0, 200),
     details: {
       number: b.number,
       from: { user_id: b.requester_id, name: b.requester_name, email: b.requester_email },

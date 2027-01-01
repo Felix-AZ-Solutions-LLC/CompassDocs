@@ -15,6 +15,7 @@ import { helpdeskGate, hdRateLimited, readJson, tooMany } from "@/lib/helpdesk/a
 import { declareIncident, incidentErrorBody, listOpenIncidents, validateDeclare } from "@/lib/helpdesk/incidents";
 import { badRequest, originOf } from "@/lib/helpdesk/routes";
 import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
+import { typedNumbers } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   const b = await readJson(req, 32 * 1024);
   if (!b) return badRequest("Send the incident as JSON.");
   try {
-    const input = validateDeclare(b);
+    const input = validateDeclare({ ...b, numbers: await typedNumbers(b.numbers) });
     const r = await declareIncident(gate, input, { origin: originOf(req) });
     void r.notices;
     await audit({

@@ -2,26 +2,23 @@
 // the ticket from GET /api/helpdesk/tickets/[number], so a deep link and a
 // click in the list render the same thing.
 
-import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { TicketPane } from "@/components/helpdesk/desk/ticket/TicketPane";
+import { openTypedStep, pageTicketNumber, pageTicketRef } from "@/lib/helpdesk/ticket-page";
 
 export const dynamic = "force-dynamic";
 
-type Props = { params: Promise<{ number: string }> };
-
-function ticketNumber(raw: string): number | null {
-  const n = Number(raw);
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
-}
+type Props = { params: Promise<{ number: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const n = ticketNumber((await params).number);
-  return { title: n ? `Ticket #${n}` : "Ticket" };
+  const n = pageTicketNumber((await params).number);
+  return { title: n ? `Ticket ${await pageTicketRef(n)}` : "Ticket" };
 }
 
-export default async function TicketPage({ params }: Props) {
-  const n = ticketNumber((await params).number);
-  if (!n) notFound();
+export default async function TicketPage({ params, searchParams }: Props) {
+  const raw = (await params).number;
+  const n = pageTicketNumber(raw);
+  // "1003-4": the step's ticket, or its request with its steps open.
+  if (!n) return openTypedStep(raw, (t) => `/desk/tickets/${t}`, await searchParams);
   return <TicketPane number={n} />;
 }

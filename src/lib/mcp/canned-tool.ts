@@ -6,11 +6,12 @@
 // hd_draft_reply. Reading here never counts as a use (only an insert in the
 // desk does), and someone else's personal responses are never listed.
 
-import { getTicketByNumber, parseTicketNumber } from "../helpdesk/tickets";
+import { getTicketByNumber } from "../helpdesk/tickets";
 import { canWorkTicket } from "../helpdesk/access";
 import { cannedMatches, sharedWithLabel } from "../helpdesk/canned-shared";
 import { pickerCanned, renderCannedFor } from "../helpdesk/canned";
 import type { User } from "../types";
+import { ticketNumberFor } from "../helpdesk/ticket-lookup";
 
 export const CANNED_TOOL_DEF = {
   name: "hd_canned_responses",
@@ -21,7 +22,7 @@ export const CANNED_TOOL_DEF = {
     type: "object",
     properties: {
       query: { type: "string", description: "Words in the name, folder or text." },
-      number: { type: "number", description: "A ticket number (#1047 → 1047) to fill the placeholders for." },
+      number: { type: ["number", "string"], description: "A ticket number (#1047 → 1047; a workflow step's as text, \"1047-4\") to fill the placeholders for." },
       limit: { type: "number", description: "1 to 50 (default 20)." },
     },
     additionalProperties: false,
@@ -33,9 +34,9 @@ type Answer = { ok: true; value: unknown } | { ok: false; error: string };
 export async function cannedResponsesTool(user: User, a: Record<string, unknown>): Promise<Answer> {
   let ticket = null;
   if (a.number !== undefined && a.number !== null && a.number !== "") {
-    const n = parseTicketNumber(typeof a.number === "number" || typeof a.number === "string" ? a.number : "");
+    const n = await ticketNumberFor(a.number, { line: true });
     const t = n ? await getTicketByNumber(n) : undefined;
-    if (!t || !(await canWorkTicket(user, t))) return { ok: false, error: `No ticket #${String(a.number)} that you can see.` };
+    if (!t || !(await canWorkTicket(user, t))) return { ok: false, error: `No ticket #${String(a.number).trim().replace(/^#/, "")} that you can see.` };
     ticket = t;
   }
   const query = typeof a.query === "string" ? a.query.slice(0, 200) : "";

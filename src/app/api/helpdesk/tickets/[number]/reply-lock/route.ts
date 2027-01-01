@@ -37,6 +37,7 @@ import {
   takeReplyLock,
 } from "@/lib/helpdesk/reply-lock";
 import { REPLY_LOCK_CODE, lockRefusal } from "@/lib/helpdesk/reply-lock-shared";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -94,7 +95,7 @@ export async function POST(req: Request, { params }: Ctx) {
         action: "helpdesk.reply_lock.cap_released",
         targetType: "helpdesk_ticket",
         targetId: ticket.id,
-        targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200),
+        targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200),
         details: { number: ticket.number, released: r.released.map((x) => x.number) },
         ip: ipFrom(req),
       });
@@ -112,7 +113,7 @@ export async function POST(req: Request, { params }: Ctx) {
         action: "helpdesk.reply_lock.released",
         targetType: "helpdesk_ticket",
         targetId: ticket.id,
-        targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200),
+        targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200),
         details: { numbers: [ticket.number], from_user_id: cur.user_id, from_name: cur.name },
         ip: ipFrom(req),
       });
@@ -138,7 +139,7 @@ export async function POST(req: Request, { params }: Ctx) {
       action: "helpdesk.reply_lock.taken_over",
       targetType: "helpdesk_ticket",
       targetId: ticket.id,
-      targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200),
+      targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200),
       details: { number: ticket.number, from_user_id: r.from.id, from_name: r.from.name, to_user_id: gate.id, to_name: gate.name || gate.username },
       ip: ipFrom(req),
     });

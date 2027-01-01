@@ -6,24 +6,21 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { RequestView } from "@/components/helpdesk/desk/workflow-multi/RequestView";
+import { openTypedStep, pageTicketNumber, pageTicketRef } from "@/lib/helpdesk/ticket-page";
 
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ number: string }>; searchParams: Promise<{ from?: string }> };
 
-function ticketNumber(raw: string | undefined): number | null {
-  const n = Number(raw);
-  return raw && Number.isSafeInteger(n) && n > 0 ? n : null;
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const n = ticketNumber((await params).number);
-  return { title: n ? `Request #${n} (read-only)` : "Request" };
+  const n = pageTicketNumber((await params).number);
+  return { title: n ? `Request ${await pageTicketRef(n)} (read-only)` : "Request" };
 }
 
 export default async function RequestReadOnlyPage({ params, searchParams }: Props) {
-  const n = ticketNumber((await params).number);
-  if (!n) notFound();
-  const from = ticketNumber((await searchParams).from);
+  const raw = (await params).number;
+  const n = pageTicketNumber(raw);
+  if (!n) return openTypedStep(raw, (t) => `/desk/requests/${t}`);
+  const from = pageTicketNumber((await searchParams).from);
   return <RequestView number={n} from={from} />;
 }

@@ -5,6 +5,8 @@
 // that step, so the admin runs it once). No database, no server-only
 // imports.
 
+import { ticketRef } from "./ticket-ref";
+
 export const M365_MAIL_LIMITS = {
   mailboxes: 25,
   folder: 60,
@@ -139,6 +141,8 @@ export interface M365MessageDiag {
   reason_detail: string;
   /** The ticket it became, was added to, or (a duplicate) already is on. */
   ticket: number | null;
+  /** 1.41.0: a workflow step's number ("1003-4"); '' otherwise. */
+  ticket_ref?: string;
   /** The help address that ticket was written to (a duplicate: "it was also sent to …"). */
   ticket_address: string;
   /** The CompassDocs account the reason concerns (named to admins only; never an outside sender). */
@@ -202,16 +206,16 @@ export function m365LineWords(d: M365MessageDiag, clock: (iso: string) => string
     case "bounce": {
       // An email the workspace sent came back (lib/helpdesk/bounce-record): recorded on that email, never a ticket.
       const what = d.reason_detail === "delayed" ? "A delay notice" : "A bounce";
-      return { text: d.ticket ? `${what}: recorded on #${d.ticket}.` : `${what}: recorded on the email in the Outbox.` };
+      return { text: d.ticket ? `${what}: recorded on ${ticketRef({ number: d.ticket, step_ref: d.ticket_ref })}.` : `${what}: recorded on the email in the Outbox.` };
     }
     case "duplicate":
-      return { text: d.ticket ? `Already taken in as #${d.ticket}${at ? ` (it was also sent to ${at})` : ""}.` : "Already taken in: the same email is already on a ticket." };
+      return { text: d.ticket ? `Already taken in as ${ticketRef({ number: d.ticket, step_ref: d.ticket_ref })}${at ? ` (it was also sent to ${at})` : ""}.` : "Already taken in: the same email is already on a ticket." };
     case "loop":
       return { text: "The desk's own mail coming back. It's never taken in." };
     case "not_permitted":
       return { text: `${who}'s account can't use Get help, and mail from outside the workspace isn't accepted.`, link: settings("Accept mail from outside the workspace") };
     case "unlinked_not_permitted":
-      return { text: `${d.ticket ? `New ticket #${d.ticket}${taken}` : `Taken in${taken}`}, not linked to ${who}: their account can't use Get help.` };
+      return { text: `${d.ticket ? `New ticket ${ticketRef({ number: d.ticket, step_ref: d.ticket_ref })}${taken}` : `Taken in${taken}`}, not linked to ${who}: their account can't use Get help.` };
     case "outside_sender":
       return { text: "Mail from outside the workspace isn't accepted.", link: settings("Accept mail from outside the workspace") };
     case "unverified_sender":
@@ -223,7 +227,7 @@ export function m365LineWords(d: M365MessageDiag, clock: (iso: string) => string
     case "integration":
       return { text: "Mail from an email integration's sender that the integration didn't turn into an alert." };
   }
-  if (d.ticket && ["created", "appended", "follow_up"].includes(d.outcome)) return { text: `${d.outcome === "appended" ? "Added to" : "New ticket"} #${d.ticket}${taken}.` };
+  if (d.ticket && ["created", "appended", "follow_up"].includes(d.outcome)) return { text: `${d.outcome === "appended" ? "Added to" : "New ticket"} ${ticketRef({ number: d.ticket, step_ref: d.ticket_ref })}${taken}.` };
   return { text: "" };
 }
 

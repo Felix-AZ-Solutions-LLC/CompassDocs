@@ -43,9 +43,12 @@ import {
   type HdShareResult,
 } from "@/lib/helpdesk/share-shared";
 import { getJson, sendJson } from "../api";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 interface TicketLike {
   number: number;
+  step_ref: string;
   subject: string;
 }
 
@@ -56,7 +59,7 @@ function deskUrl(number: number): string {
 async function copyLink(number: number): Promise<void> {
   try {
     await navigator.clipboard.writeText(deskUrl(number));
-    toast("ok", `Link to #${number} copied.`);
+    toast("ok", `Link to ${refOf(number)} copied.`);
   } catch {
     toast("error", "Couldn't copy the link. Copy it from the address bar.");
   }
@@ -188,7 +191,7 @@ export function ShareDialog({ open, onClose, ticket, onShared }: { open: boolean
         { user_ids: picked, message: message.trim(), follow },
         "Couldn't share the ticket."
       );
-      toast("ok", `Shared #${ticket.number} with ${nameList(r.shared.map((s) => s.name))}.`);
+      toast("ok", `Shared ${ticketRef(ticket)} with ${nameList(r.shared.map((s) => s.name))}.`);
       onShared?.();
       onClose();
     } catch (e) {
@@ -209,7 +212,7 @@ export function ShareDialog({ open, onClose, ticket, onShared }: { open: boolean
     >
       <h2 id={`${id}-t`} className="flex items-center gap-2 text-base font-semibold text-slate-900">
         <Forward className="h-4.5 w-4.5 text-slate-700" aria-hidden />
-        Share #{ticket.number}
+        Share {ticketRef(ticket)}
       </h2>
       <p id={`${id}-d`} className="mt-0.5 truncate text-sm text-slate-600">
         {ticket.subject}
@@ -389,7 +392,7 @@ export function PrintDialog({ open, onClose, ticket }: { open: boolean; onClose:
     >
       <h2 id={`${id}-t`} className="flex items-center gap-2 text-base font-semibold text-slate-900">
         <Printer className="h-4.5 w-4.5 text-slate-700" aria-hidden />
-        Print #{ticket.number}
+        Print {ticketRef(ticket)}
       </h2>
       <p id={`${id}-d`} className="mt-0.5 text-sm text-slate-600">
         Print it, or choose Save as PDF in the next window.

@@ -13,6 +13,7 @@ import { helpdeskGate, hdRateLimited, readJson, tooMany } from "@/lib/helpdesk/a
 import { HdMergeError, mergeTickets, previewMerge, validateMergeInput } from "@/lib/helpdesk/merge";
 import { badRequest, originOf } from "@/lib/helpdesk/routes";
 import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
+import { typedNumbers } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
   // A preview (the dialog asks as the kept ticket changes) has a budget of its own.
   if (b.preview === true ? hdRateLimited(`hd-merge-preview:${gate.id}`, 60, 60_000) : hdRateLimited(`hd-merge:${gate.id}`, 20, 60_000)) return tooMany();
   try {
-    const input = validateMergeInput(b);
+    const input = validateMergeInput({ ...b, keep: (await typedNumbers([b.keep]) as unknown[])[0], merge: await typedNumbers(b.merge) });
     // 1.20.27 (security review app H2): { preview: true } checks the merge
     // and names the requesters it would bring together, changing nothing.
     if (input.preview) {

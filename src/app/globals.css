@@ -1699,7 +1699,8 @@ table {
 @keyframes hd-live-new {
   0%, 40% { background-color: rgb(var(--compass-100)); }
 }
-.hd-live-new > a[data-row] {
+.hd-live-new > a[data-row],
+.hd-live-new > [data-card] {
   animation: hd-live-new 2s ease-out;
 }
 /* 1.28.0: the queue's cards sit on a quiet ground (desk-look.css drops it over a picture). */
@@ -1725,7 +1726,8 @@ table {
   animation: hd-count-down 240ms cubic-bezier(0.2, 0, 0, 1), hd-count-pulse 1.2s ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
-  .hd-live-new > a[data-row] {
+  .hd-live-new > a[data-row],
+  .hd-live-new > [data-card] {
     animation: none !important;
     background-color: rgb(var(--compass-100));
   }

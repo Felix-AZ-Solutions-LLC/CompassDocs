@@ -61,8 +61,9 @@ export function taskStepOf(ctx: HdWorkflowContext | null, number: number): HdPro
   return all.find((s) => s.task_ticket_number === number) ?? (ctx.task ? all.find((s) => s.key === ctx.task?.step_key) ?? null : null);
 }
 
-async function postOutcome(number: number, body: HdTaskOutcomeInput): Promise<{ ok: true } | { ok: false; error: string; missing: HdMissingOutput[] }> {
-  const res = await fetch(`/api/helpdesk/tickets/${number}/task-outcome`, {
+/** `url`: the step's ticket's …/task-outcome, or the step's own …/steps/[id]/complete (1.41.0, the Steps tab). */
+export async function postOutcome(url: string, body: HdTaskOutcomeInput): Promise<{ ok: true } | { ok: false; error: string; missing: HdMissingOutput[] }> {
+  const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify(body),
@@ -71,6 +72,8 @@ async function postOutcome(number: number, body: HdTaskOutcomeInput): Promise<{ 
   if (res.ok) return { ok: true };
   return { ok: false, error: data.error || "Couldn't record the outcome.", missing: missingOf(data.missing) };
 }
+
+const outcomeUrl = (number: number) => `/api/helpdesk/tickets/${number}/task-outcome`;
 
 export function TaskOutcomeBar({ detail, onChanged }: { detail: HdTicketDetail; onChanged?: () => void }) {
   const t = detail.ticket;
@@ -135,13 +138,13 @@ export function TaskOutcomeBar({ detail, onChanged }: { detail: HdTicketDetail; 
 
   return (
     <>
-      <section aria-label="Workflow task" className={`${CARD_CLASS} flex flex-wrap items-center gap-3 px-4 py-3`}>
+      <section aria-label="Workflow step" className={`${CARD_CLASS} flex flex-wrap items-center gap-3 px-4 py-3`}>
         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-compass-50 text-compass-700" aria-hidden>
           <Workflow className="h-4 w-4" />
         </span>
         {/* basis: below ~16rem beside the buttons, the buttons wrap under the text. */}
         <div className="min-w-0 flex-1 basis-64">
-          <p className="text-sm font-semibold text-slate-900">Workflow task: {title}</p>
+          <p className="text-sm font-semibold text-slate-900">Workflow step: {title}</p>
           <p className="text-xs text-slate-500">
             {ctx?.task?.outputs.length
               ? `When it's done, mark it done and fill in ${ctx.task.outputs.length === 1 ? "the hand-off field" : `the ${ctx.task.outputs.length} hand-off fields`}.`
@@ -181,13 +184,13 @@ export function TaskOutcomeBar({ detail, onChanged }: { detail: HdTicketDetail; 
 
 type Raw = Record<string, string>;
 
-function outputError(o: HdTaskOutputDef, v: string): string | undefined {
+export function outputError(o: HdTaskOutputDef, v: string): string | undefined {
   if (!v.trim()) return o.required ? `Fill in ${o.label.toLowerCase() || "this field"}.` : undefined;
   if (o.type === "number" && !Number.isFinite(Number(v))) return "Enter a number.";
   return undefined;
 }
 
-function toValue(o: HdTaskOutputDef, v: string): string | number | boolean | null {
+export function toValue(o: HdTaskOutputDef, v: string): string | number | boolean | null {
   if (!v.trim()) return null;
   if (o.type === "number") return Number(v);
   if (o.type === "yes_no") return v === "yes";
@@ -257,7 +260,7 @@ export function MarkDoneDialog({
     setError("");
     const values: Record<string, string | number | boolean | null> = {};
     for (const o of all) values[o.key] = toValue(o, raw[o.key] ?? "");
-    const r = await postOutcome(number, { outcome: "done", outputs: values, handoff_note: note.trim() || undefined }).catch(() => ({
+    const r = await postOutcome(outcomeUrl(number), { outcome: "done", outputs: values, handoff_note: note.trim() || undefined }).catch(() => ({
       ok: false as const,
       error: "Couldn't reach the server.",
       missing: [] as HdMissingOutput[],
@@ -334,7 +337,7 @@ export function MarkDoneDialog({
   );
 }
 
-function OutputInput({
+export function OutputInput({
   out,
   value,
   error,
@@ -381,6 +384,7 @@ function OutputInput({
 // --- Can't be done ------------------------------------------------------------------
 
 export function CantDoDialog({
+  url,
   open,
   onClose,
   number,
@@ -389,6 +393,8 @@ export function CantDoDialog({
   coordinator,
   onDone,
 }: {
+  /** 1.41.0: where to say so, when it isn't the ticket `number` (a step that is a line in the request). */
+  url?: string;
   open: boolean;
   onClose: () => void;
   number: number;
@@ -422,7 +428,7 @@ export function CantDoDialog({
     }
     setBusy(true);
     setError("");
-    const r = await postOutcome(number, { outcome: "cant_do", note: note.trim() }).catch(() => ({ ok: false as const, error: "Couldn't reach the server.", missing: [] }));
+    const r = await postOutcome(url ?? outcomeUrl(number), { outcome: "cant_do", note: note.trim() }).catch(() => ({ ok: false as const, error: "Couldn't reach the server.", missing: [] }));
     setBusy(false);
     if (!r.ok) return setError(r.error);
     toast(

@@ -27,4 +27,7 @@ export const TICKET_EXPORT_COLUMNS = [
   "Event start",
   "Event end",
   "Event place",
+  // 1.41.0: a workflow step's own ticket, and the request it is a step of.
+  "Type",
+  "Step of",
 ] as const;

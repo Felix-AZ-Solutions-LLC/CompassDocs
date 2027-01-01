@@ -15,6 +15,7 @@ import { badRequest } from "@/lib/helpdesk/routes";
 import { hdCapGate } from "@/lib/helpdesk/roles";
 import { forceReleaseReplyLocks, getReplyLockSettings, liveReplyLocks, saveReplyLockSettings } from "@/lib/helpdesk/reply-lock";
 import { hqOne } from "@/lib/helpdesk/db-core";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -69,10 +70,10 @@ export async function POST(req: Request) {
       action: "helpdesk.reply_lock.released",
       targetType: rel.user_id !== undefined ? "user" : "helpdesk_ticket",
       targetId: rel.user_id !== undefined ? released[0].user_id : released[0].ticket_id,
-      targetLabel: rel.user_id !== undefined ? released[0].name : `#${released[0].number}`,
+      targetLabel: rel.user_id !== undefined ? released[0].name : `${ticketRef(released[0])}`,
       details: { numbers: released.map((x) => x.number), from_user_id: released[0].user_id, from_name: released[0].name, all: rel.user_id !== undefined },
       ip: ipFrom(req),
     });
   }
-  return NextResponse.json({ released: released.map((x) => ({ number: x.number, user_id: x.user_id, name: x.name })), locks: await liveReplyLocks() });
+  return NextResponse.json({ released: released.map((x) => ({ number: x.number, step_ref: x.step_ref, user_id: x.user_id, name: x.name })), locks: await liveReplyLocks() });
 }

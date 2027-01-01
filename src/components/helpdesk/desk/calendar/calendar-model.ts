@@ -23,6 +23,7 @@ import {
   type HdCalendarData,
   type HdCalendarEvent,
 } from "@/lib/helpdesk/desk-calendar-shared";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export type CalKind = "event" | "due" | "recurring";
 
@@ -38,6 +39,8 @@ export interface CalItem {
   startDate: string | null;
   endDate: string | null;
   number: number | null;
+  /** "#1003-4", "#1003"; "" for what has no ticket yet. */
+  ref: string;
   title: string;
   place: string;
   teamId: number | null;
@@ -68,6 +71,7 @@ function eventItem(e: HdCalendarEvent): CalItem {
     startDate: e.start_date,
     endDate: e.end_date,
     number: e.number,
+    ref: ticketRef(e),
     title: e.subject,
     place: e.place,
     teamId: e.team_id,
@@ -99,6 +103,7 @@ export function calendarItems(data: HdCalendarData): CalItem[] {
       end: at,
       ready: at,
       number: d.number,
+      ref: ticketRef(d),
       title: d.subject,
       teamId: d.team_id,
       teamName: d.team_name,
@@ -110,7 +115,7 @@ export function calendarItems(data: HdCalendarData): CalItem[] {
   }
   for (const r of data.recurring) {
     const at = new Date(r.at).getTime();
-    out.push({ ...base, conflicts: [], kind: "recurring", key: `r${r.recurring_id}:${r.at}`, start: at, end: at, ready: at, number: null, title: r.title, teamId: r.team_id, teamName: r.team_name, layerLabel: "Recurring ticket", href: null });
+    out.push({ ...base, conflicts: [], kind: "recurring", key: `r${r.recurring_id}:${r.at}`, start: at, end: at, ready: at, number: null, ref: "", title: r.title, teamId: r.team_id, teamName: r.team_name, layerLabel: "Recurring ticket", href: null });
   }
   return out;
 }
@@ -291,7 +296,7 @@ export function itemTone(i: CalItem, colour: HdCalendarColour, slots: Map<number
 export function itemSummary(i: CalItem, day: string, tz: string, h12: boolean): string {
   const parts: string[] = [];
   if (i.kind === "event") {
-    parts.push(`#${i.number} ${i.title}`, itemTime(i, day, tz, h12));
+    parts.push(`${i.ref} ${i.title}`, itemTime(i, day, tz, h12));
     if (i.place) parts.push(i.place);
     if (i.teamName) parts.push(i.teamName);
     parts.push(i.statusLabel);
@@ -302,7 +307,7 @@ export function itemSummary(i: CalItem, day: string, tz: string, h12: boolean): 
     }
     if (i.conflicts.length) parts.push("Double-booked");
   } else {
-    parts.push(`${i.layerLabel}${i.overdue ? " (overdue)" : ""}`, i.number ? `#${i.number} ${i.title}` : i.title, timeLabel(i.start, tz, h12));
+    parts.push(`${i.layerLabel}${i.overdue ? " (overdue)" : ""}`, i.number ? `${i.ref} ${i.title}` : i.title, timeLabel(i.start, tz, h12));
     if (i.teamName) parts.push(i.teamName);
   }
   return parts.join(" · ");

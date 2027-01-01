@@ -33,6 +33,7 @@ import type { HdQueryable } from "./db-core";
 import type { HdStatus } from "./types";
 import { HD_CC_LIMIT } from "./ccs-shared";
 import type { HdCcView, HdRequestPeople, HdTicketPeople } from "./ccs-shared";
+import { ticketRef, ticketRefText, type RefTicket } from "./ticket-ref";
 
 /** At most this many CCs on one ticket. */
 export const HD_CC_MAX = HD_CC_LIMIT;
@@ -170,8 +171,8 @@ const list = (names: string[]) => (names.length <= 1 ? names.join("") : `${names
  */
 export async function addCcs(ticketId: number, people: CcInput[], actor: CcActor, client?: HdQueryable): Promise<AddCcsResult> {
   const out: AddCcsResult = { added: [], skipped: [] };
-  const t = await hqOne<{ id: number; number: number; requester_id: number | null; requester_email: string }>(
-    "SELECT id, number, requester_id, requester_email FROM hd_tickets WHERE id = $1",
+  const t = await hqOne<{ id: number; number: number; step_ref: string; requester_id: number | null; requester_email: string }>(
+    "SELECT id, number, step_ref, requester_id, requester_email FROM hd_tickets WHERE id = $1",
     [ticketId],
     client
   );
@@ -265,7 +266,7 @@ export async function addCcs(ticketId: number, people: CcInput[], actor: CcActor
     action: "helpdesk.ticket.cc_added",
     targetType: "helpdesk_ticket",
     targetId: t.id,
-    targetLabel: `#${t.number}`,
+    targetLabel: `${ticketRef(t)}`,
     details: {
       ccs: out.added.map((c) => (c.userId ? { user_id: c.userId, name: c.name } : { email: c.email })),
       ...(actor.via ? { via: actor.via } : {}),
@@ -280,7 +281,7 @@ export async function addCcs(ticketId: number, people: CcInput[], actor: CcActor
   } catch (e) {
     logEvent("error", "helpdesk.cc_timeline_failed", { ticket_id: ticketId, error: e instanceof Error ? e.message : String(e) });
   }
-  await notifyCopied(t.number, out.added.filter((c) => c.userId).map((c) => c.userId!), by, actor.userId);
+  await notifyCopied(t, out.added.filter((c) => c.userId).map((c) => c.userId!), by, actor.userId);
   return out;
 }
 
@@ -318,19 +319,19 @@ export async function ccsFromInbound(
 }
 
 /** Tell newly copied accounts (bell, hd_cc_added). Never throws. */
-async function notifyCopied(number: number, userIds: number[], by: string, actorId: number | null): Promise<void> {
+async function notifyCopied(t: RefTicket, userIds: number[], by: string, actorId: number | null): Promise<void> {
   const ids = userIds.filter((id) => id !== actorId);
   if (!ids.length) return;
   try {
-    const subject = (await hqOne<{ subject: string }>("SELECT subject FROM hd_tickets WHERE number = $1", [number]))?.subject ?? "";
+    const subject = (await hqOne<{ subject: string }>("SELECT subject FROM hd_tickets WHERE number = $1", [t.number]))?.subject ?? "";
     const { notify } = await import("../notifications");
     const { hdLinks, helpdeskOrigin } = await import("./email");
     await notify(ids, {
       kind: "hd_request",
       event: "hd_cc_added",
-      title: `${by} added you as CC on #${number}`.slice(0, 300),
+      title: `${by} added you as CC on ${ticketRef(t)}`.slice(0, 300),
       body: subject.slice(0, 500) || undefined,
-      link: hdLinks.request(number),
+      link: hdLinks.request(t.number),
       actorName: by,
       origin: await helpdeskOrigin(),
     });
@@ -353,13 +354,14 @@ export async function removeCc(ticketId: number, ccId: number, actor: CcActor): 
   if (!row) return undefined;
   const cc = toCc(row);
   const by = await actorName(actor);
-  const number = (await hqOne<{ number: number }>("SELECT number FROM hd_tickets WHERE id = $1", [ticketId]))?.number;
+  const t = await hqOne<{ number: number; step_ref: string }>("SELECT number, step_ref FROM hd_tickets WHERE id = $1", [ticketId]);
+  const number = t?.number;
   await audit({
     actor: { id: actor.userId, name: by, role: actor.role ?? null },
     action: "helpdesk.ticket.cc_removed",
     targetType: "helpdesk_ticket",
     targetId: ticketId,
-    targetLabel: number ? `#${number}` : null,
+    targetLabel: t ? ticketRef(t) : null,
     details: { ...(cc.userId ? { user_id: cc.userId, name: cc.name } : { email: cc.email }), ...(actor.via ? { via: actor.via } : {}) },
   });
   try {
@@ -559,14 +561,15 @@ async function followAudit(
   actor: CcActor,
   extra: Record<string, unknown>
 ): Promise<void> {
-  const number = (await hqOne<{ number: number }>("SELECT number FROM hd_tickets WHERE id = $1", [ticketId]))?.number;
+  const t = await hqOne<{ number: number; step_ref: string }>("SELECT number, step_ref FROM hd_tickets WHERE id = $1", [ticketId]);
+  const number = t?.number;
   const by = await actorName(actor);
   await audit({
     actor: { id: actor.userId, name: by, role: actor.role ?? null },
     action,
     targetType: "helpdesk_ticket",
     targetId: ticketId,
-    targetLabel: number ? `#${number}` : null,
+    targetLabel: t ? ticketRef(t) : null,
     details: { user_id: userId, ...extra, ...(actor.via ? { via: actor.via } : {}) },
   });
 }
@@ -761,15 +764,15 @@ export async function notifyFollowers(ticketId: number, change: FollowedChange, 
     const { markdownToPlain, MARKDOWN_PLAIN_SOURCE_MAX } = await import("./inbound-parse");
     const message = markdownToPlain(m.body.slice(0, MARKDOWN_PLAIN_SOURCE_MAX));
     const plain = message.replace(/\s+/g, " ").trim();
-    title = m.kind === "internal" ? `${author} added a note on #${t.number} (following)` : `${author} replied on #${t.number} (following)`;
+    title = m.kind === "internal" ? `${author} added a note on ${ticketRef(t)} (following)` : `${author} replied on ${ticketRef(t)} (following)`;
     body = plain.length > 280 ? `${plain.slice(0, 279)}…` : plain;
-    const vars = { ticket_number: String(t.number), subject: t.subject, author_name: author, message: message.slice(0, 8000), ticket_url: url };
+    const vars = { ticket_number: ticketRefText(t), subject: t.subject, author_name: author, message: message.slice(0, 8000), ticket_url: url };
     email = { template: m.kind === "internal" ? "hd_internal_note" : "hd_reply", vars };
   } else {
     // The requester's (or a CC's) reply reopening it: the message notice says so.
     if (ctx.actorId && (ctx.actorId === t.requester_id || (await isCcOf(ctx.actorId, ticketId)))) return;
     const { HD_STATUS_LABEL } = await import("./types");
-    title = `#${t.number} is now ${HD_STATUS_LABEL[t.status] ?? t.status} (following)`;
+    title = `${ticketRef(t)} is now ${HD_STATUS_LABEL[t.status] ?? t.status} (following)`;
     body = ctx.actorName ? `${ctx.actorName} changed the status of ${t.subject}` : t.subject;
   }
   const { canWorkTicket } = await import("./access");

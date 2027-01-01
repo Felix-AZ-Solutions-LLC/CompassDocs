@@ -41,6 +41,7 @@ import { audit } from "../audit";
 import { logEvent } from "../log";
 import { hqOne, withTx } from "./db-core";
 import { BOUNCE_DETAIL_MAX, type BounceKind, type ParsedBounce } from "./bounce";
+import { ticketRef } from "./ticket-ref";
 
 /** A bounce is matched to email sent in the last this many days (the outbox keeps a row that long). */
 export const BOUNCE_MATCH_DAYS = 30;
@@ -144,7 +145,7 @@ export async function recordBounce(bounce: ParsedBounce, opts: { origin?: string
   if (!done) return null;
 
   const numberOf = async (ticketId: number | null) =>
-    ticketId ? hqOne<{ id: number; number: number; subject: string }>("SELECT id, number, subject FROM hd_tickets WHERE id = $1", [ticketId]).catch(() => undefined) : undefined;
+    ticketId ? hqOne<{ id: number; number: number; step_ref: string; subject: string }>("SELECT id, number, step_ref, subject FROM hd_tickets WHERE id = $1", [ticketId]).catch(() => undefined) : undefined;
 
   for (const c of done.changes) {
     const ticket = await numberOf(c.ticketId);
@@ -154,7 +155,7 @@ export async function recordBounce(bounce: ParsedBounce, opts: { origin?: string
       action: "helpdesk.email_bounced",
       targetType: ticket ? "helpdesk_ticket" : "settings",
       targetId: ticket ? ticket.id : "mail",
-      targetLabel: ticket ? `#${ticket.number} ${ticket.subject.slice(0, 120)}` : "Email outbox",
+      targetLabel: ticket ? `${ticketRef(ticket)} ${ticket.subject.slice(0, 120)}` : "Email outbox",
       details: {
         ticket: ticket?.number ?? null,
         message: c.messageId,

@@ -14,6 +14,7 @@ import { helpdeskGate, readJson } from "@/lib/helpdesk/access";
 import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
 import { loadTicketFor } from "@/lib/helpdesk/routes";
 import { AssetError, checkMaintenanceRequest, logMaintenance, solveOffer } from "@/lib/helpdesk/assets";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +39,7 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
   try {
     const out = await logMaintenance(t, checked.value, { id: gate.id, name: gate.name || gate.username });
-    const base = { actor: actorFrom(gate), targetType: "helpdesk_ticket", targetId: t.id, targetLabel: `#${t.number} ${t.subject}`.slice(0, 200), ip: ipFrom(req) };
+    const base = { actor: actorFrom(gate), targetType: "helpdesk_ticket", targetId: t.id, targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200), ip: ipFrom(req) };
     for (const l of out.logged) {
       await audit({ ...base, action: "helpdesk.asset.maintenance_logged", details: { number: t.number, asset_id: l.asset_id, tag: l.tag, type: checked.value.type, supplier_id: checked.value.supplier_id, record_id: l.record_id } });
     }

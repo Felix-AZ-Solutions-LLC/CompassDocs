@@ -22,8 +22,12 @@ export interface DeskMe {
   ticket_order?: "newest" | "oldest";
   /** 1.29.8: where Solve leaves them (./ticket/after-solve). */
   after_solve?: "stay" | "next" | "list";
+  /** 1.41.0: a request's open steps on its card in the queue, or each on its own (queue/queue-steps keeps it after). */
+  queue_steps?: "folded" | "own";
   /** 1.20.36: the queue's sort, as the page loaded (null: the default; queue/queue-sort keeps it after). */
   queue_sort?: HdQueueSort | null;
+  /** 1.41.0 (lib/helpdesk/workflow-starters): may start a workflow on the desk with no ticket, and may be offered it on a ticket or New ticket. */
+  start_workflows?: { desk: boolean; ticket: boolean };
 }
 
 export const DeskMeContext = createContext<DeskMe>({ id: 0, name: "", agent: false, admin: false, reports: false, role: null, caps: [] });

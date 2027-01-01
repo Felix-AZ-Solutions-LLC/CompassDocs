@@ -16,6 +16,7 @@ import { getAppSettings } from "@/lib/settings-store";
 import { Brand } from "@/components/Brand";
 import { UploadDrop } from "@/components/UploadDrop";
 import { Link2Off } from "lucide-react";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +48,7 @@ export default async function UploadPage({ params }: { params: Promise<{ token: 
   const doc = ticket?.document_id ? await getDocument(ticket.document_id) : undefined;
   const hd = ticket?.ticket_id ? await getTicketRow(ticket.ticket_id) : undefined;
   // The number only: whoever holds the link may not be the person it was made for.
-  const target = doc?.title ?? (hd ? `${ticket?.ticket_as === "request" ? "request" : "ticket"} #${hd.number}` : null);
+  const target = doc?.title ?? (hd ? `${ticket?.ticket_as === "request" ? "request" : "ticket"} ${ticketRef(hd)}` : null);
   const maxMb = hd ? Math.round((await attachmentMaxBytes()) / 1024 / 1024) : settings.max_attachment_mb;
   const picture = ticket?.accept !== "any";
   const dead = DEAD_LINK[state === "ok" ? "unknown" : state];

@@ -30,6 +30,8 @@ export function binDaysLeftLabel(days: number): string {
 /** A binned ticket as the bin lists it. */
 export interface HdBinRow {
   number: number;
+  /** 1.41.0: a step's number ("1003-4"), '' for a ticket that is no step. */
+  step_ref: string;
   subject: string;
   team_id: number | null;
   team_name: string | null;
@@ -48,19 +50,22 @@ export interface HdBinRow {
 /** One ticket's answer to a bulk bin, restore or purge (and the delete dialog's preview). */
 export interface HdBinResult {
   number: number;
+  /** 1.41.0: a step's number ("1003-4"); absent for a ticket that is no step, or that wasn't found. */
+  step_ref?: string;
   subject?: string;
   ok: boolean;
   /** The reason it stays, as a sentence ("On legal hold. It stays."). */
   error?: string;
   /** Short chip text for the dialog ("Legal hold, stays"). */
   chip?: string;
-  /** One more line about its task tickets ("Its task #1101 goes with it." / "Task #1102 stays: …"). */
+  /** One more line about its task tickets ("Its step #1003-4 goes with it." / "Step #1003-5 stays: …"). */
   note?: string;
 }
 
 /** The binned ticket's banner (GET /api/helpdesk/recycle-bin/[number]). */
 export interface HdBinnedInfo {
   number: number;
+  step_ref: string;
   deleted_at: string;
   deleted_by_name: string;
   purge_at: string;

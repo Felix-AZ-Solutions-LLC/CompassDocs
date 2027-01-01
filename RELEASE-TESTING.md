@@ -2,13 +2,13 @@
 
 What has to pass before a release goes out. RELEASING.md says how to release; this says when it is ready.
 
-79 lines: 20 run every time, 30 partly or by hand, 29 not yet (January 1, 2027). Change a line's state in the same PR that builds its test.
+79 lines: 28 run every time, 22 partly or by hand, 29 not yet (January 1, 2027). Change a line's state in the same PR that builds its test.
 
 ## When it runs
 
 | Round | When | Time to aim for | What |
 |---|---|---|---|
-| While building | Every change | About 15 minutes | Lines marked “every time”, plus the licensed tests for the part that changed. |
+| While building | Every change | About 20 minutes | Lines marked “every time”, with and without a licence. |
 | Ready to release | Once, on the finished release | About 40 minutes | This whole list, with the sample company loaded: fresh install, update, every area, devices and speed. |
 | After it is published | Once, on the real download | About 10 minutes | Download, start, update and sign in. You hear “it’s live” only after this. |
 
@@ -113,27 +113,27 @@ The record has to be right.
 
 | | Has to work | Today |
 |---|---|---|
-| 8.1 | Ask people to confirm, remind them, confirm, and ask again after a change | Partly. Needs a licence, so GitHub skips most of it |
-| 8.2 | The record and its evidence file show who, what version and when | Partly. Needs a licence |
-| 8.3 | The confirmation page for people without an account | Partly. Needs a licence |
+| 8.1 | Ask people to confirm, remind them, confirm, and ask again after a change | Every time |
+| 8.2 | The record and its evidence file show who, what version and when | Every time |
+| 8.3 | The confirmation page for people without an account | Every time |
 | 8.4 | Write, publish, read and print a handbook | Every time |
 | 8.5 | Training: assign, take, pass, fail and the record | Partly. Lightly covered |
 
 ### 9. Helpdesk
 
-The biggest gap: GitHub tests the version without a licence.
+Tested with a licence on every change since January 1, 2027.
 
 | | Has to work | Today |
 |---|---|---|
-| 9.1 | A ticket from each way in: form, email, portal, phone log, Claude | Partly. Only when I run it by hand |
-| 9.2 | Reply, note, undo, pop-out, attachments, merge, split and solve | Partly. Only by hand |
-| 9.3 | Queue groups, counts, filters, saved views, and two agents on one ticket | Partly. Only by hand |
-| 9.4 | Sharing out: every team setting gives each ticket and step an owner, or says why not | Partly. Only by hand. This is the fault you found |
-| 9.5 | A 16-step workflow run to the end: skip, late, away, sent back, stopped | Partly. Only by hand |
-| 9.6 | Checklists, rules, approvals and recurring tickets, alone and together | Partly. Only by hand |
+| 9.1 | A ticket from each way in: form, email, portal, phone log, Claude | Every time |
+| 9.2 | Reply, note, undo, pop-out, attachments, merge, split and solve | Every time |
+| 9.3 | Queue groups, counts, filters, saved views, and two agents on one ticket | Every time |
+| 9.4 | Sharing out: every team setting gives each ticket and step an owner, or says why not | Partly. The main settings every time, not yet every combination |
+| 9.5 | A 16-step workflow run to the end: skip, late, away, sent back, stopped | Partly. Short workflows every time, not yet a long one |
+| 9.6 | Checklists, rules, approvals and recurring tickets, alone and together | Partly. Each alone every time, not yet together |
 | 9.7 | Response times count office hours and holidays correctly | Partly. By date today; it broke at New Year |
-| 9.8 | Reports add up to the tickets in the sample company | Partly. Only by hand, with no fixed numbers |
-| 9.9 | Customers see their own tickets and nobody else's | Partly. Only by hand |
+| 9.8 | Reports add up to the tickets in the sample company | Partly. Every time, but with no fixed numbers yet |
+| 9.9 | Customers see their own tickets and nobody else's | Every time |
 
 ### 10. Email and connected services
 
@@ -165,7 +165,7 @@ Same rules as a person.
 | | Has to work | Today |
 |---|---|---|
 | 12.1 | Claude's document and file tools | Every time |
-| 12.2 | Claude's helpdesk tools: drafts only, never sends, never approves | Partly. The browser half needs a licence |
+| 12.2 | Claude's helpdesk tools: drafts only, never sends, never approves | Every time |
 | 12.3 | The public API: reads, writes, limits and refusals | Every time |
 | 12.4 | Webhooks are signed, retried and stop when told | Every time |
 
@@ -207,9 +207,9 @@ Check the thing customers actually get.
 
 ## Building it, in order
 
-1. **Each test file gets its own clean database.** 7 of our 22 failed checks were tests tripping over each other's data. It is one reason they pass here and fail on GitHub.
-2. **GitHub also tests a licensed copy.** Today it skips 271 browser tests each time, 191 of them helpdesk. A throwaway test licence, made for each run, switches them on.
-3. **The checks run side by side.** Today one failed test stops everything after it, so faults turn up one at a time. Run in parallel, one round shows them all. I expect about 15 minutes instead of 40.
+1. **Each test file gets its own clean database.** Built January 1, 2027. 7 of our 22 failed checks were tests tripping over each other's data.
+2. **GitHub also tests a licensed copy.** Built January 1, 2027. It used to skip 271 browser tests each time, 191 of them helpdesk. Now 636 run on a licensed copy. Their first run found a real fault: a search box too wide for phones.
+3. **The checks run side by side.** Built January 1, 2027. One round shows every fault, in about 19 minutes instead of about 40.
 4. **Every release is also tested on a moved clock.** New Year, a leap day, a clock change and a late evening. Dates caused 3 failures, and part of a fourth.
 5. **The finished download is started before you are told it is live.** Fresh install and update, both editions, both kinds of machine.
 6. **One button runs it all and gives one answer.** Ready or not ready, with each line of this list passed or failed. The release script refuses to go on without it.

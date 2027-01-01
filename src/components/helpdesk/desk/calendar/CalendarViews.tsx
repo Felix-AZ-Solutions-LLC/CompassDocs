@@ -67,7 +67,7 @@ function useDrag(p: ViewProps) {
   const hold: Hold = (item, day, e) => {
     held.current = { item, day, at: minuteAt(e) };
     e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", item.number ? `#${item.number} ${item.title}` : item.title);
+    e.dataTransfer.setData("text/plain", item.number ? `${item.ref} ${item.title}` : item.title);
   };
   /** How far the held event has come at this place; null when nothing is held. */
   const by = (day: string, e: React.DragEvent) => {
@@ -88,7 +88,7 @@ const REVEAL = "opacity-0 transition-opacity focus-visible:opacity-100 pointer-c
 
 function ChangeButton({ i, p, className }: { i: CalItem; p: ViewProps; className: string }) {
   return (
-    <button type="button" onClick={() => p.onChange(i)} aria-label={`Change the event on #${i.number}`} data-tt="Change" className={`grid h-5 w-5 place-items-center rounded bg-surface text-slate-600 shadow-xs ring-1 ring-slate-200 hover:text-slate-900 ${REVEAL} group-hover/item:opacity-100 ${className}`}>
+    <button type="button" onClick={() => p.onChange(i)} aria-label={`Change the event on ${i.ref}`} data-tt="Change" className={`grid h-5 w-5 place-items-center rounded bg-surface text-slate-600 shadow-xs ring-1 ring-slate-200 hover:text-slate-900 ${REVEAL} group-hover/item:opacity-100 ${className}`}>
       <Pencil className="h-3 w-3" aria-hidden />
     </button>
   );
@@ -139,7 +139,7 @@ function ItemRow({ i, day, p, hold, end }: { i: CalItem; day: string; p: ViewPro
       <span className="shrink-0 tabular-nums">{itemStartLabel(i, day, p.tz, p.h12)}</span>
       <span className={`min-w-0 truncate ${styles.title}`}>
         {i.kind !== "event" && <span className="font-semibold">{layerShort(i)} </span>}
-        {i.number ? `#${i.number} ` : ""}
+        {i.number ? `${i.ref} ` : ""}
         {i.title}
       </span>
       <Hidden i={i} />
@@ -195,7 +195,7 @@ function Block({ b, day, p, wide, hold, end }: { b: GridBlock; day: string; p: V
             {i.kind === "event" ? timeLabel(i.start, p.tz, p.h12) : `${layerShort(i)} ${timeLabel(i.start, p.tz, p.h12)}`}
           </span>
           <span className={`min-w-0 truncate font-semibold ${styles.title}`}>
-            {i.number ? `#${i.number} ` : ""}
+            {i.number ? `${i.ref} ` : ""}
             {i.title}
           </span>
           <span className="sr-only">
@@ -210,7 +210,7 @@ function Block({ b, day, p, wide, hold, end }: { b: GridBlock; day: string; p: V
             <span className="truncate">{itemTime(i, day, p.tz, p.h12)}</span>
           </span>
           <span className={`block text-xs font-semibold leading-tight ${wide ? "" : "break-words"} ${styles.title}`}>
-            {i.number ? `#${i.number} ` : ""}
+            {i.number ? `${i.ref} ` : ""}
             {i.title}
           </span>
           {i.place && (
@@ -473,7 +473,7 @@ export function AgendaList(p: ViewProps & { view: HdCalendarView; month?: number
                         {i.kind === "event" && !i.cancelled && i.ready < i.start && <span>· setup from {timeLabel(i.ready, tz, h12)}</span>}
                       </span>
                       <span className={`block text-sm font-semibold text-slate-900 ${i.cancelled ? "line-through" : ""}`}>
-                        {i.number ? `#${i.number} ` : ""}
+                        {i.number ? `${i.ref} ` : ""}
                         {i.title}
                       </span>
                       <span className="block text-xs text-slate-600">{[i.place, tone.label, i.kind === "event" ? (i.cancelled ? "Canceled" : i.setupComplete ? "Setup complete" : "Setup not complete") : "", i.conflicts.length && !i.cancelled ? "Double-booked" : ""].filter(Boolean).join(" · ")}</span>
@@ -492,7 +492,7 @@ export function AgendaList(p: ViewProps & { view: HdCalendarView; month?: number
                       </div>
                     )}
                     {canMove(i) && (
-                      <button type="button" onClick={() => p.onChange(i)} aria-label={`Change the event on #${i.number}`} data-tt="Change" className={iconButtonClass("quiet", "sm", "m-1.5 print:hidden")}>
+                      <button type="button" onClick={() => p.onChange(i)} aria-label={`Change the event on ${i.ref}`} data-tt="Change" className={iconButtonClass("quiet", "sm", "m-1.5 print:hidden")}>
                         <Pencil aria-hidden />
                       </button>
                     )}

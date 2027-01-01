@@ -503,7 +503,7 @@ describe("hd_apply_macro: the desk's apply, as the person, reply as a draft", ()
     assert.equal((await auditRows("helpdesk.macro.applied", P.agent.id, c.id)).at(-1)!.details.status_unchanged, true);
     // Ticked: the quiet solve goes through, via Claude.
     const item = (await checklists.ticketChecklists(c.id))[0].items[0];
-    await checklists.tickItemsAs({ id: P.agent.id, name: P.agent.name, username: `${STAMP}-agent`, role: "viewer" }, { id: c.id, number: c.number, subject: "x", status: "open" }, [{ id: item.id, done: true }], { ip: IP });
+    await checklists.tickItemsAs({ id: P.agent.id, name: P.agent.name, username: `${STAMP}-agent`, role: "viewer" }, { id: c.id, number: c.number, step_ref: "", subject: "x", status: "open" }, [{ id: item.id, done: true }], { ip: IP });
     const before = await lastId(c.id);
     const solved = await tool("agent", "hd_apply_macro", { number: c.number, macro_id: M["Quiet solve"] });
     assert.equal(solved.isError, false, solved.text);

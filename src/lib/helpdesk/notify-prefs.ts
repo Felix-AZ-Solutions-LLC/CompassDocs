@@ -35,6 +35,7 @@ import {
 } from "./notify-prefs-shared";
 import { deskEvent, effectiveMatrix, enqueueDigest, shouldNotify } from "../notify-policy";
 import { countPushDevices, sendPushToUser, type HdPushPayload, type SendResult } from "./push";
+import { ticketRef } from "./ticket-ref";
 
 export * from "./notify-prefs-shared";
 
@@ -76,6 +77,7 @@ export async function saveNotifyPrefs(userId: number, patch: unknown, now = new 
     email_view?: HdNotifyPrefs["email_view"];
     ticket_order?: HdNotifyPrefs["ticket_order"];
     queue_sort?: HdNotifyPrefs["queue_sort"];
+    queue_steps?: HdNotifyPrefs["queue_steps"];
     after_solve?: HdNotifyPrefs["after_solve"];
   };
   const raw = await storedPrefs(userId);
@@ -104,6 +106,7 @@ export async function saveNotifyPrefs(userId: number, patch: unknown, now = new 
   if (p.email_view !== undefined) next.email_view = p.email_view; // 1.20.11
   if (p.ticket_order !== undefined) next.ticket_order = p.ticket_order; // 1.20.28
   if (p.after_solve !== undefined) next.after_solve = p.after_solve; // 1.29.8
+  if (p.queue_steps !== undefined) next.queue_steps = p.queue_steps; // 1.41.0
   if (p.queue_sort !== undefined) next.queue_sort = p.queue_sort; // 1.20.36: null is back to the default
   if (p.pause) next.pause = pauseFor(p.pause, now, await userTimeZone(userId));
   const resolved = resolvePrefs(next);
@@ -223,6 +226,8 @@ export type HdEmailTemplate =
 
 export interface HdAgentNotification {
   ticketNumber?: number | null;
+  /** 1.41.0: a workflow step's number ("1003-4"), for the private preview's words. */
+  stepRef?: string | null;
   /** Full title, e.g. "Assigned to you: VPN keeps dropping". */
   title: string;
   body?: string;
@@ -261,7 +266,7 @@ const PRIVATE_TITLE: Record<HdNotifyEvent, (n: string) => string> = {
   requester_replied: (n) => `New reply on ${n}`,
   mention_or_note: (n) => `New note on ${n}`,
   approval_needed: (n) => `Approval needed for ${n}`,
-  task_assigned: (n) => `New workflow task ${n}`,
+  task_assigned: (n) => `New workflow step ${n}`,
   workflow_blocked: (n) => `Workflow stopped on ${n}`,
   reopened: (n) => `Ticket ${n} reopened`,
   followed_update: (n) => `Update on ${n}, which you follow`,
@@ -284,7 +289,7 @@ export function safePath(url: string | undefined): string {
 
 /** The push payload for an event under the agent's preview and sound choices. */
 export function buildPushPayload(event: HdNotifyEvent, n: HdAgentNotification, prefs: Pick<HdNotifyPrefs, "preview" | "sound">, now = Date.now()): HdPushPayload {
-  const num = n.ticketNumber ? `#${n.ticketNumber}` : "";
+  const num = n.ticketNumber ? ticketRef({ number: n.ticketNumber, step_ref: n.stepRef }) : "";
   const priv = prefs.preview === "private";
   return {
     v: 1,
@@ -454,7 +459,9 @@ export async function deliverAgentNotification(
       (async () => {
         try {
           const high = urgent || event === "sla_breach";
-          out.push = await sendPushToUser(userId, buildPushPayload(event, n, prefs, now.getTime()), {
+          // Only the private preview writes the number itself; every other title is written by who sends it.
+          const stepRef = prefs.preview === "private" && n.ticketNumber ? (await (await import("./ticket-lookup")).refsOf([n.ticketNumber])).get(n.ticketNumber) : null;
+          out.push = await sendPushToUser(userId, buildPushPayload(event, { ...n, stepRef }, prefs, now.getTime()), {
             urgency: high ? "high" : "normal",
             ttl: high ? 6 * 3600 : 24 * 3600,
             topic: n.ticketNumber ? `t${n.ticketNumber}` : undefined,

@@ -21,6 +21,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { pool } from "./db";
 import { FILE_REQUEST_MINUTES } from "./file-requests-shared";
 import type { WaitingFile } from "./file-requests-shared";
+import { ticketRef } from "./helpdesk/ticket-ref";
 
 export type FileRequestKind = "ask" | "command" | "link";
 export type TicketAs = "note" | "draft" | "request";
@@ -233,8 +234,9 @@ export async function waitingFilesFor(userId: number): Promise<WaitingFile[]> {
     publish_at: string | null;
     space_id: number;
     number: number | null;
+    step_ref: string | null;
   }>(
-    `SELECT r.id, r.filename, r.note, r.ticket_as, r.body_mode, r.expires_at, r.document_id, d.title, d.deleted_at IS NOT NULL AS trashed, d.status, d.publish_at, d.space_id, t.number
+    `SELECT r.id, r.filename, r.note, r.ticket_as, r.body_mode, r.expires_at, r.document_id, d.title, d.deleted_at IS NOT NULL AS trashed, d.status, d.publish_at, d.space_id, t.number, t.step_ref
        FROM file_requests r
        LEFT JOIN documents d ON d.id = r.document_id
        LEFT JOIN hd_tickets t ON t.id = r.ticket_id
@@ -265,9 +267,9 @@ export async function waitingFilesFor(userId: number): Promise<WaitingFile[]> {
     ...(r.document_id !== null
       ? { target: r.title ?? "a document", target_url: `/doc/${r.document_id}`, outcome: r.body_mode === "none" ? "It is added to the page's attachments." : review.has(r.id) ? "It is added to the page's attachments. Showing it in the text waits for an approver." : "It is added to the page's attachments and its text." }
       : r.ticket_as === "request"
-        ? { target: `your request #${r.number}`, target_url: `/help/requests/${r.number}`, outcome: "It goes on your request, as your message." }
+        ? { target: `your request ${ticketRef({ number: r.number!, step_ref: r.step_ref })}`, target_url: `/help/requests/${r.number}`, outcome: "It goes on your request, as your message." }
         : {
-            target: `ticket #${r.number}`,
+            target: `ticket ${ticketRef({ number: r.number!, step_ref: r.step_ref })}`,
             target_url: `/desk/tickets/${r.number}`,
             outcome: r.ticket_as === "draft" ? "It waits with the reply draft; nothing is sent." : "It is added as an internal note. The requester doesn't see it.",
           }),

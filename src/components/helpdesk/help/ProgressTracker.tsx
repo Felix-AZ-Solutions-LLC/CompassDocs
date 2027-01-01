@@ -6,9 +6,11 @@
 // in slate. A request with a workflow shows the workflow's own steps (a
 // notify step is the desk's business and is left out); one without shows
 // Sent, the team working on it, and Solved. From `sm` the stages sit in a
-// row; on a phone they stack, each with its line down to the next.
+// row; on a phone they stack, each with its line down to the next. A
+// workflow with stages of its own (1.41.0) shows those with how much of each
+// is done, and its steps under them only where it says the asker sees them.
 
-import { Bell, Check, CircleCheckBig, Hourglass, ListChecks, MessageSquare, Stamp, X } from "lucide-react";
+import { Bell, Check, ChevronRight, CircleCheckBig, Hourglass, ListChecks, MessageSquare, Stamp, X } from "lucide-react";
 import { CARD_CLASS } from "@/components/Card";
 import { useFormatDate } from "@/components/SettingsProvider";
 import type { HdProgressStep, HdRunStepKind, HdStatus, HdWorkflowProgress } from "@/lib/helpdesk/types";
@@ -65,6 +67,10 @@ export function buildStages(input: {
     ];
   }
   const stages: Stage[] = [sent];
+  if (input.workflow.stages) {
+    for (const g of input.workflow.stages) stages.push({ key: g.key, title: g.title, detail: g.state === "declined" ? "" : `${g.done} of ${g.of} done`, state: stageState(g.state), kind: "task" });
+    return stages;
+  }
   for (const s of input.workflow.steps) {
     if (s.kind === "notify") continue;
     const state = stageState(s.state);
@@ -91,6 +97,30 @@ const DOT: Record<StageState, string> = {
 };
 
 const STATE_WORD: Record<StageState, string> = { done: "done", now: "in progress", todo: "to come", declined: "declined" };
+
+/** The steps under the stages, where the workflow shows them to the person who asked. */
+function StepList({ steps }: { steps: HdProgressStep[] }) {
+  const lines = steps.filter((s) => s.kind !== "notify").flatMap((s) => (s.children?.length ? s.children : [s]));
+  return (
+    <details className="group mt-4 border-t border-slate-100 pt-3">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-slate-700 hover:text-slate-900 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden />
+        Every step
+      </summary>
+      <ul className="mt-2 space-y-1.5">
+        {lines.map((s) => {
+          const state = stageState(s.state);
+          return (
+            <li key={s.key} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className={state === "todo" ? "text-slate-500" : "text-slate-900"}>{s.title}</span>
+              <span className="text-xs text-slate-500">{s.detail || STATE_WORD[state]}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
 
 export function ProgressTracker(props: {
   createdAt: string;
@@ -144,6 +174,7 @@ export function ProgressTracker(props: {
           </li>
         ))}
       </ol>
+      {props.workflow?.stages && !props.workflow.steps_hidden && <StepList steps={props.workflow.steps} />}
     </section>
   );
 }

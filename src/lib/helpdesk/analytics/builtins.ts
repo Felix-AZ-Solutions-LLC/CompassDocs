@@ -161,6 +161,27 @@ export const HD_BUILTIN_DASHBOARDS: HdBuiltinDashboard[] = [
       ],
     },
   },
+  {
+    key: "steps",
+    name: "Steps",
+    description: "How long each step takes, where requests are waiting now, and which steps run late. Pick a workflow in the filters to focus on it.",
+    is_default: 0,
+    layout: {
+      ...base,
+      widgets: [
+        w("live", "steps_open_now", "Under way now", 1),
+        w("live", "steps_late_now", "Late now", 1),
+        w("kpi", "steps_done", "Steps done", 1),
+        w("kpi", "steps_on_time_pct", "Done on time", 1),
+        w("bar", "steps_open_now", "Where requests wait, by step", 2, ["workflow_step"]),
+        w("bar", "steps_open_now", "Where requests wait, by team", 2, ["team"]),
+        w("table", "step_time_median", "Time per step", 2, ["workflow_step"]),
+        w("table", "steps_late", "Late steps", 2, ["workflow_step"]),
+        w("table", "steps_late", "Late steps by workflow", 2, ["workflow"]),
+        w("leaderboard", "steps_done", "Steps done per agent", 2, ["assignee"]),
+      ],
+    },
+  },
 ];
 
 /** The widget gallery: one ready-made starting point per type, each previewed live. */

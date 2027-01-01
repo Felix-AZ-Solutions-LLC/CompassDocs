@@ -14,6 +14,7 @@ import { SectionEmpty } from "@/components/form";
 import { HD_CC_SKIP_TEXT, type HdTicketPeople } from "@/lib/helpdesk/ccs-shared";
 import { AddPeopleButton, CcChip, type CcPick } from "@/components/helpdesk/ccs/AddPeople";
 import { getJson, sendJson } from "../api";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export interface TicketPeopleState {
   people: HdTicketPeople | null;
@@ -136,7 +137,7 @@ export function FollowButton({ number, state }: { number: number; state: TicketP
         "Couldn't change following."
       );
       state.set(r.people);
-      toast("ok", r.people.following ? `You're following #${number}.` : `You've unfollowed #${number}.`);
+      toast("ok", r.people.following ? `You're following ${refOf(number)}.` : `You've unfollowed ${refOf(number)}.`);
     } catch (e) {
       toast("error", (e as Error).message);
     } finally {

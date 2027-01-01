@@ -62,6 +62,7 @@ import {
   matchMailbox,
 } from "./mailboxes-shared";
 import type { HdMailbox, HdMailboxOption, HdMailboxView, HdTicketMailbox, MailboxRecipientSource } from "./mailboxes-shared";
+import { ticketRef } from "./ticket-ref";
 
 export type { HdMailbox, HdMailboxOption, HdMailboxView, HdTicketMailbox } from "./mailboxes-shared";
 
@@ -683,7 +684,7 @@ export async function setTicketMailbox(ticketId: number, mailboxId: number | nul
 }
 
 type AnswerFromUser = { id: number; name?: string; username?: string; role: import("../types").Role };
-type AnswerFromTicket = { id: number; number: number; subject: string; team_id: number | null; merged_into?: number | null };
+type AnswerFromTicket = { id: number; number: number; step_ref: string; subject: string; team_id: number | null; merged_into?: number | null };
 type AnswerFromRefusal = { error: string; status: number };
 
 /**
@@ -704,7 +705,7 @@ export async function checkAnswerFrom(user: AnswerFromUser, ticket: AnswerFromTi
   }
   const { hdCan, HD_FORBIDDEN } = await import("./roles");
   if (!(await hdCan(user, "tickets.reply_public", { teamId: ticket.team_id }))) return { error: HD_FORBIDDEN, status: 403 };
-  if (ticket.merged_into) return { error: `#${ticket.number} was merged into another ticket. Change the address on that one.`, status: 409 };
+  if (ticket.merged_into) return { error: `${ticketRef(ticket)} was merged into another ticket. Change the address on that one.`, status: 409 };
   if (id !== null) {
     const box = (await listMailboxes()).find((m) => m.id === id);
     if (!box) return { error: "That address is no longer listed.", status: 400 };
@@ -749,7 +750,7 @@ export async function applyAnswerFrom(
     action: "helpdesk.ticket.mailbox_changed",
     targetType: "helpdesk_ticket",
     targetId: ticket.id,
-    targetLabel: `#${ticket.number} ${ticket.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(ticket)} ${ticket.subject}`.slice(0, 200),
     details: { number: ticket.number, from: change.from?.address ?? null, to: change.to?.address ?? null },
     ip: opts.ip ?? null,
   });

@@ -62,6 +62,10 @@ export const HD_WEBHOOK_EVENTS = [
   "ticket.restored",
   // 1.20.6 (lib/helpdesk/desk-calendar): an event ticket's setup was marked complete.
   "event.setup_completed",
+  // 1.41.0 (lib/helpdesk/run-steps): a workflow step that is a line in its request. A step with a ticket of its own has the ticket events.
+  "step.started",
+  "step.updated",
+  "step.done",
 ] as const;
 export type HdWebhookEvent = (typeof HD_WEBHOOK_EVENTS)[number];
 
@@ -79,6 +83,9 @@ export const HD_WEBHOOK_EVENT_HINT: Record<HdWebhookEvent, string> = {
   "ticket.deleted": "A ticket is moved to the recycle bin",
   "ticket.restored": "A ticket is restored from the recycle bin",
   "event.setup_completed": "The setup for a ticket's event is marked complete",
+  "step.started": "A workflow step that is a line in its request starts (a step with its own ticket sends the ticket events)",
+  "step.updated": "Such a step gets another owner, team or due date, is reopened or isn't needed any more",
+  "step.done": "Such a step is ticked, or recorded as can't be done",
 };
 
 /** The events a new webhook starts with. */
@@ -137,6 +144,8 @@ export interface HdDeliveryView {
   id: number;
   event: string;
   ticket_number: number | null;
+  /** 1.41.0: a workflow step's number ("1003-4"). */
+  ticket_ref: string | null;
   test: boolean;
   state: HdDeliveryState;
   attempts: number;

@@ -48,6 +48,7 @@ import {
   type PopoutMessage,
   type PopoutMode,
 } from "./reply-popout";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 /** The pop-outs this tab opened, by ticket (kept across ticket switches in the desk). */
 const windows = new Map<number, Window>();
@@ -377,7 +378,7 @@ export function useReplyPopoutToasts(u: number, enabled: boolean): void {
       if (m.type !== "sent" || m.u !== u) return;
       if (m.wait) return announceWait(m.wait, { uid: u, number: m.n, what: m.kind === "internal" ? "note" : "reply", solves: m.wait.solves, go: (href) => goRef.current(href) });
       const what = m.kind === "internal" ? "Note added" : m.kind === "review" ? "Sent for review" : "Reply sent";
-      toast("ok", `${what} on #${m.n}.`);
+      toast("ok", `${what} on ${refOf(m.n)}.`);
       if (m.warning) toast("error", `Sent, but the status didn't change. ${m.warning}`);
     });
     return () => ch.close();

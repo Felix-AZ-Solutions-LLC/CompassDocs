@@ -183,10 +183,10 @@ function LinkedCard({ i, onChanged }: { i: IncidentView; onChanged: () => void }
       placeholder: "1099, 1098, 1097",
       help: "Their requesters hear each update. Each ticket is checked on its own.",
       confirmLabel: "Link tickets",
-      validate: (s) => (/^\s*#?\d{1,9}(\s*[,\s]\s*#?\d{1,9})*\s*$/.test(s) ? undefined : "Ticket numbers, separated by commas."),
+      validate: (s) => (/^\s*#?\d{1,9}(-\d{1,3})*(\s*[,\s]\s*#?\d{1,9}(-\d{1,3})*)*\s*$/.test(s) ? undefined : "Ticket numbers, separated by commas."),
     });
     if (!v) return;
-    const numbers = [...new Set(v.split(/[,\s]+/).filter(Boolean).map((x) => Number(x.replace("#", ""))))].slice(0, INCIDENT_LIMITS.link);
+    const numbers = [...new Set(v.split(/[,\s]+/).filter(Boolean).map((x) => x.replace("#", "")))].slice(0, INCIDENT_LIMITS.link);
     setBusy(true);
     try {
       const r = await sendJson<{ results: IncidentTicketResult[]; linked: number[] }>(`/api/helpdesk/incidents/${i.number}/links`, "POST", { numbers }, "Couldn't link the tickets.");

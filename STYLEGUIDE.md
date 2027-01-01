@@ -5320,7 +5320,7 @@ open in its own tab beside CompassDocs. Components live in
   whose wrapper takes the tab stop. Saved views store no sort, so they
   follow the agent's; while a saved view's filters load, the trigger is
   shown disabled (no pick before the list is known). Settings → Notifications has the same choice as a
-  `Segmented` card, **Sorting the ticket list**, with a `ghost` `sm`
+  `Segmented` card, **The ticket list**, with a `ghost` `sm`
   **Reset to default** (`RotateCcw`) once the agent has chosen.
 - **The queue comes in groups** (1.27.0, `queue/groups`,
   `lib/helpdesk/queue-groups`), in every list but a parked one: **Needs a
@@ -5366,6 +5366,39 @@ open in its own tab beside CompassDocs. Components live in
   The open ticket has the accent edge (`border-compass-600 ring-1
   ring-compass-600`) and `aria-current="page"`; a ticked one the edge and
   `bg-compass-50`.
+- **Steps on a request's card** (1.41.0, `queue/CardSteps`,
+  `lib/helpdesk/queue-cards`): a request and its open steps are one card,
+  never one card each. Above the card's foot, how far it is: a 6px
+  `rounded-full` bar (`bg-compass-600` on `bg-slate-100`) and "3 of 16" in
+  `tabular-nums` (`StepsProgress`; "steps done" is `sr-only`). Under it, past
+  a hairline, one full-width button, 40px and 44px for a finger: a
+  `ChevronDown` that turns, "3 steps for IT", or "4 open steps" when
+    they are several teams' (`stepsTitle`), and while folded a `Late` chip and up to three faces.
+  - **It unfolds into 44px rows**: a 20px circle to tick for a step that is a
+    line in the request (`role="checkbox"`, `data-tt="Mark done"`), or a
+    `Ticket` icon for one with a ticket of its own; the name over
+    "#1003-4 · its team" (the team only when the card holds more than one's);
+    the day it is due (`Today`, else the day; red only when late); who has
+    it. The whole row is a link: to the step's ticket, or the request's Steps
+    tab. A tick counts at once and its toast has **Undo**; a step that wants
+    something first opens instead, with the sentence in an error toast.
+  - **It starts unfolded when the list holds the card for a step** and not for
+    the request itself; otherwise folded. What the person chose is kept per
+    card in the browser. Steps left out of this list are one line, "2 more
+    open steps not in this list".
+  - **Someone who works a step but not its request** gets the same card with
+    their own steps, no checkbox and no properties of the request; it opens
+    the read-only page of the request.
+  - A card counts once. **Steps as their own cards** (the last item of the
+    queue's Sort menu, and a `Toggle` in the card The ticket list) turns folding off for
+    that person.
+- **A ticket's number is written one way** (1.41.0,
+  `lib/helpdesk/ticket-ref`): `ticketRef(t)` is "#1003", and "#1003-4" for
+  step 4 of request 1003. Never write `#${number}` for something that can be
+  a step; where only a number is at hand (a toast, a tab) `refOf(number)`
+  remembers it. Addresses, keys, exports' ids and API paths keep `number`,
+  with `ref` beside it. Boxes that take a number take "1003-4", "#1003-4" and
+  the step's old number (`ticketNumberFor`).
 - **One time, and color only when someone has to act.** "Waiting 52m" on a
   reply (`ink-warn` from an hour; a missed deadline adds an `error` chip
   "Overdue"), else a close or missed due, else the event's day (violet, with
@@ -5926,8 +5959,10 @@ components in `components/helpdesk/desk/workflow-start`, rules in
 
 - **Where.** "Start a workflow…" (`Workflow`) is an item of the ticket's …
   menu, after the major incident items and before Merge, in its own group.
-  It is left out (not disabled) without the capability and on a ticket that
-  is solved, closed, merged, a workflow task or another child ticket.
+  It is left out (not disabled) without the right and on a ticket that is
+  solved, closed, merged, a workflow task or another child ticket. The right
+  is the capability until an admin lists groups, then the list (1.41.0,
+  below).
 - **The dialog** is a `Modal` (`max-w-2xl`, scrolling inside past the
   viewport): the title with `Workflow`, a lede naming the requester ("For Sam
   Lee, on their behalf: …"), then, **before anything is chosen, what will
@@ -5974,6 +6009,32 @@ components in `components/helpdesk/desk/workflow-start`, rules in
   name, Email (optional) and Phone (optional), and back again. A phone number
   goes into an internal note. With no address the ticket says so over the
   reply box: nothing written there reaches them by email.
+- **With no ticket first** (1.41.0, `workflow-start/DeskStart`,
+  `DeskStartDialog`): one window for the whole desk, mounted by `DeskShell`
+  and opened with `useDeskStart()` from a quiet `Workflow` icon button after
+  New ticket, the Workflows page's header button, **W**, the search box
+  ("start…", a hit of its own over Tickets) and CompassDocs' Ctrl K
+  (`/desk?start=workflow`). Nothing shows for someone who may not. New
+  ticket's width and manners (`max-w-xl`, closing keeps it, Start over), in
+  this order: **the workflow**, a search box over a `listbox` (focus stays in
+  the box; arrows and Enter pick) grouped by desk department with All
+  departments last, each row an icon, the name and one truncated line; once
+  picked it folds into a bordered row with "3 steps · goes to IT" and
+  **Change**. Then **who it's for**, filled in with "(you)" and Change. Then
+  the workflow's own questions (`FormFields`), or a Title and a Note when it
+  has none. The primary is **Start**. Under the list, **Started by you**: the
+  last five, because someone whose request went to another team has no queue
+  to find it in. They land on the read-only request (`RequestView`, "You're
+  seeing this because you started it"), everyone else on the ticket.
+- **Who can start one** (`settings/WorkflowStarters`): Desk settings,
+  Workflows holds the desk's list of groups and a row per workflow with its
+  choice in words and **Change**; the builder repeats that line under Desk
+  department. The choice is `RadioCards`: **Same as the desk**, **These
+  groups**, **Desk Admins only**. Under any picker of groups that only works
+  for people with another right, say who it does nothing for ("3 of the 12
+  people in Payroll can't open the desk, so can't start one.") with the link
+  that fixes it. A list whose groups were all deleted is a `notice-warn`, not
+  an empty picker: it still counts.
 - **The search box** shows six tickets and ends them with **See all N
   tickets** (1.29.8), the last option of the group: the same search as a
   filtered list, every status, newest change first.
@@ -6113,8 +6174,8 @@ when it can't do its task, and what it hands on. Components live in
   done (`error`), Declined (`error`), Skipped (`neutral`), Canceled
   (`neutral`). A run is In progress, Waiting, **Stopped** (`warn`,
   blocked), Finished, Canceled or Declined.
-- **A task ticket's outcome bar** (`TaskOutcomeBar`) is a card above the
-  conversation: a 32px `bg-compass-50` `Workflow` tile, "Workflow task:
+- **The bar on a step's own ticket** (`TaskOutcomeBar`) is a card above the
+  conversation: a 32px `bg-compass-50` `Workflow` tile, "Workflow step:
   {title}", one line saying what finishing asks for, then **Can't be
   done** (secondary, `CircleSlash`) and **Mark done** (primary,
   `CircleCheck`). Once the task is finished it becomes one `notice-ok`
@@ -6128,9 +6189,10 @@ when it can't do its task, and what it hands on. Components live in
   request with the cursor in its reply) or **See the request** (`Eye`) for
   an agent who may only read it.
 - **A step says where it belongs** (1.40.0): "Step 4 of 16 of #1003"
-  (`lib/helpdesk/workflow-steps-shared`), a `neutral` chip on its queue card
-  and a line with a link above its subject. Each task of a group counts; the
-  group doesn't.
+  (`lib/helpdesk/workflow-steps-shared`), a line with a link above its
+  subject. On a card of its own it is a `neutral` chip, "Step 4 of 16"
+  (1.41.0: its number, "#1003-4", already names the request). Each task of a
+  group counts; the group doesn't.
 - **Solving or closing a request with steps still open** asks first (1.40.0,
   `askOpenSteps`): "Solve with 3 steps still open?", the first three by
   name, and that the open tasks are closed and their owners told. **Keep it
@@ -6158,28 +6220,73 @@ when it can't do its task, and what it hands on. Components live in
   danger `confirmDialog` whose body ends "This cannot be undone.").
   Results toast. Only someone who can work the request sees the
   actions.
-- **Part of request** (`PartOfRequestCard`, a task's side panel) shows
-  "#1047 · {subject}", then type and requester, then a compact list of
-  each team's step (20px state dot, title, team, state chip). The
-  viewer's own task is tinted `bg-compass-50/60` with "· this task".
-  Below that is one `link`: **Open request (read-only)** with `Eye`, or
-  **Open request** with `ArrowUpRight` when they may work it.
 - **The read-only request view** (`/desk/requests/[number]?from=`) is a
   desk page with a back link to the task, the `PageHeader` (`Workflow`
   icon, the subject, "#1047 · type · opened … by …", the status chip),
   then one neutral banner. A read-only state is not a warning, so it is
   `rounded-lg border border-slate-200 bg-slate-50` with `Eye`, never a
   `notice-*`: "**Read-only** · You're seeing this because Facilities has
-  a task on it." The main column holds the workflow timeline (28px dots
-  on a `slate-200` line, groups as a grid of bordered cards) and the
-  public conversation with no composer. The side column holds requester,
-  request details, hand-offs and tasks. A sibling task is a link only
+  a step in it." The main column holds the request's steps (§The Steps tab)
+  and the public conversation with no composer. The side column holds the
+  requester and the request's details. A step's ticket is a link only
   when the viewer may open it. The page never renders an internal note,
   even if one were sent.
-- **Hand-offs** (`HandoffsPanel`, `HandoffList`) list each finished
-  task's fields as a two-column `dl` on `bg-slate-50`, then its note in
-  quotes. When there are none, `SectionEmpty` says "What each team hands
-  on appears here as they finish their tasks."
+- **What a step handed over** (`OutputList`) is a two-column `dl` on
+  `bg-slate-50` in the opened step, and one truncated `text-xs` line under a
+  finished step's name. No card of its own.
+
+### The Steps tab
+
+A request with a workflow is followed on one list (1.41.0,
+`components/helpdesk/desk/steps`), the same on the request, on a step's own
+ticket and on the read-only request.
+
+- **Ticket tabs** (`TicketTabs`) sit under the ticket's header: links with a
+  2px `compass-600` underline, **Conversation** and **Steps 3/16**, and below
+  `@2xl` of the pane **Details**, where the side column has no room. Each is
+  an address (`?tab=steps`) swapped in place, so a half-written reply stays.
+  A ticket with no steps has no tabs. The side column has no workflow cards.
+- **On top**: what is next in one sentence ("Next: Create the account"), "3
+  of 16" and a 6px `compass-600` bar.
+- **Stages** are full-width buttons on `bg-slate-50` with a chevron, the name
+  and "2 of 7". Finished stages start folded; on a phone the ones after the
+  current stage too. A workflow with no stages is one list with no heading.
+- **A step is one line** (`StepRow`): a 24px circle, the name, who, when and
+  one state chip: **Later** (`neutral`), **In progress** / **Waiting** / **To
+  approve** (`accent`), **Late** and **Can't be done** (`error`), **Done**
+  (`ok`), **Skipped** and **Stopped** (`neutral`). On a phone who and when go
+  under the name and the chip. The circle is a button only when the viewer can
+  finish the step; otherwise it is the state's picture and hidden from screen
+  readers, which read the chip.
+- **The circle finishes it.** A step that hands something over, or has a
+  required item open, unfolds its form in place instead of a dialog. The
+  notice has Undo (§Undo on the notice).
+- **The name opens the line**: instructions, checklist, team and due date,
+  then `sm` buttons: **Mark done** (primary), **Open #1003-4**, **Can't be
+  done**, **Send back to this step**, **Skip**, **Add a step after**. Skip
+  and send back ask once, with an optional note; adding asks for a name and a
+  team. The dialog says that only this request changes.
+- **Ahead**: a step still to come has the same person menu, team and date. Its
+  menu's first choice is **As the workflow says**.
+- **You are here** (`accent`, `sm`) marks the step whose ticket is open; its
+  line is tinted `bg-compass-50/50` and carries `aria-current="step"`.
+- **Workflow lines in the conversation** are one line per real event. Three or
+  more in a row fold to the newest with **N more from the workflow**;
+  a person's words and a hand-off never fold.
+- **The word is "step"**, everywhere a person reads it: not "task", "task
+  ticket" or "child".
+
+### What the asker sees of it
+
+- **Stages with counts** (`ProgressTracker`, 1.41.0): the same row of dots as
+  a request without stages, each "3 of 7 done", and never a step's name in the
+  progress, the conversation, My requests or an email. A workflow whose
+  **The person who asked sees each step** is on adds **Every step**, a closed
+  `details` under the row. A workflow with no stages shows its steps as
+  before, or with that switch off one dot with the count.
+- **The customer portal** lists the stages in a card (`data-testid`
+  `portal-progress`), and only stages, whatever the switch says: a customer
+  never reads a step, a team or a name there.
 
 ## Integrations and automated tickets
 

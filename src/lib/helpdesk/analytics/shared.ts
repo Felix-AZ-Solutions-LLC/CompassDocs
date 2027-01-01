@@ -38,6 +38,8 @@ export interface HdMeasureDef {
   drill?: Record<string, string>;
   /** About people asking for help: automated tickets (alerts, API) never count (CSAT, replies, first reply). */
   peopleOnly?: boolean;
+  /** 1.41.0: counts requests: a workflow step's own ticket is left out (it is in the Steps report), unless the report picks the Workflow channel. */
+  requestsOnly?: boolean;
   /** What one counted thing is: a ticket, a workflow task step, a run, an approval, a reviewed reply. */
   subject?: "ticket" | "step" | "run" | "approval" | "review" | "time";
   group: "Volume" | "Speed" | "Service levels" | "Satisfaction" | "Quality" | "Workflows" | "Workload" | "Review";
@@ -45,6 +47,7 @@ export interface HdMeasureDef {
 
 export const HD_MEASURES = {
   created: {
+    requestsOnly: true,
     label: "Tickets created",
     short: "Created",
     unit: "count",
@@ -52,9 +55,10 @@ export const HD_MEASURES = {
     basis: "event",
     group: "Volume",
     drillDate: "created",
-    description: "Tickets and requests raised in the period, workflow tasks included.",
+    description: "Tickets and requests raised in the period. A request counts once, however many steps its workflow has.",
   },
   solved: {
+    requestsOnly: true,
     label: "Tickets solved",
     short: "Solved",
     unit: "count",
@@ -65,6 +69,7 @@ export const HD_MEASURES = {
     description: "Tickets marked solved or closed in the period.",
   },
   reopened: {
+    requestsOnly: true,
     label: "Reopened",
     short: "Reopened",
     unit: "count",
@@ -74,6 +79,7 @@ export const HD_MEASURES = {
     description: "Times a solved or closed ticket was opened again in the period.",
   },
   backlog: {
+    requestsOnly: true,
     label: "Backlog",
     short: "Backlog",
     unit: "count",
@@ -92,6 +98,7 @@ export const HD_MEASURES = {
     description: "Open tickets with nobody assigned at the end of the period, by today's assignments.",
   },
   first_reply_median: {
+    requestsOnly: true,
     label: "First reply time (median)",
     short: "First reply",
     unit: "minutes",
@@ -103,6 +110,7 @@ export const HD_MEASURES = {
     description: "Business time from a ticket being raised to the first public reply or logged contact, for tickets created in the period. Half were answered faster.",
   },
   first_reply_p90: {
+    requestsOnly: true,
     label: "First reply time (90th percentile)",
     short: "First reply p90",
     unit: "minutes",
@@ -114,6 +122,7 @@ export const HD_MEASURES = {
     description: "The business time within which nine in ten tickets created in the period had their first public reply or logged contact.",
   },
   resolution_median: {
+    requestsOnly: true,
     label: "Resolution time (median)",
     short: "Resolution",
     unit: "minutes",
@@ -124,6 +133,7 @@ export const HD_MEASURES = {
     description: "Business time from raised to solved, less time waiting on the requester or on hold, for tickets solved in the period.",
   },
   resolution_p90: {
+    requestsOnly: true,
     label: "Resolution time (90th percentile)",
     short: "Resolution p90",
     unit: "minutes",
@@ -134,6 +144,7 @@ export const HD_MEASURES = {
     description: "The business time within which nine in ten tickets solved in the period were resolved.",
   },
   sla_first_reply_pct: {
+    requestsOnly: true,
     label: "First reply SLA met",
     short: "Reply SLA",
     unit: "percent",
@@ -143,6 +154,7 @@ export const HD_MEASURES = {
     description: "Share of first reply targets due in the period that were met (targets still running are left out).",
   },
   sla_resolution_pct: {
+    requestsOnly: true,
     label: "Resolution SLA met",
     short: "Resolve SLA",
     unit: "percent",
@@ -152,6 +164,7 @@ export const HD_MEASURES = {
     description: "Share of resolution targets due in the period that were met (targets still running are left out).",
   },
   sla_breaches: {
+    requestsOnly: true,
     label: "SLA breaches",
     short: "Breaches",
     unit: "count",
@@ -193,6 +206,7 @@ export const HD_MEASURES = {
     description: "Share of requests solved in the period whose requester rated the help.",
   },
   replies_per_ticket: {
+    requestsOnly: true,
     label: "Replies per ticket",
     short: "Replies",
     unit: "ratio",
@@ -215,6 +229,7 @@ export const HD_MEASURES = {
     description: "Times an agent logged reaching someone outside the ticket in the period: a call, a voicemail, a visit, a chat or an email of their own. By agent, it is who logged it.",
   },
   one_touch_pct: {
+    requestsOnly: true,
     label: "One-touch resolution",
     short: "One-touch",
     unit: "percent",
@@ -374,6 +389,67 @@ export const HD_MEASURES = {
     group: "Workflows",
     subject: "step",
     description: "Workflow steps skipped in the period (a declined approval that continues, or a step an admin skipped).",
+  },
+  // 1.41.0: the Steps report. A step is a line in its request or has a ticket of its own; both count.
+  steps_done: {
+    label: "Steps done",
+    short: "Steps done",
+    unit: "count",
+    good: "up",
+    basis: "event",
+    group: "Workflows",
+    subject: "step",
+    description: "Workflow steps finished in the period, with or without a ticket of their own. Split by assignee to see who did them.",
+  },
+  step_time_median: {
+    label: "Time per step (median)",
+    short: "Step time",
+    unit: "minutes",
+    good: "down",
+    basis: "event",
+    group: "Workflows",
+    subject: "step",
+    description: "Business time from a step starting to it being done, in the hours of the team that did it, for steps finished in the period. Half were faster.",
+  },
+  steps_on_time_pct: {
+    label: "Steps done on time",
+    short: "On time",
+    unit: "percent",
+    good: "up",
+    basis: "event",
+    group: "Workflows",
+    subject: "step",
+    description: "Share of the steps with a due date, finished in the period, that were done by it. A step due on a day has that whole day.",
+  },
+  steps_late: {
+    label: "Late steps",
+    short: "Late",
+    unit: "count",
+    good: "down",
+    basis: "event",
+    group: "Workflows",
+    subject: "step",
+    description: "Steps that passed their due date in the period before they were done, finished since or not.",
+  },
+  steps_open_now: {
+    label: "Steps under way now",
+    short: "Under way",
+    unit: "count",
+    good: "down",
+    basis: "live",
+    group: "Workflows",
+    subject: "step",
+    description: "Steps started and not done right now: what requests are waiting for. Split by step or team to see where they wait.",
+  },
+  steps_late_now: {
+    label: "Late steps now",
+    short: "Late now",
+    unit: "count",
+    good: "down",
+    basis: "live",
+    group: "Workflows",
+    subject: "step",
+    description: "Steps under way right now whose due date has passed.",
   },
   reviews_done: {
     label: "Newbie replies reviewed",
@@ -1143,7 +1219,8 @@ export function codeLabel(dim: HdDimension, key: HdKey): string {
  * Parameters: team, assignee (id | none), priority, request_type, channel,
  * status, tag, category, subcategory, department, office, created_from/created_to or
  * solved_from/solved_to ("YYYY-MM-DD", inclusive, the helpdesk's zone),
- * breached (1 | now), status_group (open). Null when the measure has no
+ * breached (1 | now), steps (0: without workflow steps' own tickets),
+ * status_group (open). Null when the measure has no
  * ticket list (workflow runs, approvals).
  */
 export function drillHref(
@@ -1168,6 +1245,7 @@ export function drillHref(
   for (const [k, v] of Object.entries(def.drill ?? {})) one(k, v);
   // The report left automated tickets (alerts, API) out, so the list does too.
   if ((!opts.automated || def.peopleOnly) && !groupBy.includes("origin") && !groupBy.includes("integration")) one("origin", "people");
+  if (def.requestsOnly && !filters.channel?.includes("workflow")) one("steps", "0");
   let from = range.from;
   let to = range.to;
   groupBy.forEach((d, i) => {

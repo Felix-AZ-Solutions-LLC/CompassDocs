@@ -53,6 +53,7 @@ import { getHelpdeskSettings } from "./settings";
 import { getTicketById, getTicketRow, HdTicketError, updateTicket, validateTicketPatch } from "./tickets";
 import { HD_STATUS_LABEL, type HdAttachment, type HdStatus, type HdTicket } from "./types";
 import type { HdPendingKind, HdPendingSend, HdPendingState, HdTakenBack } from "./undo-send-shared";
+import { ticketRef } from "./ticket-ref";
 
 /** A row claimed this long ago belongs to a process that is gone. */
 const STALE_SECONDS = 120;
@@ -140,7 +141,7 @@ export async function filesTaken(ids: number[]): Promise<boolean> {
   return !!(await hqOne("SELECT 1 AS one FROM hd_pending_sends s, unnest($1::int[]) f WHERE s.state IN ('waiting', 'sending') AND s.payload -> 'files' @> to_jsonb(f) LIMIT 1", [ids]));
 }
 
-const VIEW = `s.id, t.number AS ticket_number, s.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS name, s.kind, s.state, s.error,
+const VIEW = `s.id, t.number AS ticket_number, t.step_ref AS ticket_ref, s.user_id, COALESCE(NULLIF(u.name, ''), u.username) AS name, s.kind, s.state, s.error,
   GREATEST(0, extract(epoch FROM s.due_at - now()) * 1000)::int AS ms_left,
   COALESCE(s.payload -> 'body' ->> 'body', '') AS body, COALESCE(s.payload -> 'body' ->> 'then_status', s.payload -> 'body' ->> 'status') AS then_status,
   COALESCE(s.payload -> 'attachments', '[]'::jsonb) AS attachments, NULLIF(s.payload -> 'body' -> 'contact', 'null'::jsonb) AS contact`;
@@ -206,9 +207,9 @@ async function fail(row: Row, error: string): Promise<void> {
   // The message is in the conversation already: what is left of it is the sweep's (finish), not its sender's.
   if (!kept.length) return;
   if (row.payload.send_id) await releaseSend(row.user_id, row.ticket_id, row.payload.send_id);
-  const t = await hqOne<{ number: number }>("SELECT number FROM hd_tickets WHERE id = $1", [row.ticket_id]);
+  const t = await hqOne<{ number: number; step_ref: string }>("SELECT number, step_ref FROM hd_tickets WHERE id = $1", [row.ticket_id]);
   if (!t) return;
-  const what = row.kind === "solve" ? `#${t.number} wasn't solved` : `Your ${row.kind === "public" ? "reply" : "note"} on #${t.number} wasn't sent`;
+  const what = row.kind === "solve" ? `${ticketRef(t)} wasn't solved` : `Your ${row.kind === "public" ? "reply" : "note"} on ${ticketRef(t)} wasn't sent`;
   await insertNotifications([row.user_id], { kind: "hd_ticket", title: what, body: error, link: `/desk/tickets/${t.number}` }).catch((e) => console.error("[helpdesk] undo send notice:", e));
 }
 

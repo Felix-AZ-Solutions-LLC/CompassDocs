@@ -13,14 +13,15 @@
 //   rest    everything else, in the list's own sort.
 //
 // Ordered in SQL, so the first page holds the right tickets however long
-// the list is, in one pass that also counts each group. Server-only.
+// the list is, in one pass that also counts each group (1.41.0: together
+// with the cards, lib/helpdesk/queue-cards cardPage). Server-only.
 
 import "server-only";
 import { hq } from "./db-core";
 import { requesterSide } from "./first-reply";
 import { MARKDOWN_PLAIN_SOURCE_MAX, markdownToPlain } from "./inbound-parse";
 import { withoutSignature } from "./reply-preview";
-import type { HdQueueGroups, HdTicketListRow } from "./types";
+import type { HdTicketListRow } from "./types";
 
 const side = requesterSide;
 
@@ -35,7 +36,7 @@ const sent = (m: string) => `(${m}.kind = 'public' AND ${m}.via <> 'system' AND 
 const reached = (m: string) => `(${m}.contact IS NOT NULL AND ${m}.contact_lapsed_at IS NULL)`;
 
 /** `since`: when the first unanswered reply came; `last_id`: the newest one, for the preview. */
-const REPLY_JOIN = `CROSS JOIN LATERAL (
+export const REPLY_JOIN = `CROSS JOIN LATERAL (
     SELECT min(m.created_at) AS since, max(m.id) AS last_id
       FROM hd_messages m
      WHERE m.ticket_id = t.id AND ${sent("m")} AND ${side("m")}
@@ -45,7 +46,7 @@ const REPLY_JOIN = `CROSS JOIN LATERAL (
        AND m.created_at > COALESCE((SELECT max(c.contact_at) FROM hd_messages c WHERE c.ticket_id = t.id AND ${reached("c")}), '-infinity')
   ) x`;
 
-interface GroupRow {
+export interface GroupRow {
   id: number;
   since: string | null;
   last_id: number | null;
@@ -53,44 +54,6 @@ interface GroupRow {
   total: number;
   replies: number;
   events: number;
-}
-
-export interface GroupedPage {
-  ids: number[];
-  byId: Map<number, GroupRow>;
-  total: number;
-  groups: HdQueueGroups;
-}
-
-/** One page of ticket ids in group order, and what each group holds. `work`: open and not parked. */
-export async function groupedPage(whereSql: string, params: unknown[], sortSql: string, work: string, limit: number, offset: number): Promise<GroupedPage> {
-  const n = params.length;
-  // The list's tickets once, then the messages of the open ones only: Postgres
-  // sees how little it reads, and "All" on a long history stays quick.
-  const rows = await hq<GroupRow>(
-    `WITH hit AS MATERIALIZED (SELECT t.id FROM hd_tickets t WHERE ${whereSql}),
-     rp AS (SELECT t.id, x.since, x.last_id FROM hit JOIN hd_tickets t ON t.id = hit.id ${REPLY_JOIN} WHERE ${work} AND x.since IS NOT NULL)
-     SELECT t.id, rp.since, rp.last_id, e.ticket_id IS NOT NULL AS has_event,
-            (count(*) OVER ())::int AS total,
-            (count(rp.since) OVER ())::int AS replies,
-            (count(*) FILTER (WHERE rp.since IS NULL AND e.ticket_id IS NOT NULL) OVER ())::int AS events
-       FROM hit JOIN hd_tickets t ON t.id = hit.id
-       LEFT JOIN rp ON rp.id = t.id
-       LEFT JOIN hd_ticket_events e ON e.ticket_id = t.id AND e.setup_done_at IS NULL AND ${work}
-      ORDER BY CASE WHEN rp.since IS NOT NULL THEN 0 WHEN e.ticket_id IS NOT NULL THEN 1 ELSE 2 END,
-               rp.since, CASE WHEN rp.since IS NULL THEN e.starts_at END, ${sortSql}
-      LIMIT $${n + 1} OFFSET $${n + 2}`,
-    [...params, limit, offset]
-  );
-  const total = rows[0]?.total ?? 0;
-  const reply = rows[0]?.replies ?? 0;
-  const event = rows[0]?.events ?? 0;
-  return {
-    ids: rows.map((r) => Number(r.id)),
-    byId: new Map(rows.map((r) => [Number(r.id), r])),
-    total,
-    groups: { reply, event, rest: total - reply - event },
-  };
 }
 
 const PREVIEW = 220;

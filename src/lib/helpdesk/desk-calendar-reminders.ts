@@ -38,12 +38,14 @@ import { hq } from "./db-core";
 import { hoursForTeam } from "./calendars";
 import { eventWhen, leadLabel, readyByLabel, validZone, zoneLabel, type HdCalendarSettings } from "./desk-calendar-shared";
 import { getCalendarSettings, toEvent, type EventRow } from "./desk-calendar";
+import { ticketRef, ticketRefText } from "./ticket-ref";
 
 const LATE_WINDOW_MS = 24 * 3600_000;
 const BATCH = 200;
 
 interface DueRow extends EventRow {
   number: number;
+  step_ref: string;
   subject: string;
   team_id: number | null;
   assignee_id: number | null;
@@ -99,7 +101,7 @@ export async function eventReminderSweep(now: Date = new Date(), opts: { only?: 
   const rows = await hq<DueRow>(
     `SELECT e.ticket_id, e.starts_at, e.ends_at, e.all_day, to_char(e.start_date, 'YYYY-MM-DD') AS start_date, to_char(e.end_date, 'YYYY-MM-DD') AS end_date,
             e.timezone, e.place, e.place_key, e.setup_minutes, e.ready_at, e.setup_done_at, e.setup_done_by, e.setup_done_by_name, e.cancelled_at,
-            e.source, e.ics_uid, e.ics_sequence, e.repeats, e.time_rev, e.updated_at, t.number, t.subject, t.team_id, t.assignee_id
+            e.source, e.ics_uid, e.ics_sequence, e.repeats, e.time_rev, e.updated_at, t.number, t.step_ref, t.subject, t.team_id, t.assignee_id
        FROM hd_ticket_events e JOIN hd_tickets t ON t.id = e.ticket_id
       WHERE e.cancelled_at IS NULL AND e.setup_done_at IS NULL
         AND t.deleted_at IS NULL AND t.merged_into IS NULL AND t.status IN ('new', 'open', 'pending', 'on_hold')
@@ -169,21 +171,21 @@ async function send(r: DueRow, kind: string, settings: HdCalendarSettings, now: 
       "event_reminder",
       {
         ticketNumber: r.number,
-        title: `#${r.number}: ${headline}`,
+        title: `${ticketRef(r)}: ${headline}`,
         body,
         urgent: kind === "late",
         url,
         teamId: r.team_id,
         email: {
           template: "hd_event_reminder",
-          vars: { ticket_number: String(r.number), subject: r.subject, headline, event_when: ownWhen, event_place: event.place || "No place given", ready_by: readyIn(own), ticket_url: url },
+          vars: { ticket_number: ticketRefText(r), subject: r.subject, headline, event_when: ownWhen, event_place: event.place || "No place given", ready_by: readyIn(own), ticket_url: url },
         },
       },
       { origin }
     );
     n++;
   }
-  if (settings.chat) await chatReminders(ids, `**#${r.number}: ${headline}**\n${r.subject}\n${when}${event.place ? ` at ${event.place}` : ""}\nReady by ${readyBy}.`, origin ? `${origin}${url}` : "");
+  if (settings.chat) await chatReminders(ids, `**${ticketRef(r)}: ${headline}**\n${r.subject}\n${when}${event.place ? ` at ${event.place}` : ""}\nReady by ${readyBy}.`, origin ? `${origin}${url}` : "");
   return n;
 }
 

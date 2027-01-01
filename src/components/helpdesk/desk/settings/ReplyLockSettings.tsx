@@ -23,6 +23,7 @@ import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import type { HdLiveLock, HdReplyLockSettings } from "@/lib/helpdesk/reply-lock-shared";
 import { UNDO_SEND_SECONDS } from "@/lib/helpdesk/undo-send-shared";
 import { getJson, sendJson } from "../api";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 const URL_ = "/api/helpdesk/admin/reply-lock";
 const DESK_URL = "/api/helpdesk/admin/settings";
@@ -67,10 +68,10 @@ export function ReplyLockSettings() {
     setS({ ...s, ...patch });
   };
 
-  async function release(target: { number: number } | { user_id: number; name: string }) {
+  async function release(target: { number: number; step_ref: string } | { user_id: number; name: string }) {
     const all = "user_id" in target;
     const ok = await confirmDialog({
-      title: all ? `Release all of ${target.name}'s locks?` : `Release the reply on #${target.number}?`,
+      title: all ? `Release all of ${target.name}'s locks?` : `Release the reply on ${ticketRef(target)}?`,
       body: "Nobody holds them afterwards. Nothing written is sent or lost, and anyone can start the reply again.",
       confirmLabel: all ? "Release all" : "Release",
     });
@@ -189,12 +190,12 @@ export function ReplyLockSettings() {
                       .map((l) => (
                         <li key={l.ticket_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                           <Link href={`/desk/tickets/${l.number}`} className="link min-w-0 flex-1 truncate">
-                            #{l.number} {l.subject}
+                            {ticketRef(l)} {l.subject}
                           </Link>
                           <span className="text-xs text-slate-500">
                             since <RelativeTime value={l.since} />, last edit <RelativeTime value={l.touched_at} />
                           </span>
-                          <Button variant="secondary" size="sm" busy={releasing === `t${l.number}`} onClick={() => void release({ number: l.number })}>
+                          <Button variant="secondary" size="sm" busy={releasing === `t${l.number}`} onClick={() => void release({ number: l.number, step_ref: l.step_ref })}>
                             Release
                           </Button>
                         </li>

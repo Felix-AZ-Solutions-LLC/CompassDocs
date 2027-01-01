@@ -16,6 +16,7 @@ import { closeReplyDraft, getReplyDraft } from "@/lib/helpdesk/drafts";
 import { badRequest, loadTicketFor, notFound } from "@/lib/helpdesk/routes";
 import type { SessionUser } from "@/lib/types";
 import type { HdTicket } from "@/lib/helpdesk/types";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ async function auditDraft(user: SessionUser, t: HdTicket, draftId: number, how: 
     action: how === "used" ? "helpdesk.reply_draft.used" : "helpdesk.reply_draft.discarded",
     targetType: "helpdesk_ticket",
     targetId: t.id,
-    targetLabel: `#${t.number} ${t.subject}`.slice(0, 200),
+    targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200),
     details: { number: t.number, draft_id: draftId },
     ip: ipFrom(req),
   });

@@ -11,7 +11,8 @@
 import { NextResponse } from "next/server";
 import { canWorkTicket, helpdeskGate, readJson } from "@/lib/helpdesk/access";
 import { recordTaskOutcome } from "@/lib/helpdesk/engine";
-import { getTicketByNumber, parseTicketNumber } from "@/lib/helpdesk/tickets";
+import { getTicketByNumber } from "@/lib/helpdesk/tickets";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ type Ctx = { params: Promise<{ number: string }> };
 export async function POST(req: Request, { params }: Ctx) {
   const gate = await helpdeskGate("agent");
   if (gate instanceof NextResponse) return gate;
-  const number = parseTicketNumber((await params).number);
+  const number = await ticketNumberFor((await params).number);
   const ticket = number === null ? undefined : await getTicketByNumber(number);
   if (!ticket || !(await canWorkTicket(gate, ticket))) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const body = await readJson(req, 64 * 1024);

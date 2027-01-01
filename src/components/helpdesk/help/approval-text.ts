@@ -3,6 +3,7 @@
 // the three cannot drift.
 
 import type { HdApprovalCard } from "@/lib/helpdesk/types";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 /** "Grace Lin: Second monitor". */
 export function approvalHeadline(a: Pick<HdApprovalCard, "requester_name" | "subject">): string {
@@ -10,8 +11,8 @@ export function approvalHeadline(a: Pick<HdApprovalCard, "requester_name" | "sub
 }
 
 /** The suffix a button's accessible name carries: "#1052, Second monitor from Grace Lin". */
-export function approvalMeta(a: Pick<HdApprovalCard, "ticket_number" | "requester_name" | "subject">): string {
-  return `#${a.ticket_number}, ${a.subject} from ${a.requester_name}`;
+export function approvalMeta(a: Pick<HdApprovalCard, "ticket_number" | "ticket_ref" | "requester_name" | "subject">): string {
+  return `${ticketRef({ number: a.ticket_number, step_ref: a.ticket_ref })}, ${a.subject} from ${a.requester_name}`;
 }
 
 /**

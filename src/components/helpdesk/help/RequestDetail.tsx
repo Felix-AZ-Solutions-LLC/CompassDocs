@@ -37,6 +37,7 @@ import { KeepReplyPlace, NewReply, useRequestVersion } from "./live-request";
 import { messageAnchor } from "./message-anchor";
 import { SortedRow } from "./SortedRow";
 import { RequestStatusChip, fetchJson, firstName, formatAnswer } from "./shared";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 const REPLY_MAX = 10000;
 
@@ -121,7 +122,7 @@ export function RequestDetail({
       <PageHeader
         icon={<LifeBuoy />}
         title={req.subject}
-        subtitle={[`#${req.number}`, req.request_type_title, `sent ${fmt.date(req.created_at)}`].filter(Boolean).join(" · ")}
+        subtitle={[`${ticketRef(req)}`, req.request_type_title, `sent ${fmt.date(req.created_at)}`].filter(Boolean).join(" · ")}
         actions={<RequestStatusChip status={req.status} inWorkflow={req.in_workflow} scheduled={req.scheduled} className="px-3 py-1 text-sm" />}
       />
 

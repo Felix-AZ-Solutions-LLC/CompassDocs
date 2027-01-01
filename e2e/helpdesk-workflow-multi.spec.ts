@@ -167,7 +167,7 @@ test.describe("Multi-team workflows", () => {
 
       // --- The task team: required hand-off, then Can't be done ------------------------
       await page.goto(`/desk/tickets/${taskNo}`);
-      const bar = page.getByRole("region", { name: "Workflow task" });
+      const bar = page.getByRole("region", { name: "Workflow step" });
       await bar.getByRole("button", { name: "Mark done" }).click();
       const done = page.getByRole("dialog", { name: /Mark .Desk and badge. done/ });
       // The task's own step (the context's `task`) puts its hand-off field up front, and the page checks it first.
@@ -210,7 +210,7 @@ test.describe("Multi-team workflows", () => {
         .toBeGreaterThan(0);
       made.tickets.push(packNo);
       await page.goto(`/desk/tickets/${packNo}`);
-      await page.getByRole("region", { name: "Workflow task" }).getByRole("button", { name: "Can't be done" }).click();
+      await page.getByRole("region", { name: "Workflow step" }).getByRole("button", { name: "Can't be done" }).click();
       const carry = page.getByRole("dialog", { name: /Can't do .Welcome pack./ });
       await expect(carry.getByText("The workflow carries on with its next step.", { exact: false })).toBeVisible({ timeout: 60_000 });
       await expect(carry.getByText(/The workflow stops/)).toHaveCount(0);
@@ -228,7 +228,7 @@ test.describe("Multi-team workflows", () => {
       await login(fp, FAC_USER);
       await fp.goto(`/desk/requests/${parentNo}?from=${taskNo}`);
       await expect(fp.getByText(/Read-only/).first()).toBeVisible({ timeout: 60_000 });
-      await expect(fp.getByText(/because Facilities .* a task on it/)).toBeVisible();
+      await expect(fp.getByText(/because Facilities .* a step in it/)).toBeVisible();
       await expect(fp.getByText("Starts Monday.")).toBeVisible();
       await expect(fp.getByText(secret)).toHaveCount(0);
       await expect(fp.getByRole("textbox", { name: /reply/i })).toHaveCount(0);

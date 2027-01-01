@@ -11,6 +11,7 @@ import { loadTicketFor } from "@/lib/helpdesk/routes";
 import { auditSkills, badRequest, skillsErrorResponse } from "@/lib/helpdesk/skills/routes";
 import { getTicketLanguage, setTicketLanguage } from "@/lib/helpdesk/skills/store";
 import { HD_LANGUAGE_SOURCE_LABEL, isLanguageCode, languageName, type HdLanguageSource } from "@/lib/helpdesk/skills/shared";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   try {
     const changed = await setTicketLanguage(loaded.ticket.id, code, { id: gate.id, name: gate.name });
     if (changed) {
-      await auditSkills(req, gate, "helpdesk.ticket.language_changed", { type: "helpdesk_ticket", id: loaded.ticket.id, label: `#${loaded.ticket.number}` }, {
+      await auditSkills(req, gate, "helpdesk.ticket.language_changed", { type: "helpdesk_ticket", id: loaded.ticket.id, label: `${ticketRef(loaded.ticket)}` }, {
         from: changed.before,
         to: changed.after,
       });

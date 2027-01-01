@@ -38,6 +38,10 @@ import { MESSAGE_SOURCE, renderEmail } from "../email-templates";
 import { csatBlock } from "./csat";
 import { HD_PRIORITY_LABEL } from "./types";
 import type { HdPriority, HdSource, HdStatus } from "./types";
+import type { Role } from "../types";
+import { stepRefOf, ticketRefText } from "./ticket-ref";
+import { stepPlaces } from "./workflow-steps-shared";
+import { ticketRef } from "./ticket-ref";
 
 // --- Kinds -----------------------------------------------------------------------
 
@@ -254,6 +258,7 @@ async function threadFor(number: number): Promise<HelpdeskThread | null> {
 interface TicketCtx {
   id: number;
   number: number;
+  step_ref: string;
   subject: string;
   requester_id: number | null;
   requester_name: string;
@@ -267,6 +272,7 @@ interface TicketCtx {
   source: HdSource;
   parent_ticket_id: number | null;
   parent_number: number | null;
+  parent_ref: string | null;
   request_type_title: string | null;
   eta_label: string | null;
   csat_score: number | null;
@@ -279,9 +285,9 @@ interface TicketCtx {
 
 async function loadTicket(ticketId: number): Promise<TicketCtx | undefined> {
   return hqOne<TicketCtx>(
-    `SELECT t.id, t.number, t.subject, t.requester_id, t.requester_name, t.requester_email,
+    `SELECT t.id, t.number, t.step_ref, t.subject, t.requester_id, t.requester_name, t.requester_email,
             t.team_id, tm.name AS team_name, t.assignee_id, COALESCE(NULLIF(u.name, ''), u.username) AS assignee_name,
-            t.status, t.priority, t.source, t.parent_ticket_id, p.number AS parent_number,
+            t.status, t.priority, t.source, t.parent_ticket_id, p.number AS parent_number, p.step_ref AS parent_ref,
             ${RT_TITLE_SQL} AS request_type_title, rt.eta_label, t.csat_score, t.reply_token,
             t.first_reply_due, t.resolve_due, COALESCE((to_jsonb(t) ->> 'automated')::int, 0) AS automated
        FROM hd_tickets t
@@ -355,6 +361,12 @@ function requesterEvent(template: string, status: HdStatus): RequesterNotifyEven
   }
 }
 
+/** 1.41.0: "Where it is: Getting ready, 3 of 7 done." for a request whose workflow has stages; "" otherwise. */
+async function progressLine(ticketId: number): Promise<string> {
+  const g = await (await import("./asker-progress")).stageOf(ticketId).catch(() => null);
+  return g ? `Where it is: ${g.title}, ${g.done} of ${g.of} done.` : "";
+}
+
 /** Requester delivery: the bell and email through the notification policy (agent I's lib/notify-policy: per-event locks, digests), or the ticket's address for a requester without an account. */
 async function toRequester(
   t: TicketCtx,
@@ -368,6 +380,7 @@ async function toRequester(
   // An automated ticket (an alert or an API integration) has no person
   // behind it: no receipt, reply, "waiting on you", CSAT or workflow notice.
   if (t.automated) return;
+  if (template === "hd_reply" || template === "hd_workflow_notify") vars = { ...vars, progress_line: await progressLine(t.id) };
   const link = hdLinks.request(t.number);
   const messageId = ctx.messageId && template === "hd_reply" ? ctx.messageId : null;
   const thread = { ticketId: t.id, number: t.number, teamId: t.team_id, messageId };
@@ -424,7 +437,7 @@ async function requesterOnMail(t: TicketCtx, onMail: Set<string>): Promise<boole
 
 function baseVars(t: TicketCtx): Record<string, string> {
   return {
-    ticket_number: String(t.number),
+    ticket_number: ticketRefText(t),
     subject: t.subject,
     requester_name: t.requester_name || "Someone",
     team_name: t.team_name || "The helpdesk",
@@ -458,7 +471,7 @@ export const notifyRequestReceived = guarded("request_received", async (ticketId
   if (t.source !== "workflow" && !t.parent_ticket_id && !ackHeld) {
     await toRequester(
       t,
-      `Request #${t.number} received`,
+      `Request ${ticketRef(t)} received`,
       t.subject,
       "hd_request_received",
       {
@@ -478,7 +491,7 @@ export const notifyRequestReceived = guarded("request_received", async (ticketId
         "new_in_my_teams",
         {
           ticketNumber: t.number,
-          title: `New in ${t.team_name ?? "your team"}: #${t.number} ${t.subject}`,
+          title: `New in ${t.team_name ?? "your team"}: ${ticketRef(t)} ${t.subject}`,
           body: t.requester_name ? `From ${t.requester_name}` : "",
           urgent: t.priority === "urgent",
           url: hdLinks.ticket(t.number),
@@ -574,7 +587,7 @@ export const notifyReply = guarded(
         "mention_or_note",
         {
           ticketNumber: t.number,
-          title: `${author} added a note on #${t.number}`,
+          title: `${author} added a note on ${ticketRef(t)}`,
           body: excerpt(m.body),
           urgent: false,
           url: hdLinks.ticket(t.number),
@@ -598,7 +611,7 @@ export const notifyReply = guarded(
           ctx.reopened ? "reopened" : "requester_replied",
           {
             ticketNumber: t.number,
-            title: ctx.reopened ? `${author} reopened #${t.number}` : `${author} replied on #${t.number}`,
+            title: ctx.reopened ? `${author} reopened ${ticketRef(t)}` : `${author} replied on ${ticketRef(t)}`,
             body: excerpt(m.body),
             urgent: t.priority === "urgent",
             url: hdLinks.ticket(t.number),
@@ -608,7 +621,7 @@ export const notifyReply = guarded(
         );
       }
       // The requester and the people copied hear each other's replies (agent V3).
-      await toRequester(t, `${author} replied on #${t.number}`, excerpt(m.body), "hd_reply", vars, ctx, {
+      await toRequester(t, `${author} replied on ${ticketRef(t)}`, excerpt(m.body), "hd_reply", vars, ctx, {
         skipRequester: fromRequester,
         excludeEmail: m.author_email,
         // An agent who is also a CC already had the desk notice above.
@@ -619,7 +632,7 @@ export const notifyReply = guarded(
     // 1.29.8: an agent wrote it, so its bold, lists and links come through in the email too.
     if (m.body.length <= MARKDOWN_PLAIN_SOURCE_MAX && vars.message.length < REPLY_MAIL_MAX) Object.assign(vars, { [MESSAGE_SOURCE]: m.body });
     // 1.20.32: the reply's emails carry its id, so one that fails shows on it in the ticket (lib/mail-outbox).
-    await toRequester(t, `${author} replied on #${t.number}`, excerpt(m.body), "hd_reply", vars, { ...ctx, messageId });
+    await toRequester(t, `${author} replied on ${ticketRef(t)}`, excerpt(m.body), "hd_reply", vars, { ...ctx, messageId });
     // 1.19.4 (lib/helpdesk/chat): a request raised in Teams or Slack hears the reply there too (never waited on).
     void import("./chat/core").then((c) => c.sendDeskReply(ticketId, messageId)).catch(() => {});
   }
@@ -646,7 +659,7 @@ export const notifyAssigned = guarded("assigned", async (ticketId: number, assig
     "assigned_to_me",
     {
       ticketNumber: t.number,
-      title: `${by} assigned you #${t.number}`,
+      title: `${by} assigned you ${ticketRef(t)}`,
       body: t.subject,
       urgent: t.priority === "urgent",
       url: hdLinks.ticket(t.number),
@@ -716,7 +729,7 @@ export const notifyApprovalNeeded = guarded(
         "approval_needed",
         {
           ticketNumber: t.number,
-          title: `${ctx.reminder ? "Reminder: " : ""}${t.requester_name || "Someone"} needs your approval: #${t.number}`,
+          title: `${ctx.reminder ? "Reminder: " : ""}${t.requester_name || "Someone"} needs your approval: ${ticketRef(t)}`,
           body: t.subject,
           urgent: false,
           url: hdLinks.approvals(),
@@ -778,7 +791,7 @@ export const notifyApprovalDecided = guarded(
     const nextLine = ctx.nextLine ?? (approved ? "We'll carry on with your request." : "Your request won't go ahead as it is. Reply if you'd like to talk it through.");
     await toRequester(
       t,
-      `${who} ${approved ? "approved" : "declined"} #${t.number}`,
+      `${who} ${approved ? "approved" : "declined"} ${ticketRef(t)}`,
       a.note || t.subject,
       "hd_approval_decided",
       {
@@ -808,7 +821,7 @@ export const notifyTaskAssigned = guarded("task_assigned", async (taskTicketId: 
       "task_assigned",
       {
         ticketNumber: t.number,
-        title: `New task for ${t.team_name ?? "your team"}: #${t.number}`,
+        title: `New step for ${t.team_name ?? "your team"}: ${ticketRef(t)}`,
         body: t.subject,
         urgent: false,
         url: hdLinks.ticket(t.number),
@@ -816,7 +829,7 @@ export const notifyTaskAssigned = guarded("task_assigned", async (taskTicketId: 
           template: "hd_task_assigned",
           vars: {
             ...baseVars(t),
-            parent_number: t.parent_number ? String(t.parent_number) : String(t.number),
+            parent_number: t.parent_number ? ticketRefText({ number: t.parent_number, step_ref: t.parent_ref }) : ticketRefText(t),
             due_line: due ? `Due by ${due}.` : "",
             ticket_url: hdLinks.ticket(t.number),
           },
@@ -834,9 +847,132 @@ export const notifyTaskCalledOff = guarded("task_called_off", async (taskTicketI
   await deliverToAgent(
     t.assignee_id,
     "task_assigned",
-    { ticketNumber: t.number, title: `Not needed any more: #${t.number}`, body: `Request #${t.parent_number ?? "?"} no longer needs this step: ${t.subject}`, urgent: false, url: hdLinks.ticket(t.number) },
+    { ticketNumber: t.number, title: `Not needed any more: ${ticketRef(t)}`, body: `Request ${t.parent_number ? ticketRef({ number: t.parent_number, step_ref: t.parent_ref }) : "#?"} no longer needs this step: ${t.subject}`, urgent: false, url: hdLinks.ticket(t.number) },
     { ...ctx, origin: await helpdeskOrigin(ctx.origin) }
   );
+});
+
+/** 1.41.0: what a notice about a step that is a line says: its request, its number, and who has it. */
+interface StepCtx {
+  id: number;
+  title: string;
+  team_id: number | null;
+  team_name: string | null;
+  assignee_id: number | null;
+  due_at: string | null;
+  day_zone: string | null;
+  ref: string;
+  request: TicketCtx;
+  /** Its own ticket, when it has one (the notices about due dates are the same for both). */
+  ticket_number: number | null;
+}
+
+async function loadStep(stepId: number): Promise<StepCtx | undefined> {
+  const s = await hqOne<Omit<StepCtx, "request" | "ref"> & { ticket_id: number; step_key: string; steps: Parameters<typeof stepPlaces>[0] }>(
+    `SELECT s.id, s.step_key, coalesce(s.result ->> 'title', s.step_key) AS title, t.number AS ticket_number, tm.id AS team_id, tm.name AS team_name,
+            CASE WHEN t.id IS NULL THEN s.assignee_id ELSE t.assignee_id END AS assignee_id, CASE WHEN t.id IS NULL THEN s.due_at ELSE t.resolve_due END AS due_at,
+            s.result ->> 'day_zone' AS day_zone, r.ticket_id, r.current #> '{definition,steps}' AS steps
+       FROM hd_workflow_steps s JOIN hd_workflow_runs r ON r.id = s.run_id
+       LEFT JOIN hd_tickets t ON t.id = s.task_ticket_id
+       LEFT JOIN hd_teams tm ON tm.id = CASE WHEN t.id IS NULL THEN s.team_id ELSE t.team_id END
+      WHERE s.id = $1`,
+    [stepId]
+  );
+  const request = s && (await loadTicket(s.ticket_id));
+  if (!s || !request) return undefined;
+  const place = stepPlaces(s.steps).get(s.step_key);
+  return { ...s, ref: place ? stepRefOf(request, place.n) : ticketRefText(request), request };
+}
+
+/** Where a person opens a step: the request's Steps tab when they work the request, else the request as its teams read it. */
+async function stepLink(userId: number, request: TicketCtx): Promise<string> {
+  const u = await hqOne<{ id: number; role: Role }>("SELECT id, role FROM users WHERE id = $1", [userId]);
+  const works = u ? await (await import("./access")).canWorkTicket(u, request) : false;
+  return works ? `${hdLinks.ticket(request.number)}?tab=steps` : `/desk/requests/${request.number}`;
+}
+
+async function toStepPeople(s: StepCtx, event: HdAgentEvent, n: { title: string; body: string; email?: HdAgentPayload["email"] }, ctx: NotifyContext, people?: number[]): Promise<void> {
+  for (const id of people ?? (s.assignee_id ? [s.assignee_id] : await teamMemberIds(s.team_id))) {
+    const url = s.ticket_number && !people ? hdLinks.ticket(s.ticket_number) : await stepLink(id, s.request);
+    await deliverToAgent(
+      id,
+      event,
+      { ticketNumber: s.ticket_number && !people ? s.ticket_number : s.request.number, urgent: false, url, ...n, ...(n.email ? { email: { ...n.email, vars: { ...n.email.vars, ticket_url: url } } } : {}) },
+      ctx
+    );
+  }
+}
+
+/** 1.41.0: a line in a request is someone's now: its owner hears, else its whole team (the same notice as a step with a ticket). */
+export const notifyStepAssigned = guarded("step_assigned", async (stepId: number, ctx: NotifyContext & { dueLabel?: string } = {}) => {
+  const s = await loadStep(stepId);
+  if (!s) return;
+  ctx = { ...ctx, origin: await helpdeskOrigin(ctx.origin) };
+  const due = ctx.dueLabel ?? (s.due_at ? (await (await import("./day-text")).dayText()).text(new Date(s.due_at), s.day_zone ?? "UTC") : "");
+  await toStepPeople(
+    s,
+    "task_assigned",
+    {
+      title: `New step for ${s.assignee_id ? "you" : (s.team_name ?? "your team")}: #${s.ref}`,
+      body: `${s.title}: ${s.request.subject}`,
+      email: {
+        template: "hd_task_assigned",
+        vars: {
+          ...baseVars(s.request),
+          ticket_number: s.ref,
+          subject: `${s.title}: ${s.request.subject}`,
+          team_name: s.team_name || "The helpdesk",
+          parent_number: ticketRefText(s.request),
+          due_line: due ? `Due by ${due}.` : "",
+        },
+      },
+    },
+    ctx
+  );
+});
+
+/** What a notice about a step says by email: the workflow's own message mail. */
+function stepMail(s: StepCtx, title: string, message: string): HdAgentPayload["email"] {
+  return { template: "hd_workflow_notify", vars: { ...baseVars(s.request), ticket_number: s.ref, title, message } };
+}
+
+/**
+ * 1.41.0 (lib/helpdesk/step-chase, once each): a step is due the next working day, or is late. Whoever has it hears; a
+ * late one nobody has goes to its team, and a late step with its own ticket to the team's leads too, as a missed
+ * target always has.
+ */
+export const notifyStepDue = guarded("step_due", async (stepId: number, when: "soon" | "late") => {
+  const s = await loadStep(stepId);
+  if (!s?.due_at) return;
+  const ctx = { origin: await helpdeskOrigin() };
+  const day = (await (await import("./day-text")).dayText()).text(new Date(s.due_at), s.day_zone ?? "UTC");
+  const title = when === "late" ? `Late: #${s.ref}, due ${day}` : `Due ${day}: #${s.ref}`;
+  const body = `${s.title}: ${s.request.subject}`;
+  const n = { title, body, email: stepMail(s, title, `${body}\n\n${when === "late" ? `It was due ${day}.` : `It is due ${day}.`}`) };
+  await toStepPeople(s, when === "late" ? "sla_breach" : "sla_warning", n, ctx);
+  if (when === "late" && s.ticket_number && s.assignee_id) {
+    const leads = (await teamMemberIds(s.team_id, { leadsOnly: true })).filter((id) => id !== s.assignee_id);
+    for (const id of leads) await deliverToAgent(id, "sla_breach", { ticketNumber: s.ticket_number, title, body, urgent: false, url: hdLinks.ticket(s.ticket_number), email: { ...n.email!, vars: { ...n.email!.vars, ticket_url: hdLinks.ticket(s.ticket_number) } } }, ctx);
+  }
+});
+
+/** 1.41.0: the request's owner hears that one of its steps is late, or changed hands because someone is away or gone. */
+export const notifyRequestOwner = guarded("step_owner", async (stepId: number, what: { late: true } | { cover: string }) => {
+  const s = await loadStep(stepId);
+  const owner = s?.request.assignee_id;
+  if (!s || !owner || owner === s.assignee_id) return;
+  const late = "late" in what;
+  const has = s.assignee_id ? (await hqOne<{ name: string }>("SELECT coalesce(nullif(name, ''), username) AS name FROM users WHERE id = $1", [s.assignee_id]))?.name : s.team_name;
+  const title = late ? `A step of #${s.request.number} is late` : `A step of #${s.request.number} changed hands`;
+  const body = late ? `${s.title}${has ? `, with ${has}` : ""}` : what.cover;
+  await toStepPeople(s, late ? "sla_breach" : "mention_or_note", { title, body, email: stepMail(s, title, body) }, { origin: await helpdeskOrigin() }, [owner]);
+});
+
+/** 1.41.0: a line under way isn't needed any more: whoever had it stops. */
+export const notifyStepCalledOff = guarded("step_called_off", async (stepId: number, ctx: NotifyContext = {}) => {
+  const s = await loadStep(stepId);
+  if (!s?.assignee_id) return;
+  await toStepPeople(s, "task_assigned", { title: `Not needed any more: #${s.ref}`, body: `Request ${ticketRef(s.request)} no longer needs this step: ${s.title}` }, { ...ctx, origin: await helpdeskOrigin(ctx.origin) });
 });
 
 /**
@@ -851,7 +987,7 @@ export const notifySorted = guarded("sorted", async (ticketId: number, back: boo
   await deliverToAgent(
     t.assignee_id,
     back ? "reopened" : "requester_replied",
-    { ticketNumber: t.number, title: back ? `Not sorted after all: #${t.number}` : `${who} says #${t.number} is sorted`, body: t.subject, urgent: false, url: hdLinks.ticket(t.number) },
+    { ticketNumber: t.number, title: back ? `Not sorted after all: ${ticketRef(t)}` : `${who} says ${ticketRef(t)} is sorted`, body: t.subject, urgent: false, url: hdLinks.ticket(t.number) },
     { ...ctx, origin: await helpdeskOrigin(ctx.origin) }
   );
 });
@@ -876,7 +1012,7 @@ export const notifySolvedCsat = guarded("solved", async (ticketId: number, ctx: 
   const by = ctx.actorName || t.assignee_name || "The helpdesk";
   await toRequester(
     t,
-    `#${t.number} is solved`,
+    `${ticketRef(t)} is solved`,
     ask ? "How did we do? Rate it from 1 to 5." : t.subject,
     "hd_solved_csat",
     { ...baseVars(t), agent_name: by, csat_block: block },
@@ -899,12 +1035,12 @@ export const notifyWorkflowMessage = guarded(
     ctx = { ...ctx, origin: await helpdeskOrigin(ctx.origin) };
     const vars = { ...baseVars(t), title: title.slice(0, 200), message: markdownToPlain(markdown.slice(0, MARKDOWN_PLAIN_SOURCE_MAX)).slice(0, 8000) };
     if (to === "requester") {
-      await toRequester(t, title || `Update on #${t.number}`, excerpt(markdown), "hd_workflow_notify", vars, { ...ctx, actorId: null });
+      await toRequester(t, title || `Update on ${ticketRef(t)}`, excerpt(markdown), "hd_workflow_notify", vars, { ...ctx, actorId: null });
       return;
     }
     for (const id of [...new Set(to)].slice(0, 200)) {
       if (id === t.requester_id) {
-        await toRequester(t, title || `Update on #${t.number}`, excerpt(markdown), "hd_workflow_notify", vars, { ...ctx, actorId: null });
+        await toRequester(t, title || `Update on ${ticketRef(t)}`, excerpt(markdown), "hd_workflow_notify", vars, { ...ctx, actorId: null });
         continue;
       }
       await deliverToAgent(
@@ -912,7 +1048,7 @@ export const notifyWorkflowMessage = guarded(
         "mention_or_note",
         {
           ticketNumber: t.number,
-          title: title || `Update on #${t.number}`,
+          title: title || `Update on ${ticketRef(t)}`,
           body: excerpt(markdown),
           urgent: false,
           url: hdLinks.ticket(t.number),
@@ -964,7 +1100,7 @@ async function slaNotice(ticketId: number, target: SlaTarget | SlaTarget[], brea
       breach ? "sla_breach" : "sla_warning",
       {
         ticketNumber: t.number,
-        title: breach ? `#${t.number} missed its ${label} ${which.length > 1 ? "targets" : "target"}` : `#${t.number}: ${label} due soon`,
+        title: breach ? `${ticketRef(t)} missed its ${label} ${which.length > 1 ? "targets" : "target"}` : `${ticketRef(t)}: ${label} due soon`,
         body: t.subject,
         urgent: breach || t.priority === "urgent",
         url: hdLinks.ticket(t.number),
@@ -999,8 +1135,14 @@ export async function onSlaEvent(ticketId: number, kind: "warning" | "breach", t
 }
 
 async function slaEvent(ticketId: number, kind: "warning" | "breach", target: SlaTarget | SlaTarget[]): Promise<void> {
-  if (kind === "warning") await notifySlaWarning(ticketId, target);
-  else await notifySlaBreach(ticketId, target);
+  // 1.41.0: a workflow step's due date has its own notices (lib/helpdesk/step-chase); its other targets, and the rules below, are as for any ticket.
+  const all = Array.isArray(target) ? target : [target];
+  const step = all.includes("resolve") && (await hqOne("SELECT 1 FROM hd_tickets t JOIN hd_workflow_steps s ON s.task_ticket_id = t.id WHERE t.id = $1 AND t.source = 'workflow'", [ticketId]).catch(() => undefined));
+  const told = step ? all.filter((x) => x !== "resolve") : all;
+  if (!told.length) {
+    // Said by the step's own sweep.
+  } else if (kind === "warning") await notifySlaWarning(ticketId, told);
+  else await notifySlaBreach(ticketId, told);
   try {
     const { runAutomations } = await import("./automations");
     await runAutomations(kind === "warning" ? "sla_nearing" : "sla_breached", ticketId, { slaTargets: Array.isArray(target) ? target : [target] });
@@ -1048,7 +1190,7 @@ export async function notifyFromAutomation(ticketId: number, to: "assignee" | "t
         "mention_or_note",
         {
           ticketNumber: t.number,
-          title: `${ruleName}: #${t.number} ${t.subject}`,
+          title: `${ruleName}: ${ticketRef(t)} ${t.subject}`,
           body: [about && `${about}.`, t.requester_name && `From ${t.requester_name}`].filter(Boolean).join(" "),
           urgent: t.priority === "urgent",
           url: hdLinks.ticket(t.number),
@@ -1078,7 +1220,7 @@ export const notifyMerged = guarded("merged", async (ticketId: number, keepNumbe
   ctx = { ...ctx, origin: await helpdeskOrigin(ctx.origin) };
   await toRequester(
     t,
-    `#${t.number} was joined with #${keepNumber}`,
+    `${ticketRef(t)} was joined with #${keepNumber}`,
     `Your request has been joined with #${keepNumber} so one person can help with both.`,
     "hd_merged",
     { ...baseVars(t), target_number: String(keepNumber) },
@@ -1111,7 +1253,7 @@ export const notifyReplyBounced = guarded(
         "reply_bounced",
         {
           ticketNumber: t.number,
-          title: `Email bounced on #${t.number}: ${t.subject}`,
+          title: `Email bounced on ${ticketRef(t)}: ${t.subject}`,
           body: `${who ? `${who} didn't get it. ` : "The recipient didn't get it. "}${b.reason}`,
           urgent: t.priority === "urgent",
           url: `${hdLinks.ticket(t.number)}${b.messageId ? `#message-${b.messageId}` : ""}`,
@@ -1157,7 +1299,7 @@ export const notifyIncidentUpdate = guarded(
         team_name: team,
         incident_title: n.incidentTitle,
         message: n.message,
-        request_line: ` (your request #${t.number} is part of it)`,
+        request_line: ` (your request ${ticketRef(t)} is part of it)`,
         link_label: "Open your request",
         reply_line: " or reply to this email.",
       },

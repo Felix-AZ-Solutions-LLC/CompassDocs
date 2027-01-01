@@ -78,6 +78,7 @@ import {
   type IncidentView,
 } from "./incidents-shared";
 import type { Role, SessionUser } from "../types";
+import { ticketRef } from "./ticket-ref";
 
 export * from "./incidents-shared";
 
@@ -170,15 +171,15 @@ async function linkRefusal(user: IncidentActor, t: HdTicket | undefined, number:
   if (!(await hdCan(user, "incidents.link", { teamId: t.team_id }))) {
     return t.team_name ? `You can't link ${t.team_name}'s tickets to an incident.` : "You can't link this ticket to an incident.";
   }
-  if (incident && t.id === incident.ticket_id) return `#${number} is the incident's own ticket.`;
-  if (await incidentByTicketId(t.id)) return `#${number} is a major incident itself.`;
-  if (t.source === "workflow" || t.parent_ticket_id) return `#${number} is a task in a workflow, so it can't be linked.`;
-  if (t.merged_into) return `#${number} was merged into another ticket. Link that one instead.`;
-  if (t.status === "closed") return `#${number} is closed.`;
+  if (incident && t.id === incident.ticket_id) return `${ticketRef(t)} is the incident's own ticket.`;
+  if (await incidentByTicketId(t.id)) return `${ticketRef(t)} is a major incident itself.`;
+  if (t.source === "workflow" || t.parent_ticket_id) return `${ticketRef(t)} is a step of a request, so it can't be linked.`;
+  if (t.merged_into) return `${ticketRef(t)} was merged into another ticket. Link that one instead.`;
+  if (t.status === "closed") return `${ticketRef(t)} is closed.`;
   const l = await linkOf(t.id);
   if (l && l.incident_id !== incident?.id) {
     const other = await hqOne<{ number: number }>("SELECT t.number FROM hd_incidents i JOIN hd_tickets t ON t.id = i.ticket_id WHERE i.id = $1", [l.incident_id]);
-    return `#${number} is already linked to major incident #${other?.number ?? "?"}. Unlink it there first.`;
+    return `${ticketRef(t)} is already linked to major incident #${other?.number ?? "?"}. Unlink it there first.`;
   }
   return null;
 }
@@ -257,8 +258,8 @@ export async function declareIncident(user: IncidentActor, input: DeclareInput, 
         [c.id, inc!.id, user.id],
         client
       );
-      if (!ins.length) throw new HdIncidentError(`#${c.number} was linked to another incident meanwhile. Try again.`, 409, [{ number: c.number, reason: "Linked elsewhere meanwhile." }]);
-      await internalLine(client, c.id, { id: user.id, name: by }, `${mdInline(by)} linked this ticket to major incident #${row.number}`);
+      if (!ins.length) throw new HdIncidentError(`${ticketRef(c)} was linked to another incident meanwhile. Try again.`, 409, [{ number: c.number, reason: "Linked elsewhere meanwhile." }]);
+      await internalLine(client, c.id, { id: user.id, name: by }, `${mdInline(by)} linked this ticket to major incident ${ticketRef(row)}`);
     }
     return { row, inc: inc! };
   });
@@ -316,8 +317,8 @@ export async function linkTickets(user: IncidentActor, incidentNumber: number, n
         client
       );
       if (!r.length) return false;
-      await internalLine(client, t.id, { id: user.id, name: by }, `${mdInline(by)} linked this ticket to major incident #${parent.number}`);
-      await internalLine(client, parent.id, { id: user.id, name: by }, `${mdInline(by)} linked #${t.number} to this incident`);
+      await internalLine(client, t.id, { id: user.id, name: by }, `${mdInline(by)} linked this ticket to major incident ${ticketRef(parent)}`);
+      await internalLine(client, parent.id, { id: user.id, name: by }, `${mdInline(by)} linked ${ticketRef(t)} to this incident`);
       return true;
     });
     if (ins) fresh.push({ id: t.id, number: t.number });
@@ -346,10 +347,10 @@ export async function unlinkTicket(user: IncidentActor, number: number): Promise
     );
     if (!l) return null;
     await internalLine(client, t.id, { id: user.id, name: by }, `${mdInline(by)} unlinked this ticket from major incident #${l.parent_number}`);
-    await internalLine(client, l.parent_id, { id: user.id, name: by }, `${mdInline(by)} unlinked #${t.number} from this incident`);
+    await internalLine(client, l.parent_id, { id: user.id, name: by }, `${mdInline(by)} unlinked ${ticketRef(t)} from this incident`);
     return l;
   });
-  if (!out) throw new HdIncidentError(`#${number} isn't linked to a major incident.`, 404);
+  if (!out) throw new HdIncidentError(`${ticketRef(t)} isn't linked to a major incident.`, 404);
   return { incident_number: out.parent_number, ticket_number: t.number, ticket_id: t.id };
 }
 
@@ -394,7 +395,7 @@ export async function autoLinkNewTicket(ticketId: number, ctx: { origin?: string
     );
     if (!r.length) return false;
     await internalLine(client, t.id, { id: null, name: "" }, `Linked to major incident #${inc.parent_number} by its rule (matches "${mdInline(inc.match_text)}")`);
-    await internalLine(client, inc.ticket_id, { id: null, name: "" }, `#${t.number} linked itself by the rule`);
+    await internalLine(client, inc.ticket_id, { id: null, name: "" }, `${ticketRef(t)} linked itself by the rule`);
     return true;
   });
   if (!linked) return null;
@@ -404,7 +405,7 @@ export async function autoLinkNewTicket(ticketId: number, ctx: { origin?: string
     action: "helpdesk.incident.auto_linked",
     targetType: "helpdesk_ticket",
     targetId: t.id,
-    targetLabel: `#${t.number}`,
+    targetLabel: `${ticketRef(t)}`,
     details: { incident: inc.parent_number, ticket: t.number, match: inc.match_text },
   });
   if (inc.notify_on_link) await tellLinked(inc, [t.id], null, ctx.origin);

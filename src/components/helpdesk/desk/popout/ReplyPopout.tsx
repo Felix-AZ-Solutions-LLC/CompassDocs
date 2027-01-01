@@ -41,6 +41,8 @@ import { usePopoutOwner } from "./useReplyPopout";
 import { readHandoff } from "./reply-popout";
 import { adoptDeskTabId } from "../reply-lock/tab";
 import { inheritReplyTouch } from "../reply-lock/reply-lock";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
+import { rememberRefs } from "@/lib/helpdesk/ref-memory";
 
 /** How many of the latest messages the window shows. */
 const LATEST = 3;
@@ -103,6 +105,7 @@ export function ReplyPopout({ number }: { number: number }) {
     (quiet = false) =>
       getJson<HdTicketDetail>(`/api/helpdesk/tickets/${number}`, "Couldn't load that ticket.")
         .then((r) => {
+          rememberRefs([r.ticket]);
           setD(r);
           setError(null);
         })
@@ -204,13 +207,13 @@ export function ReplyPopout({ number }: { number: number }) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="reply-popout">
-      <PageHeader className="sr-only" title={t ? `Reply to #${t.number}: ${t.subject}` : `Reply #${number}`} />
+      <PageHeader className="sr-only" title={t ? `Reply to ${ticketRef(t)}: ${t.subject}` : `Reply #${number}`} />
       {ready && (
         <header className="shrink-0 border-b border-slate-200 bg-surface px-4 py-3">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-xs text-slate-500">
-                #{t.number}
+                {ticketRef(t)}
                 {t.team_name && ` · ${t.team_name}`}
                 {" · "}
                 {t.requester_name || t.requester_email}

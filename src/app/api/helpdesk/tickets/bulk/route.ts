@@ -15,6 +15,7 @@ import { helpdeskGate, hdRateLimited, readJson, tooMany } from "@/lib/helpdesk/a
 import { bulkUpdate, HdBulkError, validateBulkInput } from "@/lib/helpdesk/bulk";
 import { badRequest, originOf } from "@/lib/helpdesk/routes";
 import { hdCan, HD_FORBIDDEN } from "@/lib/helpdesk/roles";
+import { typedNumbers } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   if (!b) return badRequest("Send the bulk edit as JSON.");
   let input;
   try {
-    input = validateBulkInput(b);
+    input = validateBulkInput({ ...b, numbers: await typedNumbers(b.numbers) });
   } catch (e) {
     if (e instanceof HdBulkError) return NextResponse.json({ error: e.message }, { status: e.status });
     throw e;

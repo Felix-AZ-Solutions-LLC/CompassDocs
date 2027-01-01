@@ -10,7 +10,7 @@
 // (PortalLive), and the customer can say "This is sorted".
 
 import { notFound, redirect } from "next/navigation";
-import { ChevronLeft, GitMerge } from "lucide-react";
+import { ChevronLeft, Circle, CircleCheckBig, CircleDot, GitMerge } from "lucide-react";
 import Link from "next/link";
 import { chipClass } from "@/components/Chip";
 import { EYEBROW_TEXT } from "@/components/Heading";
@@ -83,6 +83,30 @@ export default async function PortalRequest({
             <PortalJoinedNotice key={j.number} number={j.number} at={j.at} />
           ))}
         </div>
+      )}
+
+      {/* 1.41.0: how far along it is, by the workflow's stages: counts only, never a step. */}
+      {!!r.stages?.length && (
+        <section aria-label="Progress" className="mt-4 rounded-xl border border-slate-200 bg-surface p-4 shadow-xs" data-testid="portal-progress">
+          <ol className="space-y-2.5">
+            {r.stages.map((g) => (
+              <li key={g.key} className="flex items-center gap-2.5 text-sm">
+                {g.state === "done" ? (
+                  <CircleCheckBig className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+                ) : g.state === "active" ? (
+                  <CircleDot className="h-4 w-4 shrink-0 text-compass-600" aria-hidden />
+                ) : (
+                  <Circle className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                )}
+                <span className={`min-w-0 flex-1 break-words ${g.state === "active" ? "font-semibold text-slate-900" : "text-slate-700"}`}>
+                  {g.title}
+                  <span className="sr-only">{g.state === "done" ? ", done" : g.state === "active" ? ", in progress" : g.state === "declined" ? ", declined" : ", to come"}</span>
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-slate-500">{g.state === "declined" ? "Declined" : `${g.done} of ${g.of} done`}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
 
       {r.answers.length > 0 && (

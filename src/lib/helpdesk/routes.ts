@@ -7,9 +7,10 @@ import { NextResponse } from "next/server";
 import { mfaRequired } from "../api-auth";
 import { canWorkTicket, deskDuoBarsTicket, ticketRelation } from "./access";
 import type { TicketRelation } from "./access";
-import { getTicketByNumber, parseTicketNumber } from "./tickets";
+import { getTicketByNumber } from "./tickets";
 import type { HdTicket } from "./types";
 import type { Role } from "../types";
+import { ticketNumberFor } from "./ticket-lookup";
 
 export function notFound(): NextResponse {
   return NextResponse.json({ error: "Not found." }, { status: 404 });
@@ -29,7 +30,7 @@ export async function loadTicketFor(
   rawNumber: string,
   need: "work" | "see"
 ): Promise<{ ticket: HdTicket; relation: TicketRelation } | NextResponse> {
-  const number = parseTicketNumber(rawNumber);
+  const number = await ticketNumberFor(rawNumber);
   if (!number) return notFound();
   const ticket = await getTicketByNumber(number);
   if (!ticket) return notFound();

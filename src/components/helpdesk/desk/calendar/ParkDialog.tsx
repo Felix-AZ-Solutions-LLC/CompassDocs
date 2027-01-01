@@ -18,6 +18,7 @@ import { toast } from "@/components/Toasts";
 import { timeLabel, zoneLabel } from "@/lib/helpdesk/desk-calendar-shared";
 import { PARK_LIMITS, prepLabel, wakeDay, type HdParkingView } from "@/lib/helpdesk/desk-calendar-park-shared";
 import { getJson, sendJson } from "../api";
+import { refOf } from "@/lib/helpdesk/ref-memory";
 
 export function ParkDialog({
   number,
@@ -69,7 +70,7 @@ export function ParkDialog({
         mode === "park" ? { action: "park", prep_days: own } : { action: "prep", prep_days: own },
         "Couldn't save that."
       );
-      toast("ok", mode === "park" ? `#${number} is parked until its event.` : "Prep window changed.");
+      toast("ok", mode === "park" ? `${refOf(number)} is parked until its event.` : "Prep window changed.");
       onSaved(v);
     } catch (err) {
       setError((err as Error).message);
@@ -85,7 +86,7 @@ export function ParkDialog({
       <form onSubmit={submit} noValidate data-testid="park-dialog">
         <h2 id={titleId} className="flex items-center gap-2 text-lg font-semibold text-slate-900">
           <Hourglass className="h-5 w-5 shrink-0 text-slate-700" aria-hidden />
-          {mode === "park" ? `Hold #${number} until the event` : `Change the prep window of #${number}`}
+          {mode === "park" ? `Hold ${refOf(number)} until the event` : `Change the prep window of ${refOf(number)}`}
         </h2>
         <p className="mt-1 text-sm text-slate-600">
           {mode === "park"

@@ -24,6 +24,8 @@ export interface HdTimeEntry {
 export interface HdTimer {
   ticket_id: number;
   ticket_number: number;
+  /** 1.41.0: a workflow step's number ("1003-4"); '' otherwise. */
+  ticket_ref: string;
   started_at: string;
 }
 

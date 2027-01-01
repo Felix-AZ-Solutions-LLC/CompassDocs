@@ -54,7 +54,7 @@ export function BlockedRunBanner({ detail, onChanged }: { detail: HdTicketDetail
   async function retry() {
     const yes = await confirmDialog({
       title: `Retry "${title}"?`,
-      body: `The task goes back to ${team}'s queue and the workflow waits for it again.`,
+      body: `The step goes back to ${team}'s queue and the workflow waits for it again.`,
       confirmLabel: "Retry step",
     });
     if (yes === true) await act("retry", { step_key: wf!.blocked?.step_key ?? step?.key }, `"${title}" is back with ${team}.`);
@@ -76,7 +76,7 @@ export function BlockedRunBanner({ detail, onChanged }: { detail: HdTicketDetail
   async function cancel() {
     const yes = await confirmDialog({
       title: "Cancel the workflow?",
-      body: "No more steps run and its open tasks are closed. The request stays open with you to finish by hand. This cannot be undone.",
+      body: "No more steps run and its open steps are closed. The request stays open with you to finish by hand. This cannot be undone.",
       confirmLabel: "Cancel workflow",
       cancelLabel: "Keep it",
       danger: true,

@@ -121,7 +121,11 @@ export async function loadOf(userIds: number[], client?: HdQueryable): Promise<M
   const rows = await q<{ user_id: number; open_count: number; last_assigned_at: string | null }>(
     `SELECT x.id AS user_id,
             -- 1.20.34 (lib/helpdesk/desk-calendar-park): a ticket parked until its event is no open work for anyone.
-            (SELECT count(*)::int FROM hd_tickets t WHERE t.assignee_id = x.id AND t.status IN ('new', 'open', 'pending', 'on_hold') AND t.parked_until IS NULL AND t.deleted_at IS NULL) AS open_count,
+            ((SELECT count(*) FROM hd_tickets t WHERE t.assignee_id = x.id AND t.status IN ('new', 'open', 'pending', 'on_hold') AND t.parked_until IS NULL AND t.deleted_at IS NULL)
+            -- 1.41.0: a step that is a line in a request is a quarter of a ticket.
+             + (SELECT count(*) * 0.25 FROM hd_workflow_steps s JOIN hd_workflow_runs r ON r.id = s.run_id AND r.state IN ('running', 'waiting', 'blocked')
+                  JOIN hd_tickets rt ON rt.id = r.ticket_id AND rt.deleted_at IS NULL
+                 WHERE s.assignee_id = x.id AND s.is_line AND s.state = 'active' AND NOT (s.result ? 'outcome')))::float8 AS open_count,
             (SELECT max(l.at) FROM hd_assignment_log l WHERE l.to_user_id = x.id) AS last_assigned_at
        FROM unnest($1::int[]) AS x(id)`,
     [userIds],
@@ -301,6 +305,8 @@ export async function deleteOverride(teamId: number, id: number): Promise<HdOnCa
 
 export interface LogInput {
   ticket_id: number;
+  /** 1.41.0: the step it was given for, when that is a line in the ticket. */
+  step_id?: number;
   method: HdAssignMethod;
   rule_id?: number | null;
   rule_name?: string;
@@ -314,8 +320,8 @@ export interface LogInput {
 
 export async function insertLog(e: LogInput, client?: HdQueryable): Promise<void> {
   await q(
-    `INSERT INTO hd_assignment_log (ticket_id, at, method, rule_id, rule_name, from_user_id, to_user_id, team_id, actor_id, reason)
-     VALUES ($1, COALESCE($2, now()), $3, $4, $5, $6, $7, $8, $9, $10)`,
+    `INSERT INTO hd_assignment_log (ticket_id, at, method, rule_id, rule_name, from_user_id, to_user_id, team_id, actor_id, reason, step_id)
+     VALUES ($1, COALESCE($2, now()), $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       e.ticket_id,
       e.at ?? null,
@@ -327,6 +333,7 @@ export async function insertLog(e: LogInput, client?: HdQueryable): Promise<void
       e.team_id ?? null,
       e.actor_id ?? null,
       (e.reason ?? "").slice(0, 500),
+      e.step_id ?? null,
     ],
     client
   );
@@ -341,7 +348,7 @@ export async function listLog(ticketId: number): Promise<HdAssignmentLogEntry[]>
        LEFT JOIN users tu ON tu.id = l.to_user_id
        LEFT JOIN users au ON au.id = l.actor_id
        LEFT JOIN hd_teams t ON t.id = l.team_id
-      WHERE l.ticket_id = $1
+      WHERE l.ticket_id = $1 AND l.step_id IS NULL -- 1.41.0: who a line was given to is on its step
       ORDER BY l.at, l.id`,
     [ticketId]
   );

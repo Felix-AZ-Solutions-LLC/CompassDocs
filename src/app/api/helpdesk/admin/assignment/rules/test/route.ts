@@ -10,6 +10,7 @@ import { hdCapGate } from "@/lib/helpdesk/roles";
 import { badRequest, notFound } from "@/lib/helpdesk/assignment/routes";
 import { testRules, ticketForTest, type RuleTestSample } from "@/lib/helpdesk/assignment/engine";
 import { isLanguageCode } from "@/lib/helpdesk/skills/shared";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +26,8 @@ export async function POST(req: Request) {
   const body = await readJson(req, 64 * 1024);
   if (!body) return badRequest("Send a ticket number or a sample as JSON.");
   if (body.ticket_number !== undefined) {
-    const n = Number(body.ticket_number);
-    if (!Number.isInteger(n) || n <= 0) return badRequest("That isn't a ticket number.");
+    const n = await ticketNumberFor(body.ticket_number);
+    if (!n) return badRequest("That isn't a ticket number.");
     const t = await ticketForTest(n);
     if (!t || !(await canWorkTicket(gate, t))) return notFound();
     return NextResponse.json(await testRules({}, t));

@@ -25,6 +25,7 @@ import { mdInline } from "./md-inline";
 import { addSystemMessage } from "./messages";
 import { userTimeZone } from "./notify-prefs";
 import { getTicketRow, updateTicket } from "./tickets";
+import { ticketRef, ticketRefText } from "./ticket-ref";
 
 /** When an unanswered voicemail brings the ticket back: as the team opens on its next working day. */
 export async function voicemailUntil(userId: number, teamId: number | null, now = Date.now()): Promise<Date> {
@@ -90,7 +91,7 @@ async function lapse(client: HdQueryable, messageId: number, now: Date): Promise
 }
 
 /** The owner, else the team, hears of it as of a ticket back from on hold. Never throws. */
-async function tell(t: { number: number; subject: string; team_id: number | null; assignee_id: number | null }): Promise<void> {
+async function tell(t: { number: number; step_ref: string; subject: string; team_id: number | null; assignee_id: number | null }): Promise<void> {
   try {
     const { reminderRecipients } = await import("./desk-calendar-reminders");
     const { deliverToAgent } = await import("./notify");
@@ -98,9 +99,9 @@ async function tell(t: { number: number; subject: string; team_id: number | null
     const origin = await helpdeskOrigin().catch(() => "");
     const url = hdLinks.ticket(t.number);
     const title = "No answer to the voicemail";
-    const vars = { ticket_number: String(t.number), subject: t.subject, title, message: "Nobody has written back since the voicemail. The ticket is back in the queue.", ticket_url: url, thread_ref: "" };
+    const vars = { ticket_number: ticketRefText(t), subject: t.subject, title, message: "Nobody has written back since the voicemail. The ticket is back in the queue.", ticket_url: url, thread_ref: "" };
     for (const id of await reminderRecipients(t, "lead:0", { recipients: "owner_else_team" })) {
-      await deliverToAgent(id, "event_reminder", { ticketNumber: t.number, title: `#${t.number}: ${title}`, body: t.subject, urgent: false, url, teamId: t.team_id, email: { template: "hd_workflow_notify", vars } }, { origin, actorId: null });
+      await deliverToAgent(id, "event_reminder", { ticketNumber: t.number, title: `${ticketRef(t)}: ${title}`, body: t.subject, urgent: false, url, teamId: t.team_id, email: { template: "hd_workflow_notify", vars } }, { origin, actorId: null });
     }
   } catch (e) {
     logEvent("error", "helpdesk.contact_notify_failed", { ticket: t.number, error: e instanceof Error ? e.message : String(e) });

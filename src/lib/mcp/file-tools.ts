@@ -32,6 +32,7 @@ import { createFileRequest, recentRequestsOf, requestOf, requestState, TooManyWa
 import { FILE_REQUEST_MINUTES } from "../file-requests-shared";
 import { connectorFileRateLimited } from "../rate-limit";
 import type { User } from "../types";
+import { ticketRef } from "../helpdesk/ticket-ref";
 
 type Args = Record<string, any>;
 interface Ctx {
@@ -266,7 +267,7 @@ async function requestUpload(user: User, a: Args, ctx: Ctx) {
     action: "attachment.link_created",
     targetType: target.kind === "document" ? "document" : "helpdesk_ticket",
     targetId: target.kind === "document" ? target.doc.id : target.ticket.id,
-    targetLabel: target.kind === "document" ? target.doc.title : `#${target.ticket.number} ${target.ticket.subject}`.slice(0, 200),
+    targetLabel: target.kind === "document" ? target.doc.title : `${ticketRef(target.ticket)} ${target.ticket.subject}`.slice(0, 200),
     details: { via: "mcp", request_id: request.id, ...(filename ? { filename } : {}) },
     ip: ctx.ip,
   });

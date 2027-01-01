@@ -11,133 +11,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { guardAddColumns, guardCreateIndexes } from "../src/lib/db";
-import { HD_ROLES_SCHEMA } from "../src/lib/helpdesk/roles-schema";
-import { HD_CALENDARS_SCHEMA } from "../src/lib/helpdesk/calendars-schema";
-import { HD_INTAKE_SCHEMA } from "../src/lib/helpdesk/intake-schema";
-import { HD_ASSIGNMENT_SCHEMA } from "../src/lib/helpdesk/assignment-schema";
-import { EMAIL_PARTS_SCHEMA } from "../src/lib/email-parts-schema";
-import { NOTIFY_POLICY_SCHEMA } from "../src/lib/notify-policy-schema";
-import { SUPPORT_SCHEMA, WORKSPACE_EXPORT_SCHEMA } from "../src/lib/support-schema";
-import { PLAN_SCHEMA } from "../src/lib/plan-schema";
-import { HD_ANALYTICS_SCHEMA } from "../src/lib/helpdesk/analytics/schema";
-import { HD_MERGE_SCHEMA } from "../src/lib/helpdesk/merge-schema";
-import { HD_PRESENCE_SCHEMA } from "../src/lib/helpdesk/presence-schema";
-import { HD_SAVED_VIEWS_SCHEMA } from "../src/lib/helpdesk/saved-views-schema";
-import { HD_IMPORT_SCHEMA } from "../src/lib/helpdesk/import-schema";
-import { HD_PORTAL_SCHEMA } from "../src/lib/helpdesk/portal-schema";
-import { HD_DRAFTS_SCHEMA } from "../src/lib/helpdesk/drafts-schema";
-import { FILE_REQUESTS_SCHEMA } from "../src/lib/file-requests-schema";
-import { ATTACHMENT_FILES_SCHEMA } from "../src/lib/attachment-files-schema";
-import { SPACES_SCHEMA } from "../src/lib/spaces-schema";
-import { HANDBOOKS_SCHEMA } from "../src/lib/handbooks-schema";
-import { NEWS_SCHEMA } from "../src/lib/news-schema";
-import { DIRECTORY_FINDING_SCHEMA } from "../src/lib/directory-finding-schema";
-import { SETTINGS_HOME_SCHEMA } from "../src/lib/settings-home-schema";
-import { HD_SLA_PAUSE_SCHEMA } from "../src/lib/helpdesk/sla-pause-schema";
-import { HD_RETENTION_SCHEMA } from "../src/lib/helpdesk/retention-schema";
-import { HD_CC_SCHEMA } from "../src/lib/helpdesk/cc-schema";
-import { HD_RECURRING_SCHEMA } from "../src/lib/helpdesk/recurring-schema";
-import { HD_TIME_SCHEMA } from "../src/lib/helpdesk/time-schema";
-import { HD_CANNED_SCHEMA } from "../src/lib/helpdesk/canned-schema";
-import { HD_SKILLS_SCHEMA } from "../src/lib/helpdesk/skills-schema";
-import { HD_CHECKLISTS_SCHEMA } from "../src/lib/helpdesk/checklists-schema";
-import { HD_INCIDENTS_SCHEMA } from "../src/lib/helpdesk/incidents-schema";
-import { HD_WHATS_NEW_SCHEMA } from "../src/lib/helpdesk/whats-new-schema";
-import { HD_IMPORT_CHECK_SCHEMA } from "../src/lib/helpdesk/import-check-schema";
-import { HD_STATUS_TEAMS_SCHEMA } from "../src/lib/helpdesk/status-teams-schema";
-import { HD_ASSETS_SCHEMA } from "../src/lib/helpdesk/assets-schema";
-import { HD_INTUNE_SCHEMA } from "../src/lib/helpdesk/intune-schema";
-import { HD_HELP_CENTRE_SCHEMA } from "../src/lib/helpdesk/help-centre-schema";
-import { HD_CHAT_SCHEMA } from "../src/lib/helpdesk/chat-schema";
-import { HD_RECYCLE_BIN_SCHEMA } from "../src/lib/helpdesk/recycle-bin-schema";
-import { HD_APPEARANCE_SCHEMA } from "../src/lib/helpdesk/appearance-schema";
-import { HD_API_SCHEMA } from "../src/lib/helpdesk/api-schema";
-import { HD_SHARE_SCHEMA } from "../src/lib/helpdesk/share-schema";
-import { HD_CLAUDE_SCHEMA } from "../src/lib/helpdesk/claude-schema";
-import { HD_MAILBOXES_SCHEMA } from "../src/lib/helpdesk/mailboxes-schema";
-import { HD_M365_MAIL_SCHEMA } from "../src/lib/helpdesk/m365-mail-schema";
-import { HD_SOLVE_REQUIREMENTS_SCHEMA } from "../src/lib/helpdesk/solve-requirements-schema";
-import { HD_CATEGORIES_SCHEMA } from "../src/lib/helpdesk/categories-schema";
-import { HD_DESK_CALENDAR_SCHEMA } from "../src/lib/helpdesk/desk-calendar-schema";
-import { HD_CUSTOM_FIELDS_SCHEMA } from "../src/lib/helpdesk/custom-fields-schema";
-import { HD_EMAIL_HTML_SCHEMA } from "../src/lib/helpdesk/email-html-schema";
-import { HD_LIVE_SCHEMA } from "../src/lib/helpdesk/live-schema";
-import { HD_REPLY_LOCK_SCHEMA } from "../src/lib/helpdesk/reply-lock-schema";
-import { HD_CONTACT_SCHEMA } from "../src/lib/helpdesk/contact-schema";
-import { DIAG_SCHEMA } from "../src/lib/diag/schema";
-import { HD_UNDO_SEND_SCHEMA } from "../src/lib/helpdesk/undo-send-schema";
-import { HD_DELETED_SETTINGS_SCHEMA } from "../src/lib/helpdesk/deleted-settings-schema";
-import { HD_WORKFLOW_START_SCHEMA } from "../src/lib/helpdesk/workflow-start-schema";
-import { HD_DESK_DEPARTMENTS_SCHEMA } from "../src/lib/helpdesk/desk-departments-schema";
-import { HD_AUTOMATION_RUNS_SCHEMA } from "../src/lib/helpdesk/automation-runs-schema";
-import { HD_ASKING_SCHEMA } from "../src/lib/helpdesk/asking-schema";
-import { HD_AUTOMATION_BODY_SCHEMA } from "../src/lib/helpdesk/automation-body-schema";
-
-/** The schema blocks db.ts interpolates into SCHEMA_SQL (1.19.0). */
-const INTERPOLATED: Record<string, string> = {
-  HD_ROLES_SCHEMA,
-  HD_CALENDARS_SCHEMA,
-  HD_INTAKE_SCHEMA,
-  HD_ASSIGNMENT_SCHEMA,
-  HD_ANALYTICS_SCHEMA,
-  EMAIL_PARTS_SCHEMA,
-  NOTIFY_POLICY_SCHEMA,
-  SUPPORT_SCHEMA,
-  WORKSPACE_EXPORT_SCHEMA,
-  PLAN_SCHEMA,
-  HD_MERGE_SCHEMA,
-  HD_PRESENCE_SCHEMA,
-  HD_SAVED_VIEWS_SCHEMA,
-  HD_IMPORT_SCHEMA,
-  HD_PORTAL_SCHEMA,
-  HD_DRAFTS_SCHEMA,
-  FILE_REQUESTS_SCHEMA,
-  ATTACHMENT_FILES_SCHEMA,
-  SPACES_SCHEMA,
-  HANDBOOKS_SCHEMA,
-  NEWS_SCHEMA,
-  DIRECTORY_FINDING_SCHEMA,
-  SETTINGS_HOME_SCHEMA,
-  HD_SLA_PAUSE_SCHEMA,
-  HD_RETENTION_SCHEMA,
-  HD_CC_SCHEMA,
-  HD_RECURRING_SCHEMA,
-  HD_TIME_SCHEMA,
-  HD_CANNED_SCHEMA,
-  HD_SKILLS_SCHEMA,
-  HD_CHECKLISTS_SCHEMA,
-  HD_INCIDENTS_SCHEMA,
-  HD_WHATS_NEW_SCHEMA,
-  HD_IMPORT_CHECK_SCHEMA,
-  HD_STATUS_TEAMS_SCHEMA,
-  HD_ASSETS_SCHEMA,
-  HD_INTUNE_SCHEMA,
-  HD_HELP_CENTRE_SCHEMA,
-  HD_CHAT_SCHEMA,
-  HD_RECYCLE_BIN_SCHEMA,
-  HD_APPEARANCE_SCHEMA,
-  HD_API_SCHEMA,
-  HD_SHARE_SCHEMA,
-  HD_CLAUDE_SCHEMA,
-  HD_MAILBOXES_SCHEMA,
-  HD_M365_MAIL_SCHEMA,
-  HD_SOLVE_REQUIREMENTS_SCHEMA,
-  HD_CATEGORIES_SCHEMA,
-  HD_DESK_CALENDAR_SCHEMA,
-  HD_CUSTOM_FIELDS_SCHEMA,
-  HD_EMAIL_HTML_SCHEMA,
-  HD_LIVE_SCHEMA,
-  HD_REPLY_LOCK_SCHEMA,
-  HD_UNDO_SEND_SCHEMA,
-  HD_CONTACT_SCHEMA,
-  DIAG_SCHEMA,
-  HD_WORKFLOW_START_SCHEMA,
-  HD_DELETED_SETTINGS_SCHEMA,
-  HD_DESK_DEPARTMENTS_SCHEMA,
-  HD_AUTOMATION_BODY_SCHEMA,
-  HD_ASKING_SCHEMA,
-  HD_AUTOMATION_RUNS_SCHEMA,
-};
 
 const COLUMN_PREDICATE = (table: string, column: string) =>
   `SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('${table}') AND attname = '${column}' AND attnum > 0 AND NOT attisdropped`;
@@ -151,9 +24,14 @@ function realSchemaSql(): string {
   const close = src.indexOf("\n`;", open);
   assert.ok(close > open, "the template literal closes");
   // Substitute the interpolated blocks, as the template literal does at run time.
+  // Each block comes from the module db.ts itself imports it from, so a new one needs nothing here.
   return src.slice(open, close).replace(/\$\{(\w+)\}/g, (m, name: string) => {
-    assert.ok(name in INTERPOLATED, `the test knows the interpolated block ${m}`);
-    return INTERPOLATED[name];
+    const from = new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from "\\./([^"]+)"`).exec(src)?.[1];
+    assert.ok(from, `src/lib/db.ts imports the interpolated block ${m}`);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const sql = (require(path.join(process.cwd(), "src", "lib", from)) as Record<string, unknown>)[name];
+    assert.ok(typeof sql === "string", `${m} is SQL text`);
+    return sql;
   });
 }
 

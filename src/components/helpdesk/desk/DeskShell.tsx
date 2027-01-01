@@ -18,7 +18,7 @@ import { railIconClass, railRowClass } from "@/components/RailLink";
 import type { HdAvailability, HdCounts } from "@/lib/helpdesk/types";
 import type { HdEmailView } from "@/lib/helpdesk/email-html-shared";
 import type { HdTicketOrder } from "@/lib/helpdesk/conversation-shared";
-import type { HdAfterSolve } from "@/lib/helpdesk/notify-prefs-shared";
+import type { HdAfterSolve, HdQueueSteps } from "@/lib/helpdesk/notify-prefs-shared";
 import type { HdQueueSort } from "@/lib/helpdesk/queue-sort-shared";
 import { useQueueSortSync } from "./queue/queue-sort";
 import { TicketTabs } from "./tabs/TicketTabs";
@@ -28,7 +28,8 @@ import { WorkspaceAddressBanner } from "./WorkspaceAddressNotice";
 import { DeskMailHoldBanner, type DeskMailHoldView } from "./MailHoldBanner";
 import { AvailabilityMenu } from "./AvailabilityMenu";
 import { DeskCountsContext, useCountsPoll } from "./counts";
-import { DeskMeContext } from "./me";
+import { DeskMeContext, type DeskMe } from "./me";
+import { DeskStartProvider } from "./workflow-start/DeskStart";
 // Status page services per team (1.19.2, agent W6): the pill, the pop-ups, the queue banner's data.
 import { StatusPill } from "./team-status/StatusPill";
 import { StatusPopups } from "./team-status/StatusPopups";
@@ -132,6 +133,7 @@ export function DeskShell({
   ticketOrder = "newest",
   afterSolve = "stay",
   queueSort = null,
+  queueSteps = "folded",
   installSlot,
   role,
   roleCaps,
@@ -141,6 +143,7 @@ export function DeskShell({
   addressWarning = null,
   mailHold = null,
   waitingFiles = null,
+  startWorkflows,
   children,
 }: {
   user: { id: number; name: string };
@@ -155,6 +158,10 @@ export function DeskShell({
   afterSolve?: HdAfterSolve;
   /** 1.20.36: how the queue's list is sorted (the agent's desk preference; null for the default, queue/queue-sort). */
   queueSort?: HdQueueSort | null;
+  /** 1.41.0: a request's open steps on its card in the queue, or each on its own (queue/queue-steps). */
+  queueSteps?: HdQueueSteps;
+  /** 1.41.0: where this person may start workflows (DeskMe start_workflows). */
+  startWorkflows?: DeskMe["start_workflows"];
   /** The desk app's install prompt (agent F's InstallDesk), shown in the user menu. */
   installSlot?: ReactNode;
   role: { key: string; label: string } | null;
@@ -203,7 +210,7 @@ export function DeskShell({
 
   if (bare) {
     return (
-      <DeskMeContext.Provider value={{ id: user.id, name: user.name, agent: caps.agent, admin: caps.admin, reports: caps.reports, role, caps: roleCaps, email_view: emailView, ticket_order: ticketOrder, queue_sort: queueSort, after_solve: afterSolve }}>
+      <DeskMeContext.Provider value={{ id: user.id, name: user.name, agent: caps.agent, admin: caps.admin, reports: caps.reports, role, caps: roleCaps, email_view: emailView, ticket_order: ticketOrder, queue_sort: queueSort, after_solve: afterSolve, queue_steps: queueSteps, start_workflows: startWorkflows }}>
         <DeskCountsContext.Provider value={{ counts, refresh }}>
           <div className="relative flex h-dvh flex-col overflow-clip bg-canvas print:h-auto print:overflow-visible">
             <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
@@ -216,10 +223,11 @@ export function DeskShell({
   }
 
   return (
-    <DeskMeContext.Provider value={{ id: user.id, name: user.name, agent: caps.agent, admin: caps.admin, reports: caps.reports, role, caps: roleCaps, email_view: emailView, ticket_order: ticketOrder, queue_sort: queueSort, after_solve: afterSolve }}>
+    <DeskMeContext.Provider value={{ id: user.id, name: user.name, agent: caps.agent, admin: caps.admin, reports: caps.reports, role, caps: roleCaps, email_view: emailView, ticket_order: ticketOrder, queue_sort: queueSort, after_solve: afterSolve, queue_steps: queueSteps, start_workflows: startWorkflows }}>
     <DeskCountsContext.Provider value={{ counts, refresh, live }}>
     <TeamStatusProvider enabled={caps.agent}>
     <ClaudeHost claude={claude}>
+    <DeskStartProvider>
       {/* 1.20.12: `relative overflow-clip`, not `overflow-hidden`. Every `sr-only` label (a list count's
           " open tickets", a due's full text) is `position: absolute`; with no positioned ancestor it
           escaped the panes and made the document itself thousands of pixels tall, so a wheel past the
@@ -361,6 +369,7 @@ export function DeskShell({
       </DeskLookRoot>
       {caps.agent && <StatusPopups />}
       {waitingFiles && <WaitingFileTray initial={waitingFiles} />}
+    </DeskStartProvider>
     </ClaudeHost>
     </TeamStatusProvider>
     </DeskCountsContext.Provider>

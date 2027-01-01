@@ -62,6 +62,7 @@ import {
   type LucideIcon,
   Upload,
   Users,
+  Workflow,
   UsersRound,
   Webhook,
   Zap,
@@ -195,6 +196,13 @@ export const DESK_SETTINGS_GROUPS: DeskSettingsGroup[] = [
           { href: `${S}/custom-fields`, label: "Custom fields", icon: TextCursorInput, caps: ADMIN_CAPS, keywords: "custom fields extra fields attributes per team public agent only" },
           { href: `${S}/checklists`, label: "Checklists", icon: ListChecks, caps: [...CHECKLIST_MANAGE_CAPS, DEPT], keywords: "checklists steps tasks to-do required items" },
           { href: `${S}/before-you-solve`, label: "Before you solve", icon: ClipboardCheck, caps: ADMIN_CAPS, keywords: "before you solve solve requirements closing fields required mandatory resolution" },
+        ] },
+      // 1.41.0: who can start workflows from the desk (lib/helpdesk/workflow-starters); the workflows themselves are /desk/workflows.
+      { key: "workflows", label: "Workflows", icon: Workflow, tabs: false, description: "Who can start a workflow from the desk, with or without a ticket.", keywords: "workflow start who can groups permission allowed launch run without a ticket", pages: [
+          { href: `${S}/workflows`, label: "Workflows", icon: Workflow, caps: ["workflows.manage", DEPT], topics: [
+              { anchor: "workflow-starters", label: "Who can start workflows from the desk", keywords: "start workflow groups permission allowed who" },
+              { anchor: "workflow-own-starters", label: "Who can start one workflow", keywords: "one workflow own groups admins only" },
+            ] },
         ] },
       // 1.20.20: the reply lock (lib/helpdesk/reply-lock).
       { key: "reply-lock", label: "Reply lock", icon: LockKeyhole, tabs: false, description: "One agent at a time writes a ticket's reply. Others see who, and can still add notes.", keywords: "reply lock collision collisions takeover take over locked replying at once two agents same ticket double reply", pages: [
