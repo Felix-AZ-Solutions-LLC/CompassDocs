@@ -126,10 +126,12 @@ test.describe("checklists (licensed)", () => {
     const card = page.getByRole("region", { name })
       .or(page.locator("section").filter({ has: page.getByRole("heading", { name }) }))
       .first();
-    await slow(card).toContainText("0 of 3 done");
+    await slow(card).toContainText("0 of 3");
     await expect(side).toContainText("0/3");
     await expect(card.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
-    await expect(card.getByText(`${teamName} · due`)).toBeVisible();
+    const laptop = card.getByTestId("checklist-item").filter({ hasText: "Collect the laptop and badge" });
+    await expect(laptop).toContainText(teamName);
+    await expect(laptop).toContainText("due ");
 
     // Solve is refused while the required item is open; the message names it.
     const [refused] = await Promise.all([
@@ -142,7 +144,11 @@ test.describe("checklists (licensed)", () => {
 
     // Tick it: progress, the timeline, then Solve works.
     await card.getByRole("checkbox", { name: /Disable sign-in on the leaving date/ }).check();
-    await slow(card).toContainText("1 of 3 done");
+    await slow(card).toContainText("1 of 3");
+    // 1.43.0: the short card shows what is next; the ticked item is among all of them, folded.
+    await expect(card.getByRole("checkbox", { name: /Disable sign-in on the leaving date/ })).toHaveCount(0);
+    await card.getByRole("button", { name: "Show all 3" }).click();
+    await card.getByRole("button", { name: "Show 1 finished" }).click();
     await expect(card.getByRole("checkbox", { name: /Disable sign-in on the leaving date/ })).toBeChecked();
     await expect(side).toContainText("1/3");
     await slow(page.getByText(/ticked "Disable sign-in on the leaving date"/).first()).toBeVisible();

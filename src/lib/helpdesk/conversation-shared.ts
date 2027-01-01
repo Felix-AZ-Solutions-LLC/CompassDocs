@@ -168,9 +168,9 @@ export function activityIcon(m: Line): HdActivityIcon {
 
 const TICK_RE = /^(ticked|unticked) "([^\r\n]*)" \(([^\r\n]*)\)((?: via (?:Claude in the desk|Claude|API))?)$/;
 /** What a person did to a ticket's checklists, after their name. */
-export const CHECKLIST_LINE_RE = /^(?:(?:un)?ticked "[^\r\n]*" \([^\r\n]*\)|(?:added|removed) the checklist "[^\r\n]*"|added "[^\r\n]*" to \S[^\r\n]*?)(?: via (?:Claude in the desk|Claude|API))?$/;
+export const CHECKLIST_LINE_RE = /^(?:(?:un)?ticked "[^\r\n]*" \([^\r\n]*\)|(?:added|removed) the checklist "[^\r\n]*"|added "[^\r\n]*" to \S[^\r\n]*?|(?:gave|took|put|moved|set|said|wrote a note on|took the note off|took the due date off) "[^\r\n]*" \([^\r\n]*\)[^\r\n]*)(?: via (?:Claude in the desk|Claude|API))?$/;
 /** What was added without a person. */
-export const AUTO_CHECKLIST_RE = /^(?:(?:The workflow|The request type [^\r\n]*|An automatic rule|Someone) (?:added|didn't add) the checklist "|The workflow's checklist for this task no longer exists)/;
+export const AUTO_CHECKLIST_RE = /^(?:(?:The workflow|The request type [^\r\n]*|The (?:rule|recurring ticket) [^\r\n]*|An automatic rule|Someone) (?:added|didn't add) the checklist "|The workflow's checklist for this task no longer exists)/;
 
 /** A line that ticks or unticks one item, or null. `item` and `checklist` are plain text. */
 export function tickOf(m: Line): { ticked: boolean; item: string; checklist: string; via: string } | null {

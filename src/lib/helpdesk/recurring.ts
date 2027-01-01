@@ -68,6 +68,8 @@ import {
   type HdRecurringPreviewItem,
   type RecurringPattern,
 } from "./recurring-shared";
+import { addAutoChecklists, checklistDeptRefusal, checklistIdsField, checklistIdsRefusal, checklistNames } from "./checklist-auto";
+import { mdInline } from "./md-inline";
 
 /**
  * The sweep's advisory lock (one instance sweeps at a time; the row claims
@@ -102,6 +104,7 @@ interface Row {
   assignee_id: number | null;
   assignee_name: string | null;
   due_business_days: number | null;
+  checklist_ids: number[] | null;
   pattern: RecurringPattern;
   holiday_rule: string;
   timezone: string;
@@ -143,6 +146,7 @@ function toApi(r: Row): HdRecurring {
     assignee_id: r.assignee_id,
     assignee_name: r.assignee_name,
     due_business_days: r.due_business_days,
+    checklist_ids: r.checklist_ids ?? [],
     pattern: r.pattern,
     holiday_rule: isHolidayRule(r.holiday_rule) ? r.holiday_rule : "next_working_day",
     timezone: r.timezone,
@@ -261,6 +265,8 @@ export interface RecurringInput {
   assign_mode: HdRecurringAssignMode;
   assignee_id: number | null;
   due_business_days: number | null;
+  /** 1.43.0: the checklists each ticket it opens gets. */
+  checklist_ids?: number[];
   pattern: RecurringPattern;
   holiday_rule: HdHolidayRule;
   timezone: string;
@@ -325,6 +331,16 @@ export async function validateRecurringInput(raw: Record<string, unknown>, base?
     due = dueRaw;
   }
 
+  const lists = checklistIdsField(pick("checklist_ids"), "recurring");
+  if (!lists.ok) return lists;
+  const checklistIds = lists.value ?? [];
+  // Checked when they or the team change, so switching an older schedule off always works.
+  if (checklistIds.length && (!base || base.team_id !== teamId || JSON.stringify(base.checklist_ids ?? []) !== JSON.stringify(checklistIds))) {
+    const { teamDeskDepartmentId } = await import("./desk-departments");
+    const refusal = (await checklistIdsRefusal(checklistIds, "recurring")) ?? (await checklistDeptRefusal(await teamDeskDepartmentId(teamId), checklistIds, "recurring"));
+    if (refusal) return { ok: false, error: refusal };
+  }
+
   const p = validatePattern(pick("pattern"));
   if (!p.ok) return p;
   const rule = pick("holiday_rule") ?? "next_working_day";
@@ -348,6 +364,7 @@ export async function validateRecurringInput(raw: Record<string, unknown>, base?
       assign_mode: mode as HdRecurringAssignMode,
       assignee_id: assigneeId,
       due_business_days: due,
+      checklist_ids: checklistIds,
       pattern: p.value,
       holiday_rule: rule,
       timezone: tz as string,
@@ -366,6 +383,7 @@ export function inputOf(r: HdRecurring): RecurringInput {
     assign_mode: r.assign_mode,
     assignee_id: r.assignee_id,
     due_business_days: r.due_business_days,
+    checklist_ids: r.checklist_ids ?? [],
     pattern: r.pattern,
     holiday_rule: r.holiday_rule,
     timezone: r.timezone,
@@ -422,8 +440,8 @@ export async function createRecurring(input: RecurringInput, createdBy: number |
   const next = await computeNextRun(input, now);
   const row = await hqOne<{ id: number }>(
     `INSERT INTO hd_recurring (team_id, subject, body, priority, request_type_id, assign_mode, assignee_id, due_business_days,
-        pattern, holiday_rule, timezone, enabled, next_run_at, next_key, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+        pattern, holiday_rule, timezone, enabled, next_run_at, next_key, created_by, checklist_ids)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
     [
       input.team_id,
       input.subject,
@@ -440,6 +458,7 @@ export async function createRecurring(input: RecurringInput, createdBy: number |
       next?.at ?? null,
       next?.key ?? null,
       createdBy,
+      input.checklist_ids ?? [],
     ]
   );
   return (await getRecurring(row!.id))!;
@@ -449,7 +468,7 @@ export async function updateRecurring(id: number, input: RecurringInput, now = D
   const next = await computeNextRun({ ...input, id }, now);
   const row = await hqOne<{ id: number }>(
     `UPDATE hd_recurring SET team_id = $2, subject = $3, body = $4, priority = $5, request_type_id = $6, assign_mode = $7, assignee_id = $8,
-        due_business_days = $9, pattern = $10, holiday_rule = $11, timezone = $12, enabled = $13, next_run_at = $14, next_key = $15, updated_at = now()
+        due_business_days = $9, pattern = $10, holiday_rule = $11, timezone = $12, enabled = $13, next_run_at = $14, next_key = $15, checklist_ids = $16, updated_at = now()
       WHERE id = $1 RETURNING id`,
     [
       id,
@@ -467,6 +486,7 @@ export async function updateRecurring(id: number, input: RecurringInput, now = D
       input.enabled ? 1 : 0,
       next?.at ?? null,
       next?.key ?? null,
+      input.checklist_ids ?? [],
     ]
   );
   return row ? getRecurring(id) : undefined;
@@ -513,7 +533,7 @@ export async function checkRecurringDraft(raw: unknown, base?: HdRecurringDraft)
 
 const DRAFT_SET = (from: number) =>
   `team_id = $${from}, subject = $${from + 1}, body = $${from + 2}, priority = $${from + 3}, request_type_id = $${from + 4}, assign_mode = $${from + 5}, assignee_id = $${from + 6},
-   due_business_days = $${from + 7}, pattern = $${from + 8}, holiday_rule = $${from + 9}, timezone = $${from + 10}`;
+   due_business_days = $${from + 7}, pattern = $${from + 8}, holiday_rule = $${from + 9}, timezone = $${from + 10}, checklist_ids = $${from + 11}`;
 const draftValues = (d: HdRecurringDraft) => [
   d.team_id,
   d.subject,
@@ -526,6 +546,7 @@ const draftValues = (d: HdRecurringDraft) => [
   JSON.stringify(d.pattern),
   d.holiday_rule,
   d.timezone,
+  d.checklist_ids ?? [],
 ];
 
 /**
@@ -550,8 +571,8 @@ export async function saveRecurringDraft(
       if ((n?.n ?? 0) >= RECURRING_LIMITS.perTeam) throw new RecurringDraftError(`A team can have at most ${RECURRING_LIMITS.perTeam} recurring tickets.`, 409);
       const row = await hqOne<{ id: number }>(
         `INSERT INTO hd_recurring (team_id, subject, body, priority, request_type_id, assign_mode, assignee_id, due_business_days,
-            pattern, holiday_rule, timezone, enabled, next_run_at, next_key, created_by, published, draft_by, draft_by_name, draft_at, draft_via)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, NULL, NULL, $12, 0, $12, $13, now(), $14) RETURNING id`,
+            pattern, holiday_rule, timezone, checklist_ids, enabled, next_run_at, next_key, created_by, published, draft_by, draft_by_name, draft_at, draft_via)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, NULL, NULL, $13, 0, $13, $14, now(), $15) RETURNING id`,
         [...draftValues(draft), ...meta],
         client
       );
@@ -565,7 +586,7 @@ export async function saveRecurringDraft(
     if (before.published !== 1) {
       await client.query(
         `UPDATE hd_recurring SET ${DRAFT_SET(2)}, enabled = 0, next_run_at = NULL, next_key = NULL, updated_at = now(),
-                draft_by = $13, draft_by_name = $14, draft_at = now(), draft_via = $15
+                draft_by = $14, draft_by_name = $15, draft_at = now(), draft_via = $16
           WHERE id = $1 AND published = 0`,
         [id, ...draftValues(draft), ...meta]
       );
@@ -627,7 +648,7 @@ export async function saveRecurring(
     } else if (publish) input.enabled = raw.enabled !== false;
     const next = await computeNextRun({ ...input, id }, now, client);
     await client.query(
-      `UPDATE hd_recurring SET ${DRAFT_SET(2)}, enabled = $13, next_run_at = $14, next_key = $15, updated_at = now()${publish ? ", published = 1" : ""}${
+      `UPDATE hd_recurring SET ${DRAFT_SET(2)}, enabled = $14, next_run_at = $15, next_key = $16, updated_at = now()${publish ? ", published = 1" : ""}${
         publish || publishDraft ? `, ${CLEAR_DRAFT_SQL}, draft_base_at = NULL` : ""
       }${
         // Review fix: a person's edit of an unpublished draft is a new version: a publish must name it.
@@ -673,6 +694,10 @@ export async function recurringInWords(d: HdRecurringDraft): Promise<string[]> {
   ];
   if (type) lines.push(`Request type ${type.title}`);
   if (d.due_business_days) lines.push(`Due in ${d.due_business_days} business ${d.due_business_days === 1 ? "day" : "days"}`);
+  if (d.checklist_ids?.length) {
+    const names = await checklistNames(d.checklist_ids);
+    lines.push(`With the ${names.length === 1 ? "checklist" : "checklists"} ${names.join(", ")}`);
+  }
   lines.push(`On a holiday: ${HOL[d.holiday_rule].toLowerCase()}`);
   return lines;
 }
@@ -690,6 +715,7 @@ interface DbSchedule {
   assign_mode: string;
   assignee_id: number | null;
   due_business_days: number | null;
+  checklist_ids: number[] | null;
   pattern: RecurringPattern;
   holiday_rule: string;
   timezone: string;
@@ -739,6 +765,8 @@ async function openOccurrence(client: PoolClient, s: DbSchedule, key: string, fo
     await client.query("UPDATE hd_tickets SET resolve_due = $2 WHERE id = $1", [row.id, new Date(due)]);
     row.resolve_due = new Date(due).toISOString();
   }
+  // 1.43.0: its checklists, in the same transaction (one deleted or unpublished since is skipped; the ticket still opens).
+  await addAutoChecklists(row.id, s.checklist_ids, { source: "recurring", source_ref: String(s.id), byLine: `The recurring ticket ${mdInline(row.subject)}`, now: new Date(at), client });
   await client.query("UPDATE hd_recurring_runs SET ticket_id = $3 WHERE recurring_id = $1 AND occurrence_key = $2", [s.id, key, row.id]);
   return row;
 }

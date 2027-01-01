@@ -18,6 +18,7 @@
 //      into a field" must name a field of a team in its desk department, or of all teams (400, code desk_department).
 
 import { NextResponse } from "next/server";
+import { checklistDeptRefusal } from "@/lib/helpdesk/checklist-auto";
 import type { SessionUser } from "@/lib/types";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { readJson } from "@/lib/helpdesk/access";
@@ -124,7 +125,7 @@ async function postHandler(req: Request) {
   if (dept instanceof NextResponse) return dept;
   const input = await validateAutomationInput(body);
   if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
-  const mismatch = (await automationMacroRefusal(dept.value, input.value.actions?.macro_id)) ?? (await automationFieldsRefusal(dept.value, input.value.actions?.copy_values));
+  const mismatch = (await automationMacroRefusal(dept.value, input.value.actions?.macro_id)) ?? (await automationFieldsRefusal(dept.value, input.value.actions?.copy_values)) ?? (await checklistDeptRefusal(dept.value, input.value.actions?.checklist_ids, "rule"));
   if (mismatch) return NextResponse.json({ error: mismatch, code: "desk_department" }, { status: 400 });
   let automation;
   try {

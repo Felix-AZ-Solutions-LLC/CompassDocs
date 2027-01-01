@@ -66,6 +66,7 @@ import {
   checkTemplateInput,
   checklistBlockMessage,
   CHECKLIST_LIMITS,
+  itemSettled,
   type HdChecklistDraftVia,
   type HdChecklistSource,
   type HdChecklistTemplate,
@@ -139,11 +140,13 @@ async function workflowUses(): Promise<{ workflow_id: number; workflow: string; 
 
 /** The settings list: each template, what adds it automatically, and how many tickets it was added to. */
 export async function listTemplateRows(): Promise<HdChecklistTemplateRow[]> {
-  const [templates, used, types, uses] = await Promise.all([
+  const { checklistUses, checklistUseInWords } = await import("./checklist-auto");
+  const [templates, used, types, uses, others] = await Promise.all([
     listTemplates(),
     hq<{ template_id: number; n: number }>("SELECT template_id, count(*)::int AS n FROM hd_ticket_checklists WHERE template_id IS NOT NULL GROUP BY template_id"),
     hq<{ id: number; title: string }>("SELECT id, title FROM hd_request_types"),
     workflowUses(),
+    checklistUses(),
   ]);
   const usedBy = new Map(used.map((u) => [u.template_id, u.n]));
   const typeName = new Map(types.map((t) => [t.id, t.title]));
@@ -159,6 +162,12 @@ export async function listTemplateRows(): Promise<HdChecklistTemplateRow[]> {
         const line = `${/workflow$/i.test(u.workflow) ? u.workflow : `${u.workflow} workflow`} · task ${u.task}`;
         if (!added.includes(line)) added.push(line);
       }
+    }
+    // 1.43.0: the rules, macros and recurring tickets that add it.
+    for (const u of others) {
+      if (u.draft || !u.ids.includes(t.id)) continue;
+      const line = checklistUseInWords(u);
+      if (!added.includes(line)) added.push(line);
     }
     // 1.20.30: a waiting draft's request types too, so a deleted one is not shown or sent back.
     const draft = t.draft ? { ...t.draft, request_type_ids: (t.draft.request_type_ids ?? []).filter((id) => typeName.has(id)) } : t.draft;
@@ -187,6 +196,13 @@ async function checkTemplateRefs(input: HdChecklistTemplateInput, dept: number |
     if (teamIds.some((t) => !found.has(t) && !stored.teams.includes(t))) throw new ChecklistError("One of the owner teams no longer exists. Pick another.");
     for (const i of input.items) if (i.team_id && !found.has(i.team_id)) delete i.team_id;
   }
+  // 1.43.0: a person named on an item has an active account; one named before who left is dropped, as a deleted team is.
+  const named = [...new Set(input.items.flatMap((i) => (i.assign?.kind === "user" ? [i.assign.user_id] : [])))];
+  if (named.length) {
+    const found = new Set((await hq<{ id: number }>("SELECT id FROM users WHERE id = ANY($1::int[]) AND status = 'active'", [named])).map((r) => r.id));
+    if (named.some((u) => !found.has(u) && !stored.people.includes(u))) throw new ChecklistError("One of the people chosen no longer has an active account. Pick someone else.");
+    for (const i of input.items) if (i.assign?.kind === "user" && !found.has(i.assign.user_id)) delete i.assign;
+  }
   if (input.request_type_ids.length) {
     const found = new Set((await hq<{ id: number }>("SELECT id FROM hd_request_types WHERE id = ANY($1::int[])", [input.request_type_ids])).map((r) => r.id));
     if (input.request_type_ids.some((id) => !found.has(id) && !stored.types.includes(id))) throw new ChecklistError("One of the request types no longer exists.");
@@ -201,13 +217,15 @@ async function checkTemplateRefs(input: HdChecklistTemplateInput, dept: number |
 interface StoredRefs {
   teams: readonly number[];
   types: readonly number[];
+  people: readonly number[];
 }
-const NO_REFS: StoredRefs = { teams: [], types: [] };
+const NO_REFS: StoredRefs = { teams: [], types: [], people: [] };
 
 function storedRefsOf(t: Pick<HdChecklistTemplate, "items" | "draft" | "request_type_ids">): StoredRefs {
   return {
     teams: [...(t.items ?? []), ...(t.draft?.items ?? [])].map((i) => i.team_id).filter((x): x is number => !!x),
     types: [...(t.request_type_ids ?? []), ...(t.draft?.request_type_ids ?? [])],
+    people: [...(t.items ?? []), ...(t.draft?.items ?? [])].flatMap((i) => (i.assign?.kind === "user" ? [i.assign.user_id] : [])),
   };
 }
 
@@ -380,7 +398,7 @@ export async function discardTemplateDraft(id: number, draftAt?: unknown): Promi
   });
 }
 
-/** Delete a template. Refused while a workflow task adds it (409). Tickets keep their copies. */
+/** Delete a template. Refused while a workflow task, a rule, a macro or a recurring ticket adds it (409). Tickets keep their copies. */
 /** 1.40.0: kept for 30 days (lib/helpdesk/deleted-settings); `kept` is the number to put it back by. */
 export async function deleteTemplate(id: number, by?: DeletedBy): Promise<(HdChecklistTemplate & { kept: number }) | undefined> {
   const t = await getTemplate(id);
@@ -396,6 +414,12 @@ export async function deleteTemplate(id: number, by?: DeletedBy): Promise<(HdChe
       `The ${use.workflow} workflow adds it in "${use.task}"${use.draft ? " (in its draft)" : ""}. Take it off that task first.`,
       409
     );
+  }
+  const { checklistUses } = await import("./checklist-auto");
+  const other = (await checklistUses()).find((u) => u.ids.includes(id));
+  if (other) {
+    const what = other.by === "rule" ? `The rule "${other.name}" adds it` : other.by === "macro" ? (other.personal ? "Someone's personal macro adds it" : `The macro "${other.name}" adds it`) : `The recurring ticket "${other.name}" adds it`;
+    throw new ChecklistError(`${what}${other.draft ? " (in its draft)" : ""}. Take it off there first.`, 409);
   }
   return withTx(async (client) => {
     const row = await getTemplate(id, client);
@@ -441,6 +465,15 @@ type ItemRow = {
   due_at: string | null;
   done_at: string | null;
   done_by_name: string;
+  section: string;
+  assignee_id: number | null;
+  assignee_name: string | null;
+  with_owner: number;
+  note: string;
+  note_by_name: string;
+  cant_at: string | null;
+  cant_by_name: string;
+  cant_why: string;
 };
 
 type ListRow = {
@@ -452,11 +485,18 @@ type ListRow = {
   created_at: string;
 };
 
-const ITEM_SELECT = `SELECT i.id, i.checklist_id, i.title, i.required, i.team_id, tm.name AS team_name,
-         to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.due_at, i.done_at, i.done_by_name
-    FROM hd_ticket_checklist_items i LEFT JOIN hd_teams tm ON tm.id = i.team_id`;
+/** 1.43.0: an item's person: the one named, or the ticket's owner when it goes with the ticket. Over `i` and its ticket `t`. */
+export const ITEM_PERSON = "CASE WHEN i.with_owner = 1 THEN t.assignee_id ELSE i.assignee_id END";
+
+const ITEM_COLS = `i.id, i.checklist_id, i.title, i.required, i.team_id, tm.name AS team_name,
+         to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.due_at, i.done_at, i.done_by_name, i.section, i.with_owner,
+         u.id AS assignee_id, coalesce(nullif(u.name, ''), u.username) AS assignee_name,
+         i.note, i.note_by_name, i.cant_at, i.cant_by_name, i.cant_why`;
+const ITEM_JOINS = `JOIN hd_tickets t ON t.id = i.ticket_id LEFT JOIN hd_teams tm ON tm.id = i.team_id LEFT JOIN users u ON u.id = ${ITEM_PERSON}`;
+const ITEM_SELECT = `SELECT ${ITEM_COLS} FROM hd_ticket_checklist_items i ${ITEM_JOINS}`;
 
 function itemOut(r: ItemRow): HdTicketChecklistItem {
+  const settled = !!r.done_at || !!r.cant_at;
   return {
     id: r.id,
     title: r.title,
@@ -468,6 +508,14 @@ function itemOut(r: ItemRow): HdTicketChecklistItem {
     done: !!r.done_at,
     done_at: r.done_at,
     done_by_name: r.done_by_name,
+    section: r.section,
+    assignee_id: r.assignee_id,
+    assignee_name: r.assignee_name,
+    with_owner: r.with_owner === 1,
+    note: r.note,
+    note_by_name: r.note_by_name,
+    cant: r.cant_at ? { why: r.cant_why, by_name: r.cant_by_name, at: r.cant_at } : null,
+    late: !settled && !!r.due_at && new Date(r.due_at).getTime() < Date.now(),
   };
 }
 
@@ -485,10 +533,18 @@ export async function ticketChecklists(ticketId: number, client?: HdQueryable): 
 
 function withItems(l: ListRow, items: ItemRow[]): HdTicketChecklist {
   const mine = items.filter((i) => i.checklist_id === l.id).map(itemOut);
-  return { ...l, items: mine, done: mine.filter((i) => i.done).length, total: mine.length, required_open: mine.filter((i) => i.required && !i.done).length };
+  return {
+    ...l,
+    items: mine,
+    done: mine.filter((i) => i.done).length,
+    total: mine.length,
+    required_open: mine.filter((i) => i.required && !itemSettled(i)).length,
+    cant: mine.filter((i) => i.cant).length,
+    late: mine.filter((i) => i.late).length,
+  };
 }
 
-async function timeline(client: HdQueryable, ticketId: number, actor: ChecklistActor | null, body: string, now: Date): Promise<void> {
+export async function timeline(client: HdQueryable, ticketId: number, actor: ChecklistActor | null, body: string, now: Date): Promise<void> {
   // 1.40.0: a quiet activity line (event 'change', lib/helpdesk/conversation-shared), not a note card each; one nobody
   // wrote has a name to go by.
   await client.query(
@@ -583,13 +639,30 @@ export async function addChecklistTx(
     client
   );
   const teams = new Set((await hq<{ id: number }>("SELECT id FROM hd_teams", [], client)).map((r) => r.id));
+  // 1.43.0: a person named on an item who has left since: the item is anyone's.
+  const named = [...new Set((tpl.items ?? []).flatMap((i) => (i.assign?.kind === "user" ? [i.assign.user_id] : [])))];
+  const people = new Set(named.length ? (await hq<{ id: number }>("SELECT id FROM users WHERE id = ANY($1::int[]) AND status = 'active'", [named], client)).map((r) => r.id) : []);
   for (const [i, item] of (tpl.items ?? []).entries()) {
     const team = item.team_id && teams.has(item.team_id) ? item.team_id : null;
     const due = item.due_days !== undefined && item.due_days !== null ? await itemDue(item.due_days, team ?? t.team_id, now, client) : null;
     await client.query(
-      `INSERT INTO hd_ticket_checklist_items (checklist_id, ticket_id, position, title, required, team_id, due_date, due_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [c!.id, ticketId, i, item.title, item.required ? 1 : 0, team, due?.date ?? null, due?.at ?? null]
+      // Whoever adds the list doesn't need telling that an item on it is theirs.
+      `INSERT INTO hd_ticket_checklist_items (checklist_id, ticket_id, position, title, required, team_id, due_date, due_at, section, assignee_id, with_owner, told_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::int, $11, CASE WHEN $10::int = $12::int THEN now() END)`,
+      [
+        c!.id,
+        ticketId,
+        i,
+        item.title,
+        item.required ? 1 : 0,
+        team,
+        due?.date ?? null,
+        due?.at ?? null,
+        item.section ?? "",
+        item.assign?.kind === "user" && people.has(item.assign.user_id) ? item.assign.user_id : null,
+        item.assign?.kind === "request_owner" ? 1 : 0,
+        actor?.id ?? null,
+      ]
     );
   }
   const by = mdInline(actor?.name) || opts.byLine || "Someone";
@@ -646,7 +719,7 @@ export async function addStepChecklistsTx(client: HdQueryable, requestId: number
 export async function stepChecklistRefusal(stepId: number, client?: HdQueryable): Promise<null | { error: string; code: "checklist_required"; open: { id: number; title: string; checklist: string }[] }> {
   const open = await hq<{ id: number; title: string; checklist: string }>(
     `SELECT i.id, i.title, c.name AS checklist FROM hd_ticket_checklist_items i JOIN hd_ticket_checklists c ON c.id = i.checklist_id
-      WHERE c.step_id = $1 AND i.required = 1 AND i.done_at IS NULL ORDER BY c.id, i.position, i.id`,
+      WHERE c.step_id = $1 AND i.required = 1 AND i.done_at IS NULL AND i.cant_at IS NULL ORDER BY c.id, i.position, i.id`,
     [stepId],
     client
   );
@@ -668,18 +741,17 @@ export async function checklistsOfSteps(stepIds: number[], client?: HdQueryable)
   return out;
 }
 
-async function itemOn(client: HdQueryable, ticketId: number, itemId: number, lock = false) {
+export async function itemOn(client: HdQueryable, ticketId: number, itemId: number, lock = false) {
   return hqOne<ItemRow & { checklist_name: string; step_id: number | null }>(
-    `SELECT c.name AS checklist_name, c.step_id, i.id, i.checklist_id, i.title, i.required, i.team_id, tm.name AS team_name,
-            to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.due_at, i.done_at, i.done_by_name
-       FROM hd_ticket_checklist_items i
-       JOIN hd_ticket_checklists c ON c.id = i.checklist_id
-       LEFT JOIN hd_teams tm ON tm.id = i.team_id
+    `SELECT c.name AS checklist_name, c.step_id, ${ITEM_COLS}
+       FROM hd_ticket_checklist_items i JOIN hd_ticket_checklists c ON c.id = i.checklist_id ${ITEM_JOINS}
       WHERE i.id = $1 AND i.ticket_id = $2${lock ? " FOR UPDATE OF i" : ""}`,
     [itemId, ticketId],
     client
   );
 }
+
+export const asItem = itemOut;
 
 /** Tick or untick an item. `changed` false when it already was. A timeline line when it changes. */
 export async function setItemDone(
@@ -709,7 +781,8 @@ async function setItemDoneTx(
   if (!it) throw new ChecklistError("That item isn't on this ticket.", 404);
   if (!!it.done_at === done) return { item: itemOut(it), checklist: it.checklist_name, changed: false };
   await client.query(
-    "UPDATE hd_ticket_checklist_items SET done_at = $2, done_by = $3, done_by_name = $4 WHERE id = $1",
+    // 1.43.0: ticked, it could be done after all.
+    `UPDATE hd_ticket_checklist_items SET done_at = $2, done_by = $3, done_by_name = $4${done ? ", cant_at = NULL, cant_by = NULL, cant_by_name = '', cant_why = ''" : ""} WHERE id = $1`,
     done ? [itemId, now, actor.id, actor.name] : [itemId, null, null, ""]
   );
   // 1.41.0: a step's ticks show on the step.
@@ -725,7 +798,9 @@ export async function stepHasItem(step: { id: number; ticket_id: number | null }
 }
 
 /** Add a one-off item (never required) to a ticket's checklist. */
-export async function addItem(ticketId: number, checklistId: number, rawTitle: unknown, actor: ChecklistActor): Promise<{ item: HdTicketChecklistItem; checklist: string }> {
+export async function addItem(ticketId: number, checklistId: number, rawTitle: unknown, actor: ChecklistActor, rawSection?: unknown): Promise<{ item: HdTicketChecklistItem; checklist: string }> {
+  const section = typeof rawSection === "string" ? rawSection.trim().replace(/\s+/g, " ") : "";
+  if (section.length > CHECKLIST_LIMITS.section) throw new ChecklistError(`Keep the section's name under ${CHECKLIST_LIMITS.section} characters.`);
   const title = typeof rawTitle === "string" ? rawTitle.trim().replace(/\s+/g, " ") : "";
   if (!title) throw new ChecklistError("Write the item.");
   if (title.length > CHECKLIST_LIMITS.itemTitle) throw new ChecklistError(`Keep the item under ${CHECKLIST_LIMITS.itemTitle} characters.`);
@@ -740,8 +815,8 @@ export async function addItem(ticketId: number, checklistId: number, rawTitle: u
     );
     if ((n?.n ?? 0) >= CHECKLIST_LIMITS.items) throw new ChecklistError(`A checklist holds up to ${CHECKLIST_LIMITS.items} items.`, 409);
     const row = await hqOne<{ id: number }>(
-      "INSERT INTO hd_ticket_checklist_items (checklist_id, ticket_id, position, title) VALUES ($1, $2, $3, $4) RETURNING id",
-      [checklistId, ticketId, n?.pos ?? 0, title],
+      "INSERT INTO hd_ticket_checklist_items (checklist_id, ticket_id, position, title, section) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+      [checklistId, ticketId, n?.pos ?? 0, title, section],
       client
     );
     await timeline(client, ticketId, actor, `${mdInline(actor.name) || "Someone"} added "${mdInline(title)}" to ${mdInline(c.name)}`, now);
@@ -757,7 +832,7 @@ export async function removeChecklist(ticketId: number, checklistId: number, act
     const c = await hqOne<{ id: number; name: string }>("SELECT id, name FROM hd_ticket_checklists WHERE id = $1 AND ticket_id = $2 FOR UPDATE", [checklistId, ticketId], client);
     if (!c) return undefined;
     const open = await hqOne<{ n: number }>(
-      "SELECT count(*)::int AS n FROM hd_ticket_checklist_items WHERE checklist_id = $1 AND required = 1 AND done_at IS NULL",
+      "SELECT count(*)::int AS n FROM hd_ticket_checklist_items WHERE checklist_id = $1 AND required = 1 AND done_at IS NULL AND cant_at IS NULL",
       [checklistId],
       client
     );
@@ -879,7 +954,7 @@ export async function addChecklistAs(
 export async function requiredOpenItems(ticketId: number, client?: HdQueryable): Promise<{ id: number; title: string; checklist: string }[]> {
   return hq<{ id: number; title: string; checklist: string }>(
     `SELECT i.id, i.title, c.name AS checklist FROM hd_ticket_checklist_items i JOIN hd_ticket_checklists c ON c.id = i.checklist_id
-      WHERE i.ticket_id = $1 AND i.required = 1 AND i.done_at IS NULL
+      WHERE i.ticket_id = $1 AND i.required = 1 AND i.done_at IS NULL AND i.cant_at IS NULL
         AND c.step_id IS NULL -- 1.41.0: a step's own list holds the step, never its request
       ORDER BY c.id, i.position, i.id`,
     [ticketId],
@@ -954,15 +1029,20 @@ export async function checklistsForMcp(ticketId: number) {
   return lists.map((c) => ({
     id: c.id,
     name: c.name,
-    progress: `${c.done} of ${c.total} done`,
+    progress: `${c.done} of ${c.total} done${c.cant ? `, ${c.cant} can't be done` : ""}`,
     required_open: c.required_open,
     items: c.items.map((i) => ({
       id: i.id,
       title: i.title,
       done: i.done,
       ...(i.required ? { required: true } : {}),
+      ...(i.section ? { section: i.section } : {}),
       ...(i.team_name ? { team: i.team_name } : {}),
+      ...(i.assignee_name ? { assignee: i.assignee_name } : {}),
       ...(i.due_date ? { due: i.due_date } : {}),
+      ...(i.late ? { late: true } : {}),
+      ...(i.note ? { note: i.note, note_by: i.note_by_name } : {}),
+      ...(i.cant ? { cant_be_done: i.cant.why, cant_by: i.cant.by_name } : {}),
       ...(i.done ? { done_by: i.done_by_name, done_at: i.done_at } : {}),
     })),
   }));
@@ -976,12 +1056,12 @@ export async function checklistsForMcp(ticketId: number) {
  */
 export async function templateOptions(
   depts: import("./desk-departments-shared").HdDeskDepartmentScope
-): Promise<{ id: number; name: string; items: number; required: number }[]> {
+): Promise<{ id: number; name: string; items: number; required: number; desk_department_id: number | null }[]> {
   // 1.20.14: published ones only; a draft is offered nowhere until a person publishes it.
   return (await listTemplates())
     .filter((t) => t.published)
     .filter((t) => t.desk_department_id === null || t.desk_department_id === undefined || depts === "all" || depts.includes(t.desk_department_id))
-    .map((t) => ({ id: t.id, name: t.name, items: t.items.length, required: t.items.filter((i) => i.required).length }));
+    .map((t) => ({ id: t.id, name: t.name, items: t.items.length, required: t.items.filter((i) => i.required).length, desk_department_id: t.desk_department_id ?? null }));
 }
 
 // --- The desk's view -----------------------------------------------------------------
@@ -1006,7 +1086,7 @@ export async function ticketChecklistView(
   ]);
   // What a Solve would answer now (the desk asks before it stops a timer or posts anything).
   const solve_block = HD_OPEN_STATUSES.includes(ticket.status) ? (await checklistSolveRefusal(ticket.id))?.error ?? null : null;
-  return { checklists, can_edit: editable, can_remove: editable && mayStatus, templates, solve_block };
+  return { checklists, team_id: ticket.team_id, can_edit: editable, can_remove: editable && mayStatus, templates, solve_block };
 }
 
 // --- A workflow Finish held open by required items (engine evalFinish) ----------------

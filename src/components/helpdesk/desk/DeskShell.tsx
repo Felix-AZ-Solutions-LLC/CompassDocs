@@ -3,15 +3,15 @@
 // The desk's own shell (1.19.0, /desk): a full-screen workspace meant to
 // stay open in its own tab beside CompassDocs, so it has no CompassDocs
 // sidebar. A top bar (the Desk mark, global search, CompassDocs ↗, the
-// bell, the availability menu) over an icon rail (Tickets, Approvals,
-// Workflows, Reports, Settings) and the page. Under md the rail folds into
+// bell, the availability menu) over an icon rail (Tickets, My steps,
+// Approvals, Workflows, Reports, Settings) and the page. Under md the rail folds into
 // a menu button at the left of the top bar, so a phone gets the whole
 // width for the page.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, CalendarDays, ExternalLink, Inbox, LifeBuoy, Menu, Settings, Stamp, Workflow } from "lucide-react";
+import { BarChart3, CalendarDays, ExternalLink, Inbox, LifeBuoy, ListTodo, Menu, Settings, Stamp, Workflow } from "lucide-react";
 import { Popover } from "@/components/Popover";
 import { iconButtonClass } from "@/components/Button";
 import { railIconClass, railRowClass } from "@/components/RailLink";
@@ -80,6 +80,16 @@ function destinations(caps: DeskCaps, counts: HdCounts | null, eventsLeft = 0, e
       label: "Tickets",
       icon: <Inbox className="h-5 w-5" aria-hidden />,
       match: (p) => p === "/desk" || p.startsWith("/desk/tickets"),
+    });
+  // 1.43.0: the steps and checklist items that wait for the agent; the number is what is late or due today.
+  if (caps.agent)
+    out.push({
+      href: "/desk/steps",
+      label: "My steps",
+      icon: <ListTodo className="h-5 w-5" aria-hidden />,
+      match: (p) => p.startsWith("/desk/steps"),
+      badge: counts?.steps_due || 0,
+      badgeLabel: "of your steps late or due today",
     });
   // 1.20.6: the events on tickets (lib/helpdesk/desk-calendar). Agents, as the queue.
   if (caps.agent)

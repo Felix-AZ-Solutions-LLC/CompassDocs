@@ -46,6 +46,7 @@ import {
   deskDepartmentsChanged,
   useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "./DeskDepartmentField";
+import { ChecklistField } from "../checklists/ChecklistPicker";
 import { DeletedSettings, toastDeletedSetting } from "./DeletedSettings";
 import { copyName } from "@/lib/copy-name";
 import type { HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
@@ -180,6 +181,7 @@ function actionSummary(a: HdMacroActions | undefined): string {
   if (a.priority) parts.push(`${HD_PRIORITY_LABEL[a.priority]} priority`);
   if (a.team_id) parts.push("Moves team");
   if (a.tags_add?.length) parts.push(`Tags ${a.tags_add.join(", ")}`);
+  if (a.checklist_ids?.length) parts.push(a.checklist_ids.length === 1 ? "Adds a checklist" : `Adds ${a.checklist_ids.length} checklists`);
   return parts.join(" · ");
 }
 
@@ -210,6 +212,7 @@ function MacroDialog({
   const [priority, setPriority] = useState("");
   const [moveTeam, setMoveTeam] = useState("");
   const [tags, setTags] = useState("");
+  const [lists, setLists] = useState<number[]>([]);
   const [dept, setDept] = useState(ALL_DEPTS);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -225,6 +228,7 @@ function MacroDialog({
     setPriority(m?.actions?.priority ?? "");
     setMoveTeam(m?.actions?.team_id ? String(m.actions.team_id) : "");
     setTags((m?.actions?.tags_add ?? []).join(", "));
+    setLists(m?.actions?.checklist_ids ?? []);
     setDept(copyDept(m, macro === "new", depts));
     setTried(false);
     setError("");
@@ -248,6 +252,7 @@ function MacroDialog({
     if (moveTeam) actions.team_id = Number(moveTeam);
     const t = tags.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
     if (t.length) actions.tags_add = t;
+    if (lists.length) actions.checklist_ids = lists;
     setBusy(true);
     setError("");
     try {
@@ -328,6 +333,7 @@ function MacroDialog({
               <Field label="Add tags" help="Comma-separated">
                 <TextInput value={tags} onChange={(e) => setTags(e.target.value)} placeholder="password, mfa" />
               </Field>
+              <ChecklistField className="sm:col-span-2" ids={lists} onChange={setLists} from="the macro" dept={team ? undefined : deptPayload(dept)} />
             </div>
           </fieldset>
           <FormError>{error}</FormError>

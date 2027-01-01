@@ -50,6 +50,7 @@ import {
 } from "@/lib/helpdesk/recurring-shared";
 import { getJson, itemOf, listOf, sendJson } from "../api";
 import { draftChipLabel, waitsForReview } from "@/lib/helpdesk/claude-drafts-shared";
+import { ChecklistField } from "../checklists/ChecklistPicker";
 import { ClaudeDraftStrip } from "../settings/ClaudeDraftStrip";
 // 1.20.23: a schedule is its team's, so it is in its team's desk department (no field of its own).
 import { DeskDepartmentFilter, byDeskDepartment, useDeskDepartmentChoices, useDeskDepartmentFilter } from "../settings/DeskDepartmentField";
@@ -83,6 +84,7 @@ interface Draft {
   assign_mode: HdRecurringAssignMode;
   assignee_id: number | null;
   due_business_days: number | null;
+  checklist_ids: number[];
   holiday_rule: HdHolidayRule;
   timezone: string;
   enabled: boolean;
@@ -122,6 +124,7 @@ function blankDraft(team: TeamOption | undefined): Draft {
     assign_mode: "team_rules",
     assignee_id: null,
     due_business_days: null,
+    checklist_ids: [],
     holiday_rule: "next_working_day",
     timezone: team?.timezone ?? "",
     enabled: true,
@@ -153,6 +156,7 @@ function draftOf(s: HdRecurring): Draft {
     assign_mode: s.assign_mode,
     assignee_id: s.assignee_id,
     due_business_days: s.due_business_days,
+    checklist_ids: s.checklist_ids ?? [],
     holiday_rule: s.holiday_rule,
     timezone: s.timezone,
     enabled: s.enabled,
@@ -202,6 +206,7 @@ function bodyOf(d: Draft) {
     assign_mode: d.assign_mode,
     assignee_id: d.assign_mode === "user" ? d.assignee_id : null,
     due_business_days: d.due_business_days,
+    checklist_ids: d.checklist_ids,
     pattern: patternOf(d),
     holiday_rule: d.holiday_rule,
     timezone: d.timezone,
@@ -825,6 +830,8 @@ function Editor({
                   : "This pattern doesn't fall on any date in the next year or so."}
           </p>
         </div>
+
+        <ChecklistField help="Every ticket it opens starts with them." ids={d.checklist_ids} onChange={(checklist_ids) => set({ checklist_ids })} from="the recurring ticket" dept={teamDept} />
 
         <div className="grid gap-4 @md:grid-cols-2">
           <Field label="Request type" help="Optional. Its workflow starts as for any request.">

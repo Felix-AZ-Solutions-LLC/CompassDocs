@@ -305,7 +305,7 @@ export interface ClaudeChecklistDraftCard {
   action: "draft";
   /** The ticket open when it was drafted, if any (for the history). */
   number: number | null;
-  draft: { name: string; items: { key: string; title: string; required?: boolean; team_id?: number | null; due_days?: number | null }[]; request_type_ids: number[] };
+  draft: { name: string; items: { key: string; title: string; required?: boolean; team_id?: number | null; due_days?: number | null; section?: string }[]; request_type_ids: number[] };
   /** "Checklist draft: Leaver IT". */
   title: string;
   hint: string;

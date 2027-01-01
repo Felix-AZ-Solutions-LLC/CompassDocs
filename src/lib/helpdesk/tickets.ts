@@ -1302,6 +1302,17 @@ async function listRows(rows: JoinedRow[]): Promise<HdTicketListRow[]> {
   } catch (e) {
     console.error("[helpdesk] task steps:", e);
   }
+  // 1.43.0: how far each ticket's checklists are, one batch read.
+  try {
+    const { checklistProgress } = await import("./checklist-items");
+    const progress = await checklistProgress(out.map((r) => r.id));
+    for (const r of out) {
+      const p = progress.get(r.id);
+      if (p) r.checklist = p;
+    }
+  } catch (e) {
+    console.error("[helpdesk] checklist progress:", e);
+  }
   // VIP requesters (agent O), one batch call.
   try {
     const { vipMap } = await import("./contact-cards");

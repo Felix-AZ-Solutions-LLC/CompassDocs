@@ -25,6 +25,7 @@
 //        that later stops fitting is skipped when the rule runs, with a note on the ticket.
 
 import { NextResponse } from "next/server";
+import { checklistDeptRefusal } from "@/lib/helpdesk/checklist-auto";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { readJson } from "@/lib/helpdesk/access";
 import { AutomationDraftError, automationStoredRefs, deleteAutomation, discardAutomationDraft, getAutomation, updateAutomation, validateAutomationInput } from "@/lib/helpdesk/automations";
@@ -116,6 +117,12 @@ async function patchHandler(req: Request, ctx: Ctx) {
     const publishing = body.publish === true || body.publish_draft === true;
     if (publishing || moved || JSON.stringify(copies ?? null) !== JSON.stringify(cur.actions?.copy_values ?? null)) {
       const mismatch = await automationFieldsRefusal(dept.value, copies);
+      if (mismatch) return NextResponse.json({ error: mismatch, code: "desk_department" }, { status: 400 });
+    }
+    // 1.43.0: the checklists it adds are its department's (or All departments'); checked when they or the department change.
+    const lists = input.value.actions !== undefined ? input.value.actions.checklist_ids : body.publish_draft === true ? cur.draft?.actions?.checklist_ids : cur.actions?.checklist_ids;
+    if (moved || JSON.stringify(lists ?? null) !== JSON.stringify(cur.actions?.checklist_ids ?? null)) {
+      const mismatch = await checklistDeptRefusal(dept.value, lists, "rule");
       if (mismatch) return NextResponse.json({ error: mismatch, code: "desk_department" }, { status: 400 });
     }
     const r = await updateAutomation(id, input.value, { publish: body.publish === true, publishDraft: body.publish_draft === true, draftAt: body.draft_at, dept: dept.value });

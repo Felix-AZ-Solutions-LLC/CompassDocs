@@ -75,6 +75,7 @@ import {
   deskDepartmentsChanged,
   useDeskDepartmentChoices, useDeskDepartmentFilter,
 } from "./DeskDepartmentField";
+import { ChecklistField } from "../checklists/ChecklistPicker";
 import { DeletedSettings, toastDeletedSetting } from "./DeletedSettings";
 import { TryRule, TryRuleDialog } from "./TryRule";
 import { keywordHelp, notInTeam, placeAmong, ruleRunWords, ruleSentence, type RuleRuns, type RuleWords } from "./rule-list";
@@ -758,6 +759,15 @@ function RuleDialog({
                   {leftOut}
                 </p>
               )}
+              {/* 1.43.0 */}
+              <ChecklistField
+                className="sm:col-span-2"
+                help="Each is added once. One that is already on the ticket stays as it is."
+                ids={x.checklist_ids ?? []}
+                onChange={(ids) => setX({ ...x, checklist_ids: ids.length ? ids : undefined })}
+                from="the rule"
+                dept={ruleDept}
+              />
               <Field label="Add an internal note" className="sm:col-span-2">
                 <Textarea value={x.internal_note ?? ""} onChange={(e) => setX({ ...x, internal_note: e.target.value || undefined })} className="h-20" maxLength={5000} />
               </Field>

@@ -541,7 +541,7 @@ export const Composer = forwardRef<
           expect_user_id: uid,
           // 1.29.8 (./undo-send): it may wait a few seconds, and a macro's other changes wait with it. Not when a
           // maintenance record goes with the solve: that is written by this page as soon as the ticket is solved.
-          ...(maintenancePlan.current ? {} : { undo: true, then_patch: also && { priority: also.priority, team_id: also.team_id, tags_add: also.tags_add } }),
+          ...(maintenancePlan.current ? {} : { undo: true, then_patch: also && { priority: also.priority, team_id: also.team_id, tags_add: also.tags_add, ...(also.checklist_ids?.length ? { macro_id: macro?.id } : {}) } }),
         },
         mode === "public" ? "Couldn't send the reply." : mode === "contact" ? "Couldn't log it." : "Couldn't add the note."
       );
@@ -878,5 +878,6 @@ function macroChanges(m: HdMacro): string {
   if (m.actions.priority) parts.push("sets the priority");
   if (m.actions.team_id) parts.push("moves the team");
   if (m.actions.tags_add?.length) parts.push(`adds ${m.actions.tags_add.join(", ")}`);
+  if (m.actions.checklist_ids?.length) parts.push(m.actions.checklist_ids.length === 1 ? "adds a checklist" : `adds ${m.actions.checklist_ids.length} checklists`);
   return parts.join(", ");
 }

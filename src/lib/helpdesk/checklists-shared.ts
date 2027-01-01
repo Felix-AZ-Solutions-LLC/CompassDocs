@@ -20,11 +20,18 @@ export const CHECKLIST_LIMITS = {
   templates: 200,
   /** Request types one template may name. */
   requestTypes: 50,
-  /** Templates one workflow task may add. */
+  /** Templates one workflow task, rule, macro or recurring ticket may add. */
   perTask: 5,
+  /** 1.43.0: a section's name, an item's note, and why it can't be done. */
+  section: 60,
+  note: 1000,
+  why: 500,
 } as const;
 
-export type HdChecklistSource = "manual" | "request_type" | "workflow";
+export type HdChecklistSource = "manual" | "request_type" | "workflow" | "rule" | "macro" | "recurring";
+
+/** 1.43.0: who does an item, in the shape of a workflow step's (types HdTaskAssign). Absent: anyone in its team, else anyone on the ticket. */
+export type HdChecklistAssign = { kind: "user"; user_id: number } | { kind: "request_owner" };
 
 export interface HdChecklistTemplateItem {
   /** Stable within the template (the editor's list key). */
@@ -35,6 +42,9 @@ export interface HdChecklistTemplateItem {
   team_id?: number | null;
   /** Due this many business days after the checklist is added, in the owner team's calendar (else the ticket's). */
   due_days?: number | null;
+  /** 1.43.0: the part of the list it is in. Items of one section follow each other. */
+  section?: string;
+  assign?: HdChecklistAssign;
 }
 
 export interface HdChecklistTemplate {
@@ -96,6 +106,17 @@ export interface HdTicketChecklistItem {
   done: boolean;
   done_at: string | null;
   done_by_name: string;
+  section: string;
+  /** Whose it is now: the named person, or the ticket's owner when it goes with the ticket. */
+  assignee_id: number | null;
+  assignee_name: string | null;
+  with_owner: boolean;
+  note: string;
+  note_by_name: string;
+  /** It can't be done: settled, and no longer in the way of solving. */
+  cant: { why: string; by_name: string; at: string } | null;
+  /** Open, and past the end of its day. */
+  late: boolean;
 }
 
 export interface HdTicketChecklist {
@@ -109,12 +130,39 @@ export interface HdTicketChecklist {
   done: number;
   total: number;
   required_open: number;
+  /** 1.43.0: items that can't be done, and open ones that are late. */
+  cant: number;
+  late: number;
+}
+
+/** 1.43.0: how far a ticket's checklists are, all together, for its queue card. */
+export interface HdChecklistProgress {
+  /** Ticked or can't be done. */
+  done: number;
+  of: number;
+  late: number;
+}
+
+/** 1.43.0: a change to one item, by PATCH. One kind at a time or several: all or nothing. */
+export interface HdItemPatch {
+  done?: boolean;
+  /** Why it can't be done; null takes that back. */
+  cant?: string | null;
+  /** "" takes the note off. */
+  note?: string;
+  /** null: nobody. "owner": whoever owns the ticket. */
+  assignee_id?: number | null | "owner";
+  team_id?: number | null;
+  /** "YYYY-MM-DD"; null: no due date. */
+  due?: string | null;
 }
 
 export interface HdTicketChecklists {
   checklists: HdTicketChecklist[];
   /** The caller may tick, add items and add checklists (works the ticket, not merged). */
   can_edit: boolean;
+  /** 1.43.0: the ticket's team: who an item without a team of its own can be given to. */
+  team_id: number | null;
   /** The caller may remove a checklist (also changes status: removing one could skip the solve check). */
   can_remove: boolean;
 }
@@ -147,7 +195,43 @@ export const CHECKLIST_SOURCE_LABEL: Record<HdChecklistSource, string> = {
   manual: "Added by hand",
   request_type: "Added by the request type",
   workflow: "Added by the workflow",
+  rule: "Added by a rule",
+  macro: "Added by a macro",
+  recurring: "Added by the recurring ticket",
 };
+
+/** Ticked, or marked as something that can't be done: nothing more to do on it. */
+export const itemSettled = (i: Pick<HdTicketChecklistItem, "done" | "cant">): boolean => i.done || i.cant !== null;
+
+/** What to do next on a list: late first, then as the list is written. */
+export function nextItems<T extends Pick<HdTicketChecklistItem, "done" | "cant" | "late">>(items: readonly T[], most: number): T[] {
+  const open = items.filter((i) => !itemSettled(i));
+  return [...open.filter((i) => i.late), ...open.filter((i) => !i.late)].slice(0, most);
+}
+
+/** A list in its parts, in order: items of one section that don't follow each other come together at the first. */
+export function bySection<T extends { section?: string }>(items: readonly T[]): { section: string; items: T[] }[] {
+  const out: { section: string; items: T[] }[] = [];
+  for (const i of items) {
+    const s = i.section ?? "";
+    const g = out.find((x) => x.section === s);
+    if (g) g.items.push(i);
+    else out.push({ section: s, items: [i] });
+  }
+  return out;
+}
+
+/** "3 days late" / "due Jan 15": whole days between a due day and today, both YYYY-MM-DD; an item late today says "Late". */
+export function lateText(dueDate: string | null, today: string): string {
+  const n = dueDate ? Math.round((Date.parse(today) - Date.parse(dueDate)) / 86_400_000) : 0;
+  return n > 0 ? `${n} ${n === 1 ? "day" : "days"} late` : "Late";
+}
+
+/** "due Jan 15" for a due day (YYYY-MM-DD). */
+export function dueText(dueDate: string): string {
+  const [y, m, d] = dueDate.split("-").map(Number);
+  return `due ${new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
+}
 
 /** "Due in 2 business days" for the editor. */
 export function dueDaysLabel(days: number | null | undefined): string {
@@ -239,8 +323,22 @@ export function checkTemplateInput(raw: unknown): Checked<HdChecklistTemplateInp
       }
       item.due_days = d;
     }
+    if (r.section !== undefined && r.section !== null) {
+      const sec = typeof r.section === "string" ? r.section.trim().replace(/\s+/g, " ") : null;
+      if (sec === null || sec.length > CHECKLIST_LIMITS.section) return { ok: false, error: `${where}: keep the section's name under ${CHECKLIST_LIMITS.section} characters.` };
+      if (sec) item.section = sec;
+    }
+    if (r.assign !== undefined && r.assign !== null) {
+      const a = r.assign;
+      const uid = isObj(a) && a.kind === "user" ? posInt(a.user_id) : null;
+      if (uid) item.assign = { kind: "user", user_id: uid };
+      else if (isObj(a) && a.kind === "request_owner") item.assign = { kind: "request_owner" };
+      else return { ok: false, error: `${where}: choose the person who does it.` };
+    }
     items.push(item);
   }
+  // One section, one place: an item put back into an earlier section joins it.
+  if (items.some((i) => i.section)) items.splice(0, items.length, ...bySection(items).flatMap((g) => g.items));
   // 1.20.14 (review fix): the length is checked before the list is walked, and duplicates go through a Set.
   const rts = new Set<number>();
   if (raw.request_type_ids !== undefined && raw.request_type_ids !== null) {
@@ -255,12 +353,12 @@ export function checkTemplateInput(raw: unknown): Checked<HdChecklistTemplateInp
   return { ok: true, value: { name, items, request_type_ids: [...rts] } };
 }
 
-/** A workflow task's `checklist_ids` (shape only; lib/helpdesk/checklists checks they exist). Undefined when none. */
-export function checkTaskChecklistIds(raw: unknown, where: string): Checked<number[] | undefined> {
+/** The `checklist_ids` of a workflow task, and since 1.43.0 of a rule, a macro or a recurring ticket (shape only; lib/helpdesk/checklists checks they exist). Undefined when none. */
+export function checkTaskChecklistIds(raw: unknown, where: string, it = "a task"): Checked<number[] | undefined> {
   if (raw === undefined || raw === null) return { ok: true, value: undefined };
   if (!Array.isArray(raw)) return { ok: false, error: `${where}: the checklists are a list of ids.` };
   // 1.20.14 (review fix): length first, duplicates through a Set.
-  if (raw.length > CHECKLIST_LIMITS.perTask) return { ok: false, error: `${where}: a task adds up to ${CHECKLIST_LIMITS.perTask} checklists.` };
+  if (raw.length > CHECKLIST_LIMITS.perTask) return { ok: false, error: `${where}: ${it} adds up to ${CHECKLIST_LIMITS.perTask} checklists.` };
   const ids = new Set<number>();
   for (const v of raw) {
     const id = posInt(v);

@@ -146,6 +146,7 @@ export const TOOL_SPECS: ToolSpec[] = [
           required: { type: "boolean", description: "Must be ticked before the ticket can be solved." },
           team_id: nullable({ type: "integer" }, "The team that owns the step (a team_id from a ticket), or null."),
           due_days: nullable({ type: "integer" }, "Due this many business days after it is added (0 to 60), or null."),
+          section: nullable({ type: "string" }, "The heading it goes under (\"Laptop\"), or null. Use sections for a list of about ten items or more."),
         }),
       },
     }),
@@ -155,7 +156,7 @@ export const TOOL_SPECS: ToolSpec[] = [
     name: "list_macros",
     cap: "changes",
     description:
-      "List the macros the agent can apply to a ticket, with what each does (its reply, filled for the ticket, and its changes to status, priority, team and tags). Call this before propose_macro.",
+      "List the macros the agent can apply to a ticket, with what each does (its reply, filled for the ticket, and its changes to status, priority, team and tags, and the checklists it adds). Call this before propose_macro.",
     input_schema: obj({ number: NUMBER, query: nullable({ type: "string" }, "Words in the macro's name or reply; null for all.") }),
   },
   {

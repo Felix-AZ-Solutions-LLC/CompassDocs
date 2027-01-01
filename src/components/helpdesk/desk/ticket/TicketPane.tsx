@@ -80,7 +80,7 @@ import { IncidentPanel } from "../incidents/IncidentPanel";
 import { useIncidentMenu } from "../incidents/IncidentActions";
 // 1.19.4 (area C6): Share with an agent…, Copy link, Print or save as PDF… and Ctrl/Cmd+P.
 import { useShareMenu } from "../share/ShareActions";
-import { revealChecklists, TicketChecklists } from "../checklists/TicketChecklists";
+import { addMacroChecklists, revealChecklists, TicketChecklists } from "../checklists/TicketChecklists";
 import { askMaintenanceOnSolve, logMaintenanceAfterSolve, SolveMaintenanceHost, type MaintenancePlan } from "../assets/SolveMaintenance";
 import { isChecklistBlock } from "@/lib/helpdesk/checklists-shared";
 // 1.20.5: "Before you solve" (lib/helpdesk/solve-requirements): the dialog a requirement set opens before a solve.
@@ -310,6 +310,8 @@ export function TicketPane({ number }: { number: number }) {
       if (macro.actions.team_id) p.team_id = macro.actions.team_id;
       if (macro.actions.tags_add?.length && d) p.tags = Array.from(new Set([...d.ticket.tags, ...macro.actions.tags_add]));
       if (Object.keys(p).length) await patch(p);
+      // 1.43.0: and its checklists.
+      if (macro.actions.checklist_ids?.length) await addMacroChecklists(number, macro.id);
     }
     refreshQueue();
     if (status === "solved" && !review && !warning && moveOn.current()) return;

@@ -295,7 +295,7 @@ describe("templates (Desk settings → Checklists)", () => {
     assert.equal(lib.status, 200);
     assert.deepEqual(
       lib.body.templates.find((t: { id: number }) => t.id === id),
-      { id, name: `Office move v2 ${STAMP}`, items: 2, required: 1 }
+      { id, name: `Office move v2 ${STAMP}`, items: 2, required: 1, desk_department_id: row.desk_department_id }
     );
     assert.equal((await call(libraryRoute.GET, req("/checklists", P.req.session))).status, 403, "requesters can't list the library");
     const del = await call(adminOneRoute.DELETE, req(`/admin/checklists/${id}`, P.admin.session, undefined, "DELETE"), { id: String(id) });

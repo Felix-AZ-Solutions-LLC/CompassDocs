@@ -75,7 +75,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     if (!r) return NextResponse.json({ error: "Not found." }, { status: 404 });
     const schedule = r.after;
     if (r.published) {
-      const changed = (["team_id", "subject", "body", "priority", "request_type_id", "assign_mode", "assignee_id", "due_business_days", "pattern", "holiday_rule", "timezone", "enabled"] as const).filter(
+      const changed = (["team_id", "subject", "body", "priority", "request_type_id", "assign_mode", "assignee_id", "due_business_days", "checklist_ids", "pattern", "holiday_rule", "timezone", "enabled"] as const).filter(
         (k) => JSON.stringify(r.before[k]) !== JSON.stringify(schedule[k])
       );
       await auditRecurring(req, l.user, "helpdesk.recurring.published", schedule.id, scheduleTitle(schedule.subject), {

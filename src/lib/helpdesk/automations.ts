@@ -80,6 +80,7 @@
 // Server-only.
 
 import "server-only";
+import { checkTaskChecklistIds } from "./checklists-shared";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { hq, hqOne, withTx } from "./db-core";
 import type { DeletedBy } from "./deleted-settings";
@@ -509,7 +510,7 @@ export function validateConditions(raw: unknown): Checked<HdAutomationConditions
 export function validateActions(raw: unknown): Checked<HdAutomationActions> {
   if (raw === undefined || raw === null || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "Choose at least one action." };
   const a = raw as Record<string, unknown>;
-  const known = ["team_id", "assignee_id", "priority", "status", "category", "subcategory", "tags_add", "internal_note", "macro_id", "notify", "requester_set", "requester_from_message", "copy_values"];
+  const known = ["team_id", "assignee_id", "priority", "status", "category", "subcategory", "tags_add", "internal_note", "macro_id", "checklist_ids", "notify", "requester_set", "requester_from_message", "copy_values"];
   for (const k of Object.keys(a)) if (!known.includes(k)) return { ok: false, error: `Unknown action: ${k}.` };
   const out: HdAutomationActions = {};
   const id = (v: unknown, what: string): Checked<number | undefined> => {
@@ -522,6 +523,10 @@ export function validateActions(raw: unknown): Checked<HdAutomationActions> {
     if (!r.ok) return r;
     if (r.value !== undefined) out[k] = r.value;
   }
+  // 1.43.0: the checklists it adds.
+  const lists = checkTaskChecklistIds(a.checklist_ids, "Checklists", "a rule");
+  if (!lists.ok) return lists;
+  if (lists.value) out.checklist_ids = lists.value;
   if (a.priority !== undefined && a.priority !== null && a.priority !== "") {
     if (!(HD_PRIORITIES as readonly string[]).includes(String(a.priority))) return { ok: false, error: "Unknown priority." };
     out.priority = a.priority as HdPriority;
@@ -712,6 +717,9 @@ export async function validateAutomationInput(raw: Record<string, unknown>, part
     await ensureMacroSchema();
     if (!(await hqOne("SELECT 1 FROM hd_macros WHERE id = $1 AND owner_id IS NULL", [out.actions.macro_id]))) return { ok: false, error: "Unknown macro." };
   }
+  // 1.43.0: the checklists it adds exist and are published (one the rule adds can't be deleted).
+  const badList = await (await import("./checklist-auto")).checklistIdsRefusal(out.actions?.checklist_ids, "rule");
+  if (badList) return { ok: false, error: badList };
   // 1.20.6 (lib/helpdesk/categories): categories come from the admin's list. A rule sets one that is not archived;
   // its conditions may name any that is listed (old tickets keep an archived one). Names are stored as the list spells them.
   if (out.actions?.category || out.conditions?.categories?.length || out.conditions?.subcategories?.length) {
@@ -986,6 +994,8 @@ export async function saveAutomationDraft(
     const { automationFieldsRefusal } = await import("./desk-departments");
     const refused = await automationFieldsRefusal(dept, actions.copy_values);
     if (refused) throw new AutomationDraftError(refused, 400);
+    const wrongList = await (await import("./checklist-auto")).checklistDeptRefusal(dept, actions.checklist_ids, "rule");
+    if (wrongList) throw new AutomationDraftError(wrongList, 400);
   };
   if (id === undefined) {
     const input = await checkAutomationDraft(raw);
@@ -1083,6 +1093,7 @@ export async function automationsInWords(rules: Pick<HdAutomation, "event" | "co
   const typeIds = new Set<number>();
   const people = new Set<number>();
   const macros = new Set<number>();
+  const lists = new Set<number>();
   const fieldKeys = new Set<string>();
   for (const a of rules) {
     const c = a.conditions ?? {};
@@ -1093,6 +1104,7 @@ export async function automationsInWords(rules: Pick<HdAutomation, "event" | "co
     if (x.assignee_id) people.add(x.assignee_id);
     if (x.notify && typeof x.notify === "object") people.add(x.notify.user_id);
     if (x.macro_id) macros.add(x.macro_id);
+    for (const id of x.checklist_ids ?? []) lists.add(id);
     if (x.requester_set?.user_id) people.add(x.requester_set.user_id);
     for (const cv of x.copy_values ?? []) if (cv.field_key) fieldKeys.add(cv.field_key);
   }
@@ -1104,6 +1116,7 @@ export async function automationsInWords(rules: Pick<HdAutomation, "event" | "co
     (r) => r.name
   );
   const macroNames = map(macros.size ? await hq<{ id: number; title: string }>("SELECT id, title FROM hd_macros WHERE id = ANY($1::int[])", [[...macros]]).catch(() => []) : [], (r) => r.title);
+  const listNames = map(lists.size ? await hq<{ id: number; name: string }>("SELECT id, name FROM hd_checklist_templates WHERE id = ANY($1::int[])", [[...lists]]) : [], (r) => r.name);
   // 1.20.33: the custom fields copy actions write, by key.
   const fieldLabels = new Map(
     (fieldKeys.size ? await hq<{ key: string; label: string }>("SELECT key, label FROM hd_custom_fields WHERE key = ANY($1::text[])", [[...fieldKeys]]).catch(() => []) : []).map((r) => [r.key, r.label])
@@ -1138,6 +1151,7 @@ export async function automationsInWords(rules: Pick<HdAutomation, "event" | "co
     if (x.tags_add?.length) then.push(`add the ${x.tags_add.length === 1 ? "tag" : "tags"} ${x.tags_add.join(", ")}`);
     if (x.internal_note) then.push(`add the internal note "${x.internal_note.length > 120 ? `${x.internal_note.slice(0, 119)}…` : x.internal_note}"`);
     if (x.macro_id) then.push(`send the macro reply "${macroNames.get(x.macro_id) ?? `macro ${x.macro_id}`}" to the requester`);
+    if (x.checklist_ids?.length) then.push(`add the ${x.checklist_ids.length === 1 ? "checklist" : "checklists"} ${x.checklist_ids.map((id) => `"${listNames.get(id) ?? `checklist ${id}`}"`).join(", ")}`);
     if (x.notify === "assignee") then.push("notify the owner");
     else if (x.notify === "team") then.push("notify the team");
     else if (x.notify) then.push(`notify ${names.get(x.notify.user_id) ?? `person ${x.notify.user_id}`}`);
@@ -1559,6 +1573,12 @@ export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy:
         left = next;
       }
     }
+  }
+  // 1.43.0: after the move, so items are due by the calendar of the team the ticket is now with; once per ticket.
+  if (a.checklist_ids?.length) {
+    const r = await (await import("./checklist-auto")).addAutoChecklists(t.id, a.checklist_ids, { source: "rule", source_ref: String(rule.id), byLine: `The rule ${mdInline(rule.name)}`, once: true });
+    if (r.added.length) acted = true;
+    skipped.push(...r.skipped);
   }
   if (a.internal_note) {
     const { addMessage } = await import("./messages");

@@ -43,6 +43,7 @@ import type { SessionUser } from "../types";
 import { canWorkTicket } from "./access";
 import { hq, hqOne, withTx } from "./db-core";
 import { checkDeskMessage, checkSolve, macroPatch, postDeskMessage, type DeskMessage } from "./desk-message";
+import { addMacroChecklistsAs } from "./macros";
 import { mergedLock } from "./merge";
 import { addSystemMessage, applyMessage, getMessage } from "./messages";
 import { newerMessages } from "./presence";
@@ -295,6 +296,9 @@ async function afterwards(row: Row, user: SessionUser, note: string, unchanged =
     }
     const t = await getTicketById(row.ticket_id);
     const p = t && macroPatch(row.payload.body?.then_patch, t);
+    // 1.43.0: and its checklists (Composer sends the macro's id; what it adds is read, and checked, here).
+    const macroId = Number((row.payload.body?.then_patch as { macro_id?: unknown } | null | undefined)?.macro_id);
+    if (t && Number.isInteger(macroId) && macroId > 0) await addMacroChecklistsAs(user, t, macroId);
     if (t && p && !(await patchRefusal(user, t, p))) await updateTicket(t.id, p, { id: user.id, name: user.name || user.username, role: user.role }, { origin: row.origin });
   } catch (e) {
     if (!(e instanceof HdTicketError || e instanceof (await import("./desk-calendar-park")).ParkError)) throw e;

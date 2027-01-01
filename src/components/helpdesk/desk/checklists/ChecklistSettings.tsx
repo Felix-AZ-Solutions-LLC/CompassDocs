@@ -29,9 +29,14 @@
 // Select items sets the team, due date and Required of several at once, and
 // the grip's menu moves one to the top, the bottom or a position. A checklist
 // can be duplicated, and a deleted one put back for 30 days.
+//
+// 1.43.0: items can be in sections (a heading row, its name in place; an item
+// moved under it joins it) and have someone who does them, chosen with the
+// same searched list as a workflow step's (./ItemWho). Rules, macros and recurring tickets
+// add checklists too; each is set up where it is, and listed here.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bot, Copy, GripVertical, ListChecks, ListOrdered, ListTodo, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bot, Copy, GripVertical, Heading, ListChecks, ListOrdered, ListTodo, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { chipClass } from "@/components/Chip";
@@ -50,6 +55,7 @@ import { toastUndo } from "@/components/toast-undo";
 import { copyName } from "@/lib/copy-name";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import {
+  bySection,
   CHECKLIST_LIMITS,
   DUE_DAY_CHOICES,
   dueDaysLabel,
@@ -62,6 +68,9 @@ import {
   type HdChecklistTemplateRow,
 } from "@/lib/helpdesk/checklists-shared";
 import { getJson, sendJson } from "../api";
+import { usePeople } from "../people";
+import { dropChecklistLibrary } from "./ChecklistPicker";
+import { ItemWho } from "./ItemWho";
 import {
   DeskDepartmentChip,
   DeskDepartmentFilter,
@@ -77,7 +86,7 @@ import { deskDepartmentLabel, type HdDeskDepartmentChoices } from "@/lib/helpdes
 
 interface View {
   templates: HdChecklistTemplateRow[];
-  teams: { id: number; name: string }[];
+  teams: { id: number; name: string; member_ids?: number[] }[];
   request_types: { id: number; title: string; active: number }[];
 }
 
@@ -262,6 +271,7 @@ export function ChecklistSettings() {
           onSaved={(t) => {
             setChosen(t.id);
             deskDepartmentsChanged();
+            dropChecklistLibrary();
             void load();
           }}
           onDelete={async () => {
@@ -332,6 +342,13 @@ function Editor({
   const grips = useRef(new Map<string, HTMLButtonElement>());
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(JSON.stringify(draft));
   useLeaveGuard(dirty, hasUnsavedChanges);
+  // Who an item can be given to: everyone in a helpdesk team, and anyone an item already names.
+  const everyone = usePeople();
+  const named = draft.items.flatMap((i) => (i.assign?.kind === "user" ? [i.assign.user_id] : [])).join();
+  const deskPeople = useMemo(() => {
+    const ids = new Set([...teams.flatMap((t) => t.member_ids ?? []), ...named.split(",").map(Number)]);
+    return (everyone ?? []).filter((p) => ids.has(p.id)).sort((a, b) => (a.name || a.username).localeCompare(b.name || b.username));
+  }, [everyone, teams, named]);
   const teamName = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
 
   const change = (next: Draft) => {
@@ -343,14 +360,44 @@ function Editor({
   const move = (key: string, j: number, focus = true) => {
     const i = draft.items.findIndex((x) => x.key === key);
     if (i < 0 || j < 0 || j >= draft.items.length || j === i) return;
-    change({ ...draft, items: moveTo(draft.items, i, j) });
+    change({ ...draft, items: moveInSections(draft.items, i, j) });
     if (focus) setTimeout(() => grips.current.get(key)?.focus(), 0);
   };
-  const addItem = () => {
+  /** At the end of its section (the last one, when none is named). */
+  const addItem = (into?: string) => {
     if (draft.items.length >= CHECKLIST_LIMITS.items) return;
     const key = newItemKey(draft.items.map((i) => i.key));
-    change({ ...draft, items: [...draft.items, { key, title: "" }] });
+    const last = into === undefined ? draft.items.length - 1 : draft.items.map((i) => i.section ?? "").lastIndexOf(into);
+    const items = [...draft.items];
+    items.splice(last + 1, 0, clean({ key, title: "", section: into ?? draft.items[last]?.section }));
+    change({ ...draft, items });
     setTimeout(() => titles.current.get(key)?.focus(), 0);
+  };
+  /** 1.43.0: a new section starts at the end with one empty item, or takes the chosen items with it. */
+  async function addSection() {
+    const have = new Set(draft.items.map((i) => (i.section ?? "").toLowerCase()));
+    const name = await promptDialog({
+      title: picked && chosenCount ? `Put ${chosenCount === 1 ? "this item" : `these ${chosenCount} items`} in a section` : "Add a section",
+      label: "Name",
+      placeholder: "Laptop",
+      confirmLabel: "Add section",
+      validate: (v) =>
+        !v.trim() ? "Give the section a name." : v.trim().length > CHECKLIST_LIMITS.section ? `Keep it under ${CHECKLIST_LIMITS.section} characters.` : have.has(v.trim().toLowerCase()) && !(picked && chosenCount) ? "There is a section with that name already." : undefined,
+    });
+    const section = name?.trim();
+    if (!section) return;
+    if (picked && chosenCount) return setPickedItems({ section });
+    const key = newItemKey(draft.items.map((i) => i.key));
+    // A new checklist's one empty item is the section's first.
+    const blank = draft.items.length === 1 && !draft.items[0].title.trim();
+    change({ ...draft, items: blank ? [clean({ ...draft.items[0], section })] : [...draft.items, clean({ key, title: "", section })] });
+    setTimeout(() => titles.current.get(blank ? draft.items[0].key : key)?.focus(), 0);
+  }
+  const renameSection = (from: string, to: string) => change({ ...draft, items: regroup(draft.items.map((i) => ((i.section ?? "") === from ? clean({ ...i, section: to }) : i))) });
+  const moveSection = (name: string, by: -1 | 1) => {
+    const groups = bySection(draft.items);
+    const at = groups.findIndex((g) => g.section === name);
+    change({ ...draft, items: moveTo(groups, at, at + by).flatMap((g) => g.items) });
   };
   const removeItem = (key: string) => change({ ...draft, items: draft.items.filter((i) => i.key !== key) });
 
@@ -368,7 +415,7 @@ function Editor({
     for (const title of empty ? put.slice(1) : put) {
       const k = newItemKey(keys);
       keys.push(k);
-      made.push({ key: k, title });
+      made.push(clean({ key: k, title, section: into.section }));
     }
     const items = [...draft.items];
     items.splice(at, 1, empty && put.length ? { ...into, title: put[0] } : into, ...made);
@@ -393,7 +440,7 @@ function Editor({
     return true;
   };
   /** 1.40.0: one change to every chosen item. */
-  const setPickedItems = (patch: Partial<HdChecklistTemplateItem>) => change({ ...draft, items: draft.items.map((i) => (picked?.has(i.key) ? clean({ ...i, ...patch }) : i)) });
+  const setPickedItems = (patch: Partial<HdChecklistTemplateItem>) => change({ ...draft, items: regroup(draft.items.map((i) => (picked?.has(i.key) ? clean({ ...i, ...patch }) : i))) });
   const chosenCount = picked ? draft.items.filter((i) => picked.has(i.key)).length : 0;
 
   async function save(publish = false) {
@@ -454,6 +501,7 @@ function Editor({
     }
   }
 
+  const sections = bySection(draft.items).map((g) => g.section);
   const activeTypes = types.filter((t) => t.active || draft.request_type_ids.includes(t.id));
 
   return (
@@ -551,13 +599,60 @@ function Editor({
               <option value="yes">Required</option>
               <option value="no">Not required</option>
             </Select>
+            <Select
+              dense
+              className="w-auto"
+              aria-label="Who does the selected items"
+              disabled={!chosenCount}
+              value=""
+              onChange={(e) => setPickedItems({ assign: e.target.value === "team" ? undefined : e.target.value === "owner" ? { kind: "request_owner" } : { kind: "user", user_id: Number(e.target.value) } })}
+            >
+              <option value="">Who does it</option>
+              <option value="team">Anyone</option>
+              <option value="owner">The ticket&apos;s owner</option>
+              {deskPeople.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name || p.username}
+                </option>
+              ))}
+            </Select>
+            <Select
+              dense
+              className="w-auto"
+              aria-label="Section for the selected items"
+              disabled={!chosenCount}
+              value=""
+              onChange={(e) => (e.target.value === "+" ? void addSection() : setPickedItems({ section: e.target.value === "none" ? undefined : e.target.value.slice(1) }))}
+            >
+              <option value="">Section</option>
+              <option value="none">No section</option>
+              {sections.filter(Boolean).map((s) => (
+                <option key={s} value={`=${s}`}>
+                  {s}
+                </option>
+              ))}
+              <option value="+">New section…</option>
+            </Select>
           </div>
         </div>
       )}
       <ol aria-label="Items" className="mt-2">
         {draft.items.map((it, i) => (
+          <Fragment key={it.key}>
+          {(it.section ?? "") !== (draft.items[i - 1]?.section ?? "") && (
+            <SectionRow
+              name={it.section ?? ""}
+              count={draft.items.filter((x) => (x.section ?? "") === (it.section ?? "")).length}
+              first={i === 0}
+              last={sections.at(-1) === (it.section ?? "")}
+              readOnly={readOnly}
+              taken={sections}
+              onRename={(to) => renameSection(it.section ?? "", to)}
+              onMove={(by) => moveSection(it.section ?? "", by)}
+              onAdd={() => addItem(it.section ?? "")}
+            />
+          )}
           <li
-            key={it.key}
             draggable={drag === it.key}
             onDragStart={(e) => {
               e.dataTransfer.effectAllowed = "move";
@@ -618,8 +713,9 @@ function Editor({
             />
             <span className="ml-auto flex shrink-0 items-center gap-2 pl-8 sm:pl-0">
               {it.required && <span className={chipClass("warn", "sm")}>Required</span>}
-              {it.team_id && <span className="text-xs text-slate-500">{teamName.get(it.team_id) ?? "A deleted team"}</span>}
+              {it.team_id && it.assign && <span className="text-xs text-slate-500">{teamName.get(it.team_id) ?? "A deleted team"}</span>}
               {it.due_days !== undefined && it.due_days !== null && <span className="text-xs text-slate-500">{shortDue(it.due_days)}</span>}
+              <ItemWho item={it} label={it.title || `item ${i + 1}`} teams={teams} people={deskPeople} readOnly={readOnly} onChange={(p) => setItem(it.key, p)} />
               <ItemSettings item={it} teams={teams} onChange={(p) => setItem(it.key, p)} />
               <button
                 type="button"
@@ -633,15 +729,21 @@ function Editor({
               </button>
             </span>
           </li>
+          </Fragment>
         ))}
       </ol>
-      <Button variant="secondary" size="sm" icon={<Plus />} className="mt-3" onClick={addItem} disabled={draft.items.length >= CHECKLIST_LIMITS.items}>
-        Add item
-      </Button>
+      <div className={`mt-3 flex flex-wrap gap-2 ${readOnly ? "hidden" : ""}`}>
+        <Button variant="secondary" size="sm" icon={<Plus />} onClick={() => addItem()} disabled={draft.items.length >= CHECKLIST_LIMITS.items}>
+          Add item
+        </Button>
+        <Button variant="secondary" size="sm" icon={<Heading />} onClick={() => void addSection()} disabled={draft.items.length >= CHECKLIST_LIMITS.items}>
+          Add section
+        </Button>
+      </div>
 
       <fieldset className="mt-6">
         <legend className="text-sm font-semibold text-slate-800">Add it automatically</legend>
-        <p className="mt-0.5 text-xs text-slate-500">Every new request of these types gets this checklist. A workflow task adds checklists from its own settings in the workflow builder.</p>
+        <p className="mt-0.5 text-xs text-slate-500">Every new request of these types gets this checklist. A workflow task, a rule, a macro and a recurring ticket add checklists from their own settings.</p>
         {activeTypes.length === 0 ? (
           <SectionEmpty className="mt-2">There are no request types yet.</SectionEmpty>
         ) : (
@@ -670,7 +772,7 @@ function Editor({
           </div>
         )}
         {workflowUses.length > 0 && (
-          <ul className="mt-3 space-y-1 text-sm text-slate-600" aria-label="Workflow tasks that add it">
+          <ul className="mt-3 space-y-1 text-sm text-slate-600" aria-label="What else adds it">
             {workflowUses.map((w) => (
               <li key={w} className="flex items-center gap-2">
                 <ListChecks className="h-3.5 w-3.5 text-slate-400" aria-hidden />
@@ -721,7 +823,25 @@ function clean(i: HdChecklistTemplateItem): HdChecklistTemplateItem {
   if (i.required) out.required = true;
   if (i.team_id) out.team_id = i.team_id;
   if (i.due_days !== undefined && i.due_days !== null) out.due_days = i.due_days;
+  if (i.section) out.section = i.section;
+  if (i.assign) out.assign = i.assign;
   return out;
+}
+
+/** Items of one section follow each other: one put in a section joins its end. */
+function regroup(items: HdChecklistTemplateItem[]): HdChecklistTemplateItem[] {
+  return bySection(items).flatMap((g) => g.items);
+}
+
+/**
+ * Move an item from `i` to `j`. It joins the section it lands in; one step over the edge of its
+ * section changes the section alone, so it can be the last of one or the first of the next.
+ */
+function moveInSections(items: HdChecklistTemplateItem[], i: number, j: number): HdChecklistTemplateItem[] {
+  const there = items[j].section;
+  const it = clean({ ...items[i], section: there });
+  if (Math.abs(i - j) === 1 && (items[i].section ?? "") !== (there ?? "")) return items.map((x, k) => (k === i ? it : x));
+  return moveTo(items, i, j).map((x, k) => (k === j ? it : x));
 }
 
 function shortDue(d: number): string {
@@ -799,6 +919,74 @@ function GripMenu({
   );
 }
 
+/** A section's heading in the editor: its name in place, and moving it or adding to it. */
+function SectionRow({
+  name,
+  count,
+  first,
+  last,
+  readOnly,
+  taken,
+  onRename,
+  onMove,
+  onAdd,
+}: {
+  name: string;
+  count: number;
+  first: boolean;
+  last: boolean;
+  readOnly: boolean;
+  taken: string[];
+  onRename: (to: string) => void;
+  onMove: (by: -1 | 1) => void;
+  onAdd: () => void;
+}) {
+  const [text, setText] = useState(name);
+  useEffect(() => setText(name), [name]);
+  const save = () => {
+    const to = text.trim();
+    if (!to) return setText(name);
+    if (to !== name) onRename(to);
+  };
+  return (
+    <li className="mt-3 flex items-center gap-2 border-b border-slate-200 pb-1 first:mt-0" data-testid="checklist-section">
+      {name ? (
+        <TextInput
+          dense
+          value={text}
+          maxLength={CHECKLIST_LIMITS.section}
+          readOnly={readOnly}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            e.currentTarget.blur();
+          }}
+          aria-label={`Name of the section ${name}`}
+          className="min-w-0 flex-1 border-transparent bg-transparent font-semibold hover:border-slate-300"
+        />
+      ) : (
+        <span className="min-w-0 flex-1 px-2 py-1 text-sm font-semibold text-slate-500">Without a heading</span>
+      )}
+      <span className="shrink-0 text-xs tabular-nums text-slate-500">
+        {count} {count === 1 ? "item" : "items"}
+      </span>
+      {!readOnly && (
+        <MoreMenu
+          name={name || "the items without a section"}
+          items={[
+            { key: "add", label: "Add an item here", icon: <Plus />, onClick: onAdd },
+            !first && { key: "up", label: "Move the section up", icon: <ArrowUp />, onClick: () => onMove(-1) },
+            !last && { key: "down", label: "Move the section down", icon: <ArrowDown />, onClick: () => onMove(1) },
+            !!name && { key: "off", label: "Take the heading off", description: "Its items stay, without a section.", icon: <X />, onClick: () => onRename("") },
+          ]}
+        />
+      )}
+    </li>
+  );
+}
+
 /** Required, owner team and due offset for one item, in a popover. */
 function ItemSettings({ item, teams, onChange }: { item: HdChecklistTemplateItem; teams: View["teams"]; onChange: (p: Partial<HdChecklistTemplateItem>) => void }) {
   const [open, setOpen] = useState(false);
@@ -826,7 +1014,7 @@ function ItemSettings({ item, teams, onChange }: { item: HdChecklistTemplateItem
             checked={!!item.required}
             onChange={(v) => onChange({ required: v || undefined })}
           />
-          <Field label="Owner team" help="Shown on the ticket. Its calendar counts the due date.">
+          <Field label="Owner team" help="Its people can tick the item without seeing the rest of the ticket. Its calendar counts the due date.">
             <Select value={item.team_id ?? ""} onChange={(e) => onChange({ team_id: e.target.value ? Number(e.target.value) : undefined })}>
               <option value="">No owner team</option>
               {teams.map((t) => (

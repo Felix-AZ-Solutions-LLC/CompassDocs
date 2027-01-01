@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.43.0",
+      "date": "2027-01-01",
+      "title": "Everything that waits for you",
+      "items": [
+        {
+          "for": "agents",
+          "title": "My steps",
+          "text": "One page for your workflow steps and checklist items from every ticket, late first. Tick them off right there."
+        },
+        {
+          "for": "agents",
+          "title": "Shorter checklists",
+          "text": "A ticket shows what is next, who has it and what is late. Say when an item can't be done, and why."
+        },
+        {
+          "for": "admins",
+          "title": "Who does each item, and when",
+          "text": "Give checklist items a person or team and a due date, and group them in sections. People are reminded in office hours."
+        },
+        {
+          "for": "admins",
+          "title": "Checklists that add themselves",
+          "text": "Rules, macros and recurring tickets can now add a checklist to a ticket."
+        }
+      ]
+    },
+    {
       "version": "1.42.0",
       "date": "2027-01-01",
       "title": "Build a workflow like a list",

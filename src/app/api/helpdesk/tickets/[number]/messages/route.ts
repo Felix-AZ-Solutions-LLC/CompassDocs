@@ -20,7 +20,7 @@
 //   for; anyone else signed in now answers 409 { code: "other_user" } and nothing is posted.
 //   1.29.8 (lib/helpdesk/undo-send): `undo: true` lets the desk's composer take a public reply, or a message
 //   that solves, back for a few seconds (Desk settings): the same checks, then 202 { pending: { id, seconds } }
-//   and nothing is written on the ticket until the wait ends. `then_patch` ({ priority?, team_id?, tags_add? })
+//   and nothing is written on the ticket until the wait ends. `then_patch` ({ priority?, team_id?, tags_add?, macro_id? })
 //   is a macro's other changes, made with it. Without `undo`, or with the setting at 0, it is posted at once.
 //   1.29.8 (lib/helpdesk/hold-until): hold_until ("YYYY-MM-DD" or an instant), with then_status "on_hold": the day the
 //   ticket comes back by itself.
