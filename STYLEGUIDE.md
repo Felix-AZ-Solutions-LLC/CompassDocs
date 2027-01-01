@@ -5379,7 +5379,9 @@ open in its own tab beside CompassDocs. Components live in
 - **Status chips** are a closed set: New `info`, Open `accent`, Waiting on
   requester `warn` ("Waiting" in the list's narrow column), On hold
   `neutral`, Solved `ok`, Closed `neutral`, and the derived **In
-  workflow** `accent` while a request's run is going. On the ticket the
+  workflow** `accent` while a request's run is going, or **Stopped** `warn`
+  while it waits for the team to retry, skip or cancel a step that can't be
+  done (1.40.0). On the ticket the
   status is changed through a **status pill menu** (a `PickMenu`
   trigger tinted with the status tone, with a `ChevronDown`, §Status
   chips "A choice is a pill menu button"), never a `<select>`; Solve is
@@ -5719,6 +5721,11 @@ open in its own tab beside CompassDocs. Components live in
   auto-fit grid. Between steps a dashed 28px `+` opens the step menu.
   **Moving is a menu**, not drag and drop: each card's `GripVertical`
   button opens Move up, Move down (left and right inside a group), Remove.
+  Remove asks nothing: the step goes and the notice has **Undo**
+  (`toastUndo`, 1.40.0). A group may have a name, shown before "at the same
+  time". A new task takes the team of the task before it; with none before
+  it, its Team is empty and says "Choose the team that does this." Never
+  fill in the first team on the list.
   Save draft appears only while dirty (`useUnsavedChanges`, the leave
   guard); **Publish changes** asks first and says that running requests
   keep their version.
@@ -6063,6 +6070,19 @@ when it can't do its task, and what it hands on. Components live in
 - **Can't-do choice** is `RadioCards`, two cards: "Stop and hand back to
   {coordinating team}" (the request type's team, by name) and "Carry on",
   each with one sentence saying what happens next.
+- **How long and how many days** (1.40.0, `workflows/AmountFields`): a
+  number box (`w-24`) with a `Select` beside it for the unit ("hours",
+  "days", or "business hours", "business days") or the direction ("days
+  before", "on the day of", "days after"). Never a list of ready-made
+  amounts: a stored amount that isn't on the list reads as another one. The
+  box keeps what is typed; an empty or impossible number says so under it
+  and leaves the step as it was. Changing what is counted keeps the number
+  of days.
+- **Who does it** (1.40.0, `WhoDoesIt`) is a `Select` under a task's Team:
+  The team's usual way (the default), A named person (`EntityPicker`, the
+  team's own people first), The request's owner, Same person as an earlier
+  step. The help line says what happens when that person can't take the
+  team's tickets: the team's usual way, and the task's ticket says why.
 - **Hand-off fields** show each field's message placeholder in
   `font-mono text-2xs`: `{{outputs.<step>.<key>}}`. A key follows its
   label only while the field is new in this sitting. Once saved, a later
@@ -6070,9 +6090,11 @@ when it can't do its task, and what it hands on. Components live in
 - **Step card chips** (`StepBadges`) sit under the card's sub-line, `sm`,
   each `tabIndex={0}` with the full sentence as `data-tt` (`data-tt-wrap`)
   and in an `sr-only` span, raised above the card's stretched select
-  button (`relative z-10`): **Only if** (`accent`, `Filter`), **By
-  {field}** (`info`, `Signpost`), **{n} hand-off fields** and **Carries
-  on** (`neutral`). They are status, never links.
+  button (`relative z-10`): **Only if: {the rule}** (`accent`, `Filter`,
+  cut with an ellipsis at the card's width), **By {field}** (`info`,
+  `Signpost`), and `neutral` ones: who does it (`UserRound`, only when the
+  step says), **{n} checklists** (`ListChecks`), **{n} hand-off fields** and
+  **Carries on**. They are status, never links.
 - **Step state words** are a closed set (`STEP_STATE_LABEL`): Not
   started (`neutral`), In progress (`accent`), Done (`ok`), Couldn't be
   done (`error`), Declined (`error`), Skipped (`neutral`), Canceled
@@ -6084,7 +6106,23 @@ when it can't do its task, and what it hands on. Components live in
   done** (secondary, `CircleSlash`) and **Mark done** (primary,
   `CircleCheck`). Once the task is finished it becomes one `notice-ok`
   line (Done) or one `notice-warn` line (can't be done, with the reason
-  and what happened next).
+  and what happened next). When its workflow ended without it (1.40.0) it is
+  one `notice-info` line with no buttons: nothing waits for a Mark done.
+- **A task ticket has nobody to reply to** (1.40.0): its box opens on
+  **Internal note** and has no Reply tab. In the requester strip's place
+  `TaskRequester` names who sent the request, read only, with one `sm`
+  secondary action: **Ask the requester** (`MessageSquareReply`, opens the
+  request with the cursor in its reply) or **See the request** (`Eye`) for
+  an agent who may only read it.
+- **A step says where it belongs** (1.40.0): "Step 4 of 16 of #1003"
+  (`lib/helpdesk/workflow-steps-shared`), a `neutral` chip on its queue card
+  and a line with a link above its subject. Each task of a group counts; the
+  group doesn't.
+- **Solving or closing a request with steps still open** asks first (1.40.0,
+  `askOpenSteps`): "Solve with 3 steps still open?", the first three by
+  name, and that the open tasks are closed and their owners told. **Keep it
+  open** / **Solve anyway**; not a danger dialog. Bulk changes, macros and
+  the API ask nothing and end it the same way.
 - **Mark done** is a `Modal` (`max-w-lg`): the title "Mark "{task}"
   done", one lede naming who reads the hand-off, the task's fields
   (optional ones say "(optional)", as on request forms), an optional
