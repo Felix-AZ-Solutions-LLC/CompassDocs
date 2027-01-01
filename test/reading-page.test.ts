@@ -26,7 +26,11 @@ import { readingPrefs } from "../src/lib/reading-prefs";
 (globalThis as unknown as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 const h = React.createElement;
 const html = (el: ReactElement) => renderToStaticMarkup(h(AppRouterContext.Provider, { value: {} as never }, el));
-const words = (el: ReactElement) => html(el).replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
+function words(el: ReactElement): string {
+  const read = document.createElement("template");
+  read.innerHTML = html(el);
+  return read.content.textContent ?? "";
+}
 
 const TITLE = {
   title: "Set up a laptop",
