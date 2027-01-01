@@ -4,6 +4,34 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.36.0] - 2026-12-31
+
+Better reading inside a document: search opens at the words, tables and pictures are easier
+to use, a PDF shows on its page, and printing leaves nothing out.
+
+### Added
+- **Search opens a document at the words you looked for**, marked, with "1 of 3 matches",
+  next and previous. From the main search, Ctrl K and the search in a space. What you searched
+  for stays in your browser.
+- **Copy a link to one section**: a link icon beside each heading.
+- **Next and previous through a document's pictures**, with the caption. Swipe and pinch on a
+  touch screen, arrows on a keyboard. Pictures on tickets have it too.
+- **An attached PDF shows on the page** when the page has little text and one PDF. In the
+  file's menu, **Show on the page** and **Don't show on the page** decide it for any PDF. On a
+  phone it is a card with Open.
+- **The readable version comparison marks the words that changed**, as Removed and Added.
+
+### Changed
+- **Calmer tables**: the filter box comes from 10 rows (was 4), a third click on a heading puts
+  the rows back in order, the heading row stays in view, and a shadow shows there are more
+  columns to the side. Sorting works from the keyboard.
+
+### Fixed
+- **Printing left text out**: tabs that weren't open, closed accordions, the ends of long code
+  lines and the later questions of a decision guide. Filter boxes and buttons don't print.
+- A link to a heading inside a closed tab or accordion did nothing. It opens it and goes there.
+- Enlarged diagrams were unreadable in dark mode.
+
 ## [1.35.1] - 2026-12-31
 
 Claude knows everything the document editor can do, the email layout included.

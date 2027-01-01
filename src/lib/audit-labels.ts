@@ -88,6 +88,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "attachment.replace": "Replaced attachment",
   "attachment.replace_undone": "Put back a replaced attachment",
   "attachment.rename": "Renamed attachment",
+  "attachment.on_page": "Changed whether a PDF shows on its page",
   // 1.29.1: files from the Claude connector (lib/file-intake).
   "attachment.undo": "Undid a file Claude added",
   "attachment.link_created": "Created an upload link",

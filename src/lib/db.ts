@@ -3832,10 +3832,12 @@ export async function createAttachment(input: {
   created_by: number | null;
   /** 1.29.1: "claude" when the connector added it (lib/file-intake); the Attachments panel says so and offers Undo. */
   added_via?: "claude";
+  /** 1.36.0: whether a PDF is shown on the page (lib/attached-pdf): a copied document's files keep the choice. */
+  on_page?: boolean | null;
 }): Promise<Attachment> {
   const r = await q<Attachment>(
-    `INSERT INTO attachments (document_id, filename, stored_name, mime_type, size, created_by, added_via)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    `INSERT INTO attachments (document_id, filename, stored_name, mime_type, size, created_by, added_via, on_page)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
     [
       input.document_id,
       input.filename,
@@ -3844,6 +3846,7 @@ export async function createAttachment(input: {
       input.size,
       input.created_by,
       input.added_via ?? "",
+      input.on_page ?? null,
     ]
   );
   return r[0];

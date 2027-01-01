@@ -282,6 +282,108 @@ export function diffBlocks(oldText: string, newText: string): BlockDiffRow[] {
   return rows;
 }
 
+/** Two texts this alike are one text, rewritten; less, and one replaced the other. */
+const ALIKE = 0.35;
+/** More changed blocks in one place than this are paired in order, not by likeness. */
+const MAX_PAIRED = 60;
+
+/** Share of the words two texts have in common, 0 to 1. */
+function likeness(a: string, b: string): number {
+  const count = new Map<string, number>();
+  const wa = wordsOf(a.toLowerCase());
+  const wb = wordsOf(b.toLowerCase());
+  if (!wa.length || !wb.length) return 0;
+  for (const w of wa) count.set(w, (count.get(w) ?? 0) + 1);
+  let both = 0;
+  for (const w of wb) {
+    const n = count.get(w) ?? 0;
+    if (n > 0) {
+      both++;
+      count.set(w, n - 1);
+    }
+  }
+  return (2 * both) / (wa.length + wb.length);
+}
+
+export type PairedBlock = BlockDiffRow & {
+  /** In a changed block: the text it was before, or became (1.36.0). Words are compared with it. */
+  other?: string;
+};
+
+/**
+ * The blocks in reading order, a rewritten one right above what it became: the
+ * paragraph that was edited, not whichever stood at the same place, so a new
+ * paragraph above it doesn't pair every one below with the wrong text.
+ */
+export function pairBlocks(blocks: BlockDiffRow[]): PairedBlock[] {
+  const out: PairedBlock[] = [];
+  let i = 0;
+  while (i < blocks.length) {
+    if (blocks[i].type === "same") {
+      out.push(blocks[i++]);
+      continue;
+    }
+    const dels: string[] = [];
+    const adds: string[] = [];
+    for (; i < blocks.length && blocks[i].type !== "same"; i++) (blocks[i].type === "del" ? dels : adds).push(blocks[i].text);
+    let d = 0;
+    let a = 0;
+    const until = (dTo: number, aTo: number) => {
+      while (d < dTo || a < aTo) {
+        if (d < dTo) out.push({ type: "del", text: dels[d++] });
+        if (a < aTo) out.push({ type: "add", text: adds[a++] });
+      }
+    };
+    for (const [pd, pa] of alikePairs(dels, adds)) {
+      until(pd, pa);
+      out.push({ type: "del", text: dels[d], other: adds[a] }, { type: "add", text: adds[a], other: dels[d] });
+      d++;
+      a++;
+    }
+    until(dels.length, adds.length);
+  }
+  return out;
+}
+
+/** Which removed block became which added one, in order, the alikest taken together. */
+function alikePairs(dels: string[], adds: string[]): Array<[number, number]> {
+  const n = dels.length;
+  const m = adds.length;
+  if (!n || !m) return [];
+  if (n > MAX_PAIRED || m > MAX_PAIRED) {
+    return Array.from({ length: Math.min(n, m) }, (_, k): [number, number] => [k, k]).filter(([k]) => likeness(dels[k], adds[k]) >= ALIKE);
+  }
+  const score = dels.map((x) => adds.map((y) => likeness(x, y)));
+  const best = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      const pair = score[i][j] >= ALIKE ? score[i][j] + best[i + 1][j + 1] : 0;
+      best[i][j] = Math.max(pair, best[i + 1][j], best[i][j + 1]);
+    }
+  }
+  const pairs: Array<[number, number]> = [];
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (score[i][j] >= ALIKE && best[i][j] === score[i][j] + best[i + 1][j + 1]) pairs.push([i++, j++]);
+    else if (best[i + 1][j] >= best[i][j + 1]) i++;
+    else j++;
+  }
+  return pairs;
+}
+
+/** Guard for changedWords: more pairs of words than this and the whole text is its change. */
+const MAX_TOKEN_PAIRS = 1_500_000;
+
+/** Which tokens of each side the other doesn't have in the same order, by index; null when the two are too long to compare. */
+export function changedTokens(a: string[], b: string[]): { a: Set<number>; b: Set<number> } | null {
+  const [start, endA, endB] = trimCommon(a, b);
+  const midA = a.slice(start, endA);
+  const midB = b.slice(start, endB);
+  if (midA.length * midB.length > MAX_TOKEN_PAIRS) return null;
+  const pairs = lcsPairs(midA, midB);
+  const rest = (n: number, kept: Set<number>) => new Set(Array.from({ length: n }, (_, i) => i).filter((i) => !kept.has(i)).map((i) => start + i));
+  return { a: rest(midA.length, new Set(pairs.map(([i]) => i))), b: rest(midB.length, new Set(pairs.map(([, j]) => j))) };
+}
+
 // --- Change summary for re-confirmation decisions ---------------------------
 //
 // When a confirmed document is edited, the editor's "editorial fix or

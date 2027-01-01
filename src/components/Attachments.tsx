@@ -13,6 +13,8 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   Link2,
   Paperclip,
@@ -39,6 +41,8 @@ interface Att {
   replaced?: number | null;
   /** 1.29.1: set when the Claude connector added it. */
   claude?: ClaudeAddedInfo;
+  /** 1.36.0: a PDF, and whether the page shows it (lib/attached-pdf); undefined for any other file. */
+  onPage?: boolean;
 }
 
 interface DmsLinkItem {
@@ -217,6 +221,14 @@ export function Attachments({
         fallback: "Couldn't put the file back.",
       });
     }
+  }
+
+  async function setOnPage(a: Att, on: boolean) {
+    await run(
+      `att-${a.id}`,
+      () => fetch(`/api/attachments/${a.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on_page: on }) }),
+      { fallback: "Couldn't change that.", ok: on ? `“${a.filename}” is shown on the page.` : `“${a.filename}” is only in the list of files now.` }
+    );
   }
 
   const saveName = (id: number, filename: string) =>
@@ -469,6 +481,10 @@ export function Attachments({
                   name={a.filename}
                   disabled={isBusy(`att-${a.id}`) || replacePercent !== null}
                   items={[
+                    a.onPage !== undefined &&
+                      (a.onPage
+                        ? { key: "on-page", label: "Don't show on the page", icon: <EyeOff />, onClick: () => setOnPage(a, false) }
+                        : { key: "on-page", label: "Show on the page", icon: <Eye />, tt: "Readers see it under the text", onClick: () => setOnPage(a, true) }),
                     { key: "replace", label: "Replace the file…", icon: <Replace />, tt: "Its link stays", onClick: () => pickReplacement(a) },
                     { key: "rename", label: "Rename…", icon: <Pencil />, onClick: () => rename(a) },
                     { key: "delete", label: "Delete…", icon: <Trash2 />, danger: true, onClick: () => remove(a) },

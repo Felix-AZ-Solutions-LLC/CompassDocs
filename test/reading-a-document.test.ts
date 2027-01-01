@@ -242,6 +242,53 @@ describe("reading a document", () => {
     });
   });
 
+  // 1.36.0 (lib/attached-pdf, components/files/AttachedPdf).
+  describe("a PDF on the page", () => {
+    const PDF = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
+    const choose = (id: number, as: Who, on_page: unknown) => call(file().PATCH, request("PATCH", `/api/attachments/${id}`, s[as], { on_page }), { id: String(id) });
+    const shown = async (doc: number) => (await db().listAttachments(doc)).map((a) => a.on_page);
+
+    test("the choice is the editor's, for a PDF only, and a copy of the page keeps it", async () => {
+      const doc = await page();
+      const id = await add(doc, "form.pdf", PDF, "application/pdf");
+      const word = await add(doc, "form.txt", "a");
+      assert.deepEqual(await shown(doc), [null, null], "nobody chose");
+      assert.equal((await choose(id, "reader", true)).status, 403);
+      assert.equal((await choose(id, "author", "yes")).status, 400);
+      assert.equal((await choose(word, "author", true)).status, 400);
+      const r = await choose(id, "author", true);
+      assert.equal(r.status, 200, r.text);
+      assert.deepEqual(r.body.attachment, { id, on_page: true });
+      assert.equal((await db().getAttachment(id))!.filename, "form.pdf", "the name is not touched");
+      const copied = await copy(doc, "author");
+      assert.ok((await shown(copied.body.doc.id)).includes(true));
+      const secret = await add(await page("published", "x", hidden), "form.pdf", PDF, "application/pdf");
+      assert.equal((await choose(secret, "author", true)).status, 404);
+    });
+
+    test("its frame is the file's own address: who can't read the page gets nothing, and only our pages may frame it", async () => {
+      const draft = await page("draft");
+      const id = await add(draft, "form.pdf", PDF, "application/pdf");
+      for (const as of ["reader", "outsider"] as Who[]) assert.equal((await get(id, as, "?preview=pdf")).status, 404, as);
+      const secret = await add(await page("published", "x", hidden), "form.pdf", PDF, "application/pdf");
+      assert.equal((await get(secret, "author", "?preview=pdf")).status, 404);
+      const r = await get(id, "author", "?preview=pdf");
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get("content-type"), "application/pdf");
+      assert.match(r.headers.get("content-security-policy") ?? "", /frame-ancestors 'self'/);
+    });
+
+    test("a file that only calls itself a PDF is never framed", async () => {
+      const doc = await page();
+      await add(doc, "form.pdf", "<h1>not one</h1>", "application/pdf");
+      const { AttachedPdf } = require("../src/components/files/AttachedPdf") as typeof import("../src/components/files/AttachedPdf"); // eslint-disable-line @typescript-eslint/no-require-imports
+      assert.equal(await AttachedPdf({ files: await db().listAttachments(doc) }), null);
+      await add(doc, "real.pdf", PDF, "application/pdf");
+      const made = (await AttachedPdf({ files: await db().listAttachments(doc) })) as unknown[];
+      assert.equal(made.length, 1);
+    });
+  });
+
   describe("a copy", () => {
     test("a draft beside it, with its files its own, and nothing that was decided about it", async () => {
       const top = await page();

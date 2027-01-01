@@ -8,7 +8,7 @@ import { recordDownload } from "@/lib/analytics";
 import { getPublicSiteConfig } from "@/lib/public-site";
 import { documentReadVia } from "@/lib/handbooks";
 import { deleteUpload, isInlineImage, isInlineVideo } from "@/lib/uploads";
-import { earlierStoredNames, fileAsOf, refusalResponse, renameAttachment, serveFile, type ServedFile } from "@/lib/attachment-files";
+import { earlierStoredNames, fileAsOf, refusalResponse, renameAttachment, serveFile, showOnPage, type ServedFile } from "@/lib/attachment-files";
 import { previewAsked, servePreview } from "@/lib/file-preview";
 import { actorFrom, audit, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
@@ -95,7 +95,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 // Rename an attachment (1.29.3): { filename }. Its address stays, and so does its ending.
-// The rights to attach a file here.
+// Or show its PDF on the page, or not (1.36.0): { on_page }. The rights to attach a file here.
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await apiGuard("editor", "attachment.upload");
   if (gate instanceof NextResponse) return gate;
@@ -106,6 +106,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
   }
   try {
+    if (body?.on_page !== undefined) {
+      const { now, doc } = await showOnPage(gate, Number((await params).id), body.on_page);
+      await audit({
+        actor: actorFrom(gate),
+        action: "attachment.on_page",
+        targetType: "document",
+        targetId: doc.id,
+        targetLabel: doc.title,
+        details: { attachment_id: now.id, filename: now.filename, shown: now.on_page },
+        ip: ipFrom(req),
+      });
+      return NextResponse.json({ attachment: { id: now.id, on_page: now.on_page } });
+    }
     const { was, now, doc } = await renameAttachment(gate, Number((await params).id), body?.filename);
     if (was !== now.filename) {
       await audit({

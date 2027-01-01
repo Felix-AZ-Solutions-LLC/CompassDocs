@@ -8,8 +8,12 @@
 //                   No foreign key: the row outlives a tidied-up version.
 //     origin        what the attachment said about where this file came from
 //                   (added_via and its text), so Undo restores that too
+//   attachments.on_page   whether an attached PDF is shown on the page itself
+//                   (1.36.0, lib/attached-pdf): the editor's choice, null where
+//                   nobody chose
 
 export const ATTACHMENT_FILES_SCHEMA = `
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS on_page boolean;
 CREATE TABLE IF NOT EXISTS attachment_versions (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   attachment_id integer NOT NULL REFERENCES attachments(id) ON DELETE CASCADE,

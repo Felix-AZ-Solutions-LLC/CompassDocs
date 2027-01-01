@@ -338,7 +338,7 @@ export function SearchClient({
           {shown && (
             <div aria-busy={searching}>
               {shown.failure && !searching && <Failed failure={shown.failure} back={{ q }} onRetry={() => void search(q, false)} />}
-              <ResultList hits={shown.hits} files={shown.files} />
+              <ResultList query={shown.q} hits={shown.hits} files={shown.files} />
               {!searching && !shown.failure && total === 0 && <NothingFound key={q} query={q} may={may} onChange={go} />}
             </div>
           )}

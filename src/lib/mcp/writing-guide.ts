@@ -11,8 +11,8 @@
 // Keep it short: assistants read all of it before every document. No imports:
 // everything that writes prose may use this.
 
-/** From how many rows a table has its filter box (components/DocBlocks FilterTable). Said once, here. */
-const TABLE_FILTER_ROWS = 4;
+/** From how many rows a table has its filter box (components/DocTable). Said once, here. */
+const TABLE_FILTER_ROWS = 10;
 
 export interface GuideSection {
   id: string;
@@ -249,7 +249,7 @@ Bob --> Alice: Response
     when: "the reader downloads or opens something.",
     example: `Download [backup.sh](/api/attachments/15).`,
     notes:
-      'Attach it with add_file; never tell the person to upload it. Text you can write goes in content (no base64), a public address in source_url, and where you can run commands how: "command" gives a one-time curl upload to run yourself. in_text: "show" writes the link for you. Show a short script in the page as code (in_text: "code" does both, "code_only" just the block). request_upload, a link for the person to open, is the last resort.',
+      'Attach it with add_file; never tell the person to upload it. Text you can write goes in content (no base64), a public address in source_url, and where you can run commands how: "command" gives a one-time curl upload to run yourself. in_text: "show" writes the link for you. Show a short script in the page as code (in_text: "code" does both, "code_only" just the block). One PDF attached to a page with a line or two of text is shown on the page itself. request_upload, a link for the person to open, is the last resort.',
   },
   {
     id: "video",

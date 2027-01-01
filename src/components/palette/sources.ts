@@ -14,6 +14,7 @@ import type { PaletteItem } from "@/lib/palette-types";
 import { bestScore, fuzzy, SCORE_FLOOR } from "@/lib/palette-score";
 import { askLabel, NAV_ITEMS, type CapKey } from "@/lib/nav-items";
 import { PALETTE_COMMANDS } from "@/lib/palette-commands";
+import { foundHref } from "@/lib/find-in-doc";
 import { searchHref } from "@/lib/search-query";
 import type { PageCommand } from "./palette-store";
 
@@ -233,13 +234,14 @@ export function recentItems(ctx: SourceContext): PaletteItem[] {
   }));
 }
 
-export function docItems(hits: SearchHit[]): PaletteItem[] {
+/** `query` is what they were found by: each opens at the words (lib/find-in-doc). */
+export function docItems(hits: SearchHit[], query = ""): PaletteItem[] {
   return hits.map((h) => ({
     id: `doc:${h.id}`,
     kind: "doc" as const,
     label: h.title,
     sub: h.space_name,
-    href: `/doc/${h.id}`,
+    href: foundHref(query, h),
     emoji: h.space_icon,
     snippetHtml: h.snippet || undefined,
   }));

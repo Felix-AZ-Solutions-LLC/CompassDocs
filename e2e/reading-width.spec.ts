@@ -63,7 +63,7 @@ test("the reading measure caps prose, and wide blocks use the full column", asyn
       return page.evaluate(() => {
         const para = document.querySelector(".doc-read .doc-prose > p");
         const table = document.querySelector(".doc-read .doc-prose > .md-filter-table");
-        const scroller = document.querySelector(".doc-read .md-filter-table .overflow-x-auto");
+        const scroller = document.querySelector(".doc-read .md-filter-table .md-table-box");
         return {
           para: Math.round(para!.getBoundingClientRect().width),
           table: Math.round(table!.getBoundingClientRect().width),

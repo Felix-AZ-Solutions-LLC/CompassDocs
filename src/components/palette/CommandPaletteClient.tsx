@@ -273,7 +273,7 @@ export function CommandPaletteClient({
       recent: recentItems(ctx),
       command: commandItems(ctx),
       nav: navItems(ctx),
-      doc: docItems(docs),
+      doc: docItems(docs, query),
       person: personItems(people),
       space: spaceItems(ctx),
       link: linkItems(ctx),

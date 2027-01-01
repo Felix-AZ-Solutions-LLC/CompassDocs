@@ -58,6 +58,8 @@ import { DocFeedback } from "@/components/DocFeedback";
 import { helpTrigger } from "@/components/helpdesk/help/trigger-server";
 import { ReportPageProblem } from "@/components/helpdesk/help/triggers";
 import { Attachments } from "@/components/Attachments";
+import { AttachedPdf } from "@/components/files/AttachedPdf";
+import { isPdf, pdfsOnPage } from "@/lib/attached-pdf";
 import { RelatedDocs } from "@/components/RelatedDocs";
 import { relationsFor } from "@/lib/relations";
 import { SubPages } from "@/components/SubPages";
@@ -452,6 +454,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   // Why a file here can't be swapped for another behind its link, said when they try.
   const noReplace = hasEditRights && attachments.length > 0 ? ((await replaceRefusal(user, doc))?.error ?? null) : null;
   const isDeck = await isTrainingDeckDoc(doc.id);
+  const shownPdfs = pdfsOnPage(attachments, doc.content);
   // A deck's text carries its answers: only the people who edit it copy or download that.
   const duplicate = isDeck && !canEdit ? null : Array.isArray(copyTo) && copyTo.length === 0 ? null : copyTo;
   // "2 versions since you last read it". Not where the read-confirmation card already shows what changed.
@@ -679,6 +682,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
                 mime_type: a.mime_type,
                 size: a.size,
                 replaced: a.replaced ?? null,
+                onPage: isPdf(a) ? shownPdfs.includes(a) : undefined,
                 claude: claudeAdded[a.id] && {
                   name: claudeAdded[a.id].user_id === user.id ? "" : claudeAdded[a.id].name,
                   at: claudeAdded[a.id].at,
@@ -714,8 +718,10 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
               // is read as a page, meaningful only in the deck player.
               slideBreaks={isDeck ? "hidden" : undefined}
               rewriteUrl={replacedPictures(attachments)}
+              reading
             />
           </article>
+          <AttachedPdf files={shownPdfs} />
 
           {/* The reading comes first: the confirmation card sits after the
               article and before the feedback row (B1). */}

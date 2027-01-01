@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { videoEmbedUrl } from "@/lib/doc-blocks";
 import { VideoPlayer } from "./VideoPlayer";
+import { OpenOnPaper } from "./OpenOnPaper";
 
 // --- Callouts -----------------------------------------------------------------
 
@@ -80,11 +81,12 @@ export function Callout({
 
 export function DocDetails({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <details className="doc-wide my-3 rounded-lg border border-slate-200 bg-surface [&[open]>summary]:border-b [&[open]>summary]:border-slate-100">
+    <details className="md-details-box doc-wide my-3 rounded-lg border border-slate-200 bg-surface [&[open]>summary]:border-b [&[open]>summary]:border-slate-100">
       <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-semibold text-slate-700 hover:text-compass-700 marker:text-compass-500">
         {title}
       </summary>
       <div className="px-4 py-1 [&>*:first-child]:mt-2 [&>*:last-child]:mb-3">{children}</div>
+      <OpenOnPaper />
     </details>
   );
 }
@@ -152,7 +154,7 @@ export function SiteEmbed({ src, height, title }: { src: string; height?: string
       />
       <figcaption className="mt-1 flex items-center justify-between text-xs text-slate-500">
         <span>{title || ""}</span>
-        <a href={src} target="_blank" rel="noreferrer noopener" className="hover:text-compass-600">
+        <a href={src} target="_blank" rel="noreferrer noopener" className="hover:text-compass-600 print:hidden">
           Open in new tab ↗
         </a>
       </figcaption>

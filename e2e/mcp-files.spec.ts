@@ -113,7 +113,7 @@ test("a file Claude asks for: drop, paste, choose, dismiss; and Undo on the page
     await give(page, "paste", { name: "image.png", type: "image/png", base64: PNG_1PX });
     await look.poll(async () => (await mcp(request, token, "file_status", { request_id: picture.request_id })).state).toBe("arrived");
     expect((await mcp(request, token, "file_status", { request_id: picture.request_id })).added).toBe("error-screen.png");
-    await look(page.getByRole("img", { name: "The error" })).toBeVisible();
+    await look(page.getByRole("button", { name: "Enlarge picture: The error" })).toBeVisible();
 
     // The next one, by Choose a file.
     await look(tray(page)).toContainText("notes.txt");
