@@ -1,23 +1,192 @@
 name: e2e
 
-# Playwright end-to-end suite against a real production build + PostgreSQL.
-# Runs on every PR so a broken login, search, approval flow, or API ships
-# nowhere.
+# Every test there is, side by side, on every PR (RELEASE-TESTING.md):
+#
+#   Quick checks             style guide, What's new, the real licence key
+#   Data tests (1-3 of 3)    node tests, each file on a clean database
+#   Build (edition)          the production build, once per edition
+#   Browser tests (edition)  Playwright against that build, in parts
+#   e2e                      the one required check: every job above passed
+#
+# The parts don't wait for each other's results, so one round shows every
+# failure. "licensed" is core with a licence made for the run
+# (test/support/licensed-build.mjs): the helpdesk and policy confirmation,
+# which the community build can only refuse. No overlay code, no secrets.
 
 on:
   pull_request:
   workflow_dispatch:
 
-# Checkout and artifact upload only; nothing writes to the repository.
+# Checkout and artifacts only; nothing writes to the repository.
 permissions:
   contents: read
 
+# A new push to a PR makes the older round's answer useless.
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  e2e:
+  quick:
+    name: Quick checks
     runs-on: ubuntu-latest
-    # The whole job takes 37 to 40 minutes (1.31.0 ran out of time at 40, two tests from the end), and
-    # installing the test browser once took 8 on its own.
-    timeout-minutes: 60
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # STYLEGUIDE.md gate: plain Node with no dependencies, so it fails a PR
+      # in seconds. It reports file:line per violation and fails only on
+      # violations missing from scripts/styleguide-baseline.json (or on a fixed
+      # one still in it). The guard tests in test/style-*.test.ts run with the
+      # data tests.
+      - name: Style guide check
+        run: node scripts/check-styleguide.mjs
+      # What's new gate (RELEASING.md step 1): the version in package.json has
+      # an entry in whats-new.json in plain words, or says why there is nothing.
+      - name: What's new check
+        run: node scripts/check-whats-new.mjs
+      # RELEASING.md step 0: every install checks its licence against this key.
+      - name: Licence key check
+        run: |
+          [ "$(grep -c 'MCowBQYDK2VwAyEA3zj2D3VLyIij/SovtpZWwY1xFrX8F6n876GPISVnxE0=' src/lib/license.ts)" = 1 ] || {
+            echo "::error file=src/lib/license.ts::The CompassDocs public key is changed or missing. Every installed licence would stop working."
+            exit 1
+          }
+
+  data:
+    name: Data tests (${{ matrix.part }} of 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: compass
+          POSTGRES_PASSWORD: compass
+          POSTGRES_DB: compass_tests
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U compass"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The server. Each test file gets a database of its own beside this one (test/support/run.mjs).
+      DATABASE_URL: postgresql://compass:compass@127.0.0.1:5432/compass_tests
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # 1.21.2: Azurite, the Azure Storage emulator, for the blob file store's
+      # tests (test/support/azurite.ts). In CI those tests fail rather than
+      # skip without it, so it is started (and waited for) here.
+      - name: Start Azurite
+        run: |
+          npx --yes azurite@3.37.0 azurite-blob --silent --skipApiVersionCheck --loose \
+            --location "$RUNNER_TEMP/azurite" --blobHost 127.0.0.1 --blobPort 10000 &
+          for i in $(seq 1 90); do
+            (echo > /dev/tcp/127.0.0.1/10000) 2>/dev/null && exit 0
+            sleep 1
+          done
+          echo "::error::Azurite did not start on 127.0.0.1:10000"
+          exit 1
+      # The grep is not paranoia. `node --test` exits 0 when its file pattern
+      # matches nothing, so a renamed directory or a mistyped glob turns this
+      # step into a green tick that runs no tests at all — the one failure mode
+      # a test suite must not have. It and the failure step read TAP, so the
+      # reporter is named rather than left to the Node version.
+      - name: Data tests
+        run: |
+          set -o pipefail
+          npm run test:integration -- --test-reporter=tap --test-shard=${{ matrix.part }}/3 | tee "$RUNNER_TEMP/data.log"
+          grep -qE '^# pass [1-9]' "$RUNNER_TEMP/data.log" || {
+            echo "::error::The data tests reported no passing test. Did the file pattern match nothing?"
+            exit 1
+          }
+      # The TAP output runs to tens of thousands of lines and a failing test's
+      # report sits wherever its file finished. Repeat each failure (with its
+      # error, expected, actual, location, stack) at the end, and keep the log.
+      - name: Failures
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/data.log"
+          [ -f "$log" ] || exit 0
+          grep -n -A45 -E '^\s*not ok ' "$log" | head -n 3000 || true
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: data-log-${{ matrix.part }}
+          path: ${{ runner.temp }}/data.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  build:
+    name: Build (${{ matrix.edition }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [community, licensed]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Add the licensed test edition
+        if: matrix.edition == 'licensed'
+        run: |
+          node test/support/licensed-build.mjs edition
+          echo "COMPASSDOCS_EE=1" >> "$GITHUB_ENV"
+      - run: npm run build
+      - name: Make the test licence
+        if: matrix.edition == 'licensed'
+        run: node test/support/licensed-build.mjs licence .next/standalone/test-licence
+      # Laid out as the image lays it out (start.cjs beside server.js).
+      - name: Pack the build
+        run: |
+          cp -r .next/static .next/standalone/.next/
+          mkdir -p .next/standalone/public && cp -r public/* .next/standalone/public/
+          cp scripts/start.cjs .next/standalone/start.cjs
+          tar -czf "$RUNNER_TEMP/build.tgz" .next/standalone
+          ls -lh "$RUNNER_TEMP/build.tgz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ matrix.edition }}
+          path: ${{ runner.temp }}/build.tgz
+          compression-level: 0
+          retention-days: 1
+
+  browser:
+    name: Browser tests (${{ matrix.edition }}, ${{ matrix.part }} of ${{ matrix.parts }})
+    needs: build
+    # A build that failed leaves only its own edition out.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { edition: community, part: 1, parts: 3 }
+          - { edition: community, part: 2, parts: 3 }
+          - { edition: community, part: 3, parts: 3 }
+          - { edition: licensed, part: 1, parts: 5 }
+          - { edition: licensed, part: 2, parts: 5 }
+          - { edition: licensed, part: 3, parts: 5 }
+          - { edition: licensed, part: 4, parts: 5 }
+          - { edition: licensed, part: 5, parts: 5 }
     services:
       postgres:
         image: postgres:16
@@ -43,25 +212,14 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # STYLEGUIDE.md gate: plain Node with no dependencies, so it runs before
-      # `npm ci` and fails a PR in seconds rather than after the build. It
-      # reports file:line per violation and fails only on violations missing
-      # from scripts/styleguide-baseline.json (or on a fixed one still in it).
-      # The guard tests in test/style-*.test.ts run in the integration step
-      # below. Here, in the required e2e job, rather than a job of its own: a
-      # new job name would need the ruleset changed first
-      # (.github/rulesets/README.md).
-      - name: Style guide check
-        run: node scripts/check-styleguide.mjs
-      # Every release says what changed, or why there is nothing to tell
-      # (RELEASING.md). Also plain Node, so a version bump without its entry
-      # in whats-new.json fails here in seconds.
-      - name: What's new check
-        run: node scripts/check-whats-new.mjs
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-${{ matrix.edition }}
+          path: ${{ runner.temp }}/build
       - run: npm ci
-      # 1.21.2: Azurite, the Azure Storage emulator, for the blob file store's
-      # tests (test/support/azurite.ts). In CI those tests fail rather than
-      # skip without it, so it is started (and waited for) here.
+      - run: tar -xzf "$RUNNER_TEMP/build/build.tgz"
+      - run: npx playwright install --with-deps chromium
+      # 1.21.2: e2e/blob-storage.spec.ts needs Azurite; see the data tests.
       - name: Start Azurite
         run: |
           npx --yes azurite@3.37.0 azurite-blob --silent --skipApiVersionCheck --loose \
@@ -72,72 +230,24 @@ jobs:
           done
           echo "::error::Azurite did not start on 127.0.0.1:10000"
           exit 1
-      # Before the build, because these talk to the database directly and have
-      # no opinion about the server: a failure here is a data-layer failure and
-      # says so, instead of arriving 3 minutes later behind a build.
-      #
-      # The grep is not paranoia. `node --test` exits 0 when its file pattern
-      # matches nothing, so a renamed directory or a mistyped glob turns this
-      # step into a green tick that runs no tests at all — the one failure mode
-      # a test suite must not have.
-      #
-      # The grep and the failure step below read TAP ("# pass N", "not ok").
-      # Node 22 printed TAP when its output was piped; from Node 23 the
-      # default reporter is spec everywhere ("ℹ pass N"), so the reporter is
-      # named here rather than left to the Node version.
-      - name: Integration tests (data layer)
-        env:
-          NODE_OPTIONS: --test-reporter=tap
-        run: |
-          set -o pipefail
-          npm run test:integration | tee "$RUNNER_TEMP/integration.log"
-          grep -qE '^# pass [1-9]' "$RUNNER_TEMP/integration.log" || {
-            echo "::error::integration suite reported no passing tests — did the file pattern match nothing?"
-            exit 1
-          }
-      # The suite's TAP output runs to tens of thousands of lines and a failing
-      # test's report sits wherever its file finished, far from the end where
-      # the log viewer and the API's log tail look. Repeat each failure (with
-      # its YAML block: error, expected, actual, location, stack) at the end,
-      # and keep the whole log as an artifact.
-      - name: Integration failures
-        if: failure()
-        run: |
-          log="$RUNNER_TEMP/integration.log"
-          [ -f "$log" ] || exit 0
-          grep -n -A45 -E '^\s*not ok ' "$log" | head -n 3000 || true
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: integration-log
-          path: ${{ runner.temp }}/integration.log
-          if-no-files-found: ignore
-          retention-days: 7
-      - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      # 1.21.0: started the way the image starts it (start.cjs beside
-      # server.js). /readyz waits for the migrations, so it is polled too.
-      # e2e/cloud-mode.spec.ts starts its own cloud-mode servers from the
-      # same build, on their own database.
+      # 1.21.0: started the way the image starts it. /readyz waits for the
+      # migrations, so it is polled too. e2e/cloud-mode.spec.ts starts its own
+      # cloud-mode servers from the same build, on their own database.
       - name: Start server
         run: |
-          cp -r .next/static .next/standalone/.next/
-          mkdir -p .next/standalone/public && cp -r public/* .next/standalone/public/
-          cp scripts/start.cjs .next/standalone/start.cjs
-          # The integration tests above sealed values in this database, and
-          # a server never writes a new key file over sealed data (1.21.0):
-          # give it its key file, as an install has one on its uploads volume.
           mkdir -p "$RUNNER_TEMP/uploads"
           openssl rand -hex 32 > "$RUNNER_TEMP/uploads/.secret.key"
+          [ ! -f .next/standalone/test-licence ] || export COMPASSDOCS_LICENSE_KEY="$(cat .next/standalone/test-licence)"
           # 1.26.0: the test seam for Microsoft 365 email (lib/helpdesk/m365/graph):
           # Graph and the Microsoft sign-in are a fake on this machine, which
           # e2e/workspace-mail-m365 and e2e/workspace-mail-outbox start on this
-          # port themselves. Without it both specs skip, as they did in CI up
-          # to 1.25.0. Loopback only; nothing here can reach Microsoft.
+          # port themselves. Loopback only; nothing here can reach Microsoft.
           # What's new reads its built-in copy only: what the website says today must not decide a test.
+          # Every spec makes its tickets as one admin, past what one person may in an hour (lib/helpdesk/access).
           COMPASSDOCS_WHATS_NEW_URL=off \
+          COMPASSDOCS_TEST_REQUEST_LIMIT_SCALE=100 \
           COMPASSDOCS_M365_MAIL_TEST_BASE="http://127.0.0.1:5651" \
-          COMPASSDOCS_UPLOAD_DIR="$RUNNER_TEMP/uploads" node .next/standalone/start.cjs &
+          COMPASSDOCS_UPLOAD_DIR="$RUNNER_TEMP/uploads" node .next/standalone/start.cjs > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 1 60); do
             curl -sf http://127.0.0.1:3998/healthz && break
             sleep 1
@@ -146,12 +256,38 @@ jobs:
             curl -sf http://127.0.0.1:3998/readyz && break
             sleep 1
           done
-          curl -sf http://127.0.0.1:3998/readyz
-      - name: Run e2e suite
-        run: npx playwright test
+          curl -sf http://127.0.0.1:3998/readyz || { tail -50 "$RUNNER_TEMP/server.log"; exit 1; }
+      # Guards this job's point: a licence the build refuses would skip every licensed test and stay green.
+      - name: Is the build the edition it should be?
+        run: |
+          jar="$RUNNER_TEMP/jar"
+          curl -sf -c "$jar" -o /dev/null -H 'content-type: application/json' -H 'origin: http://127.0.0.1:3998' \
+            -d "{\"username\":\"$COMPASSDOCS_ADMIN_USER\",\"password\":\"$COMPASSDOCS_ADMIN_PASSWORD\"}" http://127.0.0.1:3998/api/auth/login
+          got=$(curl -s -b "$jar" -o /dev/null -w '%{http_code}' http://127.0.0.1:3998/api/helpdesk/admin/settings)
+          want=$([ "${{ matrix.edition }}" = licensed ] && echo 200 || echo 402)
+          [ "$got" = "$want" ] || { echo "::error::The helpdesk answered $got in the ${{ matrix.edition }} build; expected $want."; exit 1; }
+      - name: Browser tests
+        run: npx playwright test --shard=${{ matrix.part }}/${{ matrix.parts }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-traces
-          path: test-results/
+          name: playwright-${{ matrix.edition }}-${{ matrix.part }}
+          path: |
+            test-results/
+            ${{ runner.temp }}/server.log
           retention-days: 7
+
+  # The required check in the main ruleset. always(): a skipped required check counts as passed, so this one never skips.
+  e2e:
+    name: e2e
+    if: always()
+    needs: [quick, data, build, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null || { echo "::error::Not every test passed. Open the red jobs above."; exit 1; }

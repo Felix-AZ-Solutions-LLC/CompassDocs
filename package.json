@@ -11,7 +11,7 @@
     "check:style": "node scripts/check-styleguide.mjs && tsx --tsconfig ./tsconfig.test.json --test test/style-*.test.ts test/dark-style.test.ts",
     "check:whats-new": "node scripts/check-whats-new.mjs",
     "test:e2e": "playwright test",
-    "test:integration": "tsx --tsconfig ./tsconfig.test.json --test test/**/*.test.ts"
+    "test:integration": "node test/support/run.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.6.0",
