@@ -5,6 +5,7 @@ import { renderBodyHtml, renderLightHtml } from "./newsletter";
 import { NOTIFY_EVENTS } from "./notify-policy-shared";
 import { originForDomain } from "./workspace-origin";
 import { isCloud } from "./cloud";
+import { withoutPageBreaks } from "./page-breaks";
 
 // Editable templates for every alert email CompassDocs sends. Admins customize
 // the subject and body (markdown, written in the doc editor) under Settings →
@@ -1364,7 +1365,7 @@ function substitute(template: string, vars: Record<string, string>): string {
 
 /** Rough plain-text rendering of the markdown body (for the text/plain part). */
 function mdToText(md: string): string {
-  return md
+  return withoutPageBreaks(md)
     .replace(/\[([^\]]*)\]\(([^)]+)\)/g, (_m, label, url) => (label ? `${label}: ${url}` : url))
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/^>\s?/gm, "")

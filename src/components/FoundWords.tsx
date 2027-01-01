@@ -13,6 +13,7 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { iconButtonClass } from "./Button";
 import { matchersFor, termsInHash } from "@/lib/find-in-doc";
 import { findWords, goToMatch, paintWords, unpaintWords, type FoundMatch } from "@/lib/found-words";
+import { partsBeside } from "@/lib/reading-area";
 
 export function FoundWords({ content }: { content: string }) {
   const here = useRef<HTMLDivElement>(null);
@@ -23,10 +24,9 @@ export function FoundWords({ content }: { content: string }) {
   const params = useParams();
 
   const look = useCallback((): FoundMatch[] => {
-    const text = here.current?.parentElement;
-    if (!text) return [];
+    const text = here.current ? partsBeside(here.current) : [];
     for (const re of matchersFor(termsInHash(looking.current))) {
-      const all = findWords(text, re);
+      const all = text.flatMap((t) => findWords(t, re));
       if (all.length) return all;
     }
     return [];

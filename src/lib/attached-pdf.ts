@@ -3,6 +3,8 @@
 // with little text and one PDF is a page about that PDF, and shows it. Pure,
 // for the page and for the Attachments panel's menu.
 
+import { withoutPageBreaks } from "./page-breaks";
+
 /** Text shorter than this is "little": a line or two about the file. */
 export const LITTLE_TEXT = 400;
 
@@ -17,7 +19,7 @@ export const isPdf = (a: Pick<MaybePdf, "filename" | "mime_type">): boolean => a
 
 /** How much a reader sees of a text: its letters, without addresses, marks and what embeds something. */
 export function readLength(markdown: string): number {
-  return markdown
+  return withoutPageBreaks(markdown)
     .replace(/^::\w+.*$/gm, " ")
     .replace(/^:::+.*$/gm, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")

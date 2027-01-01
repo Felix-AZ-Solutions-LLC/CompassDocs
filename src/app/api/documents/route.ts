@@ -70,6 +70,7 @@ export async function POST(req: Request) {
     tags: normalizeTags(body?.tags),
     author: user.name || user.username,
     category_id: Number.isInteger(body?.category_id) ? body.category_id : null,
+    cover: body?.cover === true,
   });
 
   // Nested pages: optional parent (validated — same space, depth cap, no

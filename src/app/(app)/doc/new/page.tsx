@@ -173,6 +173,7 @@ export default async function NewDocPage({
           summary: rendered?.summary ?? "",
           tags: rendered?.tags ?? [],
           content: rendered?.content ?? "",
+          cover: rendered?.cover === true,
           author: "",
           parent_id: initialParentId,
         }}

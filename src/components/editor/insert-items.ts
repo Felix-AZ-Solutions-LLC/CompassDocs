@@ -23,6 +23,7 @@ import {
   Network,
   PaintBucket,
   PanelTop,
+  Presentation,
   ShieldCheck,
   Split,
   SquareSplitVertical,
@@ -34,6 +35,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { formDialog } from "@/components/Dialog";
+import { insertPageBreak } from "./page-blocks";
 
 /** What an entry may ask of the editor around it. */
 export interface InsertContext {
@@ -297,6 +299,15 @@ const TEXT: InsertItem[] = [
     Icon: Minus,
     run: ({ editor }) => void editor.chain().focus().setHorizontalRule().run(),
   },
+  {
+    key: "pageBreak",
+    label: "Page break",
+    group: "Text",
+    words: "sheet section new print",
+    Icon: SquareSplitVertical,
+    run: ({ editor }) => insertPageBreak(editor),
+    snippet: "::page-break[Section name]",
+  },
 ];
 
 /** Newsletters only. */
@@ -305,9 +316,9 @@ const NEWSLETTER: InsertItem[] = [
   { key: "spacer", label: "Spacer", group: "Newsletter", words: "gap space room", Icon: UnfoldVertical, run: put({ type: "spacerBlock" }) },
 ];
 
-/** Training decks are written in the Markdown tab: the rich editor has no blocks for these. */
+/** Written in the Markdown tab: the rich editor keeps these as they are and shows them as a card. */
 const TRAINING: InsertItem[] = [
-  { key: "slideBreak", label: "Training page break", group: "Training", words: "slide", Icon: SquareSplitVertical, snippet: "---" },
+  { key: "slideBreak", label: "Training slide", group: "Training", words: "page break next", Icon: Presentation, snippet: "---" },
   {
     key: "compliance",
     label: "Compliance confirmation",
@@ -331,7 +342,8 @@ export function richInsertItems(o: { files: boolean; newsletter?: boolean; tags?
     ...(o.newsletter ? NEWSLETTER : []),
     ...MEDIA.filter((i) => i.key !== "file" || o.files),
     ...DIAGRAMS,
-    ...TEXT,
+    // An email has one page.
+    ...TEXT.filter((i) => i.key !== "pageBreak" || !o.newsletter),
     ...(o.tags ?? []).map((t) => ({
       key: `tag:${t.tag}`,
       label: t.label,

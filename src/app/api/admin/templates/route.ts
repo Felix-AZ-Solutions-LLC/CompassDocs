@@ -37,6 +37,7 @@ export async function POST(req: Request) {
     summary: String(body?.summary ?? "").trim(),
     tags: String(body?.tags ?? "").trim(),
     body: String(body?.body ?? ""),
+    cover: body?.cover === true,
   };
 
   if (body?.from_doc_id) {
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
       summary: doc.summary,
       tags: doc.tags.join(", "),
       body: doc.content,
+      cover: doc.cover === true,
     };
   }
 

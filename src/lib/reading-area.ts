@@ -6,6 +6,14 @@
 
 const IN_AREA = "[data-reading-area] article.doc-read";
 
+/** The text what stands beside it belongs to: the sheets next to it (1.38.0), or the one article it is in. */
+export function partsBeside(el: Element): HTMLElement[] {
+  const holder = el.parentElement;
+  if (!holder) return [];
+  const sheets = [...holder.querySelectorAll<HTMLElement>("article.doc-read")];
+  return sheets.length > 0 ? sheets : [holder];
+}
+
 /** The parts of the text, first to last; a document open beside it is not among them. */
 export function readingParts(): HTMLElement[] {
   const parts = [...document.querySelectorAll<HTMLElement>(IN_AREA)];

@@ -1,13 +1,14 @@
 import { test, expect } from "@playwright/test";
 import { ADMIN, login, api } from "./helpers";
 
-// 1.9.1 (item D2): the editor's properties sit in a sticky rail beside the
-// text at Wide and Full, the toolbar keeps one height wherever the caret
-// is, and the Markdown pane grows with the document.
+// 1.9.1 (item D2), 1.38.0: the editor's details sit beside the sheet where
+// there is room for both, and are one folded line over it where there isn't;
+// the toolbar keeps one height wherever the caret is, and the Markdown pane
+// grows with the document.
 
 const CONTENT = `Intro paragraph.\n\n## First section\n\n${"Lorem ipsum dolor sit amet. ".repeat(20)}\n\n## Second section\n\nMore text.\n`;
 
-test("properties beside the editor at Wide, above it at Normal; no extra aside", async ({ browser }) => {
+test("the details beside the sheet where there is room, one line over it at Full; no extra aside", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1680, height: 1000 } });
   const page = await ctx.newPage();
   await login(page, ADMIN);
@@ -19,7 +20,7 @@ test("properties beside the editor at Wide, above it at Normal; no extra aside",
     });
     docId = made.body?.doc?.id;
 
-    await api(page, "/api/account/preferences", { method: "PATCH", body: { page_width: "wide" } });
+    await api(page, "/api/account/preferences", { method: "PATCH", body: { read_width: "normal" } });
     await page.goto(`/doc/${docId}/edit`);
     const editor = page.locator(".tiptap").first();
     await editor.waitFor({ state: "visible", timeout: 15000 });
@@ -27,10 +28,10 @@ test("properties beside the editor at Wide, above it at Normal; no extra aside",
     const eb = (await editor.boundingBox())!;
     const sb = (await space.boundingBox())!;
     expect(sb.x, "the Space control is to the right of the text").toBeGreaterThan(eb.x + eb.width);
-    expect(sb.y, "and level with it, not above it").toBeLessThan(eb.y + 200);
-    await expect(page.getByLabel("Summary")).toBeVisible();
+    expect(Math.abs(sb.y - eb.y), "and level with it, not above it").toBeLessThan(250);
+    await expect(page.getByLabel("Summary", { exact: true })).toBeVisible();
     // 1.29.4: what most saves leave alone is a line that opens.
-    for (const line of ["Schedule", "Handbook wording", "Change note"]) await expect(page.getByRole("button", { name: new RegExp(`^${line}`) })).toBeVisible();
+    for (const line of ["Schedule", "Change note"]) await expect(page.getByRole("button", { name: new RegExp(`^${line}`) })).toBeVisible();
     await page.getByRole("button", { name: /^Change note/ }).click();
     await expect(page.getByLabel("Change note", { exact: true })).toBeVisible();
     // The rail is not an <aside>: the sidebar stays the one aside the
@@ -44,14 +45,17 @@ test("properties beside the editor at Wide, above it at Normal; no extra aside",
     await expect(space).toBeInViewport();
     await expect(page.getByRole("button", { name: /save/i }).first()).toBeInViewport();
 
-    await api(page, "/api/account/preferences", { method: "PATCH", body: { page_width: "normal" } });
+    await api(page, "/api/account/preferences", { method: "PATCH", body: { read_width: "full" } });
     await page.goto(`/doc/${docId}/edit`);
     await editor.waitFor({ state: "visible", timeout: 15000 });
-    const eb2 = (await editor.boundingBox())!;
-    const sb2 = (await page.locator('label:has(span:text-is("Space")) select').boundingBox())!;
-    expect(sb2.y, "at Normal the properties sit above the text").toBeLessThan(eb2.y);
+    const details = page.getByRole("button", { name: /^Details/ });
+    await expect(details).toHaveAttribute("aria-expanded", "false");
+    await expect(space).toBeHidden();
+    await details.click();
+    await expect(space).toBeVisible();
+    expect((await space.boundingBox())!.y, "at Full the details are over the text").toBeLessThan((await editor.boundingBox())!.y);
   } finally {
-    await api(page, "/api/account/preferences", { method: "PATCH", body: { page_width: "wide" } });
+    await api(page, "/api/account/preferences", { method: "PATCH", body: { read_width: "normal" } });
     if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
     await ctx.close();
   }

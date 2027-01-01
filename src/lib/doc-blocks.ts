@@ -10,6 +10,7 @@
 //   ::::tabs  :::tab[Windows] … :::  ::::    → tab group
 //   ::video[Caption]{src="https://youtu.be/…"}
 //   ::embed{src="https://status.example.com" height="500"}
+//   ::page-break   ::page-break[Section name]   → the sheet ends, a new one begins (lib/page-breaks)
 //
 // The plugin rewrites directives into plain <div className="md-…"> elements
 // (with data-* attributes) that survive the sanitizer; MarkdownView maps those
@@ -27,6 +28,20 @@ function directiveLabel(node: any): string {
     .map((c: any) => c.value ?? "")
     .join("")
     .trim();
+}
+
+const PAGE_BREAK = "page-break";
+
+/** All of a node's words, formatting aside. */
+function wordsOf(node: any): string {
+  return node.value ?? (node.children ?? []).map(wordsOf).join("");
+}
+
+/** A page break counts at the top of a document only: in a callout, a tab or a list it is nothing. */
+function dropNestedBreaks(node: any, top = true): void {
+  if (!Array.isArray(node.children)) return;
+  if (!top) node.children = node.children.filter((c: any) => !(c.type === "leafDirective" && String(c.name).toLowerCase() === PAGE_BREAK));
+  for (const c of node.children) dropNestedBreaks(c, false);
 }
 
 function dropLabel(node: any): void {
@@ -85,6 +100,7 @@ function joinText(nodes: any[]): any[] {
 /** Whether an inline or one-line directive is one of ours; everything else is text. */
 function isOurs(node: any): boolean {
   const name = String(node.name || "").toLowerCase();
+  if (name === PAGE_BREAK) return node.type === "leafDirective";
   if (name !== "video" && name !== "embed") return false;
   // On its own line it is a block even without an address (it says so there); inside a sentence, "audio:video" is words.
   return node.type === "leafDirective" || !!node.attributes?.src;
@@ -112,6 +128,7 @@ function restoreText(parent: any, src: string): void {
 export function remarkDocBlocks() {
   return (tree: any, file?: any) => {
     restoreText(tree, file ? String(file) : "");
+    dropNestedBreaks(tree);
     visit(tree, (node: any) => {
       const isContainer = node.type === "containerDirective";
       const isLeaf = node.type === "leafDirective" || node.type === "textDirective";
@@ -152,6 +169,10 @@ export function remarkDocBlocks() {
           height: attrs.height || "",
           title: label || attrs.title || "",
         });
+      } else if (name === PAGE_BREAK && isLeaf) {
+        const title = wordsOf(node).replace(/\s+/g, " ").trim();
+        node.children = [];
+        asDiv(node, "md-page-break", { title });
       }
     });
   };

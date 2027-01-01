@@ -8,16 +8,17 @@
 
 import { useEffect, useRef } from "react";
 import { assignHeadingIds, openHeading, partOf, reveal } from "@/lib/open-heading";
+import { partsBeside } from "@/lib/reading-area";
 
 export function ReadingAnchors({ content }: { content: string }) {
   const here = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const text = here.current?.parentElement;
-    if (!text) return;
+    const text = here.current ? partsBeside(here.current) : [];
+    if (!text.length) return;
     assignHeadingIds(text);
     const mine = (hash: string) => {
       const el = partOf(hash);
-      return el && text.contains(el) ? el : null;
+      return el && text.some((t) => t.contains(el)) ? el : null;
     };
     // The address the page was opened with. A frame later: the tabs are listening, the contents list has been there.
     const frame = requestAnimationFrame(() => {

@@ -14,6 +14,7 @@ export function v1Doc(d: DocumentWithSpace, withContent = false) {
     status: d.status,
     summary: d.summary,
     tags: d.tags,
+    cover: d.cover === true,
     author: d.author,
     space: { id: d.space_id, slug: d.space_slug, name: d.space_name },
     created_at: d.created_at,

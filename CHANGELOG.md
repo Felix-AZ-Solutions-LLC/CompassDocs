@@ -4,6 +4,34 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.38.0] - 2026-12-31
+
+Write on the same sheet readers see, with an optional cover, a facts box on policies and
+procedures, and page breaks.
+
+### Added
+- **The editor is the reader's sheet.** The title and the text are written where they will be
+  read, at the same width and size. The document's details sit beside the sheet, or fold into
+  one line above it where there isn't room.
+- **A cover** for a document: a colored top with the title, the summary and the key facts. It is
+  a switch in the details, off by default. Also in templates, exports, the API and for Claude.
+- **A facts box** at the top of policies and procedures: who it applies to, who owns it, when it
+  was last reviewed and the key points. It fills itself in, and isn't there when nothing is known.
+- **Page breaks**, from Insert or "/", with a section name if you like. A break starts a new sheet
+  on screen and a new page on paper. In Markdown: `::page-break[Section name]`.
+- Claude can add page breaks, turn a cover on or off, and knows when to use them.
+
+### Changed
+- **Aa** (text size and width) applies in the editor too, in place of its own width button.
+- "Handbook wording" is now **In short and Applies to**, and Insert's "Training page break" is
+  **Training slide**.
+
+### Fixed
+- The rich editor broke a training quiz or a compliance block on save. Both are now a card there,
+  and are saved back exactly as they were.
+- The side panel marked the wrong section as the current one in some documents.
+- A long tooltip near the right edge could make a page slide sideways, the editor most of all.
+
 ## [1.37.0] - 2026-12-31
 
 Spaces open with a front page, and documents are a sheet of paper with nothing beside the text.

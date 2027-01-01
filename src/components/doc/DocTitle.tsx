@@ -1,7 +1,9 @@
 // A document's title block (1.37.0): its title and one quiet line under it:
 // what it is, when it last changed and by whom, how long it takes, and when
-// somebody last checked that it still holds. A status shows only when it
-// isn't simply published. Tags, the versions and who wrote it first are after
+// somebody last checked that it still holds (on a policy or a procedure the
+// facts box says that, DocFacts). With a cover (1.38.0) the same block, and
+// the summary, is on a colored top. A status shows only when it isn't simply
+// published. Tags, the versions and who wrote it first are after
 // the text (DocAbout).
 
 import Link from "next/link";
@@ -38,6 +40,7 @@ export function DocTitle({
   by,
   minutes,
   lastReviewed,
+  cover,
 }: {
   title: string;
   type: DocType;
@@ -48,6 +51,8 @@ export function DocTitle({
   minutes: number;
   /** The day, formatted for this reader; null when nobody has reviewed it. */
   lastReviewed: string | null;
+  /** On a cover, with this summary ("" for none). It goes in the Sheet's `above`. */
+  cover?: string;
 }) {
   const parts: [string, ReactNode][] = [
     ["type", TYPE_LABEL[type]],
@@ -66,9 +71,10 @@ export function DocTitle({
     ["minutes", `${minutes} min read`],
   ];
   if (lastReviewed) parts.push(["reviewed", `Last reviewed ${lastReviewed}`]);
-  return (
-    <header className="mb-5">
+  const block = (
+    <header className={cover === undefined ? "mb-5" : undefined}>
       <h1 className="break-words text-3xl font-bold tracking-tight text-slate-900">{title}</h1>
+      {cover && <p className="doc-cover-summary">{cover}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1 text-sm text-slate-500" data-doc-byline>
         {status !== "published" && <StatusBadge status={status} />}
         {parts.map(([key, part], i) => (
@@ -82,6 +88,7 @@ export function DocTitle({
       </div>
     </header>
   );
+  return cover === undefined ? block : <div className="doc-cover">{block}</div>;
 }
 
 /** Under the text: its tags, its versions, and who wrote it when that isn't who changed it last. */

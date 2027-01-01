@@ -26,6 +26,7 @@ import type { Newsletter } from "./db";
 import { mailConfigured } from "./mail-config";
 import { refusalRepeats } from "./mail-m365";
 import { sendMail } from "./mailer";
+import { withoutPageBreaks } from "./page-breaks";
 
 // --- Sender addresses ---------------------------------------------------------
 // Admins curate a list of From addresses ("Team News <news@acme.com>" or plain
@@ -303,7 +304,7 @@ export async function renderBodyHtml(markdown: string, accent: string, origin: s
     .use(rehypeRaw)
     .use(rehypeSanitize, MD_SANITIZE_SCHEMA)
     .use(rehypeFilterStyles);
-  const hast = await processor.run(processor.parse(absolutize(markdown, origin)));
+  const hast = await processor.run(processor.parse(absolutize(withoutPageBreaks(markdown), origin)));
   applyStyles(hast, tagStyles(accent), accent);
   return toHtml(hast as any);
 }

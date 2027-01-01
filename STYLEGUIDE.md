@@ -557,6 +557,9 @@ focus):
 - Where nothing hovers a tooltip isn't drawn (1.37.0), so it can't make a
   phone's page wider than its screen. Never put anything in one that a
   touch screen has no other way to.
+- A hidden bubble takes no room (1.38.0: `scale: 0` until it shows), so a
+  long label near the right edge can't widen the page either. A new
+  `[data-tt]` variant must not set `scale` or `transform-origin`.
 - `data-tt="Label"` on the element itself; `data-tt-pos="bottom"` when the
   element sits near the top of the viewport or under a sticky bar (the
   sidebar panel's header, the editor toolbar); `data-tt-pos="right"` on the
@@ -588,8 +591,7 @@ focus):
   app's page headers and fails on a bubble outside what can be seen.
 - **A control flush with a card's right edge** (a Contents row's Remove
   `X`, 1.18.0) keeps its tooltip to one word ("Remove"): the bubble is
-  centered on the control, so a long one hangs past the edge and, even
-  hidden, widens a 375px page into a sideways scroll. The `aria-label`
+  centered on the control, so a long one hangs past the edge. The `aria-label`
   keeps the whole sentence ("Remove {title} from the handbook"). There is
   no end-aligned variant; `data-tt-align="start"` is for the left edge.
 - **Icon-only on a phone only** (a row action whose words are
@@ -1670,6 +1672,23 @@ templates and newsletters.
 - **What nobody edited is saved back as it was.** Anything that touches
   how the editor reads or writes Markdown keeps `test/editor-roundtrip`
   and `test/editor-tools` as they are.
+- **A document is written on the sheet it is read on** (1.38.0,
+  `DocEditor`). The desk, the `Sheet`, the title, the cover and the facts
+  box are the reader's own components, so a change to how a document looks
+  is made once. The title is typed where the reader sees it, in all three
+  tabs (`SheetTitle`: a field that looks like the words it becomes, with a
+  line under it when it has the focus; Enter goes on to the text). What is
+  only for writing is off the sheet: the tools in a box above it, which
+  stays in reach while the page scrolls, and the details (space, type, tags,
+  Cover …) beside it where there is room, or as one folded "Details" line
+  over it, open for a new document (on a phone it starts folded and says the
+  space and the type). **Aa** in the editor is the reader's
+  Aa. Don't add a rule that only the editor's text has, except to take away
+  what the editor puts inside a block (a paragraph in every cell).
+- **What the rich editor can't edit is a card, never lost** (1.38.0,
+  `TrainingBlockNode`): a quiz or a training rule keeps its text to the
+  letter, says what it is and that it is edited in the Markdown tab, and can
+  be moved or removed.
 
 ### Save and stay
 
@@ -4047,6 +4066,17 @@ are in `components/doc/`, each its own, so another page can use one:
   line at the top, "the end was on screen") asks `lib/reading-area`, which
   takes every `article.doc-read` in there in order, so a page may have
   several sheets.
+- **A page break starts a new sheet** (1.38.0, `::page-break`, or
+  `::page-break[Name]`; `lib/page-breaks` reads the text, `lib/md-pages`
+  the page). The next sheet lies a small gap under this one, and its name is
+  its first heading: in Contents, in "3 of 9", with a link of its own. An
+  empty sheet is never drawn. Only on the top level; inside a callout, a tab
+  or a list it does nothing and is not shown as text. A page that shows a
+  document as one piece (a shared or public page, a handbook, a document
+  opened beside) has a thin line there and the name as a heading. Whoever
+  reads the Markdown itself (email, exports to other forms, search, Ask,
+  training) takes `withoutPageBreaks(md)` first. The divider (`---`) is
+  still a line, and in training still the next slide.
 - **The row above the sheet**: the breadcrumb left, without "Home"; the
   actions right (§One main action, "A document's actions"). On a phone it is
   two lines when it has to be, never a row that scrolls.
@@ -4062,6 +4092,18 @@ are in `components/doc/`, each its own, so another page can use one:
   confirmation ends the line ("You confirmed it on 3 Mar", `AckByline`).
   Tags, the versions and who wrote it first come after the text
   (`DocAbout`). Don't add to the line; it is one line.
+- **The cover** (1.38.0, `DocTitle cover`, `.doc-cover`): a switch of the
+  document, off unless somebody turns it on. The top of the sheet, edge to
+  edge, in the accent's own tint (`compass-100`), with the title, the summary
+  and the quiet line, on the text's edge. Nothing in it is said again under
+  it. It stays short: on a 900px screen the first sentence is in sight. No
+  picture and no color to choose. Never a second colored band on a sheet.
+- **The facts box** (1.38.0, `DocFacts`, `lib/doc-facts`): a policy's and a
+  procedure's first thing under the title or the cover. Applies to, Owner,
+  Last reviewed and In short, filled in from what is already kept, with no
+  setting. Only what is known has a place in it, and with nothing known there
+  is no box. Last reviewed then isn't in the quiet line. The owner is only
+  who the product already calls so; never a guess such as who wrote it.
 - **Notices are one box or nothing** (`DocNotices`, a compact row each):
   please confirm, retired, changed since you last read it, a draft, branches,
   a review that is due, changes waiting. An ordinary page has none, and
@@ -4267,14 +4309,12 @@ Rules:
 - Never put `doc-wide` on the document's **running text** — paragraphs, lists,
   headings, blockquotes. Those are what the measure is for, and a full-width
   paragraph is the bug this section prevents.
-- **The editor shares the measure** (1.9.0). The document editor sets
-  `doc-edit` on the rich-text card (`<RichTextEditor measure>`) and on the
-  Preview tab, and `globals.css` caps the direct children of
-  `.doc-edit .doc-prose` exactly as `.doc-read` does, so what you type wraps
-  where the page will wrap it. Panels keep the column there too: tiptap's node
-  views (`data-node-view-wrapper`), the table wrapper, `pre`, and anything
-  carrying `doc-wide`. The newsletter and template editors host the same
-  component without `measure` — email has a width of its own.
+- **The editor shares the measure** because it is the same sheet (1.38.0,
+  [The editor's tools](#the-editors-tools)). What goes past the text when it
+  is read does so while it is written: a table, a picture on its own, a
+  video, a website, listed under `.doc-write` in `globals.css` since the
+  editor wraps them in elements of its own. The newsletter and template
+  editors have no sheet; email has a width of its own.
 - A panel carrying long-form prose is a smell. Callouts are one to three
   sentences by convention; if one grows into an essay, the fix is to promote it
   out of the callout, not to re-narrow the panel.
@@ -4300,6 +4340,9 @@ right; on a phone it is a sheet from the bottom with a scrim.
   are in, and the contents list, the page's `#part` and "1 of 3 matches" stay
   with the page under it. What sticks inside it (a table's heading row) sticks
   under the panel's own bar.
+- **No sheets in the panel** (1.38.0). A page break is a line there, and a
+  policy's facts box is over the text as on its page. The panel has no cover:
+  it shows the summary for every document.
 - **Beside, not over**: a `dialog` without `aria-modal` on a wide screen, the
   page under it reads and scrolls, its floating bar in the middle of what shows
   (hidden from 48 to 64rem) and "1 of 3 matches" at the left; modal (`useModalOverlay`) on a phone. Width
@@ -4732,6 +4775,10 @@ Copy, "Was this helpful?") does not print. A table that is filtered prints
 what is shown and says so: "3 of 12 rows, filtered by “x”." A new block that
 hides part of itself on a screen shows all of it in `@media print`; the rules
 are in globals.css under "Inside a document".
+
+**A page break is a new page** (1.38.0), wherever the document is printed,
+with no blank page between. A cover prints as its words, without the tint,
+and the facts box as its frame.
 
 **Exports are files, not print dialogs.** When something needs to leave the
 app as a document — the directory, a report — render it on the server

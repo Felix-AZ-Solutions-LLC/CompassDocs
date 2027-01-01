@@ -2424,6 +2424,9 @@ const SCHEMA_SQL = `
   ALTER TABLE documents ADD COLUMN IF NOT EXISTS find_mode text NOT NULL DEFAULT 'space';
   ALTER TABLE documents ADD COLUMN IF NOT EXISTS summary_points text[] NOT NULL DEFAULT '{}';
   ALTER TABLE documents ADD COLUMN IF NOT EXISTS applies_to text NOT NULL DEFAULT '';
+  -- 1.38.0: a cover at the top of the document, and of what a template starts.
+  ALTER TABLE documents ADD COLUMN IF NOT EXISTS cover boolean NOT NULL DEFAULT false;
+  ALTER TABLE doc_templates ADD COLUMN IF NOT EXISTS cover boolean NOT NULL DEFAULT false;
   --- end Handbooks 1.18.0 --------------------------------------------------
 
   --- Helpdesk 1.19.0 ------------------------------------------------------
@@ -4885,6 +4888,8 @@ export interface DocInput {
   author: string;
   /** Optional category within the space; validated against space_id. */
   category_id?: number | null;
+  /** A colored top with the title, the summary and the quiet line's facts (1.38.0). Off unless given. */
+  cover?: boolean;
   /** Create as a draft branch of this document. */
   branch_of?: number | null;
 }
@@ -4898,8 +4903,8 @@ async function categoryForSpace(categoryId: number | null | undefined, spaceId: 
 
 export async function createDocument(input: DocInput): Promise<DocumentWithSpace> {
   const r = await q<{ id: number }>(
-    `INSERT INTO documents (space_id, title, slug, type, status, content, summary, tags, author, category_id, branch_of)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+    `INSERT INTO documents (space_id, title, slug, type, status, content, summary, tags, author, category_id, branch_of, cover)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
     [
       input.space_id,
       input.title,
@@ -4913,6 +4918,7 @@ export async function createDocument(input: DocInput): Promise<DocumentWithSpace
       input.author,
       await categoryForSpace(input.category_id, input.space_id),
       input.branch_of ?? null,
+      input.cover === true,
     ]
   );
   const id = r[0].id;
@@ -5150,6 +5156,7 @@ export async function updateDocument(
     author: input.author ?? existing.author,
     space_id: input.space_id ?? existing.space_id,
     category_id: input.category_id !== undefined ? input.category_id : existing.category_id,
+    cover: input.cover ?? existing.cover === true,
   };
   // A category must belong to the doc's (possibly new) space; a cross-space
   // move with a stale category quietly falls back to General.
@@ -5176,6 +5183,7 @@ export async function updateDocument(
     next.summary !== existing.summary ||
     next.tags !== existing.tags.join(",") ||
     next.space_id !== existing.space_id ||
+    next.cover !== (existing.cover === true) ||
     (categoryId ?? null) !== (existing.category_id ?? null);
   if (!versionWorthy && !metadataChanged) {
     return { ...existing, ack_outcome: outcomeOf({}) };
@@ -5240,7 +5248,7 @@ export async function updateDocument(
 
     await client.query(
       `UPDATE documents SET title=$1, slug=$2, type=$3, status=$4, content=$5, summary=$6,
-         tags=$7, author=$8, space_id=$9, category_id=$10, updated_at=now() WHERE id=$11`,
+         tags=$7, author=$8, space_id=$9, category_id=$10, cover=$11, updated_at=now() WHERE id=$12`,
       [
         next.title,
         slugify(next.title) || "untitled",
@@ -5252,6 +5260,7 @@ export async function updateDocument(
         next.author,
         next.space_id,
         categoryId,
+        next.cover,
         id,
       ]
     );
@@ -8517,6 +8526,24 @@ const POLICY_OWNER_PICK = (ps: string, s: string) =>
    ORDER BY COALESCE(o.id = ${ps}.owner_user_id, false) DESC,
             COALESCE(o.id = (${s}.policy_defaults->>'owner_user_id')::int, false) DESC
    LIMIT 1`;
+
+/**
+ * The owner a policy's or a procedure's facts box names (1.38.0): the owner
+ * somebody set on it, and, while reading it has to be confirmed, the one the
+ * compliance portal shows for it. Null otherwise: who wrote or published it
+ * is not its owner, and the quiet line says that already.
+ */
+export async function documentOwnerName(docId: number): Promise<string | null> {
+  const r = await q<{ name: string }>(
+    `SELECT COALESCE(NULLIF(po.name, ''), po.username) AS name
+       FROM documents d JOIN spaces s ON s.id = d.space_id
+       LEFT JOIN policy_settings ps ON ps.document_id = d.id
+       JOIN LATERAL (SELECT o.id, o.name, o.username FROM users o WHERE ${POLICY_OWNER_PICK("ps", "s")}) po ON true
+      WHERE d.id = $1 AND (d.ack_required = 1 OR po.id = ps.owner_user_id)`,
+    [docId]
+  );
+  return r[0]?.name ?? null;
+}
 
 /**
  * Central compliance portal: every ack-required doc with counts and its last

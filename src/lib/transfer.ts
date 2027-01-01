@@ -117,6 +117,7 @@ export async function buildExportZip(): Promise<Buffer> {
       space_name: d.space_name,
       tags: d.tags,
       summary: d.summary,
+      ...(d.cover ? { cover: true } : {}),
       author: d.author,
       created_at: d.created_at,
       updated_at: d.updated_at,
@@ -280,6 +281,8 @@ export async function importFromZip(
       const tags = normalizeTags(data.tags);
       const content = parsed.content ?? "";
       const summary = scalarText(data.summary).trim();
+      // Only a file that says so: an older export has nothing to say about it.
+      const cover = typeof data.cover === "boolean" ? data.cover : undefined;
       const author = scalarText(data.author).trim() || importer.name;
 
       // Match how createDocument slugs, so re-importing updates in place.
@@ -311,6 +314,7 @@ export async function importFromZip(
           content,
           summary,
           tags,
+          cover,
           author,
           versionNote: "Imported",
           // 'auto': the document's edit default decides, as for every writer
@@ -335,6 +339,7 @@ export async function importFromZip(
           content,
           summary,
           tags,
+          cover,
           author,
         });
         res.created++;

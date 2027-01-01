@@ -2,6 +2,43 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.38.0",
+      "date": "2026-12-31",
+      "title": "Write on the page itself",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "The editor shows the page readers see",
+          "text": "The title and the text are on the same sheet, at the same width and size. The details are beside it, or in one line above it."
+        },
+        {
+          "for": "everyone",
+          "title": "Give a document a cover",
+          "text": "Switch on Cover in the details for a colored top with the title, the summary and the key facts."
+        },
+        {
+          "for": "everyone",
+          "title": "Page breaks",
+          "text": "Choose Page break under Insert, with a section name if you like. It starts a new sheet on screen and a new page on paper."
+        },
+        {
+          "for": "everyone",
+          "title": "The key facts first",
+          "text": "Policies and procedures open with a box that says who they apply to, when they were last reviewed and what matters most."
+        },
+        {
+          "for": "admins",
+          "title": "Facts boxes fill themselves in",
+          "text": "They use what CompassDocs already knows, and there is no box when nothing is known. Add In short and Applies to in a document's details."
+        },
+        {
+          "for": "admins",
+          "title": "Claude can use covers and page breaks",
+          "text": "Ask for a document with a cover, or for sections on pages of their own."
+        }
+      ]
+    },
+    {
       "version": "1.37.0",
       "date": "2026-12-31",
       "title": "A calmer way to read",

@@ -2,9 +2,9 @@
 
 // App-wide page width. The preference lives on the user (Settings default:
 // Wide) and is provided to every page via context: `PageContainer` wraps a
-// page's content at the chosen width, and `WidthToggle` (shown on document
-// pages and the account page) updates the preference for the whole app,
-// persisting it to the account via the preferences API.
+// page's content at the chosen width, and `WidthPreference` on the account page
+// updates it for the whole app, kept on the account. A document being read or
+// written has a width of its own ("Aa", components/doc/ReadingOptions).
 
 import { createContext, useContext, useState } from "react";
 import { DEFAULT_READING, type ReadingPrefs } from "@/lib/reading-prefs";
@@ -116,41 +116,9 @@ export function PageContainer({
   );
 }
 
-/** Compact Normal/Wide/Full switch above the document editor; changes apply
- *  app-wide and persist. A document being read has "Aa" instead
- *  (components/doc/ReadingOptions). */
-export function WidthToggle() {
-  const { width, setWidth } = usePageWidth();
-  return (
-    <Segmented
-      size="sm"
-      label="Page width"
-      options={OPTIONS.map((o) => ({ ...o, hint: `${o.label} width (applies everywhere)` }))}
-      value={width}
-      onChange={setWidth}
-      className="print:hidden"
-    />
-  );
-}
-
 /** The account Preferences picker: the same live context, so the page
  *  re-flows as the choice is made — that is the preview. */
 export function WidthPreference() {
   const { width, setWidth } = usePageWidth();
   return <Segmented label="Page width preference" options={OPTIONS} value={width} onChange={setWidth} />;
-}
-
-/** The document editor's page: the container, the width switch top right, and
- *  the measure this person reads with (data-read-width), so a line wraps in
- *  the editor where it will wrap on the page. */
-export function PageWidth({ children }: { children: React.ReactNode }) {
-  const { width } = useReading();
-  return (
-    <PageContainer>
-      <div className="mb-2 flex justify-end print:hidden">
-        <WidthToggle />
-      </div>
-      <div data-read-width={width}>{children}</div>
-    </PageContainer>
-  );
 }

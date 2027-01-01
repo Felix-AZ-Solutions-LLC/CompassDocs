@@ -119,7 +119,7 @@ describe("the document's details over the Claude connector", () => {
       }
       for (const name of ["create_doc", "update_doc"]) {
         const props = Object.keys(list.find((t) => t.name === name)!.inputSchema.properties);
-        for (const p of ["category", "publish_at", "unpublish_at", "summary_points", "applies_to"]) assert.ok(props.includes(p), `${name} ${p}`);
+        for (const p of ["category", "publish_at", "unpublish_at", "summary_points", "applies_to", "cover"]) assert.ok(props.includes(p), `${name} ${p}`);
       }
       assert.ok(list.some((t) => t.name === "link_docs"));
       const { instructions } = (await rpc(who.pub.token, "initialize", {})).body.result;
@@ -260,6 +260,31 @@ describe("the document's details over the Claude connector", () => {
       await did("pub", "update_doc", { id: live, applies_to: "All staff" });
       assert.equal((await row(live)).applies_to, "All staff");
     });
+  });
+
+  test("a cover (1.38.0): on, shown, kept when left out, off, and audited", async () => {
+    const a = await did("author", "create_doc", { title: `${STAMP} cover`, markdown: "x", space: slug.home, cover: true });
+    assert.equal((await row(made(a.id))).cover, true);
+    assert.match((await tool("author", "read_doc", { id: a.id })).text, /\n> cover: on/);
+    await did("author", "update_doc", { id: a.id, summary: "What it is" });
+    assert.equal((await row(a.id)).cover, true, "left out, it stays");
+    assert.equal((await did("author", "update_doc", { id: a.id, cover: true })).unchanged, true);
+    await did("author", "update_doc", { id: a.id, cover: false });
+    assert.equal((await row(a.id)).cover, false);
+    assert.doesNotMatch((await tool("author", "read_doc", { id: a.id })).text, /\n> cover/);
+    assert.deepEqual((await audits(a.id)).filter((x) => "cover" in (x.details ?? {})).map((x) => x.details.cover), [true, false]);
+    const plain = await did("author", "create_doc", { title: `${STAMP} no cover`, markdown: "x", space: slug.home });
+    assert.equal((await row(made(plain.id))).cover, false, "off unless asked for");
+    const live = await doc("published");
+    const q = await did("author", "update_doc", { id: live, markdown: "New.", cover: true });
+    assert.match(q.note, /a review doesn't carry it: the cover\./);
+    assert.equal((await row(live)).cover, false);
+  });
+  test("page breaks go through as they are written", async () => {
+    const markdown = "One.\n\n::page-break[Part two]\n\nTwo.";
+    const a = await did("author", "create_doc", { title: `${STAMP} parts`, markdown, space: slug.home });
+    assert.equal((await row(made(a.id))).content, markdown);
+    assert.ok((await tool("author", "read_doc", { id: a.id })).text.endsWith(markdown));
   });
 
   test("an edit that waits for review says what the review doesn't carry", async () => {

@@ -53,31 +53,32 @@ test("the editor caps running text at the measure and keeps tables wide; the car
     });
     expect(made.status).toBe(201);
     docId = made.body?.doc?.id;
-    await api(page, "/api/account/preferences", { method: "PATCH", body: { page_width: "full" } });
+    await api(page, "/api/account/preferences", { method: "PATCH", body: { read_width: "full" } });
 
     await page.goto(`/doc/${docId}/edit`);
     const editor = page.locator(".tiptap").first();
     await editor.waitFor({ state: "visible", timeout: 15000 });
     await page.waitForTimeout(1500);
-    const column = (await editor.boundingBox())!.width;
+    const box = (await editor.boundingBox())!;
+    const column = box.width;
     const para = editor.locator("> p").first();
     const paraBox = (await para.boundingBox())!;
     const table = editor.locator("> .tableWrapper, > table").first();
     const tableWidth = (await table.boundingBox())!.width;
-    // The text has the measure it is read with; the column beside the 1.9.1
-    // properties rail is wider than that by a clear margin at Full.
+    // The text has the measure it is read with; the sheet at Full (1.38.0: Aa's, the
+    // one it is read on) is wider than that by a clear margin.
     expect(paraBox.width, "running text is capped inside the Full column").toBeLessThan(column - 60);
     expect(tableWidth, "the table keeps the column").toBeGreaterThan(paraBox.width + 40);
 
     // Clicking in the empty space to the right of a capped paragraph still
     // places the caret in that paragraph (at the end of its nearest line).
     const before = (await para.textContent()) ?? "";
-    await page.mouse.click(paraBox.x + column - 40, paraBox.y + 12);
+    await page.mouse.click(box.x + column - 40, paraBox.y + 12);
     await page.keyboard.type(" CARET");
     await expect(para).toContainText("CARET");
     expect(((await para.textContent()) ?? "").length).toBe(before.length + " CARET".length);
   } finally {
-    await api(page, "/api/account/preferences", { method: "PATCH", body: { page_width: "wide" } });
+    await api(page, "/api/account/preferences", { method: "PATCH", body: { read_width: "normal" } });
     if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
     await ctx.close();
   }

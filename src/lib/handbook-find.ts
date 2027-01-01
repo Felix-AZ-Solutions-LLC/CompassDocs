@@ -9,6 +9,7 @@ import { isStopWord, spaced, type Concept } from "./everyday-words";
 import { headingIds } from "./heading-slug";
 import { sameTitle } from "./drop-title";
 import { plainSnippet } from "./snippet";
+import { withoutPageBreaks } from "./page-breaks";
 
 /** What the search box takes. */
 export const FIND_MAX = 200;
@@ -79,7 +80,8 @@ function blocksOf(markdown: string, title: string): Block[] {
     if (text) out.push({ text, heading, anchor });
     buf = [];
   };
-  for (const line of markdown.split(/\r?\n/)) {
+  // A page break with a name is a heading there, as it is on the page.
+  for (const line of withoutPageBreaks(markdown).split(/\r?\n/)) {
     const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (mark && (!fence || (mark[0] === fence[0] && mark.length >= fence.length))) {
       flush();

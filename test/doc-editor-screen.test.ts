@@ -246,6 +246,7 @@ describe("Ctrl S", () => {
   });
   test("a saved draft is not offered again, and the change note goes with its save", async () => {
     await open(5);
+    await click(button(/^Details/));
     await click(button(/^Change note/));
     type(field("Change note"), "Added the fourth step");
     write("Fourth.");
@@ -470,12 +471,79 @@ describe("the tools", () => {
   });
 });
 
+describe("writing on the sheet (1.38.0)", () => {
+  const sheets = () => Array.from(document.querySelectorAll(".doc-desk[data-read-width][data-read-size] .doc-sheet"));
+  const onIt = () => sheets()[0].querySelector('.doc-sheet-page [aria-label="Document title"]');
+  test("the title and the text are on the sheet readers see, in every tab", async () => {
+    await open(5);
+    assert.equal(sheets().length, 1);
+    assert.equal((onIt() as HTMLTextAreaElement).value, "Runbook");
+    assert.ok(sheets()[0].querySelector(".doc-sheet-page > article.doc-read .ProseMirror.doc-prose"));
+    assert.equal(sheets()[0].querySelector('[aria-label="Formatting"]'), null, "the formatting row is over the sheet, not on it");
+    await click(button("Markdown"));
+    assert.ok(onIt() && sheets()[0].querySelector("textarea.font-mono"));
+    await click(button("Preview"));
+    assert.ok(onIt() && sheets()[0].querySelector("article.doc-read .doc-prose"));
+  });
+  test("a pasted title is one line, and Enter goes on to the text", async () => {
+    await open(5);
+    const title = onIt() as HTMLInputElement;
+    type(title, "Two\nlines");
+    assert.equal((onIt() as HTMLTextAreaElement).value, "Two lines");
+    title.focus();
+    act(() => void title.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    assert.ok(document.activeElement?.classList.contains("ProseMirror"));
+  });
+  test("the preview has a sheet for each part", async () => {
+    Object.assign(docs.get(5)!, { content: "First.\n\n::page-break[Part two]\n\nSecond." });
+    await open(5);
+    await click(button("Preview"));
+    assert.deepEqual(sheets().map((s) => s.querySelector("article")!.textContent!.trim()), ["First.", "Part two\nSecond."]);
+    assert.equal(sheets()[1].querySelector('[aria-label="Document title"]'), null);
+  });
+  test("a cover: one switch, off at first; the title and the summary are written on it, and it is saved", async () => {
+    Object.assign(docs.get(5)!, { summary: "Who does what.", cover: false });
+    await open(5);
+    await click(button(/^Details/));
+    const sw = document.querySelector<HTMLElement>('[role="switch"]')!;
+    assert.equal(sw.getAttribute("aria-checked"), "false");
+    assert.equal(document.querySelector(".doc-cover"), null);
+    await click(sw);
+    const cover = document.querySelector(".doc-sheet > .doc-cover")!;
+    assert.ok(cover.querySelector('[aria-label="Document title"]'));
+    type(cover.querySelector('[aria-label="Summary, on the cover"]') as HTMLInputElement, "Who does what, and when.");
+    assert.equal(field("Summary").value, "Who does what, and when.");
+    await ctrlS();
+    assert.equal(writes()[0].body!.cover, true);
+    assert.equal(writes()[0].body!.summary, "Who does what, and when.");
+  });
+  test("a working copy has no switch: a merge carries the text alone", async () => {
+    await open(5);
+    await click(button(/^Details/));
+    assert.equal(document.querySelector('[role="switch"]'), null);
+    write("Fourth.");
+    await ctrlS();
+    assert.equal("cover" in writes()[0].body!, false);
+  });
+  test("a policy shows its facts box while it is written", async () => {
+    Object.assign(docs.get(5)!, { type: "policy", summary_points: ["You get **25 days**"], applies_to: "All staff" });
+    await open(5);
+    const box = document.querySelector(".doc-sheet-page > [data-doc-facts]")!;
+    assert.match(box.textContent!, /Applies toAll staff/);
+    assert.equal(box.querySelector("strong")!.textContent, "25 days");
+  });
+});
+
 describe("the form", () => {
   test("what most saves leave alone is one line that shows its value", async () => {
     Object.assign(docs.get(5)!, { summary_points: ["Short"], applies_to: "Everyone" });
     await open(5);
+    // Above the sheet, where there is no room beside it, all of them are one line (1.38.0).
+    assert.match(text(), /Details\s*Operations · Knowledge/);
+    assert.equal(document.querySelector("select"), null);
+    await click(button(/^Details/));
     assert.match(text(), /Schedule\s*Not scheduled/);
-    assert.match(text(), /Handbook wording\s*1 in short, for Everyone/);
+    assert.match(text(), /In short and Applies to\s*1 point, for Everyone/);
     assert.match(text(), /Change note\s*None/);
     for (const always of ["Space", "Type", "Summary", "Tags"]) assert.ok(field(always), always);
   });
@@ -485,8 +553,25 @@ describe("the form", () => {
     });
     assert.equal(button(/^Change note/).getAttribute("aria-expanded"), "true");
   });
+  test("a new document asks for them: they are open, except on a phone, where the title comes first", async () => {
+    /** jsdom lays nothing out: how wide everything says it is. */
+    const wide = (px: number) => Object.defineProperty(dom.window.HTMLElement.prototype, "clientWidth", { configurable: true, get: () => px });
+    try {
+      wide(1000);
+      await open(null);
+      for (const always of ["Space", "Type", "Summary", "Tags"]) assert.ok(field(always), always);
+      act(() => root!.unmount());
+      document.body.innerHTML = "";
+      wide(360);
+      await open(null);
+      assert.equal(button(/^Details/).getAttribute("aria-expanded"), "false");
+    } finally {
+      delete (dom.window.HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    }
+  });
   test("tags in use are suggested, and a new one says so", async () => {
     await open(5);
+    await click(button(/^Details/));
     const tags = field("Tags");
     act(() => tags.focus());
     await settle();

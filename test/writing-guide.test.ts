@@ -95,6 +95,7 @@ describe("everything the editor offers is in the guide", () => {
       emailButton: "newsletters only",
       spacerBlock: "newsletters only",
       "colorPanel.textColor": "the automatic text color is the readable one",
+      "taskItem.checked": "a checklist is written unticked: each reader ticks their own",
       "orderedList.start": "a list that starts at another number is written as Markdown has it",
       "orderedList.type": "not offered",
       "orderedList.tight": "the spacing of the Markdown itself",
@@ -157,6 +158,7 @@ const SHOWS: Record<string, RegExp[]> = {
   lists: [/<ol>/, /<ul>/, /<li>Push until it clicks<\/li>/],
   text: [/<strong>Bold<\/strong>, <em>italic<\/em>, <del>struck through<\/del>, <u>underlined<\/u> and <code>code<\/code>/, /href="\/doc\/12"/, /First line<br\/>/],
   quote: [/<blockquote>/, /<hr/],
+  "page-break": [/<div class="md-page-break"><\/div>\s*<h2[^>]*>Hand it over/, /<div class="md-page-break"><\/div>\s*<p>One without a name/],
   layout: [
     /<p style="text-align:center">/,
     /<p style="text-align:right">/,
@@ -179,8 +181,7 @@ describe("each example is the real thing", () => {
       assert.doesNotMatch(words(html), /:::|::\w|```|\| ---|&lt;|\{src=|\[ \]|\*\*|unsupported video|Embeds need/, "literal marks on the page");
       // (The editor ends a pipe table with one line break more than it was given.)
       const saved = asEditorWrites(s.example).trimEnd();
-      if (s.markdownTabOnly) assert.notEqual(saved, s.example, "the editor keeps it after all: drop markdownTabOnly");
-      else assert.equal(saved, s.example);
+      assert.equal(saved, s.example);
     });
   }
   test("the five callouts, the command languages and the colors the notes name", () => {

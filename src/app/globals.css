@@ -786,24 +786,262 @@ mark {
   max-width: none;
 }
 
-/* The editor shares the measure (1.9.0). What you type wraps where the page
- * will wrap it: before this the editor card ran ~230-character lines at 1920
- * Full and looked nothing like the document it produces. `.doc-edit` is set
- * by the document editor only (the rich-text card and the Preview tab); the
- * newsletter and template editors host the same RichTextEditor and stay
- * uncapped, because email has a width of its own.
- *
- * Same rule as the reader: running text is capped, panels keep the column.
- * In tiptap the panels are node views (`data-node-view-wrapper`: callouts,
- * accordions, tabs, video, embeds, code) and the table wrapper; the Preview
- * tab renders MarkdownView, whose panels carry `doc-wide` as on the page. */
-.doc-edit .doc-prose > * {
-  max-width: var(--doc-measure, 60ch);
+/* --- Sheets, cover, facts, writing on the sheet (1.38.0) --------------------
+ * A page break (lib/md-pages) ends a sheet. On the document's page each part
+ * is a .doc-sheet of its own; where the text is one piece (a shared or public
+ * page, a handbook) a thin line stands there. On paper both are a new page. */
+.doc-sheet ~ .doc-sheet .doc-prose > :first-child {
+  margin-top: 0;
 }
-.doc-edit .doc-prose > :is([data-node-view-wrapper], .tableWrapper, table, pre, .doc-wide),
-.doc-edit .doc-prose > p:has(> img:only-child),
-.doc-edit .doc-prose > p:has(> a:only-child > img:only-child) {
+.doc-prose > .md-page-break {
+  height: 0;
+  margin-block: 2.5rem;
+  border-top: 1px solid rgb(var(--slate-200));
+}
+.doc-prose > .md-page-break + :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 0;
+}
+/* The cover (components/doc/DocTitle): the accent's own tint, from edge to
+ * edge of the sheet, its words on the text's edge. */
+.doc-cover {
+  padding: 2.25rem clamp(1.125rem, 7.5%, var(--sheet-pad)) 1.75rem;
+  border-radius: 0.1875rem 0.1875rem 0 0;
+  background: rgb(var(--compass-100));
+}
+.doc-cover > * {
+  max-width: var(--doc-measure);
+  margin-inline: auto;
+}
+.doc-cover-summary {
+  margin-top: 0.625rem;
+  font-size: 1.125rem;
+  line-height: 1.6;
+  color: rgb(var(--slate-700));
+  overflow-wrap: break-word;
+}
+.doc-cover [data-doc-byline] {
+  margin-top: 0.75rem;
+  color: rgb(var(--slate-600));
+}
+.doc-cover + .doc-sheet-page {
+  padding-top: 1.75rem;
+}
+@media (max-width: 639px) {
+  .doc-cover {
+    padding-block: 1.5rem 1.25rem;
+  }
+  .doc-cover + .doc-sheet-page {
+    padding-top: 1.25rem;
+  }
+}
+/* The facts box (components/doc/DocFacts). */
+.doc-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.875rem 2rem;
+  margin-bottom: 1.5rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid rgb(var(--slate-200));
+  border-radius: 0.5rem;
+  background: rgb(var(--slate-100) / 0.5);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: rgb(var(--slate-800));
+  break-inside: avoid;
+}
+.doc-facts > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.doc-facts dt {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: rgb(var(--slate-500));
+}
+.doc-facts > .doc-facts-short {
+  flex-basis: 100%;
+}
+.doc-facts-short:not(:first-child) {
+  padding-top: 0.75rem;
+  border-top: 1px solid rgb(var(--slate-200));
+}
+.doc-facts ul {
+  margin-top: 0.125rem;
+  padding-left: 1.125rem;
+  list-style: disc;
+}
+.doc-facts li::marker {
+  color: rgb(var(--compass-500));
+}
+/* Writing on the sheet (components/DocEditor). The sheet is the reader's,
+ * rule for rule; what is here is the room around it and the two things an
+ * editor has and a page doesn't: fields that look like the words they become,
+ * and blocks inside a wrapper of their own. */
+.doc-write-area {
+  width: 100%;
+  padding: 0.875rem 0.75rem 4rem;
+}
+@media (min-width: 640px) {
+  .doc-write-area {
+    padding-inline: 1.5rem;
+  }
+}
+.doc-write-notices,
+.doc-write-column {
+  width: 100%;
+  max-width: var(--sheet-width);
+  margin-inline: auto;
+}
+.flex > .doc-write-column {
+  margin-inline: 0;
+}
+.doc-write-grow {
+  display: grid;
+}
+.doc-write-grow::after {
+  content: attr(data-text);
+  visibility: hidden;
+  white-space: pre-wrap;
+}
+.doc-write-grow::after,
+.doc-write-grow > .doc-write-field {
+  grid-area: 1 / 1;
+  min-width: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  overflow-wrap: break-word;
+}
+.doc-write-field {
+  display: block;
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.doc-write-field::placeholder {
+  color: rgb(var(--slate-400));
+}
+.doc-write-field:focus-visible {
+  box-shadow: 0 2px 0 rgb(var(--compass-500) / 0.5);
+}
+/* What the reader's page draws past the text goes past it here: a picture on
+ * its own (ProseMirror puts two elements of its own after it), a table, a
+ * video, another site, and the line where a sheet ends. */
+.doc-write .doc-prose > :is(.tableWrapper, .node-videoEmbed, .node-siteEmbed, .node-pageBreak) {
   max-width: none;
+}
+.doc-write .doc-prose > p:has(> img:first-child + .ProseMirror-separator + br:last-child) {
+  width: fit-content;
+  min-width: min(100%, var(--doc-measure));
+  max-width: none;
+}
+/* The editor keeps a paragraph inside every cell and item; on the page a cell
+ * and a tight list's item are only their words. */
+.doc-write .tiptap :is(th, td) > p:first-child,
+.doc-write .tiptap :is(ul[data-tight="true"], ol[data-tight="true"], ul[data-type="taskList"]) > li > p:first-child,
+.doc-write .tiptap ul[data-type="taskList"] > li > div > p:first-child {
+  margin-top: 0;
+}
+.doc-write .tiptap :is(th, td) > p:last-child,
+.doc-write .tiptap :is(ul[data-tight="true"], ol[data-tight="true"]) > li > p:first-child,
+.doc-write .tiptap ul[data-type="taskList"] > li > div > p:last-child {
+  margin-bottom: 0;
+}
+/* A page break while writing: the sheet ends, edge to edge, and the next
+ * part's name is under it as the heading it will be. */
+.doc-break {
+  margin-block: 1.75rem 0.75rem;
+}
+.doc-write .doc-prose > .node-pageBreak + :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 0.75rem;
+}
+.doc-break-line {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: rgb(var(--slate-500));
+}
+.doc-break-line::before,
+.doc-break-line::after {
+  content: "";
+  flex: 1;
+  border-top: 2px dashed rgb(var(--slate-300));
+}
+.doc-break.is-selected .doc-break-line::before,
+.doc-break.is-selected .doc-break-line::after {
+  border-color: rgb(var(--compass-500));
+}
+.doc-break-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.doc-break-remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.375rem;
+  color: rgb(var(--slate-500));
+}
+.doc-break-remove:hover {
+  background: rgb(var(--slate-100));
+  color: rgb(var(--slate-800));
+}
+@media (pointer: coarse) {
+  .doc-break-remove {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+.doc-break-name {
+  display: block;
+  width: 100%;
+  max-width: var(--doc-measure);
+  margin: 0.75rem auto 0;
+  padding: 0 0 0.25rem;
+  border: 0;
+  border-bottom: 1px solid rgb(var(--slate-100));
+  background: none;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.4;
+  color: rgb(var(--slate-900));
+}
+.doc-break-name::placeholder {
+  font-weight: 400;
+  color: rgb(var(--slate-400));
+}
+.doc-break-name:focus-visible {
+  border-bottom-color: rgb(var(--compass-500));
+}
+@media print {
+  .doc-cover {
+    padding: 0;
+    background: none;
+  }
+  .doc-cover > * {
+    max-width: none;
+  }
+  .doc-facts {
+    background: none;
+  }
+  .doc-sheet + .doc-sheet {
+    margin-top: 0;
+    break-before: page;
+  }
+  .doc-prose > .md-page-break {
+    margin: 0;
+    border: 0;
+    break-before: page;
+  }
 }
 
 /* On paper the page box already provides the measure, and narrowing it further
@@ -1447,13 +1685,19 @@ table {
   white-space: nowrap;
   opacity: 0;
   visibility: hidden;
+  /* Hidden, it takes no room: shrunk to a point at the middle of its control. A long
+   * label near the right edge used to widen the page without being seen (1.38.0). It
+   * isn't display: none, which would drop the fade and the pause before it shows. */
+  scale: 0;
+  transform-origin: 0 50%;
   pointer-events: none;
-  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s, scale 0s 0.12s;
 }
 [data-tt]:hover::after,
 [data-tt]:focus-visible::after {
   opacity: 1;
   visibility: visible;
+  scale: 1;
   transform: translateX(calc(-50% + var(--tt-shift, 0px))) translateY(0);
   transition-delay: 0.35s;
 }

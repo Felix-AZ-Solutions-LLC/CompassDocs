@@ -9,15 +9,16 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { topSections, type DocHeading } from "@/lib/doc-headings";
 import { headingIds } from "@/lib/heading-slug";
 import { paneTop } from "@/lib/pane";
+import { readingEnd, readingParts } from "@/lib/reading-area";
 
-const ARTICLE = "#main article.doc-read";
 /** Clear of the bar that sticks to the top of a document. */
 const TOP_OFFSET_PX = 96;
 
 function onPage(): DocHeading[] {
   const idFor = headingIds();
   const all: DocHeading[] = [];
-  document.querySelectorAll<HTMLElement>(`${ARTICLE} :is(h1, h2, h3)`).forEach((h) => {
+  const parts = document.querySelector("#main article.doc-read") ? readingParts() : [];
+  parts.flatMap((part) => [...part.querySelectorAll<HTMLElement>("h1, h2, h3")]).forEach((h) => {
     const text = (h.textContent || "").trim();
     if (!text) return;
     if (!h.id) h.id = idFor(text);
@@ -47,8 +48,8 @@ export function DocSections({ title, first = [], indent }: { title: string; /** 
         const el = document.getElementById(s.id);
         if (el && el.getBoundingClientRect().top <= top) now = s.id;
       }
-      const article = document.querySelector(ARTICLE);
-      if (now && article && article.getBoundingClientRect().bottom <= window.innerHeight) now = sections[sections.length - 1].id;
+      const end = readingEnd();
+      if (now && end !== null && end <= window.innerHeight) now = sections[sections.length - 1].id;
       setAt(now || sections[0].id);
     };
     const soon = () => {

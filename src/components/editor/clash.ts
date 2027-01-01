@@ -19,6 +19,8 @@ export interface ClashFields {
   archive_at: string;
   points: string[];
   applies_to: string;
+  /** 1.38.0. */
+  cover: boolean;
 }
 
 export interface ClashPart {
@@ -69,6 +71,7 @@ const GROUPS: FieldGroup[] = [
   },
   { key: "points", label: "In short", of: ["points"], show: (f) => f.points.map((p, i) => `${i + 1}. ${p}`).join("\n") },
   { key: "applies_to", label: "Applies to", of: ["applies_to"], show: (f) => f.applies_to },
+  { key: "cover", label: "Cover", of: ["cover"], show: (f) => (f.cover ? "On" : "Off") },
 ];
 
 /** The same value, however it is spaced. */

@@ -130,6 +130,7 @@ export function EditorToolbar({
   onInsert,
   onPickFiles,
   slashHint = false,
+  className = "",
 }: {
   editor: Editor;
   /** What Insert offers (insert-items.ts). */
@@ -137,6 +138,8 @@ export function EditorToolbar({
   onInsert: (item: InsertItem) => void;
   onPickFiles?: () => void;
   slashHint?: boolean;
+  /** Its edges, by what it stands on. */
+  className?: string;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const room = useRoom(row);
@@ -273,7 +276,7 @@ export function EditorToolbar({
     // --rte-sticky-top to its own height). Defaults to 0 for every other host.
     <div
       style={{ top: "var(--rte-sticky-top, 0px)" }}
-      className="sticky z-20 rounded-t-xl border-b border-slate-100 bg-surface"
+      className={`sticky z-20 bg-surface ${className}`}
     >
       {/* One row (1.29.4). What doesn't fit is in Insert or More formatting
           too; wrapping is only the last resort of a very narrow box. */}

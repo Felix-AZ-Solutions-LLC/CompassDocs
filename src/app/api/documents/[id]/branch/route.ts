@@ -44,6 +44,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     tags: source.tags,
     author: user.name || user.username,
     category_id: source.category_id,
+    cover: source.cover === true,
     branch_of: source.id,
   });
   await audit({

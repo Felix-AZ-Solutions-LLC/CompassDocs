@@ -576,7 +576,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
       }
       // What update_doc can set beside the text. The schedule is for who can change it.
       const category = doc.category_id ? (await getSpaceCategory(doc.category_id))?.name : undefined;
-      let details = "";
+      let details = doc.cover ? "\n> cover: on" : "";
       if (doc.summary_points?.length) details += `\n> in short: ${doc.summary_points.join(" | ")}`;
       if (doc.applies_to) details += `\n> applies to: ${doc.applies_to}`;
       if ((doc.publish_at || doc.archive_at) && (await canEditSpace(user, doc.space_id))) {
@@ -692,6 +692,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         tags: [...new Set([...(rendered?.tags ?? []), ...ownTags])],
         author: user.name || user.username,
         category_id: category.id ?? null,
+        cover: typeof args?.cover === "boolean" ? args.cover : rendered?.cover === true,
       });
       const timed = await scheduleFor(schedule.patch, doc, user);
       const times = await applySchedule(doc.id, timed.patch, doc);
@@ -721,7 +722,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         targetType: "document",
         targetId: doc.id,
         targetLabel: doc.title,
-        details: { via: "mcp", ...(Object.keys(times).length ? { schedule: times } : {}), ...facts.changes },
+        details: { via: "mcp", ...(Object.keys(times).length ? { schedule: times } : {}), ...facts.changes, ...(doc.cover ? { cover: true } : {}) },
         ip,
       });
       // Nested pages: optional parent (admin-gated; bad values degrade to a note).
@@ -919,6 +920,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
           ...proposed,
           space_id: targetSpaceId,
           category_id: category.id,
+          cover: typeof args?.cover === "boolean" ? args.cover : undefined,
           author: user.name || user.username,
           // The reason is what readers see as the change note when no note came.
           versionNote: note || decision.ackReason || "Edited via Claude connector",
@@ -939,6 +941,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
       // The checked schedule and policy facts: records of their own, written
       // (and audited below) whether or not the text changed.
       const sideChanges: Record<string, unknown> = {};
+      if (doc && (doc.cover === true) !== (existing.cover === true)) sideChanges.cover = doc.cover === true;
       const timed = await scheduleFor(schedule.patch, doc ?? existing, user);
       const times = await applySchedule(existing.id, timed.patch, existing);
       if (Object.keys(times).length > 0) sideChanges.schedule = times;

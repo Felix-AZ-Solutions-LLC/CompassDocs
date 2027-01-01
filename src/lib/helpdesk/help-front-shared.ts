@@ -10,6 +10,8 @@
 // notices, the assistant) and the layout rules the pages share (the
 // empty-state rules, the setup checklist, the citations an answer may carry).
 
+import { withoutPageBreaks } from "../page-breaks";
+
 // --- Contact ("Talk to us") and the status line ------------------------------------------
 
 export type StatusState = "operational" | "degraded" | "outage" | "maintenance";
@@ -721,7 +723,7 @@ export function aboutArticleBody(title: string, href: string): string {
 
 /** "4 min read" at 200 words a minute, at least 1. */
 export function readMinutes(body: string): number {
-  const words = (body.replace(/```[\s\S]*?```/g, " ").match(/[\p{L}\p{N}]+/gu) ?? []).length;
+  const words = (withoutPageBreaks(body).replace(/```[\s\S]*?```/g, " ").match(/[\p{L}\p{N}]+/gu) ?? []).length;
   return Math.max(1, Math.round(words / 200));
 }
 

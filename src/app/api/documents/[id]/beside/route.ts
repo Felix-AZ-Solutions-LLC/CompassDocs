@@ -13,9 +13,12 @@ import { apiGuard } from "@/lib/api-auth";
 import { pdfsOnPage } from "@/lib/attached-pdf";
 import { withoutQuizzes, type BesideDocument } from "@/lib/beside";
 import { getCurrentAck, getDocument, getMyAssignment, isTrainingDeckDoc, listAttachments, listVersions } from "@/lib/db";
+import { docFacts } from "@/lib/doc-facts";
 import { featureEnabled } from "@/lib/ee";
 import { startsAsPdf } from "@/lib/file-preview";
 import { readMinutes } from "@/lib/helpdesk/help-front-shared";
+import { settingsForUser } from "@/lib/format";
+import { getAppSettings } from "@/lib/settings-store";
 import type { DocumentWithSpace, SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +62,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     deck,
     replaced: Object.fromEntries(files.flatMap((f) => (f.replaced ? [[f.id, f.replaced]] : []))),
     pdfs: shown.filter((_, i) => real[i]).map((f) => ({ id: f.id, filename: f.filename })),
+    facts: await docFacts(doc, settingsForUser(await getAppSettings(), user)),
     confirm,
   };
   return NextResponse.json({ doc: body }, { headers: { "Cache-Control": "private, no-store" } });

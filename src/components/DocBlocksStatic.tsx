@@ -9,6 +9,7 @@ import {
   TriangleAlert,
   OctagonAlert,
   Film,
+  SquareSplitVertical,
 } from "lucide-react";
 import { videoEmbedUrl } from "@/lib/doc-blocks";
 import { VideoPlayer } from "./VideoPlayer";
@@ -88,6 +89,22 @@ export function DocDetails({ title, children }: { title: string; children: React
       <div className="px-4 py-1 [&>*:first-child]:mt-2 [&>*:last-child]:mb-3">{children}</div>
       <OpenOnPaper />
     </details>
+  );
+}
+
+// --- Page breaks --------------------------------------------------------------
+
+/** A page break to be seen as one (1.38.0): in a comparison, where the sheet can't end. */
+export function PageBreakMark({ name }: { name?: string }) {
+  return (
+    <div className="my-3 flex items-center gap-3 text-xs font-medium text-slate-500">
+      <span className="h-0 flex-1 border-t-2 border-dashed border-slate-300" aria-hidden />
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <SquareSplitVertical className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span className="min-w-0 break-words">Page break{name ? `: ${name}` : ""}</span>
+      </span>
+      <span className="h-0 flex-1 border-t-2 border-dashed border-slate-300" aria-hidden />
+    </div>
   );
 }
 

@@ -156,7 +156,7 @@ export function RenderedDiff({
           (c.rows ?? []).map((b) => (
             <div key={b.key} className={tint[b.type]}>
               {b.type !== "same" && <div className={`mb-1 text-3xs font-semibold uppercase tracking-wider ${label[b.type][1]}`}>{label[b.type][0]}</div>}
-              <MarkdownView content={b.text} docKey={`${docKey}-${b.key}`} checklistProgress={false} rewriteUrl={b.type === "del" ? oldFiles : newFiles} wordMarks={b.marks} />
+              <MarkdownView content={b.text} docKey={`${docKey}-${b.key}`} checklistProgress={false} rewriteUrl={b.type === "del" ? oldFiles : newFiles} wordMarks={b.marks} pageBreaks="mark" />
             </div>
           ))
         )

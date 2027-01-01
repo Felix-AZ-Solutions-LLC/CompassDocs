@@ -504,7 +504,7 @@ export function RichTextEditor({
   emailBlocks = false,
   tagMenu,
   docLinks = false,
-  measure = false,
+  sheet,
 }: {
   value: string;
   onChange: (markdown: string) => void;
@@ -520,10 +520,10 @@ export function RichTextEditor({
   tagMenu?: { tag: string; label: string }[];
   /** [[ document-link autocomplete (backlinks feature, admin-gated). */
   docLinks?: boolean;
-  /** Cap running text at the reading measure, as the document page does
-   *  (`.doc-edit` in globals.css). The document editor sets it; the
-   *  newsletter and template editors do not. */
-  measure?: boolean;
+  /** Lays the text on the sheet its readers see (1.38.0), under the formatting
+   *  row, in their width, spacing and text size. The document editor gives
+   *  it; the newsletter and template editors do not, and have a box. */
+  sheet?: (text: React.ReactNode) => React.ReactNode;
 }) {
   const uploadRef = useRef(onUploadImage);
   uploadRef.current = onUploadImage;
@@ -559,7 +559,7 @@ export function RichTextEditor({
     editorProps: {
       attributes: {
         // Reuse the app's document styling so editing looks like the rendered doc.
-        class: "doc-prose min-h-[26.25rem] px-5 py-4 focus:outline-hidden",
+        class: `doc-prose focus:outline-hidden ${sheet ? "min-h-[22rem]" : "min-h-[26.25rem] px-5 py-4"}`,
       },
       // Cells from Excel and text from Word come with a picture of themselves:
       // there the text is pasted (lib/clipboard-picture). Screenshots and
@@ -652,20 +652,22 @@ export function RichTextEditor({
     [editor]
   );
 
-  if (!editor) {
-    return <div className="min-h-[26.25rem] px-5 py-4 text-sm text-slate-500">Loading editor…</div>;
-  }
+  const framed = (text: React.ReactNode) => (sheet ? sheet(<article className="doc-read">{text}</article>) : text);
 
+  // The sheet stays the same one while the editor loads: its title may have the focus already.
   return (
-    <div className={`${measure ? "doc-edit " : ""}relative`} {...intake.zone}>
-      <EditorToolbar
-        editor={editor}
-        items={items}
-        onInsert={insert}
-        onPickFiles={taken ? () => picker.current?.click() : undefined}
-        slashHint
-      />
-      {taken && (
+    <div className="relative" {...(editor ? intake.zone : {})}>
+      {editor && (
+        <EditorToolbar
+          editor={editor}
+          items={items}
+          onInsert={insert}
+          onPickFiles={taken ? () => picker.current?.click() : undefined}
+          slashHint
+          className={sheet ? "mb-3 rounded-b-lg border border-t-0 border-slate-200" : "rounded-t-xl border-b border-slate-100"}
+        />
+      )}
+      {editor && taken && (
         <>
           <input
             ref={picker}
@@ -678,19 +680,23 @@ export function RichTextEditor({
               e.target.value = "";
             }}
           />
-          <FileChips files={taken.files} label="Files going into the text" className="border-b border-slate-100 px-5 py-2" />
+          <FileChips files={taken.files} label="Files going into the text" className={sheet ? "mb-3 rounded-lg border border-slate-200 bg-surface px-4 py-2" : "border-b border-slate-100 px-5 py-2"} />
         </>
       )}
       <DropVeil over={intake.over} label="Drop where it should go" outline />
-      <EditorContent editor={editor} />
-      <SlashMenu editor={editor} items={items} onPick={insert} />
-      {docLinks && <DocLinkSuggest editor={editor} />}
-      <VideoInsertDialog
-        open={videoOpen}
-        onClose={() => setVideoOpen(false)}
-        onInsert={(attrs) => editor.chain().focus().insertContent({ type: "videoEmbed", attrs }).run()}
-        onUploadVideo={onUploadVideo ?? onUploadImage}
-      />
+      {framed(editor ? <EditorContent editor={editor} /> : <div className={`min-h-[22rem] text-sm text-slate-500 ${sheet ? "" : "px-5 py-4"}`}>Loading editor…</div>)}
+      {editor && (
+        <>
+          <SlashMenu editor={editor} items={items} onPick={insert} />
+          {docLinks && <DocLinkSuggest editor={editor} />}
+          <VideoInsertDialog
+            open={videoOpen}
+            onClose={() => setVideoOpen(false)}
+            onInsert={(attrs) => editor.chain().focus().insertContent({ type: "videoEmbed", attrs }).run()}
+            onUploadVideo={onUploadVideo ?? onUploadImage}
+          />
+        </>
+      )}
     </div>
   );
 }

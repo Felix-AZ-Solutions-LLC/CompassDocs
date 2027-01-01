@@ -337,4 +337,20 @@ describe("the accent on every dark style", () => {
     }
     assert.deepEqual(failures, []);
   });
+
+  // 1.38.0: a document's cover is compass-100 with the title, the summary (slate-700) and the quiet line (slate-600).
+  test("the words on a cover are readable on every accent, light and dark", () => {
+    const failures: string[] = [];
+    for (const accent of PRESETS) {
+      const light = (accent === DEFAULT_ACCENT ? hex("#d4e6f5") : hex(accent).map((c) => Math.round(c + (255 - c) * 0.84))) as Rgb;
+      const grounds: [string, Rgb, Rgb][] = [["light", light, [71, 85, 105]]];
+      for (const style of DARK_STYLES) {
+        const t = TOKENS[style];
+        const c100 = accent === DEFAULT_ACCENT ? t["compass-100"] : (darkAccentTints(accent, DARK_STYLE_CANVAS[style]).c100.split(" ").map(Number) as Rgb);
+        grounds.push([style, c100, t["slate-600"]]);
+      }
+      for (const [name, ground, ink] of grounds) if (ratio(ink, ground) < 4.5) failures.push(`${accent} ${name}: ${ratio(ink, ground).toFixed(2)}`);
+    }
+    assert.deepEqual(failures, []);
+  });
 });

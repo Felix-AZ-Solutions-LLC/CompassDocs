@@ -82,8 +82,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
 /**
  * PATCH /api/v1/documents/:id — partial update (title, content, summary,
- * tags, type, status). Touching a published document without publish rights
- * queues a change request and returns 202.
+ * tags, type, status, cover). Touching a published document without publish
+ * rights queues a change request and returns 202; a request carries no cover.
  *
  * A change to the text or title of a published document that requires read
  * confirmation (or a PATCH that publishes such a draft whose text drifted
@@ -194,6 +194,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   try {
     updated = await updateDocument(doc.id, {
       ...next,
+      cover: typeof body.cover === "boolean" ? body.cover : undefined,
       author: user.name || user.username,
       // The reason is what readers see as the change note when no note came.
       versionNote: String(body.note ?? "").trim() || decision.ackReason || "Updated via API",
@@ -230,7 +231,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     targetType: "document",
     targetId: updated.id,
     targetLabel: updated.title,
-    details: { via: "api_v1" },
+    details: { via: "api_v1", ...((updated.cover === true) !== (doc.cover === true) ? { cover: updated.cover === true } : {}) },
     ip: ipFrom(req),
   });
   if (updated.status === "published") {
