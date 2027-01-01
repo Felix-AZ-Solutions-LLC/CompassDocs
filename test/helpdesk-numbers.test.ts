@@ -244,7 +244,7 @@ before(async () => {
   await team("byhand", "By hand", [["ann", "agent"], ["ben", "agent"]]);
   await team("hr", "HR", [["hana", "lead"]]);
   await team("other", "Other", [["out", "agent"]]);
-  await settings("it", { mode: "round_robin", include_roles: ["agent"] });
+  await settings("it", { mode: "round_robin", include_roles: ["agent"], respect_shift: 0 });
   notify.setAgentDeliverySpyForTests((userId, event, payload) => told.push({ userId, event, number: payload.ticketNumber, title: payload.title }));
   webhooks.setWebhookAutoSendForTests(false);
   const dp = await pool().query("INSERT INTO directory_people (name, email, office, department) VALUES ($1, $2, 'London', 'Sales') RETURNING id", [
@@ -387,7 +387,7 @@ describe("a step's number, typed or sent", () => {
     ticketIds.push(plain.id);
     const m = await call(mergeRoute.POST, req("/tickets/merge", p.ann.session, { keep: plain.number, merge: [`#${n}-2`], preview: true }), {});
     assert.equal(m.status, 409);
-    assert.match(JSON.stringify(m.body), new RegExp(`#${n}-2 is a step of a workflow, so it can't be merged`));
+    assert.match(JSON.stringify(m.body), new RegExp(`#${n}-2 is a step of a request, so it can't be merged`));
     const line = await call(mergeRoute.POST, req("/tickets/merge", p.hana.session, { keep: plain.number, merge: [`${n}-3`], preview: true }), {});
     assert.deepEqual([line.status, line.body.error], [400, "Ticket numbers only, like 1051."]);
     const b = await call(bulkRoute.POST, req("/tickets/bulk", p.ann.session, { numbers: [`${n}-2`], patch: { priority: "high" } }), {});
