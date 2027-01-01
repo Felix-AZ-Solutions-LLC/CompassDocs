@@ -25,6 +25,9 @@ import {
   createTrainingDeck,
   getTrainingDeck,
   listTrainingDecks,
+  listAllSpaceCategories,
+  listAttachments,
+  getSpaceCategory,
   trainingDeckStatus,
   assignTraining,
   expandTrainingAudience,
@@ -55,6 +58,10 @@ import { placeImage, type PlacedImage } from "@/lib/image-place";
 import { notifySpaceSubscribers } from "@/lib/subscriptions";
 import { audit, auditAckDecision, actorFrom, ipFrom } from "@/lib/audit";
 import { callHelpdeskTool, helpdeskToolsFor, isHelpdeskTool } from "@/lib/mcp/helpdesk-tools";
+import { callLinkTool, LINK_TOOL_DEF, linksOf } from "@/lib/mcp/link-tool";
+import { DETAIL_PROPERTIES, notInReview, readCategory, refusalText, scheduleFor, timesFrom } from "@/lib/mcp/doc-details";
+import { BLOCK_NAMES, writingGuide } from "@/lib/mcp/writing-guide";
+import { applySchedule, readFacts, readSchedule, setPolicyFacts } from "@/lib/document-details";
 import { callFileTool, FILE_TOOL_DEFS, isFileTool } from "@/lib/mcp/file-tools";
 import { notePlacedMarkdown } from "@/lib/file-intake";
 import {
@@ -81,133 +88,9 @@ import type { DocStatus, DocType, User } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+/** How many of a document's files read_doc names. */
+const READ_DOC_FILES = 40;
 const TYPES: DocType[] = ["sop", "technical", "policy", "knowledge"];
-
-// Everything the in-app editor can author, as markdown — returned by the
-// writing_guide tool so connected assistants use the full block vocabulary
-// instead of plain GFM. Keep in sync with src/lib/doc-blocks.ts and the
-// editor toolbar (RichTextEditor).
-const WRITING_GUIDE = `# CompassDocs writing guide
-
-Documents are GitHub-flavored markdown (headings, bold/italic, links, quotes,
-inline code, fenced code blocks, images) **plus** the rich blocks below. Use
-them — they render as interactive components in the app and on the public
-site, exactly like documents written in the built-in editor.
-
-## Callouts
-Five kinds: note, tip, warning, danger, info. Optional custom title in [ ].
-
-:::tip[Pro tip]
-Body supports full markdown.
-:::
-
-## Accordion (collapsed section)
-:::details[Advanced configuration]
-Hidden until the reader expands it.
-:::
-
-## Tabs
-Four colons for the group, three for each tab:
-
-::::tabs
-:::tab[Windows]
-Windows steps.
-:::
-:::tab[macOS]
-macOS steps.
-:::
-::::
-
-## Interactive checklists
-GFM task lists become live checkboxes; each reader's ticks persist for them:
-
-- [ ] First step
-- [ ] Second step
-
-## Tables — filtering & sorting are automatic
-Every markdown table gets click-to-sort headers, and tables with 4+ rows get
-a filter box. Just write a normal GFM table.
-
-## Mermaid diagrams
-\`\`\`mermaid
-flowchart LR
-  A[Start] --> B{Decision?}
-  B -- Yes --> C[Do it]
-  B -- No --> D[Skip]
-\`\`\`
-(Any mermaid type: flowchart, sequenceDiagram, stateDiagram-v2, gantt, pie, …)
-
-## PlantUML diagrams
-\`\`\`plantuml
-Alice -> Bob: Request
-Bob --> Alice: Response
-\`\`\`
-
-## Decision tree (interactive click-through guide)
-Each node is "id: Question" followed by "- Answer -> target" lines. A target
-that matches another node id continues the tree; any other text is a final
-recommendation. The first node is the start.
-
-\`\`\`decision
-start: Is the service responding?
-- Yes -> logs
-- No -> Escalate to the on-call engineer.
-logs: Any errors in the log?
-- Yes -> Follow the runbook for that error.
-- No -> Open a ticket with details.
-\`\`\`
-
-## Video embed
-::video[Optional caption]{src="https://youtu.be/VIDEO_ID"}
-Accepts YouTube, Vimeo, Loom, or a direct video-file URL.
-
-## Website embed
-::embed{src="https://status.example.com" height="500"}
-
-## Images
-Standard markdown images work: ![alt text](https://example.com/image.png).
-To reference an image already uploaded to this workspace, use its
-/api/attachments/… URL from the existing document markdown. To add a NEW image
-(a screenshot, a diagram export), call add_image — prefer source_url so the
-server fetches it, and set insert to place it in the body in the same call.
-If the picture only exists as something you can see in the conversation, base64
-cannot carry it: call add_file with how: "ask_person" and in_text: "show", and
-the person drops it into their open CompassDocs tab.
-
-## Files and code
-To attach a script, a config, a CSV, a PDF or any other file, call add_file;
-never tell the person to upload it. Text you can write goes in content (no
-base64); a public address goes in source_url; where you can run commands,
-how: "command" gives you a one-time curl upload to run yourself. A link to an
-attached file is [backup.sh](/api/attachments/N), which add_file writes for
-you with in_text: "show". Put a short script the reader should see in the body
-as a fenced code block with its language (add_file: in_text "code" does both,
-"code_only" just the block); attach long ones. request_upload, a link for the
-person to open, is the last resort.
-
-## Training decks
-A published document can be assigned as a training deck (Training tab).
-Slides split on \`---\` lines; an optional terminal block sets the wording of
-the final confirmation gate:
-
-:::compliance
-I confirm that I have completed this training and understood the material.
-:::
-
-Add graded questions with a quiz block on any slide — [x] marks the correct
-option(s); the player grades server-side and a passing score (deck setting)
-is required before the confirmation unlocks:
-
-:::quiz
-Q: Which cable goes in first?
-- [ ] Power
-- [x] Ground
-:::
-
-## Notes
-- Callout/details/tabs bodies nest full markdown, including other blocks.
-- Unknown directives render as literal text — stick to the forms above.
-- Keep a single H1 out of the body; the document title is rendered by the app.`;
 
 // --- JSON-RPC plumbing ---------------------------------------------------------
 
@@ -228,6 +111,10 @@ function json(body: unknown, status = 200): Response {
 function toolText(text: string, isError = false) {
   return { content: [{ type: "text", text }], isError };
 }
+/** What is worth saying about a write, in one note; undefined when there is nothing. */
+function oneNote(parts: (string | undefined)[]): string | undefined {
+  return parts.filter(Boolean).join(" ") || undefined;
+}
 function toolJson(value: unknown) {
   return toolText(JSON.stringify(value, null, 2));
 }
@@ -238,7 +125,7 @@ const TOOLS = [
   {
     name: "list_spaces",
     description:
-      "List the workspace's spaces (categories documents live in), with slugs and doc counts.",
+      "List the workspace's spaces (where documents live), with slugs, doc counts and the categories each groups its documents in (create_doc and update_doc take one).",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -267,7 +154,7 @@ const TOOLS = [
   {
     name: "read_doc",
     description:
-      "Read one document by id: title, space, status, tags, and the full markdown body. Use the id from list_docs / search_docs.",
+      "Read one document by id: title, space, category, status, tags, its parent and sub-pages, the documents linked to it, its files, and the full markdown body. Use the id from list_docs / search_docs.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "number", description: "Document id." } },
@@ -278,7 +165,7 @@ const TOOLS = [
   {
     name: "writing_guide",
     description:
-      "The complete authoring reference for this workspace: every rich block the editor supports (callouts, tabs, accordions, interactive checklists, Mermaid and PlantUML diagrams, decision trees, video and website embeds, auto-filterable tables) with exact markdown syntax. Call this before writing or restructuring a document so you can use the full toolbox, not just plain markdown.",
+      `How to write a document here: every block the editor has, with its exact markdown and when to use it: ${BLOCK_NAMES}. Call this before writing or restructuring a document, so the page uses the block that fits and a person can edit it afterwards.`,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -290,7 +177,9 @@ const TOOLS = [
   {
     name: "create_doc",
     description:
-      "Create a document from markdown (requires the editor role or higher). Documents support rich blocks far beyond plain GFM — call writing_guide for the syntax. Pass template (id or name from list_templates) to inherit the team's standard structure: the template supplies the doc type, tags, title pattern, and — when you send no markdown — its body scaffold with placeholders filled in. Your markdown, when given, is used as the body (draft it following the template's structure). New docs start as drafts unless publish=true — and publishing may still be downgraded to a draft when the workspace requires approval.",
+      "Create a document from markdown (requires the editor role or higher). Documents take more than plain markdown: " +
+      BLOCK_NAMES +
+      ". An email people will send goes in an ```email block, commands in a ```bash block; call writing_guide for the rest. Pass template (id or name from list_templates) to inherit the team's standard structure: the template supplies the doc type, tags, title pattern, and — when you send no markdown — its body scaffold with placeholders filled in. Your markdown, when given, is used as the body (draft it following the template's structure). New docs start as drafts unless publish=true — and publishing may still be downgraded to a draft when the workspace requires approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -303,6 +192,7 @@ const TOOLS = [
         summary: { type: "string", description: "One-sentence summary shown in lists." },
         tags: { type: "array", items: { type: "string" }, description: "Merged with the template's tags when one is used." },
         publish: { type: "boolean", description: "Try to publish immediately (default false)." },
+        ...DETAIL_PROPERTIES,
       },
       required: ["title"],
       additionalProperties: false,
@@ -311,7 +201,9 @@ const TOOLS = [
   {
     name: "update_doc",
     description:
-      "Update a document: markdown body, metadata (title, summary, tags, type), publish a draft, or move it to another space (requires editor or higher). Rich blocks are supported — call writing_guide for the syntax. Changes affecting published content follow the workspace's approval workflow: they may be queued as a change request for review instead of applying immediately — the response says which happened. A document that requires read confirmation (read_doc says so) needs ack_policy and ack_reason when its body or title changes, including when publish:true puts a changed draft live: without them the call saves nothing and returns decision_required with the numbers, so ask the person and call again.",
+      "Update a document: markdown body, metadata (title, summary, tags, type, category), its publish and unpublish times, publish a draft, or move it to another space (requires editor or higher). The body takes more than plain markdown: " +
+      BLOCK_NAMES +
+      ". An email people will send goes in an ```email block; call writing_guide for the syntax, and keep the blocks a page already has. Changes affecting published content follow the workspace's approval workflow: they may be queued as a change request for review instead of applying immediately — the response says which happened. A document that requires read confirmation (read_doc says so) needs ack_policy and ack_reason when its body or title changes, including when publish:true puts a changed draft live: without them the call saves nothing and returns decision_required with the numbers, so ask the person and call again.",
     inputSchema: {
       type: "object",
       properties: {
@@ -328,6 +220,7 @@ const TOOLS = [
           description:
             "Publish this document (drafts go live; may queue for approval instead, depending on workspace settings).",
         },
+        ...DETAIL_PROPERTIES,
         note: { type: "string", description: "Short change note for the version history." },
         ack_policy: {
           type: "string",
@@ -381,6 +274,7 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  LINK_TOOL_DEF,
   // add_file, file_status and request_upload (1.29.1, lib/mcp/file-tools).
   ...FILE_TOOL_DEFS,
   {
@@ -571,6 +465,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
   if (isHelpdeskTool(name)) return callHelpdeskTool(user, name, args, { origin, ip });
   // Files (1.29.1): lib/mcp/file-tools and lib/file-intake decide and audit them.
   if (isFileTool(name)) return callFileTool(user, name, args, { origin, ip });
+  if (name === LINK_TOOL_DEF.name) return callLinkTool(user, args, { ip });
   // Drafts across spaces: only from the spaces where the person holds
   // document.read_draft (input F6). Per-document and per-space reads below
   // ask for the space in hand; the writes re-check with canEditSpace either way.
@@ -583,8 +478,12 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
     case "list_spaces": {
       // Handbooks 1.18.0 (H6): handbook-only documents are not counted for a reader.
       const spaces = await listSpaces(scope, await findScopeFor(user));
+      const categories = await listAllSpaceCategories();
       return toolJson(
-        spaces.map((s) => ({ slug: s.slug, name: s.name, description: s.description, docs: s.doc_count }))
+        spaces.map((s) => {
+          const own = categories.filter((c) => c.space_id === s.id).map((c) => ({ id: c.id, name: c.name }));
+          return { slug: s.slug, name: s.name, description: s.description, docs: s.doc_count, ...(own.length ? { categories: own } : {}) };
+        })
       );
     }
 
@@ -663,6 +562,27 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
           structure += `\n> linked from: ${links.map((b) => `${b.title} (id ${b.id})`).join("; ")}`;
         }
       }
+      // The typed links (Related, Procedure for, Supersedes), as the document page lists them for this person.
+      if (doc.branch_of === null && (await userHolds(user, "document.relation_read", { legacyMin: "viewer" }))) {
+        const linked = await linksOf(user, doc.id, await findScopeFor(user));
+        if (linked.length) {
+          structure += `\n> linked documents: ${linked.map((r) => `${r.label}: ${r.title} (id ${r.id})`).join("; ")}`;
+        }
+      }
+      const files = await listAttachments(doc.id);
+      if (files.length) {
+        const more = files.length > READ_DOC_FILES ? ` and ${files.length - READ_DOC_FILES} more` : "";
+        structure += `\n> files: ${files.slice(0, READ_DOC_FILES).map((f) => `${f.filename} (/api/attachments/${f.id})`).join("; ")}${more}`;
+      }
+      // What update_doc can set beside the text. The schedule is for who can change it.
+      const category = doc.category_id ? (await getSpaceCategory(doc.category_id))?.name : undefined;
+      let details = "";
+      if (doc.summary_points?.length) details += `\n> in short: ${doc.summary_points.join(" | ")}`;
+      if (doc.applies_to) details += `\n> applies to: ${doc.applies_to}`;
+      if ((doc.publish_at || doc.archive_at) && (await canEditSpace(user, doc.space_id))) {
+        const when = (v: string) => new Date(v).toISOString();
+        details += `\n> schedule: ${[doc.publish_at ? `publish_at ${when(doc.publish_at)}` : "", doc.archive_at ? `unpublish_at ${when(doc.archive_at)}` : ""].filter(Boolean).join(" · ")}`;
+      }
       // Read confirmation (H2, 1.11.0): the standing, so an assistant knows
       // before it calls update_doc that a text change needs ack_policy.
       let ackLine = "";
@@ -675,9 +595,10 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
       }
       const header =
         `# ${doc.title}\n\n` +
-        `> id: ${doc.id} · space: ${doc.space_slug} · type: ${doc.type} · status: ${doc.status}` +
+        `> id: ${doc.id} · space: ${doc.space_slug}${category ? ` · category: ${category}` : ""} · type: ${doc.type} · status: ${doc.status}` +
         (doc.tags.length ? ` · tags: ${doc.tags.join(", ")}` : "") +
         (doc.summary ? `\n> summary: ${doc.summary}` : "") +
+        details +
         ackLine +
         structure +
         `\n\n---\n\n`;
@@ -701,7 +622,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
     }
 
     case "writing_guide":
-      return toolText(WRITING_GUIDE);
+      return toolText(writingGuide());
 
     case "create_doc": {
       if (!(await userHolds(user, "document.create"))) {
@@ -749,6 +670,15 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
       const wantPublish = args?.publish === true;
       const status: DocStatus = wantPublish && canPublish ? "published" : "draft";
 
+      // Category, schedule, In short and Applies to: checked before anything
+      // is created, by the editor's own rules (lib/document-details).
+      const category = await readCategory(args?.category, spaceId);
+      if ("error" in category) return toolText(`${category.error} Nothing was saved.`, true);
+      const schedule = readSchedule(await timesFrom(args, user), canPublish);
+      if (schedule.refusal) return toolText(refusalText(schedule.refusal), true);
+      const facts = readFacts(args, { status: "draft" }, canPublish);
+      if (facts.refusal) return toolText(refusalText(facts.refusal), true);
+
       const ownTags: string[] = Array.isArray(args?.tags)
         ? args.tags.map((t: unknown) => String(t).trim()).filter(Boolean)
         : [];
@@ -761,7 +691,11 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         summary: String(args?.summary ?? "").trim() || rendered?.summary || "",
         tags: [...new Set([...(rendered?.tags ?? []), ...ownTags])],
         author: user.name || user.username,
+        category_id: category.id ?? null,
       });
+      const timed = await scheduleFor(schedule.patch, doc, user);
+      const times = await applySchedule(doc.id, timed.patch, doc);
+      await setPolicyFacts(doc.id, facts.changes);
       if (doc.status === "published") {
         void notifyWebhooks("document.published", {
           title: doc.title,
@@ -787,7 +721,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         targetType: "document",
         targetId: doc.id,
         targetLabel: doc.title,
-        details: { via: "mcp" },
+        details: { via: "mcp", ...(Object.keys(times).length ? { schedule: times } : {}), ...facts.changes },
         ip,
       });
       // Nested pages: optional parent (admin-gated; bad values degrade to a note).
@@ -805,10 +739,11 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         id: doc.id,
         status: doc.status,
         url: `/doc/${doc.id}`,
-        note:
-          wantPublish && status === "draft"
-            ? "Created as a draft — this workspace requires approver review to publish."
-            : parentNote,
+        note: oneNote([
+          wantPublish && status === "draft" ? "Created as a draft — this workspace requires approver review to publish." : undefined,
+          parentNote,
+          ...timed.notes,
+        ]),
       });
     }
 
@@ -861,6 +796,16 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
       const canPublish =
         (await canPublishDirectly(user, existing.space_id)) &&
         (!moving || (await canPublishDirectly(user, targetSpaceId)));
+      // Category, schedule, In short and Applies to: checked before anything is
+      // written, by the same rules as the editor's save (lib/document-details).
+      const category = await readCategory(args?.category, targetSpaceId);
+      if ("error" in category) return toolText(`${category.error} Nothing was saved.`, true);
+      const schedule = readSchedule(await timesFrom(args, user), canPublish);
+      if (schedule.refusal) return toolText(refusalText(schedule.refusal), true);
+      const facts = readFacts(args, existing, canPublish);
+      if (facts.refusal) return toolText(refusalText(facts.refusal), true);
+      const factsChanges = facts.changes;
+
       if (affectsLive && !canPublish) {
         // The caller's ack_policy travels with the request as the submitter's
         // recommendation (A6); the approver decides at approval. Only 'keep'
@@ -868,6 +813,20 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         // refuses it, before anything is queued.
         if (args?.ack_policy != null && args.ack_policy !== "keep" && args.ack_policy !== "reset") {
           return toolJson({ ok: false, error: ACK_POLICY_ERROR });
+        }
+        // Only a plain draft gets here with these (readFacts): they are written
+        // to the draft now and go live with it on approval, as in the editor.
+        if (Object.keys(factsChanges).length > 0) {
+          await setPolicyFacts(existing.id, factsChanges);
+          await audit({
+            actor: actorFrom(user),
+            action: "document.update",
+            targetType: "document",
+            targetId: existing.id,
+            targetLabel: existing.title,
+            details: { via: "mcp", ...factsChanges },
+            ip,
+          });
         }
         const kind = existing.status === "draft" ? "publish" : "edit";
         const crId = await createChangeRequest({
@@ -913,10 +872,12 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
           ok: true,
           pending_review: true,
           change_request_id: crId,
-          note:
+          note: oneNote([
             kind === "publish"
               ? "Publishing requires approval in this workspace — the draft was queued for an approver to review."
               : "This document is published and your role requires approval — the edit was queued for an approver to review, the live document is unchanged.",
+            notInReview(args),
+          ]),
         });
       }
 
@@ -957,6 +918,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         doc = await updateDocument(existing.id, {
           ...proposed,
           space_id: targetSpaceId,
+          category_id: category.id,
           author: user.name || user.username,
           // The reason is what readers see as the change note when no note came.
           versionNote: note || decision.ackReason || "Edited via Claude connector",
@@ -974,6 +936,17 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         throw e;
       }
 
+      // The checked schedule and policy facts: records of their own, written
+      // (and audited below) whether or not the text changed.
+      const sideChanges: Record<string, unknown> = {};
+      const timed = await scheduleFor(schedule.patch, doc ?? existing, user);
+      const times = await applySchedule(existing.id, timed.patch, existing);
+      if (Object.keys(times).length > 0) sideChanges.schedule = times;
+      if (Object.keys(factsChanges).length > 0) {
+        await setPolicyFacts(existing.id, factsChanges);
+        Object.assign(sideChanges, factsChanges);
+      }
+
       // Nested pages: parent moves are organizational and apply directly.
       let parentNote: string | undefined;
       let parentMoved = false;
@@ -984,6 +957,7 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
           nextParent = args.parent === null ? null : Number(args.parent);
           parentNote = await setParent(existing.id, nextParent);
           parentMoved = parentNote === undefined && (existing.parent_id ?? null) !== nextParent;
+          if (parentMoved) sideChanges.parent_id = nextParent;
         } else {
           parentNote = "Nested pages are disabled in this workspace — parent unchanged.";
         }
@@ -992,17 +966,18 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
       // A save that changed nothing in the document is answered with the
       // unchanged document: no webhook, no subscriber notice, no audit row
       // claiming an edit that did not happen (A2, as the app's PUT does).
-      // The parent move above is a separate record: it still applies, and
-      // when it did move the page that write is audited on its own.
+      // The schedule, the policy facts and the parent move above are separate
+      // records: they still apply, and what they did change is audited.
+      const sideChanged = Object.keys(sideChanges).length > 0;
       if (doc?.ack_outcome?.changed === false) {
-        if (parentMoved) {
+        if (sideChanged) {
           await audit({
             actor: actorFrom(user),
             action: "document.update",
             targetType: "document",
             targetId: existing.id,
             targetLabel: proposed.title,
-            details: { via: "mcp", parent_id: nextParent },
+            details: { via: "mcp", ...sideChanges },
             ip,
           });
         }
@@ -1011,12 +986,16 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
           id: doc.id,
           status: doc.status,
           url: `/doc/${doc.id}`,
-          unchanged: !parentMoved,
-          note:
+          unchanged: !sideChanged,
+          note: oneNote([
             parentNote ??
-            (parentMoved
-              ? "Moved under a different parent page; the title, text and metadata were already as given."
-              : "Nothing changed: the document already had this title, text and metadata."),
+              (parentMoved
+                ? "Moved under a different parent page; the title, text and metadata were already as given."
+                : sideChanged
+                  ? "Saved; the title, text and metadata were already as given."
+                  : "Nothing changed: the document already had this title, text and metadata."),
+            ...timed.notes,
+          ]),
         });
       }
 
@@ -1051,14 +1030,14 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
         details: {
           via: "mcp",
           ...(moving ? { moved_to: targetSpaceId } : {}),
-          ...(parentMoved ? { parent_id: nextParent } : {}),
+          ...sideChanges,
         },
         ip,
       });
       // The confirmation decision an edit of a confirmed, published document
       // took is echoed to the audit log like a PUT's (C1).
       await auditAckDecision(existing, doc, { actor: actorFrom(user), ip });
-      return toolJson({ ok: true, id: doc!.id, status: doc!.status, url: `/doc/${doc!.id}`, note: parentNote });
+      return toolJson({ ok: true, id: doc!.id, status: doc!.status, url: `/doc/${doc!.id}`, note: oneNote([parentNote, ...timed.notes]) });
     }
 
     case "add_image": {
@@ -1872,7 +1851,9 @@ async function handleRpc(user: User, msg: any, origin: string, ip: string | null
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "CompassDocs", version: currentVersion() },
         instructions:
-          "CompassDocs is this team's knowledge base. Use search_docs/read_doc to look things up, create_doc to save a drafted article as markdown, and update_doc to revise, retitle, retag, move, or publish an existing one. Call list_spaces first when creating, to pick the right space. When drafting a document of a standard kind (runbook, SOP, policy, postmortem, meeting notes, decision record), call list_templates and follow the matching template's structure, passing template to create_doc. To put an image into a document, call add_image with insert:\"append\" — pass source_url if the image has a public address, or from_attachment_id to reuse one already in the workspace; base64 data works only for small files. To attach any other file, or put code on a page, call add_file and send it yourself, without an upload link: content for text and code (plain text, no base64), source_url for a file with a public address, or how:\"command\" for a one-time curl upload you run yourself when you can run commands where the file is. For a file or screenshot that exists only in the conversation there are no bytes you can send, so call add_file with how:\"ask_person\": the person's open CompassDocs tab asks for it, and file_status says when it arrived. Give an upload link (request_upload) only when they have no CompassDocs tab and can't open one. add_file works on helpdesk tickets too, as an internal note or with a reply draft, never sent. Policy handbooks: list_handbooks and read_handbook to read them, handbook_status for where the person stands, create_handbook (always a draft, published by a person in the app) and update_handbook_contents (live at once on a published handbook) to build them; no tool confirms a handbook or a policy, so send the person to the confirm link instead. Helpdesk (when licensed, hd_* tools, within the person's desk role): hd_suggest_articles before hd_create_request; agents read with hd_queue / hd_read_ticket / hd_ticket_summary. Replies are drafts only: hd_draft_reply saves a draft an agent sends from the desk, and no tool sends a reply to a requester, approves or declines (hd_my_approvals gives approve_url), or publishes a workflow, request type, macro, checklist, category change, automation or recurring ticket (the hd_draft_* tools save drafts: a drafted automation is saved off and a drafted schedule paused, and only a person switches them on). Agents tick checklist items with hd_update_checklist, only when the person says the step is done. Agents apply macros with hd_list_macros and hd_apply_macro, after the person confirms: a macro's reply is saved as a draft, never sent, and its status change is not made (the agent sets it after sending the reply). hd_draft_reply takes canned_id to start from a canned response. IMPORTANT: before writing or restructuring a document, call writing_guide — CompassDocs documents support rich interactive blocks well beyond plain markdown (callouts, tabs, accordions, checklists, Mermaid/PlantUML diagrams, decision trees, video/website embeds, auto-filterable tables), and good documents use them.",
+          "CompassDocs is this team's knowledge base. Use search_docs/read_doc to look things up, create_doc to save a drafted article as markdown, and update_doc to revise, retitle, retag, move, or publish an existing one. Call list_spaces first when creating, to pick the right space. When drafting a document of a standard kind (runbook, SOP, policy, postmortem, meeting notes, decision record), call list_templates and follow the matching template's structure, passing template to create_doc. To put an image into a document, call add_image with insert:\"append\" — pass source_url if the image has a public address, or from_attachment_id to reuse one already in the workspace; base64 data works only for small files. To attach any other file, or put code on a page, call add_file and send it yourself, without an upload link: content for text and code (plain text, no base64), source_url for a file with a public address, or how:\"command\" for a one-time curl upload you run yourself when you can run commands where the file is. For a file or screenshot that exists only in the conversation there are no bytes you can send, so call add_file with how:\"ask_person\": the person's open CompassDocs tab asks for it, and file_status says when it arrived. Give an upload link (request_upload) only when they have no CompassDocs tab and can't open one. add_file works on helpdesk tickets too, as an internal note or with a reply draft, never sent. Policy handbooks: list_handbooks and read_handbook to read them, handbook_status for where the person stands, create_handbook (always a draft, published by a person in the app) and update_handbook_contents (live at once on a published handbook) to build them; no tool confirms a handbook or a policy, so send the person to the confirm link instead. Helpdesk (when licensed, hd_* tools, within the person's desk role): hd_suggest_articles before hd_create_request; agents read with hd_queue / hd_read_ticket / hd_ticket_summary. Replies are drafts only: hd_draft_reply saves a draft an agent sends from the desk, and no tool sends a reply to a requester, approves or declines (hd_my_approvals gives approve_url), or publishes a workflow, request type, macro, checklist, category change, automation or recurring ticket (the hd_draft_* tools save drafts: a drafted automation is saved off and a drafted schedule paused, and only a person switches them on). Agents tick checklist items with hd_update_checklist, only when the person says the step is done. Agents apply macros with hd_list_macros and hd_apply_macro, after the person confirms: a macro's reply is saved as a draft, never sent, and its status change is not made (the agent sets it after sending the reply). hd_draft_reply takes canned_id to start from a canned response. link_docs links two whole documents (related, procedure for, supersedes). IMPORTANT: before writing or restructuring a document, call writing_guide: documents here take more than plain markdown, and good ones use the block that fits: " +
+          BLOCK_NAMES +
+          ". An email people will copy and send always goes in an ```email block, never in a quote or plain text.",
       });
     }
     case "ping":

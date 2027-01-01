@@ -16,9 +16,7 @@ import { notifySpaceSubscribers } from "@/lib/subscriptions";
 import { getComplianceSettings } from "@/lib/compliance-settings";
 import { userHolds, canPublishDirectly, canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
 import type { DocType, DocStatus, SessionUser } from "@/lib/types";
-import { parseAppliesTo, parseSummaryPoints } from "@/lib/handbooks";
-import { policyFactsChanges, setPolicyFacts } from "@/lib/policy-facts";
-import type { PolicyFactsPatch } from "@/lib/policy-facts";
+import { applySchedule, readFacts, readSchedule, setPolicyFacts } from "@/lib/document-details";
 import { textHash } from "@/lib/take-back";
 import type { DocumentsBefore } from "@/lib/take-back";
 import { sealUndo } from "@/lib/undo-token";
@@ -29,12 +27,6 @@ const TYPES: DocType[] = ["sop", "technical", "policy", "knowledge"];
 const STATUSES: DocStatus[] = ["draft", "published"];
 /** The change note's length limit, the same as the editor's field (ReconfirmModal NOTE_MAX). */
 const ACK_REASON_MAX = 500;
-
-/** Two timestamps (ISO strings, Dates or null) name the same instant, or are both unset. */
-function sameInstant(a: string | Date | null | undefined, b: string | Date | null | undefined): boolean {
-  if (a == null || b == null) return a == null && b == null;
-  return new Date(a).getTime() === new Date(b).getTime();
-}
 
 function normalizeTags(input: unknown): string[] | undefined {
   if (input === undefined) return undefined;
@@ -153,65 +145,15 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     (await canPublishDirectly(user, existing.space_id)) &&
     (!moving || (await canPublishDirectly(user, targetSpaceId)));
 
-  // Scheduled publish / auto-unpublish. Validated and authorized BEFORE any
-  // write, so a bad date or missing right rejects the request while the
-  // document is still untouched. Firing a schedule bypasses the review queue
-  // by design, so setting one requires publish rights; clearing is always
-  // allowed for anyone who can edit.
-  const schedulePatch: { publishAt?: string | null; archiveAt?: string | null } = {};
-  for (const [key, field] of [
-    ["publish_at", "publishAt"],
-    ["archive_at", "archiveAt"],
-  ] as const) {
-    if (body?.[key] === undefined) continue;
-    if (body[key] === null || body[key] === "") {
-      schedulePatch[field] = null;
-      continue;
-    }
-    const when = new Date(String(body[key]));
-    if (Number.isNaN(when.getTime())) {
-      return NextResponse.json({ error: `Invalid ${key.replace("_", " ")} date.` }, { status: 400 });
-    }
-    if (!canPublish) {
-      return NextResponse.json(
-        { error: "Scheduling a publish or unpublish needs publish rights." },
-        { status: 403 }
-      );
-    }
-    schedulePatch[field] = when.toISOString();
-  }
-
-  // Handbooks 1.18.0 (H6): the policy page's "In short" points and "Applies
-  // to". Parsed and bounded here, before any write. They are reader-facing
-  // text with no place on a change request, so on live content (published,
-  // or a draft armed to publish on schedule) they need publish rights, like
-  // a schedule, rather than being dropped from a queued edit. On a plain
-  // draft they are written to the draft even when its publish is queued for
-  // review: they go live only when an approver publishes it. A save that
-  // leaves them as they are is never refused.
-  const factsPatch: PolicyFactsPatch = {};
-  if (body?.summary_points !== undefined) {
-    const parsed = parseSummaryPoints(body.summary_points);
-    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
-    factsPatch.summary_points = parsed.value;
-  }
-  if (body?.applies_to !== undefined) {
-    const parsed = parseAppliesTo(body.applies_to);
-    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
-    factsPatch.applies_to = parsed.value;
-  }
-  const factsChanges = policyFactsChanges(
-    { summary_points: existing.summary_points ?? [], applies_to: existing.applies_to ?? "" },
-    factsPatch
-  );
-  const factsLive =
-    existing.status === "published" || (existing.status === "draft" && existing.publish_at != null);
-  if (Object.keys(factsChanges).length > 0 && factsLive && !canPublish) {
-    return NextResponse.json(
-      { error: "Changing In short or Applies to on a published document needs publish rights." },
-      { status: 403 }
-    );
-  }
+  // The schedule, and a policy page's In short and Applies to: validated and
+  // authorized before any write (lib/document-details, which the Claude
+  // connector shares).
+  const schedule = readSchedule(body, canPublish);
+  if (schedule.refusal) return NextResponse.json({ error: schedule.refusal.error }, { status: schedule.refusal.status });
+  const schedulePatch = schedule.patch;
+  const facts = readFacts(body, existing, canPublish);
+  if (facts.refusal) return NextResponse.json({ error: facts.refusal.error }, { status: facts.refusal.status });
+  const factsChanges = facts.changes;
 
   // What to do with existing confirmations if this save changes the text of
   // a confirmed document (A2): 'keep' or 'reset' with a change note of 10+
@@ -345,16 +287,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   // Apply the (pre-validated) schedule changes. The editor sends both fields
   // on every save, so only a value that differs from the stored one counts.
   if (Object.keys(schedulePatch).length > 0) {
-    const { setDocSchedule } = await import("@/lib/doc-schedule");
-    await setDocSchedule(existing.id, schedulePatch);
-    const schedule: Record<string, string | null> = {};
-    if (schedulePatch.publishAt !== undefined && !sameInstant(schedulePatch.publishAt, existing.publish_at)) {
-      schedule.publish_at = schedulePatch.publishAt;
-    }
-    if (schedulePatch.archiveAt !== undefined && !sameInstant(schedulePatch.archiveAt, existing.archive_at)) {
-      schedule.archive_at = schedulePatch.archiveAt;
-    }
-    if (Object.keys(schedule).length > 0) sideChanges.schedule = schedule;
+    const changedTimes = await applySchedule(existing.id, schedulePatch, existing);
+    if (Object.keys(changedTimes).length > 0) sideChanges.schedule = changedTimes;
     // The answer is what is saved now: the editor may stay open on it (1.29.4).
     if (doc) {
       if (schedulePatch.publishAt !== undefined) doc.publish_at = schedulePatch.publishAt;

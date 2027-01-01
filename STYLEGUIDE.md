@@ -1654,6 +1654,15 @@ templates and newsletters.
 - **Insert is one list** (`insert-items.ts`): the menu, "/" and the
   Markdown tab's menu all show it. A new block is one entry with a name, a
   lucide icon, other words people look for it by, and what it does.
+- **A new block is one entry in `insert-items` and one section in the
+  writing guide** (`lib/mcp/writing-guide.ts`, 1.35.1): when to use it, an
+  example exactly as the editor saves it, and its name for the tool
+  descriptions. That list is what Claude reads before it writes here
+  (`writing_guide`, `create_doc`, `update_doc`) and what Write with AI is
+  told. A new formatting tool needs its place in the guide too.
+  `test/writing-guide.test.ts` fails without one, or when an example shows
+  as literal text or comes back changed from the editor. What Claude has no
+  use for is named in `NOT_IN_GUIDE`, with the reason.
 - **"/" inserts by name.** At the start of a line or after a space, not in
   code, not inside `[[`. The list narrows as you type and is gone when
   nothing matches, so a path or "and/or" is never in the way. ↑ ↓ choose,

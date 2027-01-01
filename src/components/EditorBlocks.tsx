@@ -80,7 +80,7 @@ function markdownItSetup(md: any) {
       token.content =
         `<div class="md-${m[1]}" data-src="${esc(attrs.src ?? "")}"` +
         ` data-title="${esc(m[2] ?? attrs.title ?? "")}"` +
-        (m[1] === "embed" ? ` data-height="${esc(attrs.height ?? "")}"` : "") +
+        (m[1] === "embed" ? ` data-height="${esc(attrs.height ?? "")}"` : ` data-poster="${esc(attrs.poster ?? "")}"`) +
         `></div>\n`;
       token.map = [startLine, startLine + 1];
       state.line = startLine + 1;
@@ -107,12 +107,30 @@ export const RichBlocksMarkdown = Extension.create({
 
 // --- Serialization helpers ----------------------------------------------------
 
-function serializeContainer(state: any, node: any, opener: string, closer: string) {
-  state.write(opener);
+const CONTAINERS = new Set(["calloutBlock", "detailsBlock", "tabPanel", "tabsBlock"]);
+
+/** How many ::: blocks stand inside each other in a node, itself not counted. */
+function nestedContainers(node: any): number {
+  let deepest = 0;
+  node.forEach((child: any) => {
+    deepest = Math.max(deepest, nestedContainers(child) + (CONTAINERS.has(child.type.name) ? 1 : 0));
+  });
+  return deepest;
+}
+
+/**
+ * A ::: block, its name and title after the colons. The first line of as many
+ * colons ends a block, so one that holds others is written with more of them
+ * than the one inside (1.35.1): with three for both, a callout's end closed
+ * the accordion around it, and every save left one more ":::" on the page.
+ */
+function serializeContainer(state: any, node: any, name: string) {
+  const colons = ":".repeat(3 + nestedContainers(node));
+  state.write(colons + name);
   state.ensureNewLine();
   state.renderContent(node);
   state.ensureNewLine();
-  state.write(closer);
+  state.write(colons);
   state.closeBlock(node);
 }
 
@@ -185,8 +203,7 @@ export const CalloutBlock = Node.create({
           serializeContainer(
             state,
             node,
-            `:::${node.attrs.kind}${title ? `[${title}]` : ""}`,
-            ":::"
+            `${node.attrs.kind}${title ? `[${title}]` : ""}`
           );
         },
         parse: {},
@@ -244,7 +261,7 @@ export const DetailsBlock = Node.create({
       markdown: {
         serialize(state: any, node: any) {
           const title = String(node.attrs.title ?? "").trim() || "Details";
-          serializeContainer(state, node, `:::details[${title}]`, ":::");
+          serializeContainer(state, node, `details[${title}]`);
         },
         parse: {},
       },
@@ -316,7 +333,7 @@ export const TabPanel = Node.create({
       markdown: {
         serialize(state: any, node: any) {
           const title = String(node.attrs.title ?? "").trim() || "Tab";
-          serializeContainer(state, node, `:::tab[${title}]`, ":::");
+          serializeContainer(state, node, `tab[${title}]`);
         },
         parse: {},
       },
@@ -343,7 +360,7 @@ export const TabsBlock = Node.create({
     return {
       markdown: {
         serialize(state: any, node: any) {
-          serializeContainer(state, node, "::::tabs", "::::");
+          serializeContainer(state, node, "tabs");
         },
         parse: {},
       },
