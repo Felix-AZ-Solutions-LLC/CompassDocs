@@ -13815,7 +13815,7 @@ export async function listAckDecisions(docId: number): Promise<AckDecision[]> {
 /**
  * The newest decision for a document (of one outcome, or one scope, when
  * asked), or null. `scope: "all"` skips the per-person re-asks (D4, scope
- * 'users'): a sentence about the whole audience ("asked 3 Mar by Matt")
+ * 'users'): a sentence about the whole audience ("asked 3 Mar by Jordan")
  * must not date itself from a row that asked one person.
  */
 export async function lastAckDecision(

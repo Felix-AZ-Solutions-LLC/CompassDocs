@@ -429,7 +429,7 @@ describe("mdInline: every class stays text, wherever in a line it lands", () => 
 // --- Macros and canned responses ----------------------------------------------------------
 
 describe("macros and canned responses fill placeholders as text", () => {
-  const ctx = (subject: string, name = "Matthew Felix") => ({
+  const ctx = (subject: string, name = "Jordan Blake") => ({
     requester: { name, email: "m@example.test" },
     ticket: { number: 1047, subject, status: "pending" as const, priority: "high" as const },
     team: { name: "IT" },

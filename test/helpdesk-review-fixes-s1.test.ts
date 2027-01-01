@@ -271,7 +271,7 @@ before(async () => {
     ["req", "Daniel Okafor"],
     ["mgr", "Sara Haddad"],
     ["owner", "Olive Owner"],
-    ["lead", "Matthew Felix"],
+    ["lead", "Jordan Blake"],
     ["agent", "Ivy Agent"],
     ["newbie", "Nia Newbie"],
     ["hr", "Hana HR"],

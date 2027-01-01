@@ -191,7 +191,7 @@ before(async () => {
   await getSetting("__schema_bootstrap__");
   await integrations.ensureIntakeSchema();
   const creds = await hashPassword(PASSWORD);
-  const names = { admin: "Ada Admin", agent: "Priya Shah", req: "Matthew Felix", plain: "Ben Lo" };
+  const names = { admin: "Ada Admin", agent: "Priya Shah", req: "Jordan Blake", plain: "Ben Lo" };
   const expires = new Date(Date.now() + 3_600_000).toISOString();
   for (const [k, name] of Object.entries(names) as [keyof typeof U, string][]) {
     const mailAddr = `${STAMP}-${k}@example.test`;

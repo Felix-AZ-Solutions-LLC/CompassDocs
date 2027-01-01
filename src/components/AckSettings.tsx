@@ -43,7 +43,7 @@ export interface AckSettingsProps {
   workspaceDefault: EditDefault;
   /** The audience at render time: the question's count and the re-ask's standing. */
   summary: { eligible: number; current: number; rev: number | null };
-  /** Server-formatted "42 of 50 confirmed · v12 · asked 3 Mar 2026 by Matt"; null while the requirement is off. */
+  /** Server-formatted "42 of 50 confirmed · v12 · asked 3 Mar 2026 by Jordan"; null while the requirement is off. */
   statusLine: string | null;
   /**
    * The re-confirmation cycle (G1, 1.12.0), server-formatted through
@@ -207,7 +207,7 @@ export function AckSettings({
   ) : undefined;
 
   // The status line: the server's sentence, or what this session just did
-  // ("Required 3 Oct 2026 by Matt (no notice sent)") until the next open.
+  // ("Required 3 Oct 2026 by Jordan (no notice sent)") until the next open.
   // The notified form keeps the server sentence's shape (count · version ·
   // asked …) so the line does not change shape when the popover reopens.
   let status: string | null = null;

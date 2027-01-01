@@ -84,7 +84,7 @@ function lastAsk(d: DocRow): DecisionBrief | null {
   return d.last_decision?.outcome === "reset" ? d.last_decision : null;
 }
 
-/** "Last asked Mar 3, 2026 by Matt: Section 4 now covers contractors". */
+/** "Last asked Mar 3, 2026 by Jordan: Section 4 now covers contractors". */
 function askedLine(x: DecisionBrief, date: (iso: string) => string): string {
   let line = `Last asked ${date(x.decided_at)}`;
   if (x.decided_by_name) line += ` by ${x.decided_by_name}`;

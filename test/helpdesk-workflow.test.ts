@@ -253,7 +253,7 @@ before(async () => {
   await getSetting("__schema_bootstrap__");
   await person("req", "Daniel Okafor");
   await person("mgr", "Sara Haddad");
-  await person("lead", "Matthew Felix");
+  await person("lead", "Jordan Blake");
   await person("agent", "Ivy Agent");
   await person("hr", "Hana HR");
   await person("fac", "Femi Facilities");

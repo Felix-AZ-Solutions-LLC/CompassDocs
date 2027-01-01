@@ -20,6 +20,11 @@
           "for": "everyone",
           "title": "Diagrams with reduced motion",
           "text": "If your device is set to reduce motion, diagrams are drawn properly again."
+        },
+        {
+          "for": "admins",
+          "title": "Your logo keeps its shape in emails",
+          "text": "A wide logo is no longer squeezed into a square."
         }
       ]
     },

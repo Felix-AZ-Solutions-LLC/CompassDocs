@@ -208,7 +208,7 @@ before(async () => {
   uploadDirectory = await mkdtemp(path.join(tmpdir(), "compass-hdchan-"));
   process.env.COMPASSDOCS_UPLOAD_DIR = uploadDirectory;
   const creds = await hashPassword(PASSWORD);
-  const names = { req: "Matthew Felix", agent: "Priya Shah", lead: "Sara Haddad", other: "Ben Lo", manager: "Dana Whitfield" };
+  const names = { req: "Jordan Blake", agent: "Priya Shah", lead: "Sara Haddad", other: "Ben Lo", manager: "Dana Whitfield" };
   const expires = new Date(Date.now() + 3_600_000).toISOString();
   for (const [k, name] of Object.entries(names) as [keyof typeof U, string][]) {
     const mailAddr = `${STAMP}-${k}@example.test`;
@@ -535,7 +535,7 @@ describe("macros", () => {
     const t = await newTicket("Macro target");
     const preview = await macros.applyMacroToTicket(t.id, m.id, { id: U.agent.id, name: "Priya Shah" }, { preview: true });
     assert.ok(preview.ok && preview.preview);
-    assert.equal((preview as { body: string }).body, `Hi Matthew, could you send a screenshot for #${t.number}? Priya, ${STAMP} IT`);
+    assert.equal((preview as { body: string }).body, `Hi Jordan, could you send a screenshot for #${t.number}? Priya, ${STAMP} IT`);
     assert.equal((await messagesOf(t.id)).length, 1, "a preview writes nothing");
 
     const res = await call(macroApplyRoute.POST, sessionRequest(`http://localhost/api/helpdesk/tickets/${t.number}/macro/${m.id}`, U.agent.session, {}), {
@@ -547,7 +547,7 @@ describe("macros", () => {
     assert.equal(after.status, "pending");
     assert.deepEqual(after.tags, ["needs-info"]);
     const reply = (await messagesOf(t.id)).find((x) => x.kind === "public" && x.author_id === U.agent.id);
-    assert.ok(reply.body.startsWith("Hi Matthew"));
+    assert.ok(reply.body.startsWith("Hi Jordan"));
 
     const outsider = await call(macroApplyRoute.POST, sessionRequest(`http://localhost/x`, U.other.session, { preview: true }), { number: String(t.number), macroId: String(m.id) });
     assert.equal(outsider.status, 403, "not an agent");

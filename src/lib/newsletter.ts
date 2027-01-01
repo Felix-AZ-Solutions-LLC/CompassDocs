@@ -349,7 +349,7 @@ export async function renderNewsletterHtml(input: {
         <img src="${headerAbs}" alt="${escapeHtml(input.orgName)}" width="${header_scale}%" style="display:inline-block;width:${header_scale}%;height:auto;vertical-align:top">
       </div>`
     : `<div style="${headerBgStyle}padding:18px 28px;border-bottom:3px solid ${input.accent}">
-        ${logoAbs ? `<img src="${logoAbs}" alt="" width="28" height="28" style="vertical-align:middle;border-radius:6px;margin-right:10px">` : ""}
+        ${logoAbs ? `<img src="${logoAbs}" alt="" height="28" style="width:auto;max-width:160px;height:28px;vertical-align:middle;border-radius:6px;margin-right:10px">` : ""}
         <span style="font-size:16px;font-weight:700;color:${orgInk};vertical-align:middle">${escapeHtml(input.orgName)}</span>
       </div>`;
 

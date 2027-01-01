@@ -6,7 +6,7 @@ All notable changes to CompassDocs are documented here. The format is based on
 
 ## [1.39.2] - 2027-01-01
 
-Five small faults, found while retaking the website's pictures.
+Small faults, found while retaking the website's pictures.
 
 ### Fixed
 - **"Updated by" after an approval** names the person whose change was approved. It kept the editor
@@ -18,6 +18,8 @@ Five small faults, found while retaking the website's pictures.
   half of it.
 - **Diagrams with "reduce motion" on** are drawn like anyone else's, not as small scattered boxes.
 - **Analytics:** the last two dates under the chart no longer run together.
+- **A wide logo in emails and newsletters** keeps its shape. It was squeezed into a square.
+- The sample values in email template previews use a made-up person.
 
 ## [1.39.1] - 2027-01-01
 

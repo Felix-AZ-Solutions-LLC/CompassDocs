@@ -41,7 +41,7 @@ const TOKEN = "k7q2xz9m4pqa1b2c";
 function email(over: Partial<InboundEmail> = {}): InboundEmail {
   return {
     provider: "generic",
-    from: { email: "matthew@example.test", name: "Matthew Felix" },
+    from: { email: "jordan@example.test", name: "Jordan Blake" },
     to: [{ email: "help@example.test", name: "" }],
     cc: [],
     recipients: [],
@@ -77,7 +77,7 @@ describe("provider payloads", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        from: '"Felix, Matthew" <Matthew@Example.test>',
+        from: '"Blake, Jordan" <Jordan@Example.test>',
         to: "IT Desk <it@example.test>, help@example.test",
         subject: "Printer\r\nBcc: evil@example.test",
         text: "Out of toner",
@@ -88,7 +88,7 @@ describe("provider payloads", () => {
     });
     const e = await parseInboundRequest(req);
     assert.equal(e.provider, "generic");
-    assert.deepEqual(e.from, { email: "matthew@example.test", name: "Felix, Matthew" });
+    assert.deepEqual(e.from, { email: "jordan@example.test", name: "Blake, Jordan" });
     assert.deepEqual(e.to.map((a) => a.email), ["it@example.test", "help@example.test"]);
     assert.equal(e.subject, "Printer Bcc: evil@example.test", "no header injection through the subject");
     assert.equal(e.messageId, "m1@example.test");
@@ -259,7 +259,7 @@ describe("quoted replies", () => {
       "Sure."
     );
     assert.equal(stripQuotedReply("Fixed, thanks\n\n> earlier\n> lines\n"), "Fixed, thanks");
-    assert.equal(stripQuotedReply("Done.\n-- \nMatthew Felix\nPhoenix office"), "Done.");
+    assert.equal(stripQuotedReply("Done.\n-- \nJordan Blake\nPhoenix office"), "Done.");
     assert.equal(stripQuotedReply("> only a quote"), "> only a quote", "never strips everything");
   });
 
@@ -398,7 +398,7 @@ describe("attachment plan", () => {
 describe("1.20.28: an attached email without a file name", () => {
   test("a message/rfc822 part is named for its subject, or 'attached email', as an .eml", () => {
     const g = parseGeneric({
-      from: "Matthew Felix <matthew@example.test>",
+      from: "Jordan Blake <jordan@example.test>",
       subject: "Fwd",
       text: "See attached",
       attachments: [
@@ -414,7 +414,7 @@ describe("1.20.28: an attached email without a file name", () => {
       ["Room booking – 4B.eml", "attached email.eml", "Fwd the original.eml", "kept.eml", ""]
     );
     // Postmark and SendGrid's own placeholder names count as no name.
-    const p = parsePostmark({ From: "matthew@example.test", Subject: "x", Attachments: [{ Name: "", ContentType: "message/rfc822", Content: EML.toString("base64") }] });
+    const p = parsePostmark({ From: "jordan@example.test", Subject: "x", Attachments: [{ Name: "", ContentType: "message/rfc822", Content: EML.toString("base64") }] });
     assert.equal(p.files[0].name, "Room booking – 4B.eml");
     assert.deepEqual(
       nameAttachedEmails([{ name: "attachment1", type: "message/rfc822", data: Buffer.from("Subject: =?iso-8859-1?Q?Caf=E9_order?=\r\n\r\nx") }]).map((f) => f.name),
@@ -475,7 +475,7 @@ describe("email templates", () => {
 
 describe("macros and automations (pure)", () => {
   const ctx = {
-    requester: { name: "Matthew *Felix*", email: "m@example.test" },
+    requester: { name: "Jordan *Blake*", email: "m@example.test" },
     ticket: { number: 1047, subject: "VPN [drops]", status: "pending" as const, priority: "high" as const },
     team: { name: "IT" },
     agent: { name: "Priya Shah", email: "p@example.test" },
@@ -490,7 +490,7 @@ describe("macros and automations (pure)", () => {
     );
     assert.equal(
       out,
-      "Hi Matthew, about #1047 (VPN \\[drops\\]): Waiting on you, High. https://docs.example.test/help/requests/1047 Priya Shah Priya IT Acme Matthew \\*Felix\\* {{nope.tag}}"
+      "Hi Jordan, about #1047 (VPN \\[drops\\]): Waiting on you, High. https://docs.example.test/help/requests/1047 Priya Shah Priya IT Acme Jordan \\*Blake\\* {{nope.tag}}"
     );
     assert.equal(escapeInline("a\nb"), "a b");
   });

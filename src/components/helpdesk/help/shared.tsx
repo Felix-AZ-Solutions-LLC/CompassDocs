@@ -83,7 +83,7 @@ export async function fetchJson<T>(url: string, init: RequestInit | undefined, f
   }
 }
 
-/** First name for "Matthew replied 2m ago". */
+/** First name for "Jordan replied 2m ago". */
 export function firstName(name: string | null | undefined): string {
   return (name ?? "").trim().split(/\s+/)[0] ?? "";
 }

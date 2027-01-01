@@ -233,7 +233,7 @@ before(async () => {
   uploadDirectory = await mkdtemp(path.join(tmpdir(), "compass-hds2-"));
   process.env.COMPASSDOCS_UPLOAD_DIR = uploadDirectory;
   const creds = await hashPassword(PASSWORD);
-  const names = { req: "Matthew Felix", agent: "Priya Shah", mgr: "Dana Whitfield", admin: "Ada Admin", other: "Ben Lo" };
+  const names = { req: "Jordan Blake", agent: "Priya Shah", mgr: "Dana Whitfield", admin: "Ada Admin", other: "Ben Lo" };
   const expires = new Date(Date.now() + 3_600_000).toISOString();
   for (const [k, name] of Object.entries(names) as [keyof typeof U, string][]) {
     const addr = `${k}@${DOMAIN}`;

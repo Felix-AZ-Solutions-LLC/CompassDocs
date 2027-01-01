@@ -57,7 +57,7 @@ before(async () => {
   });
   notify.setAgentDeliverySpyForTests((to, event, p) => told.push({ to, event, title: p.title }));
   agent = await P.person("agent", "Priya Shah", ["helpdesk-agent"]);
-  asker = await P.person("asker", "Matthew Felix");
+  asker = await P.person("asker", "Jordan Blake");
   copied = await P.person("copied", "Sam Lee");
   stranger = await P.person("stranger", "Robin Vale");
   approver = await P.person("approver", "Sara Haddad");
@@ -134,8 +134,8 @@ describe("this is sorted", () => {
     const now = await row(t.id);
     assert.equal(now.status, "solved");
     assert.ok(now.solved_at);
-    assert.ok((await lines(t.id)).includes("Matthew Felix changed the status from Waiting on requester to Solved"), "the timeline names them");
-    assert.deepEqual(told, [{ to: agent.id, event: "requester_replied", title: `Matthew Felix says #${t.number} is sorted` }]);
+    assert.ok((await lines(t.id)).includes("Jordan Blake changed the status from Waiting on requester to Solved"), "the timeline names them");
+    assert.deepEqual(told, [{ to: agent.id, event: "requester_replied", title: `Jordan Blake says #${t.number} is sorted` }]);
     await settle(200);
     assert.deepEqual(mail.filter((m) => m.to === asker.email), [], "no “is solved” mail to the person who just solved it");
     const d = (await detail(t.number, asker)).body.request;
