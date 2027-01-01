@@ -7,17 +7,19 @@
 // Server-only.
 
 import "server-only";
-import { formatDate } from "../format";
+import { formatDate, formatDay } from "../format";
 import { getAppSettings } from "../settings-store";
 
 export interface DayText {
   /** The workspace's zone. */
   zone: string;
   text: (d: Date, zone?: string) => string;
+  /** A date as a form stores it ("2027-01-11"). */
+  ymd: (v: string) => string;
 }
 
 export async function dayText(): Promise<DayText> {
   const settings = await getAppSettings();
   const zone = settings.workspace_timezone ?? settings.timezone;
-  return { zone, text: (d, z = zone) => formatDate(d.toISOString(), { ...settings, timezone: z }) };
+  return { zone, text: (d, z = zone) => formatDate(d.toISOString(), { ...settings, timezone: z }), ymd: (v) => formatDay(v, settings) };
 }

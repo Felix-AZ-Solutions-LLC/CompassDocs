@@ -352,7 +352,7 @@ async function templateParts(
 ): Promise<{ vars: Record<string, string>; answers: Record<string, string>; outputs: Record<string, Record<string, string>> }> {
   const f = await factsOf(c);
   const answers: Record<string, string> = {};
-  for (const field of f.form) answers[field.key] = esc(answerText(field, f.answers[field.key], f.names));
+  for (const field of f.form) answers[field.key] = esc(answerText(field, f.answers[field.key], f.names, c.day.ymd));
   const outputs: Record<string, Record<string, string>> = {};
   for (const [step, values] of Object.entries(f.outputs)) {
     const defs = f.outputDefs.get(step) ?? [];
@@ -515,10 +515,10 @@ async function evalApproval(c: Ctx, s: HdApprovalStepDef): Promise<"advance" | "
 // Text inside the Markdown lists of an internal note (1.19.4 review: was a strip of * _ `).
 const md = mdInline;
 
-function answersMarkdown(form: HdFormField[] | null, answers: HdFormAnswers, names?: Map<number, string>): string {
+function answersMarkdown(form: HdFormField[] | null, answers: HdFormAnswers, names?: Map<number, string>, day?: (ymd: string) => string): string {
   const lines: string[] = [];
   for (const f of form ?? []) {
-    const v = answerText(f, answers[f.key], names);
+    const v = answerText(f, answers[f.key], names, day);
     if (v) lines.push(`- **${md(f.label)}**: ${md(v.replace(/\s+/g, " ").slice(0, 500))}`);
   }
   return lines.join("\n");
@@ -668,7 +668,7 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
     child.id,
     `Task from the ${c.cursor.workflow_title} workflow for request #${c.ticket.number} (${c.ticket.subject}). Record the outcome (or solve this ticket) when it's done; the workflow then moves on.`
   );
-  const answers = answersMarkdown(c.ticket.rt_form, c.ticket.form_answers ?? {}, facts.names);
+  const answers = answersMarkdown(c.ticket.rt_form, c.ticket.form_answers ?? {}, facts.names, c.day.ymd);
   const outputsAsked = t.outputs?.length ? `**Hand back when done**\n\n${t.outputs.map((o) => `- ${md(o.label)}${o.required ? " (required)" : ""}`).join("\n")}` : "";
   const note = [description, answers ? `**Answers on the request**\n\n${answers}` : "", handoffsSoFar(c), outputsAsked].filter(Boolean).join("\n\n");
   if (note) await sysMsg(c.client, child.id, note, "internal");

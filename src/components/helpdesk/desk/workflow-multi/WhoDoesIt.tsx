@@ -80,7 +80,7 @@ export function WhoDoesIt({
           <EntityPicker
             options={options.map((p) => (members?.includes(p.id) ? { ...personOption(p), sublabel: `In ${team?.name}` } : personOption(p)))}
             onPick={(id) => onChange({ kind: "user", user_id: id })}
-            label="Who does it"
+            label="Person who does it"
             placeholder="Search people…"
           />
           {outside && (

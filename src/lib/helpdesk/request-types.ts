@@ -233,7 +233,8 @@ export async function validateAnswers(form: HdFormField[], raw: unknown, client?
 }
 
 /** An answer as a person reads it: the option's label, "Yes", a date as given, a user's name (from `names`). */
-export function answerText(field: HdFormField, value: unknown, names?: Map<number, string>): string {
+/** `day` (1.40.0): how a date is written; without it, as it is stored ("2027-01-11"). */
+export function answerText(field: HdFormField, value: unknown, names?: Map<number, string>, day?: (ymd: string) => string): string {
   if (value === undefined || value === null || value === "") return "";
   if (field.type === "checkbox") return value === true ? "Yes" : "No";
   if (field.type === "choice" || field.type === "select") {
@@ -242,6 +243,7 @@ export function answerText(field: HdFormField, value: unknown, names?: Map<numbe
   }
   if (field.type === "user") return names?.get(Number(value)) ?? `Person #${value}`;
   if (field.type === "datetime") return String(value).replace("T", " ");
+  if (field.type === "date" && day && isIsoDate(value)) return day(String(value));
   return String(value);
 }
 

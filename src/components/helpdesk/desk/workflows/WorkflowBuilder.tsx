@@ -430,7 +430,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
                       {s.title ? <><span className="min-w-0 truncate normal-case tracking-normal text-slate-700">{s.title}</span> · at the same time</> : "At the same time"}
                     </button>
                     <StepMenu
-                      label={`Tasks at the same time (${s.steps.length})`}
+                      label={s.title || `Tasks at the same time (${s.steps.length})`}
                       canUp={canMove(def, s.key, -1)}
                       canDown={canMove(def, s.key, 1)}
                       onUp={() => change(moveStep(def, s.key, -1))}

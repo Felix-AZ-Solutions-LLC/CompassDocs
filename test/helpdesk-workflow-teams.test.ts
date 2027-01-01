@@ -283,7 +283,7 @@ describe("conditions, routing and hand-offs", () => {
     assert.equal(laptop.team_id, teams.itLondon, "London routes to IT London");
     assert.ok((await lines(t.id)).some((b) => b === `Routed to ${STAMP} IT London (Office is London): Order a laptop.`));
     const note = (await lines(laptop.id, "internal")).join("\n");
-    assert.ok(note.includes("A laptop for Rhea Requester, starting 2026-12-01."), "the description's placeholders are filled");
+    assert.ok(/A laptop for Rhea Requester, starting (Dec 1, 2026|December 1, 2026|2026-12-01|12\/01\/2026|01\/12\/2026)\./.test(note), "the description's placeholders are filled, a date in the workspace's format");
     assert.ok(note.includes("Asset tag (required)"));
 
     // A plain solve is refused while the required hand-off is missing.

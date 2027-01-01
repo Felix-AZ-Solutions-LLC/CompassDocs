@@ -1,6 +1,6 @@
 // POST /api/helpdesk/runs/[id]/cancel  { note? }
 // Stop a request's workflow (running, waiting or on hold). Task tickets
-// already created stay with their teams. By someone who may work the
+// still open are closed with a line saying why (1.40.0). By someone who may work the
 // request. Helpdesk 1.19.0.
 
 import { NextResponse } from "next/server";
