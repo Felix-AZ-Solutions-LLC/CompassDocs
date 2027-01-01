@@ -74,8 +74,7 @@ export function RuleEditor({ ruleKey }: { ruleKey: string }) {
         <EmptyState icon={<ListOrdered />} title="You can look, not change" body="Someone who manages rules can write one for your team." action={{ href: RULES_HREF, label: "See the rules" }} />
       </PageContainer>
     );
-  // (A new page for another rule: nothing of the last one stays.)
-  return <EditRule key={ruleKey} ruleKey={ruleKey} row={row} data={data} reload={load} />;
+  return <EditRule ruleKey={ruleKey} row={row} data={data} reload={load} />;
 }
 
 const placeOf = (row: RuleRow, data: RulesAnswer) => `Rule ${data.rules.indexOf(row) + 1} of ${data.rules.length} · ${!row.published ? "a draft, off" : row.on ? "on" : "off"}`;

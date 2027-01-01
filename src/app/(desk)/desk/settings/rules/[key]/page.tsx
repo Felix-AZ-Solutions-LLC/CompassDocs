@@ -18,5 +18,6 @@ export default async function Page({ params }: { params: Promise<{ key: string }
   if (!(await canOpenSettings(user, "rules"))) return <DeskPageForbidden what="Rules" />;
   const { key } = await params;
   if (key !== "new" && !parseRuleKey(key)) notFound();
-  return <RuleEditor ruleKey={key} />;
+  // (Another rule is another page: nothing of the last one stays, and a rule just saved is read again.)
+  return <RuleEditor key={key} ruleKey={key} />;
 }
