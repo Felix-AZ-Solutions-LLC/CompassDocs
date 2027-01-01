@@ -6,6 +6,9 @@ it.
 
 ## 0. Preconditions
 
+- Every line of [RELEASE-TESTING.md](RELEASE-TESTING.md) that has a test
+  passes. It lists what has to work before a release, and what nothing
+  tests yet.
 - `main` is green (e2e, security, tls-smoke workflows). PRs to `main` need
   the checks in the **Protect main** ruleset (`.github/rulesets/`; the
   same holds in compassdocs-ee and compassdocs-licensing).
