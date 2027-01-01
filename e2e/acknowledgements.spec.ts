@@ -360,6 +360,9 @@ async function openEditor(page: Page, docId: number) {
   const editor = page.locator(".tiptap").first();
   await editor.waitFor({ state: "visible", timeout: 15000 });
   await page.waitForTimeout(1500);
+  // Where the window has no room for them beside the sheet, the details are one line (1.38.0).
+  const details = page.getByRole("button", { name: /^Details/, expanded: false });
+  if (await details.count()) await details.click();
   return editor;
 }
 

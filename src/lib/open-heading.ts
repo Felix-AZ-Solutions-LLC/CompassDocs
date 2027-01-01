@@ -25,10 +25,12 @@ export function reveal(el: Element): boolean {
 /**
  * Gives a text's headings their ids (lib/heading-slug), leaving the ones that
  * have one. Levels 1 to 3 are numbered first, as the contents list does, so an
- * h4 "Scope" never takes the address an h2 "Scope" had.
+ * h4 "Scope" never takes the address an h2 "Scope" had. A text on several
+ * sheets (1.38.0) is given all of them: the second "Scope" is "scope-2"
+ * whichever sheet it is on.
  */
-export function assignHeadingIds(root: ParentNode): void {
-  for (const [h, id] of idsOfHeadings(root)) {
+export function assignHeadingIds(text: ParentNode | ParentNode[]): void {
+  for (const [h, id] of idsOfHeadings(text)) {
     if (!h.id) h.id = id;
     // Clear of the bar that sits at the top while you read.
     if (!h.style.scrollMarginTop) h.style.scrollMarginTop = "5rem";
@@ -42,10 +44,10 @@ export function assignHeadingIds(root: ParentNode): void {
  * find the wrong one. `offset` is how many levels lower than on its own page
  * its headings are drawn.
  */
-export function idsOfHeadings(root: ParentNode, offset = 0): Map<HTMLElement, string> {
+export function idsOfHeadings(text: ParentNode | ParentNode[], offset = 0): Map<HTMLElement, string> {
   const ids = new Map<HTMLElement, string>();
   const idFor = headingIds();
-  const all = [...root.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")];
+  const all = (Array.isArray(text) ? text : [text]).flatMap((root) => [...root.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")]);
   const first = (h: HTMLElement) => Number(h.tagName[1]) - offset <= 3;
   for (const h of [...all.filter(first), ...all.filter((x) => !first(x))]) {
     const text = (h.textContent || "").trim();

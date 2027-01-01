@@ -30,7 +30,9 @@ export function DocHeading({
   async function copy(e: React.MouseEvent<HTMLButtonElement>) {
     const heading = e.currentTarget.parentElement!;
     const text = heading.closest("article, .doc-read") ?? document;
-    if (!beside && !heading.id) assignHeadingIds(text);
+    // All the sheets of the page's text (1.38.0): an id counts over them.
+    const sheets = beside ? undefined : heading.closest("[data-reading-area]")?.querySelectorAll("article.doc-read");
+    if (!beside && !heading.id) assignHeadingIds(sheets?.length ? [...sheets] : text);
     const id = beside ? (idsOfHeadings(text, beside.offset).get(heading) ?? "") : heading.id;
     await copyText(`${location.origin}${beside?.address ?? location.pathname}#${encodeURIComponent(id)}`);
     setCopied(true);

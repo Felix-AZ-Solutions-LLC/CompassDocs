@@ -60,7 +60,7 @@ export async function GET(req: Request) {
 
 /**
  * POST /api/v1/documents — create a document.
- * Body: {space, title, content, summary?, tags?, type?, status?}. Publishing
+ * Body: {space, title, content, summary?, tags?, type?, status?, cover?}. Publishing
  * without publish rights queues a change request (202) instead of failing.
  */
 export async function POST(req: Request) {
@@ -119,6 +119,7 @@ export async function POST(req: Request) {
     content,
     summary: String(body.summary ?? "").slice(0, 500),
     tags,
+    cover: body.cover === true,
     author: user.name || user.username,
   });
 

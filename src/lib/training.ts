@@ -23,6 +23,7 @@ import { getAppSettings } from "@/lib/settings-store";
 import { featureEnabled } from "@/lib/ee";
 import { formatDue } from "@/lib/format";
 import { createHash } from "node:crypto";
+import { withoutPageBreaks } from "./page-breaks";
 
 export interface DeckSlides {
   slides: string[];
@@ -101,7 +102,8 @@ function parseQuizBody(lines: string[]): QuizQuestion[] {
  * Pure.
  */
 export function parseDeck(content: string): Deck {
-  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  // A slide has no second sheet: a page break's name is a heading there, and nothing else of it is.
+  const lines = withoutPageBreaks(content).replace(/\r\n/g, "\n").split("\n");
 
   const slides: string[] = [];
   const quizzes: QuizQuestion[][] = [];

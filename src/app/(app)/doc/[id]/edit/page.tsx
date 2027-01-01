@@ -11,6 +11,8 @@ import { requireUser } from "@/lib/auth";
 import { canPublishDirectly, spaceScopeFor, scopeAllows, canEditSpace, editableScopeFor, userHolds } from "@/lib/access";
 import { getAppSettings } from "@/lib/settings-store";
 import { featureEnabled } from "@/lib/ee";
+import { docFacts } from "@/lib/doc-facts";
+import { settingsForUser } from "@/lib/format";
 import { DocEditor } from "@/components/DocEditor";
 
 import type { Metadata } from "next";
@@ -48,6 +50,8 @@ export default async function EditDocPage({ params }: { params: Promise<{ id: st
   const ackActive =
     doc.ack_required === 1 && doc.branch_of === null && (await featureEnabled("policy_ack"));
   const ack = ackActive ? await ackSummary(doc.id, {}) : null;
+  // The rest of the facts box, as the page has it (1.38.0). Whatever its type is now: it can become a policy here.
+  const facts = (await docFacts({ ...doc, type: "policy" }, settingsForUser(settings, user))) ?? undefined;
 
   return (
     <>
@@ -80,7 +84,7 @@ export default async function EditDocPage({ params }: { params: Promise<{ id: st
         // branch: a merge carries the text, not these, so they are edited on
         // the document itself.
         ...(doc.branch_of === null
-          ? { summary_points: doc.summary_points ?? [], applies_to: doc.applies_to ?? "" }
+          ? { summary_points: doc.summary_points ?? [], applies_to: doc.applies_to ?? "", cover: doc.cover === true, facts }
           : {}),
         ack: ack
           ? {

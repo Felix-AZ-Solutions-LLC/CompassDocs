@@ -9,6 +9,7 @@ const LINE: RegExp[] = [
   /^[ \t]{0,3}(```|~~~)/m, // code fence
   /^:{3,}(note|info|tip|warning|danger|details|tabs)\b/m, // our own blocks
   /^::(video|embed)(\[.*\])?\{.*\}[ \t]*$/m,
+  /^::page-break(\[.*\])?[ \t]*$/m,
   /^[ \t]*[-*+][ \t]+\[[ xX]\][ \t]+\S/m, // - [ ] task
   /^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(\|[ \t]*:?-{3,}:?[ \t]*)+\|?[ \t]*$/m, // table rule
   /^>[ \t]+\S/m, // > quote

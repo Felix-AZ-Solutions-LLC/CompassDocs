@@ -24,6 +24,8 @@ export interface DocTemplate {
   tags: string;
   body: string;
   hidden: number;
+  /** A document made from it starts with a cover (1.38.0). */
+  cover?: boolean;
 }
 
 interface BuiltinDef {
@@ -316,28 +318,29 @@ export async function createTemplate(input: {
   summary: string;
   tags: string;
   body: string;
+  cover?: boolean;
   created_by: number;
 }): Promise<DocTemplate> {
   const rows = await q<DocTemplate>(
-    `INSERT INTO doc_templates (name, description, doc_type, title_pattern, summary, tags, body, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [input.name, input.description, input.doc_type, input.title_pattern, input.summary, input.tags, input.body, input.created_by]
+    `INSERT INTO doc_templates (name, description, doc_type, title_pattern, summary, tags, body, created_by, cover)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [input.name, input.description, input.doc_type, input.title_pattern, input.summary, input.tags, input.body, input.created_by, input.cover === true]
   );
   return rows[0];
 }
 
 export async function updateTemplate(
   id: number,
-  patch: Partial<Pick<DocTemplate, "name" | "description" | "doc_type" | "title_pattern" | "summary" | "tags" | "body" | "hidden">>
+  patch: Partial<Pick<DocTemplate, "name" | "description" | "doc_type" | "title_pattern" | "summary" | "tags" | "body" | "hidden" | "cover">>
 ): Promise<DocTemplate | undefined> {
   const cur = await getTemplate(id);
   if (!cur) return undefined;
   const next = { ...cur, ...patch };
   const rows = await q<DocTemplate>(
     `UPDATE doc_templates
-     SET name=$2, description=$3, doc_type=$4, title_pattern=$5, summary=$6, tags=$7, body=$8, hidden=$9, updated_at=now()
+     SET name=$2, description=$3, doc_type=$4, title_pattern=$5, summary=$6, tags=$7, body=$8, hidden=$9, cover=$10, updated_at=now()
      WHERE id=$1 RETURNING *`,
-    [id, next.name, next.description, next.doc_type, next.title_pattern, next.summary, next.tags, next.body, next.hidden]
+    [id, next.name, next.description, next.doc_type, next.title_pattern, next.summary, next.tags, next.body, next.hidden, next.cover === true]
   );
   return rows[0];
 }
@@ -365,6 +368,7 @@ export async function resetBuiltinTemplate(id: number): Promise<DocTemplate | un
     summary: def.summary,
     tags: def.tags,
     body: def.body,
+    cover: false,
   });
 }
 
@@ -374,9 +378,9 @@ export async function resetBuiltinTemplate(id: number): Promise<DocTemplate | un
  * The rendered title comes from title_pattern (or the given title as-is).
  */
 export function renderTemplate(
-  tpl: Pick<DocTemplate, "title_pattern" | "summary" | "tags" | "body" | "doc_type">,
+  tpl: Pick<DocTemplate, "title_pattern" | "summary" | "tags" | "body" | "doc_type"> & { cover?: boolean },
   ctx: { title?: string; author: string; space: string; date: string }
-): { title: string; summary: string; tags: string[]; content: string; type: DocType } {
+): { title: string; summary: string; tags: string[]; content: string; type: DocType; cover: boolean } {
   const auto: Record<string, string> = {
     title: ctx.title ?? "",
     date: ctx.date,
@@ -397,5 +401,6 @@ export function renderTemplate(
     tags: tpl.tags.split(",").map((t) => t.trim()).filter(Boolean),
     content: fill(tpl.body),
     type: tpl.doc_type,
+    cover: tpl.cover === true,
   };
 }

@@ -21,6 +21,8 @@ export interface BesideDocument {
   replaced: Record<number, number>;
   /** The PDFs its page shows under the text (lib/attached-pdf): here a row that opens each. */
   pdfs: { id: number; filename: string }[];
+  /** The facts box of a policy or a procedure (1.38.0, lib/doc-facts). */
+  facts: { appliesTo: string; owner: string; lastReviewed: string | null; points: string[] } | null;
   /** This reader is asked to confirm it and hasn't: only its own page can take that. */
   confirm: boolean;
 }

@@ -35,9 +35,11 @@ export function remarkDropTitle(title: string) {
 /** The plugin's work, exposed for tests: mutates `tree`, returns whether it dropped. */
 export function dropLeadingTitle(tree: any, title: string): boolean {
   if (!title || !Array.isArray(tree?.children)) return false;
-  const first = tree.children[0];
+  // A page break before the first word makes no sheet (lib/md-pages): the title is still the first thing.
+  const at = tree.children.findIndex((n: any) => !n.data?.hProperties?.className?.includes?.("md-page-break"));
+  const first = tree.children[at];
   if (!first || first.type !== "heading" || first.depth !== 1) return false;
   if (!sameTitle(textOf(first), title)) return false;
-  tree.children.shift();
+  tree.children.splice(at, 1);
   return true;
 }

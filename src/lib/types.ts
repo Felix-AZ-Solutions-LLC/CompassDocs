@@ -305,6 +305,8 @@ export interface Document {
   find_mode?: "space" | "handbook_only";
   summary_points?: string[];
   applies_to?: string;
+  /** 1.38.0: shown with a cover (components/doc/DocTitle). Optional as above. */
+  cover?: boolean;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;

@@ -26,6 +26,7 @@ import type { DraftScope, SpaceScope } from "./space-scope";
 import { handbookFilterSql } from "./handbook-visibility";
 import type { FindScope } from "./handbook-visibility";
 import type { SearchFilters } from "./search-query";
+import { withoutPageBreaks } from "./page-breaks";
 
 async function q<T = any>(sql: string, params: any[] = []): Promise<T[]> {
   return (await pool().query(sql, params)).rows as T[];
@@ -202,7 +203,7 @@ const MAX_CHUNKS = 80;
  */
 export function chunkMarkdown(title: string, markdown: string): { heading: string; text: string }[] {
   const sections: { heading: string; body: string[] }[] = [{ heading: "", body: [] }];
-  for (const line of markdown.split(/\r?\n/)) {
+  for (const line of withoutPageBreaks(markdown).split(/\r?\n/)) {
     const h = /^#{1,3}\s+(.+)$/.exec(line);
     if (h) sections.push({ heading: h[1].trim(), body: [] });
     else sections[sections.length - 1].body.push(line);

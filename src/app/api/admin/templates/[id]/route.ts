@@ -51,6 +51,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     ...(body?.summary !== undefined ? { summary: String(body.summary).trim() } : {}),
     ...(body?.tags !== undefined ? { tags: String(body.tags).trim() } : {}),
     ...(body?.body !== undefined ? { body: String(body.body) } : {}),
+    ...(typeof body?.cover === "boolean" ? { cover: body.cover } : {}),
     ...(typeof body?.hidden === "boolean" ? { hidden: body.hidden ? 1 : 0 } : {}),
   });
   await audit({

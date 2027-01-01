@@ -23,6 +23,7 @@ export function plainSnippet(s: string): string {
   if (s.length > 2000) return s;
   return s
     .replace(/(^|\s):::\s?\w*/g, "$1")
+    .replace(/(^|\s)::(?:<mark>)?page-break(?:<\/mark>)?(?:\[([^[\]]{0,200})\])?/gi, "$1$2")
     .replace(/(^|\s)#{1,6}\s/g, "$1")
     .replace(/\|?(?:\s*:?-{3,}:?\s*\|)+(?:\s*:?-{3,}:?)?/g, " | ")
     .replace(/!?\[([^[\]]{0,200})\]\([^()\s]{0,500}\)/g, "$1")

@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { UnsavedHint } from "@/components/SaveRow";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { chipClass } from "@/components/Chip";
-import { buttonClass } from "@/components/Button";
+import { buttonClass, iconButtonClass } from "@/components/Button";
 import { SectionEmpty } from "@/components/form";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ChevronDown, ClipboardCheck, House, ShieldCheck, Sparkles, X } from "lucide-react";
-import { EmptyState, Field, Select, Textarea, TextInput } from "./form";
+import { EmptyState, Field, Select, Textarea, TextInput, Toggle } from "./form";
 import { StatusBadge } from "./Badges";
 import { confirmDialog } from "./Dialog";
 import { ReconfirmHost, assessChange, reconfirmDialog, sameText, NOTE_MIN, NOTE_MAX, NOTE_TOO_SHORT } from "./ReconfirmModal";
@@ -19,12 +19,16 @@ import { toastUndo } from "./toast-undo";
 import { undoDocuments } from "./undo-documents";
 import { useDraft } from "./drafts/use-draft";
 import { versionMark } from "@/lib/drafts";
+import { sheetRem } from "@/lib/reading-prefs";
 import { FileChips } from "./files/FileChips";
 import { DraftKept, DraftNotice, keptLeavePrompt } from "./drafts/DraftNotice";
 import { Popover } from "./Popover";
 import { EntityPicker } from "./EntityPicker";
 import { MarkdownView } from "./MarkdownView";
-import { PageWidth, usePageWidth } from "./PageWidth";
+import { useReading } from "./PageWidth";
+import { DocFacts, hasFacts } from "./doc/DocFacts";
+import { ReadingOptions } from "./doc/ReadingOptions";
+import { Sheet } from "./doc/Sheet";
 import { asEditorWrites, RichTextEditor } from "./RichTextEditor";
 import { clashOf, resolveClash, type Clash, type ClashFields, type ClashNames } from "./editor/clash";
 import { ClashPanel } from "./editor/ClashPanel";
@@ -33,6 +37,7 @@ import { InsertMenu } from "./editor/InsertMenu";
 import { markdownInsertItems } from "./editor/insert-items";
 import { MarkdownPane, type MarkdownPaneHandle } from "./editor/MarkdownPane";
 import { fileMarkdown } from "./editor/place-file";
+import { SheetTitle } from "./editor/SheetTitle";
 import { useTextFiles, type SendFile } from "./editor/use-text-files";
 import { TagInput } from "./TagInput";
 import { useFormatDate } from "./SettingsProvider";
@@ -123,6 +128,10 @@ interface Initial {
   /** Handbooks 1.18.0: the policy page's "In short" points and "Applies to" line (edit mode). */
   summary_points?: string[];
   applies_to?: string;
+  /** 1.38.0. Undefined on a working copy: a merge carries the text, not this. */
+  cover?: boolean;
+  /** What a policy's or a procedure's facts box says besides the fields here (components/doc/DocFacts). */
+  facts?: { owner: string; lastReviewed: string | null };
 }
 
 /** What GET /api/documents/[id]/ack?baseline=1 answers (the parts the editor reads). */
@@ -181,6 +190,7 @@ interface EditorDraft {
   change_note: string;
   points: string[];
   applies_to: string;
+  cover?: boolean;
   /** A new document an image upload already saved as a draft: a restored text goes on in it, not in a second one. */
   saved_as?: { id: number; updated_at: string | null };
 }
@@ -202,6 +212,7 @@ interface SavedDoc {
   updated_at: string | null;
   summary_points: string[];
   applies_to: string;
+  cover: boolean;
 }
 
 /** GET, POST and PUT /api/documents all answer a document in this shape. */
@@ -222,12 +233,13 @@ function savedDoc(d: Record<string, unknown> & Partial<Initial>): SavedDoc {
     updated_at: typeof d.updated_at === "string" ? d.updated_at : null,
     summary_points: d.summary_points ?? [],
     applies_to: d.applies_to ?? "",
+    cover: d.cover === true,
   };
 }
 
 /** The mark of what is saved, for the draft keeper: the same after a save here as after loading the page again. */
 const markOf = (d: SavedDoc): string =>
-  versionMark([d.space_id, d.category_id, d.title, d.type, d.summary, d.tags, d.content, d.parent_id, d.publish_at, d.archive_at, d.summary_points, d.applies_to]);
+  versionMark([d.space_id, d.category_id, d.title, d.type, d.summary, d.tags, d.content, d.parent_id, d.publish_at, d.archive_at, d.summary_points, d.applies_to, ...(d.cover ? ["cover"] : [])]);
 
 /** An instant as a datetime-local field holds it, "" for none. */
 function toLocal(iso?: string | null): string {
@@ -251,6 +263,7 @@ const fieldsOf = (d: SavedDoc): ClashFields => ({
   archive_at: toLocal(d.archive_at),
   points: d.summary_points,
   applies_to: d.applies_to,
+  cover: d.cover,
 });
 
 /** Every field a writer can change, serialised, for "is there anything unsaved". */
@@ -269,10 +282,14 @@ const snapshotOf = (f: ClashFields & { change_note: string }): string =>
     f.change_note,
     cleanPoints(f.points),
     f.applies_to.trim(),
+    f.cover,
   ]);
 
 /** Saves this close together are one editing run, and one version in the history (the server checks: lib/db lastOfRun). */
 const RUN_MS = 10 * 60_000;
+
+/** What the details take beside the sheet, in rem: their width, the gap and the margins of both. */
+const DETAILS_REM = 16 + 1.5 + 3;
 
 /** Shown in the text; everything else becomes a link (lib/uploads serves only these inline). */
 const SHOWN_IN_TEXT: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -347,6 +364,7 @@ export function DocEditor({
   // Handbooks 1.18.0 (H6): the policy page's facts, saved with the document.
   const [points, setPoints] = useState<string[]>(initial.summary_points ?? []);
   const [appliesTo, setAppliesTo] = useState(initial.applies_to ?? "");
+  const [cover, setCover] = useState(initial.cover === true);
   const [content, setContent] = useState(initial.content);
   const [changeNote, setChangeNote] = useState("");
   // Field-level validation for the change note: under the 'reset' edit
@@ -362,7 +380,7 @@ export function DocEditor({
     eligible: initial.ack?.summary.eligible ?? 0,
   });
   /** The folded lines someone opened or closed themselves; the rest follow their own rule. */
-  const [fold, setFold] = useState<{ schedule?: boolean; facts?: boolean; note?: boolean }>({});
+  const [fold, setFold] = useState<{ details?: boolean; schedule?: boolean; facts?: boolean; note?: boolean }>({});
   // A document that asks everyone again on every change needs a note for every change.
   const noteOpen = fold.note ?? ack?.editDefault === "reset";
   const [tab, setTab] = useState<EditorTab>("rich");
@@ -500,6 +518,7 @@ export function DocEditor({
     archive_at: archiveAt,
     points,
     applies_to: appliesTo,
+    cover,
     change_note: changeNote,
   };
   /** The fields as they are now, for whatever finishes between two renders (a save, a file). */
@@ -517,7 +536,8 @@ export function DocEditor({
   // 1.29.0: what is typed is kept in this browser and offered back on return
   // (components/drafts). A new document's draft is not tied to a document
   // yet, so saving one leaves another unfinished one on offer.
-  const titleRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const coverShown = mode === "create" || initial.cover !== undefined;
   /** The document this editor stands on, for a save that began before it had one. */
   const own = useRef(ownId);
   own.current = ownId;
@@ -535,6 +555,7 @@ export function DocEditor({
     change_note: f.change_note,
     points: f.points,
     applies_to: f.applies_to,
+    cover: f.cover,
     ...(!own.current && saved ? { saved_as: { id: saved.id, updated_at: saved.updated_at } } : {}),
   });
   const draft = useDraft<EditorDraft>({
@@ -561,9 +582,10 @@ export function DocEditor({
       setChangeNote(d.change_note ?? "");
       if (Array.isArray(d.points)) setPoints(d.points);
       setAppliesTo(d.applies_to ?? "");
+      if (coverShown && typeof d.cover === "boolean") setCover(d.cover);
       // A new document that already has a row (kept by a release before 1.29.4): go on in it.
       if (!savedRef.current && d.saved_as?.id && space !== undefined) {
-        const row = savedDoc({ ...d, id: d.saved_as.id, space_id: space, tags: [], status: "draft", publish_at: null, archive_at: null, updated_at: d.saved_as.updated_at ?? undefined });
+        const row = savedDoc({ ...d, cover: undefined, id: d.saved_as.id, space_id: space, tags: [], status: "draft", publish_at: null, archive_at: null, updated_at: d.saved_as.updated_at ?? undefined });
         savedRef.current = row;
         setSaved(row);
         setDocId(row.id);
@@ -589,11 +611,30 @@ export function DocEditor({
     if (f.applies_to.trim() !== from.applies_to) out.applies_to = f.applies_to.trim();
     return out;
   }
-  // Properties sit in a sticky rail beside the editor when the page column
-  // is wide enough to share (Wide and Full, at lg and up — the same rule as
-  // the document page's rail), and above it otherwise (1.9.1).
-  const { width: pageWidth } = usePageWidth();
-  const beside = pageWidth !== "normal";
+  // The details are beside the sheet where there is room for both, the sheet
+  // as wide as it is when read; else they are one line above it, which opens
+  // (1.38.0). By the room there is, not by a setting.
+  const reading = useReading();
+  const areaRef = useRef<HTMLDivElement>(null);
+  const [beside, setBeside] = useState(false);
+  const [phone, setPhone] = useState(false);
+  const sheetWide = sheetRem(reading);
+  useLayoutEffect(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    const look = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setBeside(el.clientWidth / rem >= sheetWide + DETAILS_REM);
+      setPhone(el.clientWidth / rem < 40);
+    };
+    look();
+    const ro = new ResizeObserver(look);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [sheetWide]);
+  // A new document starts with them open: where it goes is asked for; on a phone the line says where, and the title is in
+  // sight. So does one whose next save needs something in there.
+  const detailsOpen = fold.details ?? ((mode === "create" && !phone) || noteOpen || scheduleHint !== undefined);
   const LEAVE_PROMPT = keptLeavePrompt(draft);
   useLeaveGuard(dirty, hasUnsavedChanges, { message: LEAVE_PROMPT, ignoreWithin: rootRef });
 
@@ -876,7 +917,7 @@ export function DocEditor({
       const note = f.change_note.trim();
       if (note.length < NOTE_MIN) {
         setNoteError(`${NOTE_TOO_SHORT} This document asks everyone to re-confirm on every change to its text.`);
-        setFold((x) => ({ ...x, note: true }));
+        setFold((x) => ({ ...x, details: true, note: true }));
         // The line opens with the next render.
         requestAnimationFrame(() => noteRef.current?.focus());
         return { kind: "blocked" };
@@ -921,6 +962,7 @@ export function DocEditor({
       summary: f.summary,
       tags: f.tags,
       content: f.content,
+      ...(coverShown ? { cover: f.cover } : {}),
       ...(nestedEnabled ? { parent_id: f.parent_id } : {}),
       // Handbooks 1.18.0 (H6): only what changed since what is saved, so a
       // save never writes back facts someone else changed meanwhile.
@@ -1149,6 +1191,7 @@ export function DocEditor({
     const theirs = fieldsOf(doc);
     const base = fieldsOf(over);
     if (!factsShown || factsLocked) Object.assign(mine, { points: theirs.points, applies_to: theirs.applies_to });
+    if (!coverShown) mine.cover = theirs.cover;
     if (!mayPublish) Object.assign(mine, { publish_at: theirs.publish_at, archive_at: theirs.archive_at });
     // The rich editor writes lists and spacing its own way: only two texts written the same way can be compared.
     const found = clashOf(base, mine, theirs, names, richWrote.current ? asEditorWrites : undefined);
@@ -1189,6 +1232,7 @@ export function DocEditor({
     setArchiveAt(now.archive_at);
     setPoints(now.points);
     setAppliesTo(now.applies_to);
+    setCover(now.cover);
     if (snapshotOf(now) !== snapshotOf({ ...fieldsOf(doc), change_note: "" })) markDirty();
   }
 
@@ -1302,9 +1346,414 @@ export function DocEditor({
     );
   }
 
+  // The details of the document, all but its title, which is on the sheet.
+  const detailFields = (
+    <>
+      <Field label="Space">
+        <Select
+          value={spaceId}
+          onChange={(e) => {
+            const next = Number(e.target.value);
+            markDirty();
+            setSpaceId(next);
+            // A parent belongs to its space; back in the first one, the page's own parent is still right.
+            setParentId(saved ? (next === saved.space_id ? saved.parent_id : null) : next === homeSpace ? (initial.parent_id ?? null) : null);
+            if (categoryId && !categories.some((c) => c.id === categoryId && c.space_id === next)) {
+              setCategoryId(null);
+            }
+          }}
+        >
+          {spaces.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.icon} {s.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {nestedEnabled && (parentOptions.length > 0 || parentId !== null) && (
+        <Field label="Parent page">
+          {parentId !== null && parentId !== undefined ? (
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-compass-200 bg-compass-50 px-3 py-2 text-sm font-medium text-compass-ink-strong">
+              <span className="truncate">
+                {parentOptions.find((o) => o.id === parentId)?.title ?? "Its current parent page"}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  markDirty();
+                  setParentId(null);
+                }}
+                aria-label="Clear parent page (top level)"
+                className="shrink-0 opacity-60 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ) : (
+            <EntityPicker
+              options={parentOptions.map((o) => ({ id: o.id, label: o.title }))}
+              onPick={(id) => {
+                markDirty();
+                setParentId(id);
+              }}
+              placeholder="None — search to nest under a page…"
+              emptyText="No pages match."
+              maxVisible={10}
+            />
+          )}
+        </Field>
+      )}
+      {categories.some((c) => c.space_id === spaceId) && (
+        <Field label="Category">
+          <Select
+            value={categoryId ?? ""}
+            onChange={(e) => {
+              markDirty();
+              setCategoryId(e.target.value ? Number(e.target.value) : null);
+            }}
+          >
+            <option value="">General</option>
+            {categories
+              .filter((c) => c.space_id === spaceId)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+          </Select>
+        </Field>
+      )}
+      <Field label="Type">
+        <Select
+          value={type}
+          onChange={(e) => {
+            markDirty();
+            setType(e.target.value as DocType);
+          }}
+        >
+          {DOC_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Summary" className={beside ? "" : "sm:col-span-2"}>
+        <TextInput
+          value={summary}
+          onChange={(e) => {
+            markDirty();
+            setSummary(e.target.value);
+          }}
+          placeholder="One-line description for cards & search"
+        />
+      </Field>
+      <Field label="Tags (comma separated)">
+        <TagInput
+          value={tags}
+          onChange={(next) => {
+            markDirty();
+            setTags(next);
+          }}
+        />
+      </Field>
+      {coverShown && (
+        <Toggle
+          label="Cover"
+          help={`A colored top with the title, the summary and the key facts.${toReview ? " It isn't sent with a review." : ""}`}
+          checked={cover}
+          onChange={(next) => {
+            markDirty();
+            setCover(next);
+          }}
+          className={beside ? "" : "sm:self-end sm:pb-2"}
+        />
+      )}
+      {/* 1.29.4: what most saves leave alone is one line each, showing
+          what it is set to; what has to be filled in opens by itself. */}
+      {docId !== undefined && (
+      <div className={`divide-y divide-slate-100 border-t border-slate-100 pt-1 ${beside ? "" : "sm:col-span-3"}`}>
+        {/* Scheduling follows the SAVED status: a draft can be published
+            at a time, a published document unpublished at one. */}
+        {mayPublish && docId && savedStatus !== null && (
+          <FoldLine
+            label="Schedule"
+            value={
+              savedStatus === "published"
+                ? archiveAt
+                  ? `Unpublishes ${names.when(archiveAt)}`
+                  : "Not scheduled"
+                : publishAt
+                  ? `Publishes ${names.when(publishAt)}`
+                  : "Not scheduled"
+            }
+            open={fold.schedule ?? scheduleHint !== undefined}
+            onToggle={() => setFold((x) => ({ ...x, schedule: !(x.schedule ?? scheduleHint !== undefined) }))}
+          >
+            {savedStatus === "draft" ? (
+              <Field label="Publish automatically at (optional)" help={scheduleHint}>
+                <TextInput
+                  type="datetime-local"
+                  value={publishAt}
+                  onChange={(e) => {
+                    markDirty();
+                    setPublishAt(e.target.value);
+                  }}
+                />
+              </Field>
+            ) : (
+              <Field label="Unpublish automatically at (optional)">
+                <TextInput
+                  type="datetime-local"
+                  value={archiveAt}
+                  onChange={(e) => {
+                    markDirty();
+                    setArchiveAt(e.target.value);
+                  }}
+                />
+              </Field>
+            )}
+          </FoldLine>
+        )}
+        {factsShown && (
+          <FoldLine
+            label="In short and Applies to"
+            value={
+              [cleanPoints(points).length && pointsLine(cleanPoints(points).length), appliesTo.trim() && `for ${appliesTo.trim()}`].filter(Boolean).join(", ") || "None"
+            }
+            open={!!fold.facts}
+            onToggle={() => setFold((x) => ({ ...x, facts: !x.facts }))}
+          >
+            <PolicyFactsFields
+              points={points}
+              appliesTo={appliesTo}
+              onPointsChange={(next) => {
+                markDirty();
+                setPoints(next);
+              }}
+              onAppliesToChange={(next) => {
+                markDirty();
+                setAppliesTo(next);
+              }}
+              disabledReason={
+                factsLocked
+                  ? savedStatus === "published"
+                    ? "Changing these on a published document needs publish rights."
+                    : "Changing these on a document scheduled to publish needs publish rights."
+                  : undefined
+              }
+            />
+          </FoldLine>
+        )}
+        {ownId && (
+          <FoldLine label="Change note" value={changeNote.trim() || "None"} open={noteOpen} onToggle={() => setFold((x) => ({ ...x, note: !noteOpen }))}>
+            <Field
+              label="Change note"
+              help={
+                <>
+                  Kept in version history and on the compliance record.
+                  {/* The per-document edit default (A5) says what a save will do. */}
+                  {ack && ` ${EDIT_DEFAULT_HELP[ack.editDefault]}`}
+                </>
+              }
+              error={noteError}
+            >
+              <Textarea
+                ref={noteRef}
+                value={changeNote}
+                onChange={(e) => {
+                  markDirty();
+                  setChangeNote(e.target.value);
+                  if (noteError) setNoteError(undefined);
+                }}
+                placeholder="What changed and why? e.g. Expense cap raised to £75; receipts required over £20"
+                rows={2}
+                maxLength={NOTE_MAX}
+              />
+            </Field>
+          </FoldLine>
+        )}
+      </div>
+      )}
+    </>
+  );
+  /** What the details are set to, for the one line they are folded into. */
+  const parent = parentId === null ? undefined : parentOptions.find((o) => o.id === parentId)?.title;
+  const scheduled = savedStatus === "published" ? archiveAt && `unpublishes ${names.when(archiveAt)}` : publishAt && `publishes ${names.when(publishAt)}`;
+  const inWords = [names.space(spaceId), parent && `under ${parent}`, names.type(type), cover && coverShown && "cover", scheduled, tags.trim()];
+  const details = (
+    <div
+      className={beside ? "sticky w-64 shrink-0 self-start overflow-y-auto rounded-lg border border-slate-200 bg-surface p-4" : "doc-write-column mb-3 rounded-lg border border-slate-200 bg-surface px-4 py-1"}
+      style={beside ? { top: headerH + 14, maxHeight: `calc(var(--pane-h,100vh) - ${headerH + 28}px)` } : undefined}
+    >
+      {beside ? (
+        <div className="space-y-3">{detailFields}</div>
+      ) : (
+        <FoldLine
+          label="Details"
+          value={inWords.filter(Boolean).join(" · ")}
+          open={detailsOpen}
+          onToggle={() => setFold((x) => ({ ...x, details: !detailsOpen }))}
+        >
+          <div className="grid grid-cols-1 gap-4 pb-2 sm:grid-cols-3">{detailFields}</div>
+        </FoldLine>
+      )}
+    </div>
+  );
+
+  // ── The sheet (1.38.0) ───────────────────────────────────────────────────
+  // The one readers see (components/doc/Sheet), in every tab: the title is
+  // written where they read it, and the text in their width and size.
+  const factsBox = hasFacts(type) && factsShown;
+  const facts = factsBox ? (
+    <DocFacts
+      appliesTo={appliesTo}
+      owner={initial.facts?.owner ? { name: initial.facts.owner, href: null } : null}
+      lastReviewed={initial.facts?.lastReviewed ?? null}
+      points={cleanPoints(points)}
+    />
+  ) : null;
+  const coverOn = cover && coverShown;
+  const titleField = (
+    <SheetTitle
+      ref={titleRef}
+      title={title}
+      onTitle={(next) => {
+        markDirty();
+        setTitle(next);
+      }}
+      onLeave={() => rootRef.current?.querySelector<HTMLElement>(".tiptap, [data-markdown-text]")?.focus()}
+      cover={
+        coverOn
+          ? {
+              summary,
+              onSummary: (next) => {
+                markDirty();
+                setSummary(next);
+              },
+            }
+          : undefined
+      }
+    />
+  );
+  const onSheet = (text: React.ReactNode) => (
+    <Sheet above={coverOn ? titleField : undefined} title={coverOn ? undefined : titleField} between={facts}>
+      {text}
+    </Sheet>
+  );
+  /** Over the sheet: the tabs, and under them the formatting row where there is one. */
+  const tabsRow = (
+    <div className={`flex flex-wrap items-center gap-1 rounded-t-lg border border-slate-200 bg-surface px-2 py-1.5 ${tab === "rich" ? "border-b-slate-100" : "mb-3 rounded-b-lg"}`}>
+      <TabButton active={tab === "rich"} onClick={() => setTab("rich")}>
+        Rich text
+      </TabButton>
+      <TabButton active={tab === "markdown"} onClick={() => setTab("markdown")}>
+        Markdown
+      </TabButton>
+      <TabButton active={tab === "preview"} onClick={() => setTab("preview")}>
+        Preview
+      </TabButton>
+      {tab === "markdown" && (
+        <InsertMenu
+          items={markdownInsertItems}
+          onPick={(i) => (i.snippet ? paneRef.current?.insert(i.snippet) : paneRef.current?.pickFiles())}
+        />
+      )}
+      <span className="relative z-30 ml-auto flex items-center gap-1">
+        <div className="relative">
+          <button
+            ref={assistBtnRef}
+            type="button"
+            onClick={() => setAssistMenu((o) => !o)}
+            disabled={!!assisting}
+            aria-haspopup="menu"
+            aria-expanded={assistMenu}
+            data-tt="Draft, rewrite, or summarize with AI" aria-label="Draft, rewrite, or summarize with AI"
+            className="flex items-center gap-1 rounded-md px-2.5 py-1 text-sm font-medium text-compass-700 hover:bg-compass-50 disabled:opacity-50"
+          >
+            {assisting ? (
+              "Writing…"
+            ) : (
+              <>
+                <Sparkles className="h-4 w-4" aria-hidden /> Write <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+              </>
+            )}
+          </button>
+          <Popover
+            open={assistMenu}
+            onClose={() => setAssistMenu(false)}
+            triggerRef={assistBtnRef}
+            role="menu"
+            label="Write with AI"
+            align="end"
+            width="w-52"
+            padding="py-1"
+            className="text-sm"
+          >
+            <AssistItem onClick={() => runAssist("draft")} disabled={!title.trim() || aiPaused}>
+              Draft from title
+            </AssistItem>
+            <AssistItem onClick={() => runAssist("improve")} disabled={!content.trim() || aiPaused}>
+              Improve writing
+            </AssistItem>
+            <AssistItem onClick={() => runAssist("expand")} disabled={!content.trim() || aiPaused}>
+              Expand
+            </AssistItem>
+            <AssistItem onClick={() => runAssist("shorten")} disabled={!content.trim() || aiPaused}>
+              Make shorter
+            </AssistItem>
+            <AssistItem onClick={() => runAssist("summarize")} disabled={!content.trim() || aiPaused}>
+              Summarize → summary field
+            </AssistItem>
+            <div className="my-1 border-t border-slate-100" />
+            <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Change tone
+            </div>
+            {(["professional", "friendly", "concise", "confident"] as WriteTone[]).map((t) => (
+              <AssistItem key={t} onClick={() => runAssist("tone", t)} disabled={!content.trim() || aiPaused}>
+                <span className="capitalize">{t}</span>
+              </AssistItem>
+            ))}
+            {/* 1.22.0: the CompassDocs Cloud plan's AI allowance (admins) or its pause (everyone), beside the items it holds. */}
+            {aiPlan && (aiPlan.pausedUntil || (aiPlan.admin && aiPlan.beyond)) && (
+              <>
+                <div className="my-1 border-t border-slate-100" />
+                <AiPlanLine className="px-3 py-1" />
+              </>
+            )}
+          </Popover>
+        </div>
+        {/* 1.22.0 (design D3): paused at the plan's AI cap, Proofread stays where it is, aria-disabled with its reason. */}
+        {aiPaused && (
+          <span id="proofread-paused" className="sr-only">
+            {aiPausedText(aiPlan?.pausedUntil ?? "", !!aiPlan?.admin)}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            if (!aiPaused) void runProofread();
+          }}
+          disabled={proofing || !content.trim()}
+          aria-disabled={aiPaused || undefined}
+          aria-describedby={aiPaused ? "proofread-paused" : undefined}
+          data-tt={aiPaused ? `AI is paused until ${aiPlan?.pausedUntil}` : "Check grammar, spelling, and clarity with AI"} aria-label="Check grammar, spelling, and clarity with AI"
+          className="mr-1 flex items-center gap-1 rounded-md px-2.5 py-1 text-sm font-medium text-compass-700 hover:bg-compass-50 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
+        >
+          {proofing ? (
+            "Proofreading…"
+          ) : (
+            <>
+              <Sparkles className="h-4 w-4" aria-hidden /> Proofread
+            </>
+          )}
+        </button>
+      </span>
+    </div>
+  );
+
   return (
-    <PageWidth>
-      <div ref={rootRef}>
+    <div ref={rootRef} className="doc-desk doc-write" data-read-width={reading.width} data-read-size={reading.size}>
       {/* The re-confirmation question's host; the modal itself portals to <body>. */}
       <ReconfirmHost />
       {/* Sticky, the same way the formatting toolbar below is sticky: it rides
@@ -1313,7 +1762,7 @@ export function DocEditor({
           toolbar pins immediately underneath rather than behind it. */}
       <div
         ref={headerRef}
-        className="sticky top-0 z-40 -mx-8 mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-surface px-8 py-3"
+        className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-surface px-4 py-3 sm:px-6"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <h1 className="min-w-0 text-xl font-bold text-slate-900">
@@ -1340,6 +1789,10 @@ export function DocEditor({
           <span className="mr-1 hidden items-center gap-3 sm:inline-flex">
             <DraftKept draft={draft} />
             <UnsavedHint dirty={dirty} saved={savedHere} />
+          </span>
+          {/* On a phone the sheet is the screen's width, and the row is the three buttons'. */}
+          <span className="max-sm:hidden">
+            <ReadingOptions className={iconButtonClass("bordered", "md")} />
           </span>
           <Link
             href={ownId ? `/doc/${ownId}` : "/"}
@@ -1381,488 +1834,132 @@ export function DocEditor({
         </div>
       </div>
 
-      {otherEditors.length > 0 && (
-        <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
-          <strong>{otherEditors.join(", ")}</strong>
-          {otherEditors.length === 1 ? " is" : " are"} also editing this document right now —
-          coordinate to avoid overwriting each other.
-        </div>
-      )}
-
-      {error && (
-        <div role="alert" className="notice-error mb-4 rounded-lg border px-4 py-2 text-sm">
-          {error}
-          {conflict && docId && (
-            <span className="mt-1 block">
-              <a
-                href={`/doc/${docId}`}
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium underline"
-              >
-                Open the latest version in a new tab
-              </a>{" "}
-              to review what changed, copy your edits over, then reload this editor. Your text
-              here is untouched.
-            </span>
+      <div ref={areaRef} className="doc-write-area">
+        <div className="doc-write-notices">
+          {otherEditors.length > 0 && (
+            <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
+              <strong>{otherEditors.join(", ")}</strong>
+              {otherEditors.length === 1 ? " is" : " are"} also editing this document right now —
+              coordinate to avoid overwriting each other.
+            </div>
           )}
-        </div>
-      )}
 
-      <DraftNotice draft={draft} latest={ownId ? `/doc/${ownId}` : undefined} focusRef={titleRef} className="mb-4" />
-
-      {clash && (
-        <ClashPanel
-          clash={clash.clash}
-          who={clash.who}
-          onUse={(choice) => void applyChoices(choice)}
-          onLater={() => {
-            setClash(null);
-            setError(`${clash.who} saved this document while you were writing. Save again to compare the two.`);
-            requestAnimationFrame(() => titleRef.current?.focus());
-          }}
-        />
-      )}
-
-      {/* Title across the top; then the editor with the properties beside
-          it (sticky, under the Cancel/Save row) or above it. One DOM for
-          both: the grid places the pieces, so no field is rendered twice. */}
-      <div
-        // While two versions are being compared nothing else can change.
-        hidden={!!clash}
-        className={
-          beside ? "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-x-8" : ""
-        }
-        style={{ "--rte-sticky-top": `${headerH}px` } as React.CSSProperties}
-      >
-        <div className={beside ? "lg:col-span-2" : ""}>
-          <TextInput
-            ref={titleRef}
-            value={title}
-            onChange={(e) => {
-              markDirty();
-              setTitle(e.target.value);
-            }}
-            placeholder="Document title"
-            aria-label="Document title"
-            className="px-4 py-3 text-lg font-semibold text-slate-900"
-          />
-        </div>
-
-        <div
-          className={`mt-4 ${
-            beside ? "lg:sticky lg:col-start-2 lg:row-start-2 lg:self-start lg:overflow-y-auto" : ""
-          }`}
-          style={beside ? { top: headerH + 16, maxHeight: `calc(var(--pane-h,100vh) - ${headerH + 32}px)` } : undefined}
-        >
-        <div
-          className={
-            beside
-              ? "space-y-3 lg:rounded-lg lg:border lg:border-slate-200 lg:bg-surface lg:p-4"
-              : "grid grid-cols-1 gap-4 sm:grid-cols-3"
-          }
-        >
-          <Field label="Space">
-            <Select
-              value={spaceId}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                markDirty();
-                setSpaceId(next);
-                // A parent belongs to its space; back in the first one, the page's own parent is still right.
-                setParentId(saved ? (next === saved.space_id ? saved.parent_id : null) : next === homeSpace ? (initial.parent_id ?? null) : null);
-                if (categoryId && !categories.some((c) => c.id === categoryId && c.space_id === next)) {
-                  setCategoryId(null);
-                }
-              }}
-            >
-              {spaces.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.icon} {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {nestedEnabled && (parentOptions.length > 0 || parentId !== null) && (
-            <Field label="Parent page">
-              {parentId !== null && parentId !== undefined ? (
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-compass-200 bg-compass-50 px-3 py-2 text-sm font-medium text-compass-ink-strong">
-                  <span className="truncate">
-                    {parentOptions.find((o) => o.id === parentId)?.title ?? "Its current parent page"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      markDirty();
-                      setParentId(null);
-                    }}
-                    aria-label="Clear parent page (top level)"
-                    className="shrink-0 opacity-60 hover:opacity-100"
+          {error && (
+            <div role="alert" className="notice-error mb-4 rounded-lg border px-4 py-2 text-sm">
+              {error}
+              {conflict && docId && (
+                <span className="mt-1 block">
+                  <a
+                    href={`/doc/${docId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium underline"
                   >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+                    Open the latest version in a new tab
+                  </a>{" "}
+                  to review what changed, copy your edits over, then reload this editor. Your text
+                  here is untouched.
                 </span>
-              ) : (
-                <EntityPicker
-                  options={parentOptions.map((o) => ({ id: o.id, label: o.title }))}
-                  onPick={(id) => {
-                    markDirty();
-                    setParentId(id);
-                  }}
-                  placeholder="None — search to nest under a page…"
-                  emptyText="No pages match."
-                  maxVisible={10}
-                />
-              )}
-            </Field>
-          )}
-          {categories.some((c) => c.space_id === spaceId) && (
-            <Field label="Category">
-              <Select
-                value={categoryId ?? ""}
-                onChange={(e) => {
-                  markDirty();
-                  setCategoryId(e.target.value ? Number(e.target.value) : null);
-                }}
-              >
-                <option value="">General</option>
-                {categories
-                  .filter((c) => c.space_id === spaceId)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </Select>
-            </Field>
-          )}
-          <Field label="Type">
-            <Select
-              value={type}
-              onChange={(e) => {
-                markDirty();
-                setType(e.target.value as DocType);
-              }}
-            >
-              {DOC_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Summary" className={beside ? "" : "sm:col-span-2"}>
-            <TextInput
-              value={summary}
-              onChange={(e) => {
-                markDirty();
-                setSummary(e.target.value);
-              }}
-              placeholder="One-line description for cards & search"
-            />
-          </Field>
-          <Field label="Tags (comma separated)">
-            <TagInput
-              value={tags}
-              onChange={(next) => {
-                markDirty();
-                setTags(next);
-              }}
-            />
-          </Field>
-          {/* 1.29.4: what most saves leave alone is one line each, showing
-              what it is set to; what has to be filled in opens by itself. */}
-          {docId !== undefined && (
-          <div className={`divide-y divide-slate-100 border-t border-slate-100 pt-1 ${beside ? "" : "sm:col-span-3"}`}>
-            {/* Scheduling follows the SAVED status: a draft can be published
-                at a time, a published document unpublished at one. */}
-            {mayPublish && docId && savedStatus !== null && (
-              <FoldLine
-                label="Schedule"
-                value={
-                  savedStatus === "published"
-                    ? archiveAt
-                      ? `Unpublishes ${names.when(archiveAt)}`
-                      : "Not scheduled"
-                    : publishAt
-                      ? `Publishes ${names.when(publishAt)}`
-                      : "Not scheduled"
-                }
-                open={fold.schedule ?? scheduleHint !== undefined}
-                onToggle={() => setFold((x) => ({ ...x, schedule: !(x.schedule ?? scheduleHint !== undefined) }))}
-              >
-                {savedStatus === "draft" ? (
-                  <Field label="Publish automatically at (optional)" help={scheduleHint}>
-                    <TextInput
-                      type="datetime-local"
-                      value={publishAt}
-                      onChange={(e) => {
-                        markDirty();
-                        setPublishAt(e.target.value);
-                      }}
-                    />
-                  </Field>
-                ) : (
-                  <Field label="Unpublish automatically at (optional)">
-                    <TextInput
-                      type="datetime-local"
-                      value={archiveAt}
-                      onChange={(e) => {
-                        markDirty();
-                        setArchiveAt(e.target.value);
-                      }}
-                    />
-                  </Field>
-                )}
-              </FoldLine>
-            )}
-            {factsShown && (
-              <FoldLine
-                label="Handbook wording"
-                value={
-                  [cleanPoints(points).length && `${cleanPoints(points).length} in short`, appliesTo.trim() && `for ${appliesTo.trim()}`].filter(Boolean).join(", ") || "None"
-                }
-                open={!!fold.facts}
-                onToggle={() => setFold((x) => ({ ...x, facts: !x.facts }))}
-              >
-                <PolicyFactsFields
-                  points={points}
-                  appliesTo={appliesTo}
-                  onPointsChange={(next) => {
-                    markDirty();
-                    setPoints(next);
-                  }}
-                  onAppliesToChange={(next) => {
-                    markDirty();
-                    setAppliesTo(next);
-                  }}
-                  disabledReason={
-                    factsLocked
-                      ? savedStatus === "published"
-                        ? "Changing these on a published document needs publish rights."
-                        : "Changing these on a document scheduled to publish needs publish rights."
-                      : undefined
-                  }
-                />
-              </FoldLine>
-            )}
-            {ownId && (
-              <FoldLine label="Change note" value={changeNote.trim() || "None"} open={noteOpen} onToggle={() => setFold((x) => ({ ...x, note: !noteOpen }))}>
-                <Field
-                  label="Change note"
-                  help={
-                    <>
-                      Kept in version history and on the compliance record.
-                      {/* The per-document edit default (A5) says what a save will do. */}
-                      {ack && ` ${EDIT_DEFAULT_HELP[ack.editDefault]}`}
-                    </>
-                  }
-                  error={noteError}
-                >
-                  <Textarea
-                    ref={noteRef}
-                    value={changeNote}
-                    onChange={(e) => {
-                      markDirty();
-                      setChangeNote(e.target.value);
-                      if (noteError) setNoteError(undefined);
-                    }}
-                    placeholder="What changed and why? e.g. Expense cap raised to £75; receipts required over £20"
-                    rows={2}
-                    maxLength={NOTE_MAX}
-                  />
-                </Field>
-              </FoldLine>
-            )}
-          </div>
-          )}
-        </div>
-
-        {!mayPublish && (
-          <p className="notice-warn mt-3 rounded-lg border px-3 py-2 text-xs">
-            You can save drafts freely. <strong>Submit for review</strong> sends your change to
-            the review queue for an approver to publish.
-          </p>
-        )}
-        </div>
-
-        <div className={`mt-4 min-w-0 space-y-4 ${beside ? "lg:col-start-1 lg:row-start-2" : ""}`}>
-        {/* Editor / preview */}
-        <div className="rounded-lg border border-slate-200 bg-surface">
-          <div className="flex flex-wrap items-center gap-1 border-b border-slate-100 px-2 py-1.5">
-            <TabButton active={tab === "rich"} onClick={() => setTab("rich")}>
-              Rich text
-            </TabButton>
-            <TabButton active={tab === "markdown"} onClick={() => setTab("markdown")}>
-              Markdown
-            </TabButton>
-            <TabButton active={tab === "preview"} onClick={() => setTab("preview")}>
-              Preview
-            </TabButton>
-            {tab === "markdown" && (
-              <InsertMenu
-                items={markdownInsertItems}
-                onPick={(i) => (i.snippet ? paneRef.current?.insert(i.snippet) : paneRef.current?.pickFiles())}
-              />
-            )}
-            <span className="relative z-30 ml-auto flex items-center gap-1">
-              <div className="relative">
-                <button
-                  ref={assistBtnRef}
-                  type="button"
-                  onClick={() => setAssistMenu((o) => !o)}
-                  disabled={!!assisting}
-                  aria-haspopup="menu"
-                  aria-expanded={assistMenu}
-                  data-tt="Draft, rewrite, or summarize with AI" aria-label="Draft, rewrite, or summarize with AI"
-                  className="flex items-center gap-1 rounded-md px-2.5 py-1 text-sm font-medium text-compass-700 hover:bg-compass-50 disabled:opacity-50"
-                >
-                  {assisting ? (
-                    "Writing…"
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4" aria-hidden /> Write <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-                    </>
-                  )}
-                </button>
-                <Popover
-                  open={assistMenu}
-                  onClose={() => setAssistMenu(false)}
-                  triggerRef={assistBtnRef}
-                  role="menu"
-                  label="Write with AI"
-                  align="end"
-                  width="w-52"
-                  padding="py-1"
-                  className="text-sm"
-                >
-                  <AssistItem onClick={() => runAssist("draft")} disabled={!title.trim() || aiPaused}>
-                    Draft from title
-                  </AssistItem>
-                  <AssistItem onClick={() => runAssist("improve")} disabled={!content.trim() || aiPaused}>
-                    Improve writing
-                  </AssistItem>
-                  <AssistItem onClick={() => runAssist("expand")} disabled={!content.trim() || aiPaused}>
-                    Expand
-                  </AssistItem>
-                  <AssistItem onClick={() => runAssist("shorten")} disabled={!content.trim() || aiPaused}>
-                    Make shorter
-                  </AssistItem>
-                  <AssistItem onClick={() => runAssist("summarize")} disabled={!content.trim() || aiPaused}>
-                    Summarize → summary field
-                  </AssistItem>
-                  <div className="my-1 border-t border-slate-100" />
-                  <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Change tone
-                  </div>
-                  {(["professional", "friendly", "concise", "confident"] as WriteTone[]).map((t) => (
-                    <AssistItem key={t} onClick={() => runAssist("tone", t)} disabled={!content.trim() || aiPaused}>
-                      <span className="capitalize">{t}</span>
-                    </AssistItem>
-                  ))}
-                  {/* 1.22.0: the CompassDocs Cloud plan's AI allowance (admins) or its pause (everyone), beside the items it holds. */}
-                  {aiPlan && (aiPlan.pausedUntil || (aiPlan.admin && aiPlan.beyond)) && (
-                    <>
-                      <div className="my-1 border-t border-slate-100" />
-                      <AiPlanLine className="px-3 py-1" />
-                    </>
-                  )}
-                </Popover>
-              </div>
-              {/* 1.22.0 (design D3): paused at the plan's AI cap, Proofread stays where it is, aria-disabled with its reason. */}
-              {aiPaused && (
-                <span id="proofread-paused" className="sr-only">
-                  {aiPausedText(aiPlan?.pausedUntil ?? "", !!aiPlan?.admin)}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  if (!aiPaused) void runProofread();
-                }}
-                disabled={proofing || !content.trim()}
-                aria-disabled={aiPaused || undefined}
-                aria-describedby={aiPaused ? "proofread-paused" : undefined}
-                data-tt={aiPaused ? `AI is paused until ${aiPlan?.pausedUntil}` : "Check grammar, spelling, and clarity with AI"} aria-label="Check grammar, spelling, and clarity with AI"
-                className="mr-1 flex items-center gap-1 rounded-md px-2.5 py-1 text-sm font-medium text-compass-700 hover:bg-compass-50 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
-              >
-                {proofing ? (
-                  "Proofreading…"
-                ) : (
-                  <>
-                    <Sparkles className="h-4 w-4" aria-hidden /> Proofread
-                  </>
-                )}
-              </button>
-            </span>
-          </div>
-
-          {tab === "rich" ? (
-            <RichTextEditor
-              value={content}
-              onChange={(md) => {
-                richWrote.current = true;
-                writeContent(md);
-              }}
-              files={textFiles}
-              onUploadVideo={uploadVideo}
-              docLinks={docLinks}
-              measure
-            />
-          ) : tab === "markdown" ? (
-            <MarkdownPane ref={paneRef} value={content} read={() => live.current.content} onChange={writeContent} files={textFiles} />
-          ) : (
-            <div className="doc-edit min-h-[26.25rem] px-5 py-4">
-              {content.trim() ? (
-                // Training docs (an existing deck, or a doc being authored with a
-                // compliance block) preview --- as labeled slide-break markers.
-                <MarkdownView
-                  content={content}
-                  slideBreaks={
-                    trainingDeck || /^:::compliance\s*$/m.test(content) ? "indicator" : undefined
-                  }
-                />
-              ) : (
-                <SectionEmpty>Nothing to preview yet.</SectionEmpty>
               )}
             </div>
           )}
+
+          <DraftNotice draft={draft} latest={ownId ? `/doc/${ownId}` : undefined} focusRef={titleRef} className="mb-4" />
+
+          {clash && (
+            <ClashPanel
+              clash={clash.clash}
+              who={clash.who}
+              onUse={(choice) => void applyChoices(choice)}
+              onLater={() => {
+                setClash(null);
+                setError(`${clash.who} saved this document while you were writing. Save again to compare the two.`);
+                requestAnimationFrame(() => titleRef.current?.focus());
+              }}
+            />
+          )}
+          {/* While two versions are being compared nothing else can change. */}
+          {!mayPublish && !clash && (
+            <p className="notice-warn mb-3 rounded-lg border px-3 py-2 text-xs">
+              You can save drafts freely. <strong>Submit for review</strong> sends your change to
+              the review queue for an approver to publish.
+            </p>
+          )}
         </div>
 
-        {tab === "preview" && <FileChips files={textFiles.files} label="Files going into the text" />}
-        {autoDrafted && (
-          <p role="status" className="rounded-lg border border-compass-200 bg-compass-50 px-3 py-2 text-xs text-compass-ink-strong">
-            Saved as a draft, so your files have a place to live. Keep writing and save as usual.
-          </p>
-        )}
-        {proofError && (
-          <div className="notice-error rounded-lg border px-3 py-2 text-sm">
-            {proofError}
-          </div>
-        )}
+        <div hidden={!!clash} className={beside ? "flex justify-center gap-6" : ""} style={{ "--rte-sticky-top": `${headerH}px` } as React.CSSProperties}>
+          {!beside && details}
+          <div key="text" className={beside ? "doc-write-column shrink-0" : "doc-write-column"}>
+            {tabsRow}
+            {tab === "rich" ? (
+              <RichTextEditor
+                value={content}
+                onChange={(md) => {
+                  richWrote.current = true;
+                  writeContent(md);
+                }}
+                files={textFiles}
+                onUploadVideo={uploadVideo}
+                docLinks={docLinks}
+                sheet={onSheet}
+              />
+            ) : tab === "markdown" ? (
+              onSheet(<MarkdownPane ref={paneRef} value={content} read={() => live.current.content} onChange={writeContent} files={textFiles} />)
+            ) : content.trim() ? (
+              <MarkdownView
+                content={content}
+                dropTitle={title}
+                // Training docs (an existing deck, or a doc being authored with a
+                // compliance block) preview --- as labeled slide-break markers.
+                slideBreaks={trainingDeck || /^:::compliance\s*$/m.test(content) ? "indicator" : undefined}
+                sheet={({ index, text }) => (
+                  <Sheet above={index === 0 && coverOn ? titleField : undefined} title={index === 0 && !coverOn ? titleField : undefined} between={index === 0 ? facts : undefined}>
+                    <article className="doc-read">{text}</article>
+                  </Sheet>
+                )}
+              />
+            ) : (
+              onSheet(<SectionEmpty>Nothing to preview yet.</SectionEmpty>)
+            )}
+            <div className="mt-4 space-y-4 empty:hidden">
+              {tab === "preview" && <FileChips files={textFiles.files} label="Files going into the text" />}
+              {autoDrafted && (
+                <p role="status" className="rounded-lg border border-compass-200 bg-compass-50 px-3 py-2 text-xs text-compass-ink-strong">
+                  Saved as a draft, so your files have a place to live. Keep writing and save as usual.
+                </p>
+              )}
+              {proofError && (
+                <div className="notice-error rounded-lg border px-3 py-2 text-sm">
+                  {proofError}
+                </div>
+              )}
 
-        {proof && <ProofPanel proof={proof} onApply={applyProof} onDismiss={() => setProof(null)} />}
+              {proof && <ProofPanel proof={proof} onApply={applyProof} onDismiss={() => setProof(null)} />}
 
-        {assistError && (
-          <div className="notice-warn rounded-lg border px-3 py-2 text-sm">
-            {assistError}
+              {assistError && (
+                <div className="notice-warn rounded-lg border px-3 py-2 text-sm">
+                  {assistError}
+                </div>
+              )}
+              {assist && (
+                <AssistPanel
+                  action={assist.action}
+                  text={assist.text}
+                  truncated={assist.truncated}
+                  onApply={applyAssist}
+                  onDismiss={() => setAssist(null)}
+                />
+              )}
+            </div>
           </div>
-        )}
-        {assist && (
-          <AssistPanel
-            action={assist.action}
-            text={assist.text}
-            truncated={assist.truncated}
-            onApply={applyAssist}
-            onDismiss={() => setAssist(null)}
-          />
-        )}
+          {beside && details}
         </div>
       </div>
-      </div>
-    </PageWidth>
+    </div>
   );
 }
+
+const pointsLine = (n: number): string => (n ? `${n} ${n === 1 ? "point" : "points"}` : "");
 
 function AssistItem({
   onClick,

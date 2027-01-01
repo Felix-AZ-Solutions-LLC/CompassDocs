@@ -16,6 +16,7 @@ import type { SearchFilters } from "./search-query";
 import { ownMeanings } from "./everyday-words";
 import { ownWords } from "./search-words";
 import { KEEP_BLOCKS, SHORT_GUIDE } from "./mcp/writing-guide";
+import { withoutPageBreaks } from "./page-breaks";
 
 export interface AiSource {
   id: number;
@@ -83,7 +84,7 @@ function buildContext(docs: Document[]): string {
   return docs
     .map(
       (d, i) =>
-        `[Doc ${i + 1}] "${d.title}" (id=${d.id}, type=${d.type})\n${d.content.slice(0, 3500)}`
+        `[Doc ${i + 1}] "${d.title}" (id=${d.id}, type=${d.type})\n${withoutPageBreaks(d.content).slice(0, 3500)}`
     )
     .join("\n\n---\n\n");
 }
@@ -104,7 +105,7 @@ function fallbackAnswer(question: string, docs: Document[], people: AiPerson[] =
   const bullets = docs
     .slice(0, 3)
     .map((d) => {
-      const line = (d.summary || d.content.replace(/[#>*`_-]/g, " ")).trim().replace(/\s+/g, " ");
+      const line = (d.summary || withoutPageBreaks(d.content).replace(/[#>*`_-]/g, " ")).trim().replace(/\s+/g, " ");
       return `- **${d.title}** — ${line.slice(0, 180)}`;
     })
     .join("\n");

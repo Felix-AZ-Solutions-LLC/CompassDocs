@@ -256,6 +256,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         body?.category_id === null || Number.isInteger(body?.category_id)
           ? body.category_id
           : undefined,
+      cover: typeof body?.cover === "boolean" ? body.cover : undefined,
       author: user.name || user.username,
       versionNote: String(body?.versionNote ?? "").trim() || "Edited",
       ackPolicy,
@@ -283,6 +284,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   // touched (a schedule set is the one PUT that bypasses the review queue).
   const changed = ackOutcome ? ackOutcome.changed : true;
   const sideChanges: Record<string, unknown> = {};
+  if (doc && (doc.cover === true) !== (existing.cover === true)) sideChanges.cover = doc.cover === true;
 
   // Apply the (pre-validated) schedule changes. The editor sends both fields
   // on every save, so only a value that differs from the stored one counts.

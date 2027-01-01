@@ -6,6 +6,7 @@
 // and an empty workspace gives none.
 
 import type { DocType } from "./types";
+import { withoutPageBreaks } from "./page-breaks";
 
 const ASKS = /^(how|what|when|where|who|whom|whose|which|why|can|could|do|does|did|is|are|may|should|must|will)\b/i;
 
@@ -37,7 +38,7 @@ const isQuestion = (s: string): boolean => s.length >= 10 && s.length <= 90 && s
 /** The first heading that is a question, outside code. */
 function questionHeading(content: string): string | null {
   let fence = "";
-  for (const line of content.split(/\r?\n/)) {
+  for (const line of withoutPageBreaks(content).split(/\r?\n/)) {
     const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1][0] ?? "";
     if (f && (!fence || f === fence)) {
       fence = fence ? "" : f;

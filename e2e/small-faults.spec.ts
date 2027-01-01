@@ -70,6 +70,7 @@ test.describe("the document editor", () => {
 
       // Another space clears it; back in its own space it is offered again; saved elsewhere it is top level.
       await page.goto(`/doc/${child}/edit`);
+      await page.getByRole("button", { name: /^Details/ }).click();
       const space = page.locator("select").filter({ has: page.locator(`option[value="${ids.other}"]`) }).first();
       const clear = page.getByRole("button", { name: "Clear parent page (top level)" });
       await expect(clear).toBeVisible();

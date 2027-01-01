@@ -26,6 +26,7 @@ const BASE: ClashFields = {
   archive_at: "",
   points: ["Book early"],
   applies_to: "Everyone",
+  cover: false,
 };
 const but = (p: Partial<ClashFields>): ClashFields => ({ ...BASE, ...p });
 
@@ -92,8 +93,8 @@ describe("a clash", () => {
     assert.deepEqual(clashOf(BASE, same, but({ content: same.content }), names).parts, []);
   });
   test("moved pages, schedules and the handbook wording are parts too", () => {
-    const c = clashOf(BASE, but({ space_id: 2, category_id: 4 }), but({ points: ["Book late"], applies_to: "Office", publish_at: "2027-01-05T09:00" }), names);
-    assert.deepEqual(c.parts.map((p) => [p.key, p.kind]), [["place", "mine"], ["schedule", "theirs"], ["points", "theirs"], ["applies_to", "theirs"]]);
+    const c = clashOf(BASE, but({ space_id: 2, category_id: 4 }), but({ points: ["Book late"], applies_to: "Office", publish_at: "2027-01-05T09:00", cover: true }), names);
+    assert.deepEqual(c.parts.map((p) => [p.key, p.kind]), [["place", "mine"], ["schedule", "theirs"], ["points", "theirs"], ["applies_to", "theirs"], ["cover", "theirs"]]);
     assert.equal(c.parts[0].mine, "Space 2, Category 4");
     const { fields } = resolveClash(c, firstChoices(c));
     assert.deepEqual([fields.space_id, fields.category_id, fields.publish_at, fields.applies_to], [2, 4, "2027-01-05T09:00", "Office"]);

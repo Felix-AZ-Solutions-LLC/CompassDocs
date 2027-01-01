@@ -28,8 +28,6 @@ export interface GuideSection {
   when: string;
   example: string;
   notes?: string;
-  /** Why the rich editor does not keep the example: those pages are edited in the Markdown tab. */
-  markdownTabOnly?: string;
 }
 
 const RGB = { gray: "241, 245, 249", yellow: "254, 243, 199", green: "220, 252, 231", blue: "219, 234, 254", purple: "243, 232, 255", pink: "252, 231, 243" };
@@ -284,7 +282,7 @@ Bob --> Alice: Response
     example: `## Before you start
 
 ### What you need`,
-    notes: "The app shows the document's title, so don't repeat it: start at ##. Three levels: #, ## and ###; the editor turns a deeper one into plain text.",
+    notes: "The app shows the document's title, so don't repeat it: start at ##. Use ## and ###; the contents list shows those.",
   },
   {
     id: "lists",
@@ -324,6 +322,24 @@ second line of the same paragraph`,
 What comes next.`,
   },
   {
+    id: "page-break",
+    title: "Page break",
+    inserts: ["pageBreak"],
+    pick: "A long page with parts that stand alone",
+    name: "page breaks with a section name (::page-break[Name])",
+    when: "a long document has parts people read or print apart: the sheet ends there and a new one begins, on paper on a new page. Not between ordinary sections: a heading does that.",
+    example: `The last words of this part.
+
+::page-break[Hand it over]
+
+The first words of the next one.
+
+::page-break
+
+One without a name.`,
+    notes: "The name is that part's heading, in the contents too: don't write the heading again. Never inside another block, and not in a training page.",
+  },
+  {
     id: "layout",
     title: "Alignment, indent, heading highlight and font",
     when: "the person asks for it, or a page needs a centered title line. Plain text reads best.",
@@ -360,8 +376,7 @@ Q: What do you bend?
 I confirm that I have completed this training and understood the material.
 :::`,
     notes:
-      "--- starts a new slide. [x] marks the right answers of a quiz; a passing score is needed before the confirmation. The compliance block goes last and holds its wording. People edit these pages in the Markdown tab.",
-    markdownTabOnly: "the rich editor has no quiz or confirmation block",
+      "--- starts a new slide. [x] marks the right answers of a quiz; a passing score is needed before the confirmation. The compliance block goes last and holds its wording. People edit a quiz and the confirmation in the Markdown tab.",
   },
 ];
 
@@ -408,6 +423,6 @@ ${sections.join("\n\n")}
 - Leave a blank line before and after every block.
 - Lists, tables, pictures and \`\`\` blocks may go inside a callout, an accordion or a tab. So may another ::: block, if the one around it has more colons: ::::details[Title] around :::note, and :::::tabs around ::::tab around :::note.
 - Any other ::: name is not a block, and scripts, styles and classes other than these are removed.
-- Category, tags, publish dates, In short and Applies to are fields of create_doc and update_doc, not text. To link two whole documents (related, procedure for, supersedes) use link_docs.
+- Category, tags, publish dates, cover, In short and Applies to are fields of create_doc and update_doc, not text. On a policy or a procedure (type policy or sop), In short and Applies to fill the facts box at the top by themselves, so don't write those facts in the text; give them when you know them. A cover is for a page people are sent to, when the person wants one: it shows the title and the summary, so write a summary. To link two whole documents (related, procedure for, supersedes) use link_docs.
 `;
 }

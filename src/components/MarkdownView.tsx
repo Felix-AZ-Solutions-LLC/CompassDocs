@@ -9,6 +9,7 @@ import { remarkDocBlocks } from "@/lib/doc-blocks";
 import { remarkDropTitle } from "@/lib/drop-title";
 import { rehypeChecklist } from "@/lib/checklist-steps";
 import { rehypeReadingMarks } from "@/lib/md-marks";
+import { rehypePages } from "@/lib/md-pages";
 import { rehypeWordMarks, type WordMarks } from "@/lib/md-words";
 import { modelOutputUrl, rehypeRewriteUrls, type UrlRewrite } from "@/lib/md-url-rewrite";
 import { CodeBlock } from "./CodeBlock";
@@ -27,7 +28,8 @@ import { DocHeading, type HeadingTag } from "./DocHeading";
 import { ReadingAnchors } from "./ReadingAnchors";
 import { FoundWords } from "./FoundWords";
 import { ChecklistBox, ChecklistProgress } from "./Checklist";
-import { Callout, DocDetails, VideoBlock, SiteEmbed } from "./DocBlocksStatic";
+import { Callout, DocDetails, PageBreakMark, VideoBlock, SiteEmbed } from "./DocBlocksStatic";
+import type { ReactNode } from "react";
 
 /**
  * The inline-only schema (1.12.0): what a confirmation statement may carry.
@@ -130,6 +132,8 @@ export function MarkdownView({
   checklistProgress = true,
   reading = false,
   wordMarks,
+  pageBreaks = "line",
+  sheet,
 }: {
   content: string;
   docKey?: string;
@@ -202,6 +206,20 @@ export function MarkdownView({
   reading?: boolean | string;
   /** In a comparison: which words of this text are not in the other one (lib/md-words). */
   wordMarks?: WordMarks;
+  /**
+   * How a page break shows where the text is one piece (1.38.0): "line", a
+   * line with the new section's name under it and a new page on paper, or
+   * "mark", a labelled line, where somebody has to see the break itself (a
+   * comparison).
+   */
+  pageBreaks?: "line" | "mark";
+  /**
+   * Draws each part of the text on a sheet of its own (1.38.0): called for
+   * every part, in order, and what it answers stands where the part was. One
+   * part when there is no break. The text is still one text: its headings,
+   * checklists, footnotes and search marks run on from sheet to sheet.
+   */
+  sheet?: (part: { index: number; last: boolean; text: ReactNode }) => ReactNode;
 }) {
   // External links become favicon chips; internal links stay plain. Email
   // CTA buttons keep their own styling. The one component inline mode maps.
@@ -232,13 +250,13 @@ export function MarkdownView({
     // shown as its literal text), a narrower allowlist, no block components.
     return (
       <div className="doc-prose">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkDirective, remarkDocBlocks]}
-          rehypePlugins={[rehypeRaw, [rehypeSanitize, MD_INLINE_SANITIZE_SCHEMA]]}
-          components={{ a }}
-        >
-          {content}
-        </ReactMarkdown>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkDirective, remarkDocBlocks]}
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, MD_INLINE_SANITIZE_SCHEMA]]}
+        components={{ a }}
+      >
+        {content}
+      </ReactMarkdown>
       </div>
     );
   }
@@ -250,8 +268,7 @@ export function MarkdownView({
       ? { [as]: ({ node: _, ...props }: any) => <DocHeading as={as} beside={beside} {...props} /> }
       : {};
 
-  const body = (
-    <div className="doc-prose">
+  const text = (
       <ReactMarkdown
         remarkPlugins={[
           remarkGfm,
@@ -267,6 +284,7 @@ export function MarkdownView({
           [rehypeSanitize, MD_SANITIZE_SCHEMA],
           rehypeFilterStyles,
           ...(urlRule ? [[rehypeRewriteUrls, urlRule] as [typeof rehypeRewriteUrls, UrlRewrite]] : []),
+          ...(sheet || pageBreaks === "line" ? [[rehypePages, sheet ? "sheets" : "line", slideBreaks === "hidden"] as [typeof rehypePages, "sheets" | "line", boolean]] : []),
           rehypeReadingMarks,
           ...(wordMarks ? [[rehypeWordMarks, wordMarks] as [typeof rehypeWordMarks, WordMarks]] : []),
           // Last: nothing the author wrote can pass for the step marks it adds.
@@ -371,12 +389,26 @@ export function MarkdownView({
                 />
               );
             }
+            if (cls.includes("md-page-break")) {
+              // Any other one is raw HTML somebody wrote: a break is made by its own line of text.
+              if (pageBreaks === "mark") return <PageBreakMark name={props["data-title"]} />;
+              return props["data-part"] ? <div className="md-page-break" /> : null;
+            }
             // A color panel's colors and a spacer's height are in its style (rehypeFilterStyles kept only the safe ones).
             return (
               <div className={className} style={props.style}>
                 {children}
               </div>
             );
+          },
+          section({ node, children, ...rest }: any) {
+            const at = node?.properties?.dataPart;
+            if (at === undefined || !sheet) return <section {...rest}>{children}</section>;
+            return sheet({
+              index: Number(at),
+              last: Number(at) === Number(node.properties.dataParts) - 1,
+              text: <div className="doc-prose">{children}</div>,
+            });
           },
           // GFM task-list checkboxes become interactive when we know which
           // document we're rendering (progress saved per device, per doc).
@@ -418,8 +450,8 @@ export function MarkdownView({
       >
         {content}
       </ReactMarkdown>
-    </div>
   );
+  const body = sheet ? text : <div className="doc-prose">{text}</div>;
   if (!reading || beside) return body;
   return (
     <>

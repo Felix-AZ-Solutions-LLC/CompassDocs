@@ -18,6 +18,7 @@ import { userHolds, canPublishDirectly, canSeeDrafts, draftScopeFor, spaceScopeF
 import { resolveAuthorPerson } from "@/lib/directory";
 import { findScopeFor } from "@/lib/handbook-visibility";
 import { featureEnabled } from "@/lib/ee";
+import { docFacts } from "@/lib/doc-facts";
 import {
   getCurrentAck,
   getLatestAck,
@@ -43,6 +44,7 @@ import { getAppSettings } from "@/lib/settings-store";
 import { formatDate, formatDay, formatDue, settingsForUser } from "@/lib/format";
 import { MarkdownView } from "@/components/MarkdownView";
 import { StatusBadge } from "@/components/Badges";
+import { DocFacts } from "@/components/doc/DocFacts";
 import { DocAbout, DocTitle, type Byline } from "@/components/doc/DocTitle";
 import { DocEnd, LinkedFrom, PreviousNext } from "@/components/doc/DocEnd";
 import { ReadingBar } from "@/components/doc/ReadingBar";
@@ -491,6 +493,163 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   // A document related by hand is already a card of its own: "Linked from" has the others.
   const linkedFrom = backlinks.filter((b) => !relations.some((r) => r.id === b.id));
 
+  const lastReviewed = doc.last_reviewed_at ? formatDate(doc.last_reviewed_at, fmtSettings) : null;
+  // A policy's and a procedure's facts box (1.38.0) says when it was last reviewed; on any other page the quiet line does.
+  const facts = await docFacts(doc, fmtSettings);
+  const titleBlock = (
+    <DocTitle
+      title={doc.title}
+      type={doc.type}
+      status={doc.status}
+      updatedAt={doc.updated_at}
+      by={by}
+      minutes={readMinutes(doc.content)}
+      lastReviewed={facts ? null : lastReviewed}
+      cover={doc.cover ? doc.summary.trim() : undefined}
+    />
+  );
+  const between = (
+    <>
+      {doc.branch_of !== null && branchSource ? (
+        <BranchBanner
+          branchId={doc.id}
+          sourceId={branchSource.id}
+          sourceTitle={branchSource.title}
+          sourceUpdatedAt={branchSource.updated_at}
+          sourceAckRequired={ackEnabled && branchSource.ack_required === 1}
+          branchTitle={doc.title}
+          branchContent={doc.content}
+          canEdit={isStaff && hasEditRights}
+          needsReview={Boolean(mergeNeedsReview)}
+        />
+      ) : (
+        <DocNotices
+          key={doc.id}
+          docId={doc.id}
+          ack={ackActive && ackAssigned ? { canSubmit: canSubmitAck, dueBy } : undefined}
+          isDraft={doc.status === "draft" && isStaff}
+          branchCount={branchCount}
+          pendingCount={pending.length}
+          retired={retired}
+          reviewOverdue={reviewOverdue && isStaff ? { dueDateLabel: reviewDueLabel, canEdit: hasEditRights } : undefined}
+          since={since}
+        />
+      )}
+      {facts && <DocFacts {...facts} owner={facts.owner ? await byline(facts.owner) : null} />}
+    </>
+  );
+  const afterText = (
+    <>
+      <AttachedPdf files={shownPdfs} />
+
+      <DocAbout id={doc.id} tags={doc.tags} versions={versions.length} writtenBy={writtenBy} />
+
+      <DocEnd>
+        <Attachments
+          documentId={doc.id}
+          attachments={attachments.map((a) => ({
+            id: a.id,
+            filename: a.filename,
+            mime_type: a.mime_type,
+            size: a.size,
+            replaced: a.replaced ?? null,
+            onPage: isPdf(a) ? shownPdfs.includes(a) : undefined,
+            claude: claudeAdded[a.id] && {
+              name: claudeAdded[a.id].user_id === user.id ? "" : claudeAdded[a.id].name,
+              at: claudeAdded[a.id].at,
+              undo: claudeAdded[a.id].undo,
+            },
+          }))}
+          dmsLinks={dmsLinks.map((l) => ({
+            id: l.id,
+            system: l.system,
+            title: l.title,
+            url: l.url,
+          }))}
+          canEdit={isStaff && hasEditRights}
+          noReplace={noReplace}
+          maxMb={settings.max_attachment_mb}
+        />
+        {doc.branch_of === null && <RelatedDocs docId={doc.id} initial={relations} canEdit={isStaff && hasEditRights} />}
+        <LinkedFrom docs={linkedFrom} />
+        {nestedOn && (
+          <SubPages
+            parentId={doc.id}
+            spaceSlug={doc.space_slug}
+            initial={children.map((c) => ({ id: c.id, title: c.title, status: c.status }))}
+            canEdit={isStaff && hasEditRights}
+            canAddChild={depth < MAX_DEPTH}
+          />
+        )}
+        <PreviousNext {...around} />
+      </DocEnd>
+
+      {/* The reading comes first: the confirmation card sits after the
+          text and before the feedback row (B1). */}
+      {showAckCard && (
+        <AckCard
+          docId={doc.id}
+          // The name a signature must match (lib/attestation compares
+          // against the same fallback) and the printed line's subject.
+          readerName={user.name || user.username}
+          // The policy's own confirmation statement (C2), else the
+          // workspace default (E4).
+          statement={doc.ack_statement ?? complianceSettings?.compliance_statement_default}
+          // The typed signature (C2): the Sign to confirm block, the
+          // password field for a local account, and the name on the
+          // reader's current confirmation for the done state.
+          signature={ackSignature}
+          localAccount={ackLocalAccount}
+          signedName={myAck?.signed_name ?? null}
+          // The policy's dates (G1): "Effective 1 Jan 2026 · re-confirm
+          // yearly" under the version line.
+          effectiveAt={doc.ack_effective_at}
+          recertMonths={doc.ack_recert_months}
+          // The deadline (E1): the chip under the title and, once
+          // overdue, the sentence above the button.
+          due={dueCue}
+          // The newest version's provenance (C6), the one the reader
+          // confirms: the stamped publisher over the byline, and the
+          // approver when a change request carried it. A document with
+          // no versions has every field blank, so the line still
+          // renders without the clause.
+          meta={{
+            rev: ackSeed?.rev ?? null,
+            publishedLabel: ackPublishedLabel,
+            author:
+              ackVersion?.latest_published_by_name ||
+              ackVersion?.latest_author ||
+              ackVersion?.author ||
+              doc.author,
+            approvedBy: ackVersion?.latest_approved_by_name || undefined,
+          }}
+          // The re-confirmation view (B3): the text on screen, the text
+          // the reader confirmed and the versions in between.
+          current={{ title: doc.title, content: doc.content }}
+          baseline={baseline}
+          changesSince={changesSince.map((v) => ({
+            id: v.id,
+            rev: revOf.get(v.id) ?? 0,
+            note: v.note,
+            author: v.author,
+            createdAt: v.created_at,
+          }))}
+        />
+      )}
+
+      <DocFeedback docId={doc.id} />
+      <div className="mt-4 flex flex-wrap items-start gap-2 print:hidden">
+        <SuggestBox documentId={doc.id} />
+        {/* Helpdesk 1.19.0: only when the person may raise a request. */}
+        {helpdeskDoc && <ReportPageProblem docId={doc.id} title={doc.title} type={helpdeskDoc.type} />}
+      </div>
+
+      {settings.comments_enabled && (
+        <DocComments docId={doc.id} currentUserId={user.id} isAdmin={user.role === "admin"} />
+      )}
+    </>
+  );
+
   return (
     <ReadingDesk>
       <ViewTracker docId={doc.id} />
@@ -568,168 +727,30 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         </div>
         <StickyDocBarFrom />
 
-        <Sheet
-          title={
-            <DocTitle
-              title={doc.title}
-              type={doc.type}
-              status={doc.status}
-              updatedAt={doc.updated_at}
-              by={by}
-              minutes={readMinutes(doc.content)}
-              lastReviewed={doc.last_reviewed_at ? formatDate(doc.last_reviewed_at, fmtSettings) : null}
-            />
-          }
-          between={
-            doc.branch_of !== null && branchSource ? (
-              <BranchBanner
-                branchId={doc.id}
-                sourceId={branchSource.id}
-                sourceTitle={branchSource.title}
-                sourceUpdatedAt={branchSource.updated_at}
-                sourceAckRequired={ackEnabled && branchSource.ack_required === 1}
-                branchTitle={doc.title}
-                branchContent={doc.content}
-                canEdit={isStaff && hasEditRights}
-                needsReview={Boolean(mergeNeedsReview)}
-              />
-            ) : (
-              <DocNotices
-                key={doc.id}
-                docId={doc.id}
-                ack={ackActive && ackAssigned ? { canSubmit: canSubmitAck, dueBy } : undefined}
-                isDraft={doc.status === "draft" && isStaff}
-                branchCount={branchCount}
-                pendingCount={pending.length}
-                retired={retired}
-                reviewOverdue={reviewOverdue && isStaff ? { dueDateLabel: reviewDueLabel, canEdit: hasEditRights } : undefined}
-                since={since}
-              />
-            )
-          }
-        >
-          {/* doc-read scopes the reading measure and the text size to the
-              document's own text. */}
-          <article className="doc-read">
-            <MarkdownView
-              content={doc.content}
-              docKey={`doc-${doc.id}`}
-              dropTitle={doc.title}
-              // Training decks use --- as slide breaks: invisible when the doc
-              // is read as a page, meaningful only in the deck player.
-              slideBreaks={isDeck ? "hidden" : undefined}
-              rewriteUrl={replacedPictures(attachments)}
-              reading
-            />
-          </article>
-          <AttachedPdf files={shownPdfs} />
-
-          <DocAbout id={doc.id} tags={doc.tags} versions={versions.length} writtenBy={writtenBy} />
-
-          <DocEnd>
-            <Attachments
-              documentId={doc.id}
-              attachments={attachments.map((a) => ({
-                id: a.id,
-                filename: a.filename,
-                mime_type: a.mime_type,
-                size: a.size,
-                replaced: a.replaced ?? null,
-                onPage: isPdf(a) ? shownPdfs.includes(a) : undefined,
-                claude: claudeAdded[a.id] && {
-                  name: claudeAdded[a.id].user_id === user.id ? "" : claudeAdded[a.id].name,
-                  at: claudeAdded[a.id].at,
-                  undo: claudeAdded[a.id].undo,
-                },
-              }))}
-              dmsLinks={dmsLinks.map((l) => ({
-                id: l.id,
-                system: l.system,
-                title: l.title,
-                url: l.url,
-              }))}
-              canEdit={isStaff && hasEditRights}
-              noReplace={noReplace}
-              maxMb={settings.max_attachment_mb}
-            />
-            {doc.branch_of === null && <RelatedDocs docId={doc.id} initial={relations} canEdit={isStaff && hasEditRights} />}
-            <LinkedFrom docs={linkedFrom} />
-            {nestedOn && (
-              <SubPages
-                parentId={doc.id}
-                spaceSlug={doc.space_slug}
-                initial={children.map((c) => ({ id: c.id, title: c.title, status: c.status }))}
-                canEdit={isStaff && hasEditRights}
-                canAddChild={depth < MAX_DEPTH}
-              />
-            )}
-            <PreviousNext {...around} />
-          </DocEnd>
-
-          {/* The reading comes first: the confirmation card sits after the
-              text and before the feedback row (B1). */}
-          {showAckCard && (
-            <AckCard
-              docId={doc.id}
-              // The name a signature must match (lib/attestation compares
-              // against the same fallback) and the printed line's subject.
-              readerName={user.name || user.username}
-              // The policy's own confirmation statement (C2), else the
-              // workspace default (E4).
-              statement={doc.ack_statement ?? complianceSettings?.compliance_statement_default}
-              // The typed signature (C2): the Sign to confirm block, the
-              // password field for a local account, and the name on the
-              // reader's current confirmation for the done state.
-              signature={ackSignature}
-              localAccount={ackLocalAccount}
-              signedName={myAck?.signed_name ?? null}
-              // The policy's dates (G1): "Effective 1 Jan 2026 · re-confirm
-              // yearly" under the version line.
-              effectiveAt={doc.ack_effective_at}
-              recertMonths={doc.ack_recert_months}
-              // The deadline (E1): the chip under the title and, once
-              // overdue, the sentence above the button.
-              due={dueCue}
-              // The newest version's provenance (C6), the one the reader
-              // confirms: the stamped publisher over the byline, and the
-              // approver when a change request carried it. A document with
-              // no versions has every field blank, so the line still
-              // renders without the clause.
-              meta={{
-                rev: ackSeed?.rev ?? null,
-                publishedLabel: ackPublishedLabel,
-                author:
-                  ackVersion?.latest_published_by_name ||
-                  ackVersion?.latest_author ||
-                  ackVersion?.author ||
-                  doc.author,
-                approvedBy: ackVersion?.latest_approved_by_name || undefined,
-              }}
-              // The re-confirmation view (B3): the text on screen, the text
-              // the reader confirmed and the versions in between.
-              current={{ title: doc.title, content: doc.content }}
-              baseline={baseline}
-              changesSince={changesSince.map((v) => ({
-                id: v.id,
-                rev: revOf.get(v.id) ?? 0,
-                note: v.note,
-                author: v.author,
-                createdAt: v.created_at,
-              }))}
-            />
+        {/* One sheet, or one for each part a page break makes (1.38.0): the
+            title is on the first and what comes after the text on the last. */}
+        <MarkdownView
+          content={doc.content}
+          docKey={`doc-${doc.id}`}
+          dropTitle={doc.title}
+          // Training decks use --- as slide breaks: invisible when the doc
+          // is read as a page, meaningful only in the deck player.
+          slideBreaks={isDeck ? "hidden" : undefined}
+          rewriteUrl={replacedPictures(attachments)}
+          reading
+          sheet={({ index, last, text }) => (
+            <Sheet
+              above={index === 0 && doc.cover ? titleBlock : undefined}
+              title={index === 0 && !doc.cover ? titleBlock : undefined}
+              between={index === 0 ? between : undefined}
+            >
+              {/* doc-read scopes the reading measure and the text size to the
+                  document's own text. */}
+              <article className="doc-read">{text}</article>
+              {last && afterText}
+            </Sheet>
           )}
-
-          <DocFeedback docId={doc.id} />
-          <div className="mt-4 flex flex-wrap items-start gap-2 print:hidden">
-            <SuggestBox documentId={doc.id} />
-            {/* Helpdesk 1.19.0: only when the person may raise a request. */}
-            {helpdeskDoc && <ReportPageProblem docId={doc.id} title={doc.title} type={helpdeskDoc.type} />}
-          </div>
-
-          {settings.comments_enabled && (
-            <DocComments docId={doc.id} currentUserId={user.id} isAdmin={user.role === "admin"} />
-          )}
-        </Sheet>
+        />
       </ReadingColumn>
       <ReadingBar title={doc.title} />
       </AckProvider>

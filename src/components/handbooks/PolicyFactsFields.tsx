@@ -1,9 +1,10 @@
 "use client";
 
 // The policy page's own metadata in the document editor's Properties
-// (Handbooks 1.18.0): "In short" (up to five short points readers see first
-// when the document is read in a handbook or printed with one) and "Applies
-// to" (one short line, a fact beside Owner and Version). Controlled by
+// (Handbooks 1.18.0): "In short" (up to five short points) and "Applies to"
+// (one short line). Readers see both in the facts box at the top of a policy
+// or a procedure (1.38.0, components/doc/DocFacts) and in a handbook.
+// Controlled by
 // DocEditor, saved with the document through PUT /api/documents/[id].
 //
 // The points are a list of dense inputs, each named for its row, with the
@@ -89,10 +90,10 @@ export function PolicyFactsFields({
           </ol>
         )}
         <span id={helpId} className="mt-1 block text-xs text-slate-500">
-          {disabledReason ?? "Up to five short points readers see first when this is read in a handbook."}
+          {disabledReason ?? "Up to five short points, at the top of a policy or a procedure and in a handbook."}
         </span>
       </fieldset>
-      <Field label="Applies to (optional)" help={disabled ? undefined : "Who it is for, shown beside Owner and Version."}>
+      <Field label="Applies to (optional)" help={disabled ? undefined : "Who it is for, shown in the same places."}>
         <TextInput
           value={appliesTo}
           disabled={disabled}

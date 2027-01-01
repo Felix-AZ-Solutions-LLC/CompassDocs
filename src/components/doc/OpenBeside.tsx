@@ -25,6 +25,7 @@ import { EmptyState } from "@/components/form";
 import { useModalOverlay } from "@/components/overlay/useModalOverlay";
 import { RelativeTime } from "@/components/RelativeTime";
 import { Skeleton } from "@/components/Skeleton";
+import { DocFacts } from "./DocFacts";
 import { docAddress, replacedFiles, type BesideDocument, type BesideStop } from "@/lib/beside";
 import { idsOfHeadings, reveal } from "@/lib/open-heading";
 import { bindEscapeDispatcher, pushOverlay } from "@/lib/overlay-stack";
@@ -279,6 +280,11 @@ function Panel({ ref, stack, onBack, onClose }: { ref: React.RefObject<HTMLEleme
                   </p>
                 )}
                 {doc.summary && <p className="mt-4 leading-relaxed text-slate-600">{doc.summary}</p>}
+                {doc.facts && (
+                  <div className="mt-4 empty:hidden">
+                    <DocFacts {...doc.facts} owner={doc.facts.owner ? { name: doc.facts.owner, href: null } : null} />
+                  </div>
+                )}
                 <article className="doc-read mt-6">
                   <Text content={doc.content} docKey={`doc-${doc.id}`} dropTitle={doc.title} headingOffset={LOWER} reading={`/doc/${doc.id}`} slideBreaks={doc.deck ? "hidden" : undefined} rewriteUrl={replacedFiles(doc.replaced)} />
                 </article>

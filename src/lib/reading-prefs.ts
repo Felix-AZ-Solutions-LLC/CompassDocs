@@ -27,3 +27,15 @@ export function readingPrefs(u: { read_width?: string | null; read_size?: string
     size: oneOf(READ_SIZES, u.read_size) ?? DEFAULT_READING.size,
   };
 }
+
+/**
+ * How wide the sheet is with these, in rem: --sheet-width in globals.css
+ * ([data-read-width]), for a page that puts something beside it. Full has no
+ * width of its own, so nothing fits beside it.
+ */
+export function sheetRem({ width, size }: ReadingPrefs): number {
+  if (width === "full") return Infinity;
+  const scale = size === "large" ? 1.125 : size === "small" ? 0.9375 : 1;
+  const fits = (width === "wide" ? 48 : 40) * scale + 2 * 3.375 + 0.125;
+  return width === "wide" ? Math.max(62, fits) : fits;
+}

@@ -43,6 +43,7 @@ export async function duplicateDocument(
     tags: source.tags,
     author: opts.actor.name,
     category_id: sameSpace ? source.category_id : null,
+    cover: source.cover === true,
   });
 
   const facts = await getPolicyFacts(source.id);

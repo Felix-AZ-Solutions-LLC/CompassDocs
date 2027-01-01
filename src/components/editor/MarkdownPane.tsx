@@ -123,7 +123,7 @@ export function MarkdownPane({
           e.target.value = "";
         }}
       />
-      <FileChips files={files.files} label="Files going into the text" className="border-b border-slate-100 px-4 py-2" />
+      <FileChips files={files.files} label="Files going into the text" className="mb-3 border-b border-slate-100 pb-2" />
       <textarea
         ref={area}
         value={value}
@@ -138,7 +138,8 @@ export function MarkdownPane({
         }}
         aria-label="Document text in Markdown"
         placeholder="# Start writing…  (paste or drop files to add them)"
-        className="min-h-[26.25rem] w-full resize-none overflow-hidden rounded-b-lg px-4 py-3 font-mono text-sm text-slate-700 outline-hidden"
+        data-markdown-text
+        className="min-h-[22rem] w-full resize-none overflow-hidden font-mono text-sm text-slate-700 outline-hidden"
       />
     </div>
   );

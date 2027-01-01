@@ -34,6 +34,7 @@ const DOC_BLOCK_CLASSES = [
   "md-tab",
   "md-video",
   "md-embed",
+  "md-page-break",
 ];
 
 export const MD_SANITIZE_SCHEMA: Schema = {

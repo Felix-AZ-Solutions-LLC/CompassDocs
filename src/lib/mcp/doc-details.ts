@@ -1,5 +1,5 @@
 // create_doc and update_doc: what the editor sets beside the text (category,
-// publish and unpublish times, In short, Applies to), from tool arguments.
+// cover, publish and unpublish times, In short, Applies to), from tool arguments.
 // What may be set, and by whom, is lib/document-details', the same as for the
 // editor's save; this module reads the arguments and says in plain words what
 // was and was not done. Server-only.
@@ -30,11 +30,15 @@ export const DETAIL_PROPERTIES = {
   summary_points: {
     type: ["array", "null"],
     items: { type: "string" },
-    description: "\"In short\" on a policy handbook's page: up to 5 short points, replacing the ones it has. null or [] for none.",
+    description: "\"In short\", in the facts box at the top of a policy or procedure, and in a handbook: up to 5 short points, replacing the ones it has. null or [] for none.",
   },
   applies_to: {
     type: ["string", "null"],
-    description: "\"Applies to\" on a policy handbook's page: who the policy is for, up to 200 characters. null or \"\" for none.",
+    description: "\"Applies to\", in the same facts box and in a handbook: who it is for, up to 200 characters. null or \"\" for none.",
+  },
+  cover: {
+    type: "boolean",
+    description: "true shows the document with a cover: a colored top with its title, its summary and the facts of the line under the title. Off unless asked for. false takes it off.",
   },
 } as const;
 
@@ -123,6 +127,7 @@ export async function scheduleFor(
 export function notInReview(args: any): string | undefined {
   const left = [
     args?.category !== undefined ? "the category" : "",
+    args?.cover !== undefined ? "the cover" : "",
     args?.parent !== undefined ? "the parent page" : "",
     args?.publish_at !== undefined || args?.unpublish_at !== undefined ? "the schedule" : "",
   ].filter(Boolean);

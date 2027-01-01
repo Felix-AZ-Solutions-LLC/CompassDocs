@@ -21,6 +21,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { MermaidBlock, PlantUmlBlock, DecisionTreeBlock } from "./DocBlocks";
 import { VideoBlock, SiteEmbed, CALLOUT_STYLE } from "./DocBlocksStatic";
 import { promptDialog, formDialog } from "@/components/Dialog";
+import { PageBreakNode, TrainingBlockNode, pageBlockRules, trainingColons } from "./editor/page-blocks";
 import { videoEmbedUrl } from "@/lib/doc-blocks";
 
 const CALLOUT_KINDS = ["note", "info", "tip", "warning", "danger"] as const;
@@ -64,6 +65,8 @@ function markdownItSetup(md: any) {
   registerContainer(md, "details", (title) => `<div class="md-details" data-title="${esc(title)}">\n`);
   registerContainer(md, "tabs", () => `<div class="md-tabs">\n`);
   registerContainer(md, "tab", (title) => `<div class="md-tab" data-title="${esc(title)}">\n`);
+
+  pageBlockRules(md);
 
   // Leaf directives: ::video{...} / ::embed{...} on their own line.
   md.block.ruler.before(
@@ -113,7 +116,8 @@ const CONTAINERS = new Set(["calloutBlock", "detailsBlock", "tabPanel", "tabsBlo
 function nestedContainers(node: any): number {
   let deepest = 0;
   node.forEach((child: any) => {
-    deepest = Math.max(deepest, nestedContainers(child) + (CONTAINERS.has(child.type.name) ? 1 : 0));
+    const own = CONTAINERS.has(child.type.name) ? 1 : child.type.name === "trainingBlock" ? trainingColons(String(child.attrs.source ?? "")) - 2 : 0;
+    deepest = Math.max(deepest, nestedContainers(child) + own);
   });
   return deepest;
 }
@@ -140,7 +144,7 @@ function CalloutNodeView({ node, updateAttributes }: NodeViewProps) {
   const kind = String(node.attrs.kind);
   const v = CALLOUT_STYLE[kind] ?? CALLOUT_STYLE.note;
   return (
-    <NodeViewWrapper className={`my-3 rounded-lg border border-l-4 px-3 py-2 ${v.box}`}>
+    <NodeViewWrapper className={`my-4 rounded-lg border border-l-4 px-4 py-3 ${v.box}`}>
       <div contentEditable={false} className="mb-1 flex items-center gap-1.5 text-sm">
         <v.Icon className={`h-4 w-4 shrink-0 ${v.title}`} aria-hidden />
         <select
@@ -275,7 +279,7 @@ export const DetailsBlock = Node.create({
 
 function TabsNodeView(_props: NodeViewProps) {
   return (
-    <NodeViewWrapper className="my-3 rounded-lg border border-compass-200 dark:border-compass-800">
+    <NodeViewWrapper className="my-4 rounded-lg border border-compass-200 dark:border-compass-800">
       <div
         contentEditable={false}
         className="rounded-t-lg border-b border-compass-100 bg-compass-50 px-3 py-1 text-xs font-semibold text-compass-600"
@@ -638,4 +642,6 @@ export const EDITOR_BLOCK_EXTENSIONS = [
   TabPanel,
   VideoEmbedNode,
   SiteEmbedNode,
+  PageBreakNode,
+  TrainingBlockNode,
 ];
