@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, Layers, ListTree, Pencil, Printer, Redo2, SquareCheck, Trash2, Undo2, Workflow, Waypoints } from "lucide-react";
+import { ChevronDown, Copy, Layers, ListTree, Pencil, Printer, Redo2, SquareCheck, Trash2, Undo2, Workflow, Waypoints } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { CARD_CLASS } from "@/components/Card";
 import { MoreMenu } from "@/components/MoreMenu";
@@ -61,6 +61,8 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
   const [wf, setWf] = useState<HdWorkflowListRow | null>(null);
   const { def, load: setDef, change: changeDef, undo, redo, canUndo, canRedo } = useHistory();
   const [view, setView] = useState<"outline" | "picture">("outline");
+  // What is set once and rarely again stays folded, so the steps come first.
+  const [setup, setSetup] = useState(false);
   const [picking, setPicking] = useState(false);
   const [settings, setSettings] = useState<ReadonlySet<string>>(new Set());
   /** A save was tried: everything missing is said, not only what a move or the form broke. */
@@ -421,22 +423,30 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
             This workflow belongs to {deskDepartmentLabel(wf.desk_department_id, depts?.departments ?? [])}, which you don&apos;t manage. You can read it and test it, not change it.
           </p>
         ) : (
-          <div className="-mt-2 mb-5 max-w-sm print:hidden">
-            <DeskDepartmentSelect
-              choices={depts}
-              value={deptValue(wf.desk_department_id)}
-              onChange={(v) => void moveDept(v)}
-              disabled={!!busy}
-              help="Agents of this desk department's teams can start its request types from the desk. Requests already on their way are not affected."
-            />
-            <Toggle
-              className="mt-3"
-              label="The person who asked sees each step"
-              help={def.stages?.length ? "Off: they see the stages, with how much of each is done." : "Off: they see only how many steps are done."}
-              checked={showsSteps(def)}
-              onChange={(on) => change({ ...def, show_steps: on })}
-            />
-            <WorkflowStartersLine key={wf.id} workflowId={wf.id} />
+          <div className="-mt-3 mb-4 print:hidden">
+            <button type="button" aria-expanded={setup} aria-controls="wf-setup" onClick={() => setSetup((o) => !o)} className="-ml-1.5 inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-md px-1.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-100 pointer-coarse:min-h-11">
+              <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform motion-reduce:transition-none ${setup ? "" : "-rotate-90"}`} aria-hidden />
+              Who sees it and who can start it
+            </button>
+            {setup && (
+              <div id="wf-setup" className="mb-5 mt-2 max-w-md">
+                <DeskDepartmentSelect
+                  choices={depts}
+                  value={deptValue(wf.desk_department_id)}
+                  onChange={(v) => void moveDept(v)}
+                  disabled={!!busy}
+                  help="Agents of this desk department's teams can start its request types from the desk. Requests already on their way are not affected."
+                />
+                <Toggle
+                  className="mt-3"
+                  label="The person who asked sees each step"
+                  help={def.stages?.length ? "Off: they see the stages, with how much of each is done." : "Off: they see only how many steps are done."}
+                  checked={showsSteps(def)}
+                  onChange={(on) => change({ ...def, show_steps: on })}
+                />
+                <WorkflowStartersLine key={wf.id} workflowId={wf.id} />
+              </div>
+            )}
           </div>
         )}
 

@@ -8,7 +8,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, Hourglass, Search } from "lucide-react";
 import { Popover } from "@/components/Popover";
 import { controlClass } from "@/components/form";
 import { useBuilder } from "./builder-context";
@@ -167,9 +167,13 @@ export function WhoCell({ step, name, bad, onDone }: { step: LineStep; /** The s
         }}
         className={`${CELL} ${bad ? "border-red-300! text-red-600!" : !text ? "text-slate-500!" : ""}`}
       >
-        <span className="min-w-0 flex-1">
-          <span className="block @2xl:truncate">{label}</span>
-          {waits && <span className="block text-xs ink-warn @2xl:truncate">Waits until someone takes it</span>}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="min-w-0 @2xl:truncate">{label}</span>
+          {waits && (
+            <span className="shrink-0 ink-warn" data-tt="Waits until someone takes it" data-testid="waits">
+              <Hourglass className="h-3.5 w-3.5" aria-hidden />
+            </span>
+          )}
         </span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400 @max-2xl:hidden" aria-hidden />
       </button>

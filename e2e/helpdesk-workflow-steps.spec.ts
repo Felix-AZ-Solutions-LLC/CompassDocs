@@ -98,7 +98,7 @@ test("the builder: who does it, any amount, a named group, Undo and what the car
     await expect(when("Wait two weeks")).toContainText("60 days");
 
     // Who does it: a named person by typing, then whoever did an earlier step.
-    await expect(who("Order the laptop"), "a new team shares nothing out").toContainText("Waits until someone takes it");
+    await expect(who("Order the laptop"), "a new team shares nothing out").toHaveAttribute("aria-label", /waits until someone takes it$/);
     await who("Order the laptop").focus();
     await page.keyboard.type(made!.myName.slice(0, 1));
     const search = page.getByRole("combobox", { name: "Search teams and people" });

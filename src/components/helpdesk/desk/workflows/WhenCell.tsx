@@ -219,7 +219,7 @@ export function WhenCell({ step, name, bad, onCount }: { step: LineStep; name: s
         className={`${CELL} ${bad ? "border-red-300! text-red-600!" : !text ? "text-slate-500!" : ""}`}
       >
         <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400 @max-2xl:hidden" aria-hidden />
-        <span className="min-w-0 flex-1 @2xl:truncate">{text || none}</span>
+        <span className="min-w-0 flex-1">{text || none}</span>
       </button>
       <Popover open={open} onClose={() => setOpen(false)} triggerRef={ref} align="end" label={`${ASKS[kind]}: ${name}`} width="w-80" padding="p-3">
         <WhenForm

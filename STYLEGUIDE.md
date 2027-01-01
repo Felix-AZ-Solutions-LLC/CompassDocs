@@ -6226,13 +6226,18 @@ when it can't do its task, and what it hands on. Components live in
   box keeps what is typed; an empty or impossible number says so under it
   and **Set** stays off. 0 days is the day itself. Changing what is counted
   keeps the number of days.
+- **What is set once** (the desk department, what the person who asked sees,
+  who can start it from the desk) is folded under **Who sees it and who can
+  start it**, between the title and the outline, so the steps come first.
 - **Who does it** (1.40.0) is picked on the line (`WhoCell`). Its team is a
   `Select` in the settings (`StepTeam`), with what happens when the person
   can't take the team's tickets: the team's usual way, and the step says
   why.
 - **A step nobody would get** (1.40.0): its team shares nothing out and it
   names nobody. Said three times at most, each where it can be changed:
-  under the name on the line ("Waits until someone takes it", `ink-warn`),
+  as an `Hourglass` beside the name on the line (`ink-warn`, "Waits until
+  someone takes it" as its tooltip and in the button's name, so a long
+  workflow keeps one row a step),
   in the Who list with the two ways out (choose a person, or the link to
   Desk settings → Assignment), and once above the outline for all of them.
 - **Hand-off fields** show each field's message placeholder in
