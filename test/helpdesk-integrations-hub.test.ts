@@ -89,8 +89,13 @@ describe("the catalogue", () => {
     }
     // A reserved segment is never a number, so /integrations/<id> (an alert source) can't clash.
     for (const s of shared.HUB_RESERVED) assert.ok(!/^\d+$/.test(s), s);
-    assert.deepEqual(Object.keys(shared.MOVED_SETTINGS).sort(), ["/desk/settings/api", "/desk/settings/assets", "/desk/settings/chat", "/desk/settings/claude"]);
-    for (const to of Object.values(shared.MOVED_SETTINGS)) assert.ok(to === shared.INTEGRATIONS_HUB || to.startsWith(`${shared.INTEGRATIONS_HUB}/`));
+    assert.deepEqual(Object.keys(shared.MOVED_SETTINGS).sort(), ["/desk/settings/api", "/desk/settings/assets", "/desk/settings/assignment/rules", "/desk/settings/automations", "/desk/settings/chat", "/desk/settings/claude"]);
+    // 1.44.0: both kinds of rule moved to one page; the rest went to the integrations hub.
+    const rules = ["/desk/settings/automations", "/desk/settings/assignment/rules"];
+    for (const [old, to] of Object.entries(shared.MOVED_SETTINGS)) {
+      if (rules.includes(old)) assert.equal(to, "/desk/settings/rules");
+      else assert.ok(to === shared.INTEGRATIONS_HUB || to.startsWith(`${shared.INTEGRATIONS_HUB}/`));
+    }
   });
 });
 
