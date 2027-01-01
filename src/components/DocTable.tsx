@@ -59,12 +59,14 @@ function useHeadInView(box: React.RefObject<HTMLDivElement | null>, children: Re
       const fits = table.offsetWidth <= el.clientWidth + 1;
       el.classList.toggle("md-table-fits", fits);
       // Under the bar with the title, on a page that has one, and a little behind it so no row shows between.
-      const bar = Math.max(0, (document.querySelector<HTMLElement>('[aria-label="Document bar"]')?.offsetHeight ?? 0) - 2);
+      // A document beside the page scrolls in its own panel, under the panel's bar.
+      const panel = el.closest<HTMLElement>("[data-beside]");
+      const bar = Math.max(0, ((panel ?? document).querySelector<HTMLElement>(panel ? "[data-beside-bar]" : '[aria-label="Document bar"]')?.offsetHeight ?? 0) - 2);
       el.style.setProperty("--md-head-top", `${bar}px`);
       let by = 0;
       if (!fits) {
         const at = table.getBoundingClientRect();
-        const top = paneTop() + bar;
+        const top = (panel ? panel.getBoundingClientRect().top : paneTop()) + bar;
         by = Math.min(Math.max(0, top - at.top), Math.max(0, at.height - head.offsetHeight * 2));
       }
       head.style.transform = by ? `translateY(${Math.round(by)}px)` : "";

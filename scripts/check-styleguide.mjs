@@ -375,11 +375,11 @@ rule(
 rule(
   "page-skeleton",
   "§Page skeleton",
-  "Every page in the app shell renders inside PageContainer (directly, or through SettingsPage / AccountPage / a section layout that does): it carries the Normal/Wide/Full width and the phone gutter.",
+  "Every page in the app shell renders inside PageContainer (directly, or through SettingsPage / AccountPage / a section layout that does), or on ReadingDesk for a document being read: it carries the Normal/Wide/Full width and the phone gutter.",
   () => {
     // A page passes when it names one of the shells, or only redirects. A
     // route group whose layout renders the shell covers its pages.
-    const SHELLS = /\b(?:PageContainer|PageWidth|SettingsPage|AccountPage)\b/;
+    const SHELLS = /\b(?:PageContainer|PageWidth|ReadingDesk|SettingsPage|AccountPage)\b/;
     const ONLY_REDIRECT = /\b(?:redirect|permanentRedirect|notFound)\(/;
     const hits = [];
     const pages = FILES.filter((f) => /^src\/app\/\(app\)\/.*\/page\.tsx$/.test(f.rel) || f.rel === "src/app/(app)/page.tsx");
@@ -404,7 +404,7 @@ function delegatesToShell(page) {
     else continue;
     for (const ext of [".tsx", "/index.tsx", ".ts"]) {
       const hit = FILES.find((f) => f.abs === base + ext);
-      if (hit && /\b(?:PageContainer|PageWidth|SettingsPage|AccountPage)\b/.test(hit.src) && !/\/(?:PageContainer|SettingsPage|AccountPage)\.tsx$/.test(hit.rel)) return true;
+      if (hit && /\b(?:PageContainer|PageWidth|ReadingDesk|SettingsPage|AccountPage)\b/.test(hit.src) && !/\/(?:PageContainer|SettingsPage|AccountPage)\.tsx$/.test(hit.rel)) return true;
     }
   }
   return false;

@@ -11,9 +11,9 @@ export async function NavPlace({
   doc,
 }: {
   user: SessionUser;
-  doc: { id: number; space_id: number; title: string; status: string; branch_of: number | null; parent_id: number | null };
+  doc: { id: number; space_id: number; title: string; status: string; branch_of: number | null; parent_id: number | null; updated_at: string };
 }) {
   const nested = doc.parent_id !== null && doc.branch_of === null && (await getAppSettings()).nested_pages_enabled;
   const trail = nested ? await trailOf(doc.id, doc.space_id, { includeDrafts: await canSeeDrafts(user, doc.space_id), find: await findScopeFor(user) }) : [];
-  return <PlaceSetter spaceId={doc.space_id} docId={doc.id} title={doc.title} status={doc.status} trail={trail} />;
+  return <PlaceSetter spaceId={doc.space_id} docId={doc.id} title={doc.title} status={doc.status} trail={trail} stamp={doc.updated_at} />;
 }

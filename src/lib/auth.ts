@@ -26,6 +26,7 @@ import { getSessionTimeoutMinutes, getSecureCookieMode, sessionTimeoutFrom } fro
 import { DUO_NOTHING_OWED, DUO_NO_STANDING, duoStepHref, duoSwitchedOn, isDeskPath, type DuoStanding, type DuoVerdict } from "./duo-policy";
 import { SESSION_TIMEOUT_MAX } from "./settings";
 import { DARK_STYLE_COOKIE, DARK_STYLE_COOKIE_MAX_AGE, sanitizeDarkStylePref } from "./dark-style";
+import { readingPrefs } from "./reading-prefs";
 import { roleAtLeast } from "./types";
 import type { Role, SessionUser, User } from "./types";
 
@@ -140,6 +141,7 @@ export function toSessionUser(u: User): SessionUser {
     role: u.role,
     must_change_password: u.must_change_password === 1,
     page_width: u.page_width === "normal" || u.page_width === "full" ? u.page_width : "wide",
+    reading: readingPrefs(u),
     ui_scale: (["compact", "large", "larger"] as const).includes(u.ui_scale as never)
       ? (u.ui_scale as "compact" | "large" | "larger")
       : "default",

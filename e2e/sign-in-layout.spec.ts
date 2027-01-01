@@ -229,10 +229,9 @@ test("Sign-in page settings: the preview stays beside the fields at Wide, and no
       await page.setViewportSize({ width, height: 800 });
       await page.reload();
       await expect(frame).toBeVisible();
-      // On a phone the shell is the sidebar's rail alone…
-      await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
-      // …and nothing of its panel takes room.
-      await expect.poll(() => page.locator("aside[data-app-sidebar]").evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(80);
+      // On a phone the page has the whole width (1.37.0), and the menu is in the bar.
+      await expect(page.getByRole("button", { name: "Open the menu" })).toBeVisible();
+      await expect.poll(() => page.locator("#main").evaluate((el) => el.getBoundingClientRect().width)).toBe(width);
       const m = await page.evaluate(() => {
         const main = document.querySelector("main")!;
         const group = document.querySelector('[role="radiogroup"][aria-label="Preview size"]')!;

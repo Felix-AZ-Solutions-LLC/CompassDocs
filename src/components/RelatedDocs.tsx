@@ -1,30 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { buttonClass } from "@/components/Button";
+import { buttonClass, iconButtonClass } from "@/components/Button";
 import { controlClass, SectionEmpty, SELECT_EXTRA } from "@/components/form";
-import Link from "next/link";
+import { DocLinkCard, LINK_CARDS, type LinkedDoc } from "@/components/doc/DocLinkCard";
 import { ChevronDown, ChevronRight, Link2, Plus, X } from "lucide-react";
 import { usePanelCollapse } from "@/lib/use-panel-collapse";
 import { useAction } from "@/lib/use-action";
 import { toastUndo } from "@/components/toast-undo";
 
-// Related documents section of the doc side panel. Groups links by their
-// direction-aware label ("Procedures", "Procedure for", "Supersedes", …).
-// Editors add links with a kind picker + async document search; removing is
-// one click. Everything round-trips through /api/documents/[id]/relations.
+// Related documents at the end of a document: a card each (1.37.0), with what
+// it is about and its direction-aware label ("Procedure for", "Supersedes",
+// …), the ones with the same label together. Editors add links with a kind
+// picker + async document search; removing is one click. Everything
+// round-trips through /api/documents/[id]/relations.
 
-interface RelatedDoc {
+interface RelatedDoc extends LinkedDoc {
   relation_id: number;
   kind: string;
   label: string;
   direction: "out" | "in";
-  id: number;
-  title: string;
   type: string;
-  status: string;
-  space_name: string;
-  space_icon: string;
 }
 
 interface SearchHit {
@@ -136,19 +132,15 @@ export function RelatedDocs({
     );
   }
 
-  // Group by label, preserving first-seen order.
-  const groups: { label: string; docs: RelatedDoc[] }[] = [];
-  for (const r of relations) {
-    const g = groups.find((x) => x.label === r.label);
-    if (g) g.docs.push(r);
-    else groups.push({ label: r.label, docs: [r] });
-  }
+  // Those with the same label together, in the order the labels first came.
+  const labels = [...new Set(relations.map((r) => r.label))];
+  const cards = labels.flatMap((l) => relations.filter((r) => r.label === l));
 
   if (relations.length === 0 && !canEdit) return null;
 
   return (
-    <section>
-      <div className="mb-2 flex items-center justify-between gap-2">
+    <section aria-label="Related documents">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
         <h2>
           <button
             onClick={toggleOpen}
@@ -180,46 +172,38 @@ export function RelatedDocs({
 
       {!open ? null : (
         <>
-      {groups.map((g) => (
-        <div key={g.label} className="mb-3">
-          <div className="mb-1 text-xs font-medium text-slate-500">{g.label}</div>
-          <ul className="space-y-1">
-            {g.docs.map((d) => (
-              <li key={d.relation_id} className="group flex items-start gap-1.5">
-                <Link
-                  href={`/doc/${d.id}`}
-                  className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-compass-700"
-                >
-                  <span className="block truncate">{d.title}</span>
-                  <span className="block truncate text-xs font-normal text-slate-500">
-                    {d.space_icon} {d.space_name}
-                    {d.status === "draft" ? " · draft" : ""}
-                  </span>
-                </Link>
-                {/* Only hidden where hover exists, and revealed on focus — see StatusBoard. */}
-                {canEdit && (
+      {cards.length > 0 && (
+        <ul className={LINK_CARDS}>
+          {cards.map((d) => (
+            <DocLinkCard
+              key={d.relation_id}
+              doc={d}
+              note={d.label}
+              action={
+                // Only hidden where hover exists, and revealed on focus — see StatusBoard.
+                canEdit && (
                   <button
                     onClick={() => unlink(d)}
                     disabled={isBusy(d.relation_id)}
                     data-tt="Remove link"
                     aria-label={`Remove link to ${d.title}`}
-                    className="mt-1.5 rounded-sm p-1 text-slate-300 transition hover-danger focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0"
+                    className={iconButtonClass("quiet", "sm", "hover-danger focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0")}
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X aria-hidden />
                   </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+                )
+              }
+            />
+          ))}
+        </ul>
+      )}
 
       {relations.length === 0 && (
         <SectionEmpty className="mb-2">No linked documents yet.</SectionEmpty>
       )}
 
       {canEdit && adding && (
-        <div className="rounded-lg border border-slate-200 p-2">
+        <div className="mt-2.5 rounded-lg border border-slate-200 p-3">
           <div className="mb-1.5 flex items-center gap-1 text-xs text-slate-500">
             <span>This document</span>
             <select

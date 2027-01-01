@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, type LucideIcon } from "lucide-react";
-import { buttonClass, type ButtonSize, type ButtonVariant } from "./Button";
+import { buttonClass, iconButtonClass, type ButtonSize, type ButtonVariant } from "./Button";
 
 /** Put it on the clipboard; the selection fallback is for older browsers and insecure addresses. */
 export async function copyText(value: string): Promise<void> {
@@ -44,7 +44,7 @@ export function CopyButton({
   copiedLabel?: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
-  /** Icon only (28px box); the label becomes the tooltip and name. */
+  /** Icon only (a quiet 28px box, or a bordered 36px one at size "md"); the label becomes the tooltip and name. */
   iconOnly?: boolean;
   /** For the words beside the icon, such as "max-sm:sr-only" where a phone has no room for them. */
   labelClass?: string;
@@ -74,7 +74,11 @@ export function CopyButton({
         onClick={copy}
         data-tt={copied ? copiedLabel : label}
         aria-label={copied ? copiedLabel : label}
-        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 ${className}`.trim()}
+        className={
+          size === "md"
+            ? iconButtonClass("bordered", "md", className)
+            : `inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 ${className}`.trim()
+        }
       >
         <Icon className={glyph} aria-hidden />
         <span className="sr-only" aria-live="polite">{copied ? copiedLabel : ""}</span>

@@ -16,7 +16,8 @@
 //   - Another section's button (Spaces, My work) shows its panel until
 //     the next page; that never changes what is remembered. Ask, Settings
 //     and Account have no panel, so no handle either.
-//   - On a phone the rail stays and the panel is a drawer over the page.
+//   - On a phone the page has the whole width (1.37.0): the rail and its panel
+//     are one drawer over it, which the bar's menu button opens (nav/MenuButton).
 //     Both widths are drawn by CSS (md), never by a script, so nothing jumps.
 
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
@@ -24,10 +25,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Blocks, BookOpen, BriefcaseBusiness, ChevronRight, FolderKanban, Headset, Home, LifeBuoy, Settings, Sparkles } from "lucide-react";
 import { askLabel } from "@/lib/nav-items";
-import { NAV_GROUPS, navCookie, panelForSection, sectionForPath, type NavPrefs, type PanelKey } from "@/lib/nav-sections";
+import { isActivePath, NAV_GROUPS, navCookie, panelForSection, sectionForPath, type NavPrefs, type PanelKey } from "@/lib/nav-sections";
 import { readTreeOpen, treeCookie, turnBranch, type TreeOpen } from "@/lib/nav-tree";
+import type { PanelStart } from "@/lib/space-panel";
 import { LinkPending } from "./PendingLink";
 import { useModalOverlay } from "./overlay/useModalOverlay";
+import { usePlace } from "./nav/nav-place";
 import { onPanelToggle } from "./nav/panel-toggle";
 import { SidebarPanel, type NavBadges, type RecentDoc, type SpaceLite } from "./nav/SidebarPanel";
 
@@ -58,6 +61,7 @@ export function SidebarClient({
   companyName,
   prefs,
   kept: keptAtFirst,
+  start = null,
   allowed,
   badges = {},
   isAdmin,
@@ -72,6 +76,8 @@ export function SidebarClient({
   prefs: NavPrefs | null;
   /** The branches of the tree this browser keeps open (lib/nav-tree). */
   kept?: TreeOpen;
+  /** The space this page is in and its tree, for the first paint (lib/space-panel). */
+  start?: PanelStart | null;
   /** The addresses this person's sidebar has (lib/nav-capabilities). */
   allowed: string[];
   /** Work waiting, by address. */
@@ -98,6 +104,25 @@ export function SidebarClient({
     setPeek(null);
     setDrawer(null);
   }
+
+  // The space the page is in. A document says so once it is on screen; until
+  // then it is the one before, so going from one to the next changes nothing.
+  const said = usePlace();
+  const [first, setFirst] = useState(start);
+  const place = said ?? start?.place ?? null;
+  const docId = Number(/^\/doc\/(\d+)(?:\/|$)/.exec(pathname)?.[1] ?? 0);
+  const [space, setSpace] = useState<number | null>(start?.spaceId ?? null);
+  const inSpace = docId ? (place?.docId === docId ? place.spaceId : space) : (spaces.find((s) => isActivePath(pathname, `/spaces/${s.slug}`))?.id ?? null);
+  if (inSpace !== space) setSpace(inSpace);
+  // What the server sent is for the first drawing; after it the tree reads for itself.
+  useEffect(() => setFirst(null), []);
+  // Arriving at a document opens the way to it, and the way stays open when they read on.
+  const way = place && place.docId === docId ? [...place.trail, place.docId].join(" ") : "";
+  useEffect(() => {
+    if (!way) return;
+    const ids = way.split(" ");
+    setTurned((t) => ({ ...t, ...Object.fromEntries(ids.map((id, i) => [`pages${id}`, i < ids.length - 1 || (t[`pages${id}`] ?? true)])) }));
+  }, [way]);
 
   const own = panelForSection(section);
   const shown: PanelKey | null = peek === "none" ? null : (peek ?? (open ? own : null));
@@ -198,6 +223,13 @@ export function SidebarClient({
   // inert while #main does.
   const overlay = drawer !== null;
   useModalOverlay(overlay, () => setDrawer(null), { panelRef: asideRef });
+  // The drawer comes from a button outside it (the menu in the bar), so the
+  // keyboard goes in with it: to the section they are in.
+  useEffect(() => {
+    if (!overlay) return;
+    const nav = asideRef.current?.querySelector("nav");
+    (nav?.querySelector<HTMLElement>("[aria-current]") ?? nav?.querySelector<HTMLElement>("a, button"))?.focus({ preventScroll: true });
+  }, [overlay]);
 
   const has = (href: string) => allowed.includes(href);
   const waiting = NAV_GROUPS.filter((g) => g.panel === "work").flatMap((g) => g.hrefs).reduce((n, href) => n + (badges[href]?.count ?? 0), 0);
@@ -215,6 +247,9 @@ export function SidebarClient({
       <aside
         ref={asideRef}
         data-app-sidebar
+        data-panel={shown ?? undefined}
+        data-drawer={drawer ? "" : undefined}
+        data-waiting={waiting > 0 || (badges["/help"]?.count ?? 0) > 0 ? "" : undefined}
         data-live={phone === null ? undefined : ""}
         role={overlay ? "dialog" : undefined}
         aria-modal={overlay ? true : undefined}
@@ -223,7 +258,7 @@ export function SidebarClient({
           // Going somewhere from the drawer also closes it (the address may be the one we're on).
           if (overlay && (e.target as HTMLElement).closest("a[href]:not([aria-expanded])")) setDrawer(null);
         }}
-        className={`relative flex shrink-0 print:hidden ${overlay ? "z-40" : ""}`}
+        className="nav-side relative flex shrink-0 print:hidden"
       >
         <div className="nav-rail flex w-sidebar-rail shrink-0 flex-col items-center bg-compass-800 px-0.5 pb-2 pt-1 md:w-nav-rail md:px-1 md:pt-2">
           <nav aria-label="Main" className="flex min-h-0 w-full flex-1 flex-col">
@@ -274,6 +309,9 @@ export function SidebarClient({
                   manageOpen={manage}
                   onManage={(m) => remember({ panel: open, manage: m })}
                   tree={{ isOpen: (kind, id, here) => turned[`${kind}${id}`] ?? (here || kept[kind].includes(id)), turn: turnBranchOf }}
+                  place={place}
+                  current={inSpace}
+                  within={{ start: first?.levels ?? null, sections: first?.sections ?? [] }}
                 />
               </div>
             </div>

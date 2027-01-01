@@ -1,8 +1,11 @@
 "use client";
 
-// Sub-pages card in the doc side panel (nested pages, admin-gated): the
-// document's children in manual order, with reorder arrows for editors and a
-// "New sub-page" shortcut that lands in the editor with the parent preset.
+// The pages under a document, at its end (nested pages, admin-gated), in
+// manual order, with reorder arrows for editors and a "New sub-page" shortcut
+// that lands in the editor with the parent preset. The side panel's tree has
+// the same pages, so this shows only where that tree isn't on screen: on a
+// phone, or with the panel closed (1.37.0; globals.css [data-without-tree]).
+// The document's More menu adds a sub-page everywhere.
 
 import { useState } from "react";
 import { chipClass } from "@/components/Chip";
@@ -63,7 +66,7 @@ export function SubPages({
   }
 
   return (
-    <section>
+    <section aria-label="Sub-pages" data-without-tree>
       <div className="mb-2 flex items-center justify-between">
         <button
           onClick={toggleOpen}

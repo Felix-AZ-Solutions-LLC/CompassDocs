@@ -50,13 +50,16 @@ export const MD_INLINE_SANITIZE_SCHEMA: typeof defaultSchema = {
  * unlayered, so a plain utility loses to them on the tag the heading lands
  * on (an authored h1 drawn by `.doc-prose h3`): the box and type are
  * !important; the ink is not, so the heading-highlight and panel rules
- * still win it on h1-h3. Levels 4-6 have no prose rule, so they need none.
+ * still win it.
  * Keep in step with globals.css.
  */
 const SHIFTED_LOOK: Record<number, string> = {
   1: "mt-8! mb-4! first:mt-0! text-2xl! font-bold! text-slate-900",
   2: "mt-8! mb-3! border-b! border-slate-100! pb-1! text-xl! font-semibold! text-slate-900",
   3: "mt-6! mb-2! text-lg! font-semibold! text-slate-900",
+  4: "mt-5! mb-1.5! text-base! font-bold! text-slate-900",
+  5: "mt-4! mb-1! text-base! font-semibold! text-slate-800",
+  6: "mt-4! mb-1! text-sm! font-semibold! text-slate-600",
 };
 /** A level-1 heading landing on h2, whose prose rule rules a line under it. */
 const SHIFTED_FLAT = "border-b-0! pb-0!";
@@ -191,9 +194,12 @@ export function MarkdownView({
    * has a link to copy, a #heading in the address is gone to also where it is
    * in a hidden tab or a closed accordion, and a search result opens at its
    * words (components/FoundWords). Off everywhere a text is only shown: a
-   * preview, a comparison, an answer, a printed page.
+   * preview, a comparison, an answer, a printed page. The address of its own
+   * page instead of `true`: a text read beside the page's (components/doc/
+   * OpenBeside). Its headings copy that address, and the page's #part and its
+   * found words stay the page's.
    */
-  reading?: boolean;
+  reading?: boolean | string;
   /** In a comparison: which words of this text are not in the other one (lib/md-words). */
   wordMarks?: WordMarks;
 }) {
@@ -238,9 +244,10 @@ export function MarkdownView({
   }
 
   // A heading with the link to it, in the page being read.
+  const beside = typeof reading === "string" ? { address: reading, offset: headingOffset } : undefined;
   const heading = (as: HeadingTag) =>
     reading
-      ? { [as]: ({ node: _, ...props }: any) => <DocHeading as={as} {...props} /> }
+      ? { [as]: ({ node: _, ...props }: any) => <DocHeading as={as} beside={beside} {...props} /> }
       : {};
 
   const body = (
@@ -413,7 +420,7 @@ export function MarkdownView({
       </ReactMarkdown>
     </div>
   );
-  if (!reading) return body;
+  if (!reading || beside) return body;
   return (
     <>
       <ReadingAnchors content={content} />

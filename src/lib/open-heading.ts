@@ -28,17 +28,30 @@ export function reveal(el: Element): boolean {
  * h4 "Scope" never takes the address an h2 "Scope" had.
  */
 export function assignHeadingIds(root: ParentNode): void {
-  const idFor = headingIds();
-  for (const levels of ["h1, h2, h3", "h4, h5, h6"]) {
-    root.querySelectorAll<HTMLElement>(levels).forEach((h) => {
-      const text = (h.textContent || "").trim();
-      if (!text) return;
-      const id = idFor(text);
-      if (!h.id) h.id = id;
-      // Clear of the bar that sits at the top while you read.
-      if (!h.style.scrollMarginTop) h.style.scrollMarginTop = "5rem";
-    });
+  for (const [h, id] of idsOfHeadings(root)) {
+    if (!h.id) h.id = id;
+    // Clear of the bar that sits at the top while you read.
+    if (!h.style.scrollMarginTop) h.style.scrollMarginTop = "5rem";
   }
+}
+
+/**
+ * The ids a text's headings have on its own page, without giving them. A text
+ * that stands beside the page's own (components/doc/OpenBeside) leaves its
+ * headings without one: both may have a "Scope", and the contents list would
+ * find the wrong one. `offset` is how many levels lower than on its own page
+ * its headings are drawn.
+ */
+export function idsOfHeadings(root: ParentNode, offset = 0): Map<HTMLElement, string> {
+  const ids = new Map<HTMLElement, string>();
+  const idFor = headingIds();
+  const all = [...root.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")];
+  const first = (h: HTMLElement) => Number(h.tagName[1]) - offset <= 3;
+  for (const h of [...all.filter(first), ...all.filter((x) => !first(x))]) {
+    const text = (h.textContent || "").trim();
+    if (text) ids.set(h, idFor(text));
+  }
+  return ids;
 }
 
 /** The element an address's #part names, or null. */

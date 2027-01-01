@@ -1,10 +1,10 @@
 "use client";
 
-// What people do with a document (1.29.3, STYLEGUIDE §One main action, the
-// rest in More, "A document's header"): Edit and Copy link say so, and the
-// rest is named in one menu. It was seven icons without a word, the red
-// Trash as loud as Edit. Share link, Review schedule and Read confirmation
-// open their panel where the menu was.
+// What people do with a document (1.29.3, STYLEGUIDE §A document being read,
+// "The row above the sheet"): Edit in words, then copy link, Aa, the star and
+// More as icons (1.37.0), and everything else named in that one menu. Share
+// link, Review schedule and Read confirmation open their panel where the menu
+// was. `compact` is the slim bar's copy, once the row has scrolled away.
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -13,6 +13,7 @@ import {
   CalendarClock,
   Copy,
   Download,
+  FilePlus2,
   FolderInput,
   GitBranch,
   History,
@@ -39,6 +40,7 @@ import { AckSettings, ACK_SETTINGS_TITLE } from "./AckSettings";
 import type { AckSettingsProps } from "./AckSettings";
 import { useSpaceFront } from "./space/use-space-front";
 import { chooseSpace, useMoveDocument, type SpaceChoice } from "./doc/use-move-document";
+import { ReadingOptions } from "./doc/ReadingOptions";
 
 /** The read confirmation panel's item (A5). */
 export const ACK_SHIELD_LABEL = "Read confirmation settings";
@@ -52,6 +54,7 @@ export function DocActions({
   canSaveAsTemplate = false,
   canDownload = true,
   duplicate = null,
+  subPage = false,
   moveTargets = [],
   pin = null,
   isPublished,
@@ -80,6 +83,8 @@ export function DocActions({
   canDownload?: boolean;
   /** Where a copy may go: "here", or the spaces they write in when this isn't one; null hides it. */
   duplicate?: "here" | SpaceChoice[] | null;
+  /** They may add a page under this one. */
+  subPage?: boolean;
   /** Spaces they may move it to; none hides the item. */
   moveTargets?: SpaceChoice[];
   /** The space's front page (1.29.5), for whoever looks after it; null hides the item. */
@@ -100,7 +105,7 @@ export function DocActions({
   reviewPanel?: React.ReactNode;
   /** Says so on the review item. */
   reviewOverdue?: boolean;
-  /** The sticky bar's smaller buttons. */
+  /** The slim bar's: smaller, and on a phone the menu alone. */
   compact?: boolean;
 }) {
   const router = useRouter();
@@ -206,7 +211,7 @@ export function DocActions({
   }
 
   const size = compact ? "sm" : "md";
-  const glyph = compact ? "h-3.5 w-3.5" : "h-4 w-4";
+  const icons = compact ? "quiet" : "bordered";
   const PANELS = {
     share: { label: "Share link", body: sharePanel },
     review: { label: "Review schedule", body: reviewPanel },
@@ -216,22 +221,21 @@ export function DocActions({
     },
   };
 
-  // w-full under sm: the menu and the panels hang from this row's right edge
-  // (align "end"), so on a phone the row spans the page and a w-80 panel
-  // cannot be pushed past the left edge of the viewport.
   return (
-    <div className="flex w-full flex-wrap items-center gap-2 print:hidden sm:w-auto">
+    <div className={`doc-actions flex shrink-0 items-center print:hidden ${compact ? "gap-0.5" : "gap-2"}`}>
       {canEdit && (
-        <Link href={`/doc/${id}/edit`} className={buttonClass("primary", size, "px-3!")}>
-          <Pencil className={glyph} aria-hidden />
+        <Link href={`/doc/${id}/edit`} className={buttonClass(compact ? "ghost" : "primary", size, compact ? "max-sm:hidden" : "px-3!")}>
+          <Pencil className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} aria-hidden />
           Edit
         </Link>
       )}
-      <CopyButton text={() => `${location.origin}/doc/${id}`} label="Copy link" copiedLabel="Link copied" icon={Link2} size={size} className="px-3!" labelClass="max-sm:sr-only" />
+      <CopyButton text={() => `${location.origin}/doc/${id}`} label="Copy link" copiedLabel="Link copied" icon={Link2} iconOnly size={size} className={compact ? "max-sm:hidden" : ""} />
+      {!compact && <ReadingOptions className={iconButtonClass(icons, size)} />}
+      {!compact && !isBranch && <FavoriteButton kind="doc" id={id} className={iconButtonClass(icons, size)} />}
       <div className="relative">
         <MoreMenu
           name={title}
-          labeled
+          variant={icons}
           size={size}
           width="w-64"
           triggerRef={more}
@@ -247,7 +251,8 @@ export function DocActions({
               icon: <Download />,
               onClick: () => window.location.assign(`/api/documents/${id}/markdown`),
             },
-            !isBranch && duplicate && { key: "duplicate", label: duplicate === "here" ? "Duplicate" : "Duplicate…", icon: <Copy />, tt: "A copy with its files, as a draft", separated: true, onClick: onDuplicate },
+            subPage && { key: "subpage", label: "New sub-page", icon: <FilePlus2 />, separated: true, href: `/doc/new?space=${spaceSlug}&parent=${id}` },
+            !isBranch && duplicate && { key: "duplicate", label: duplicate === "here" ? "Duplicate" : "Duplicate…", icon: <Copy />, tt: "A copy with its files, as a draft", separated: !subPage, onClick: onDuplicate },
             moveTargets.length > 0 && { key: "move", label: "Move to…", icon: <FolderInput />, onClick: move },
             pin &&
               (pin.pinned
@@ -267,7 +272,6 @@ export function DocActions({
           </Popover>
         )}
       </div>
-      {!isBranch && <FavoriteButton kind="doc" id={id} className={iconButtonClass("bordered", size)} />}
     </div>
   );
 }

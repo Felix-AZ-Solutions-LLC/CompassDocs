@@ -234,7 +234,7 @@ export function DocTabs({ titles, children }: { titles: string[]; children: Reac
 
   return (
     // Clipped, not hidden: a hidden overflow is a scroll box, and a table's heading row would stick to it.
-    <div className="md-tabs-box doc-wide my-4 overflow-clip rounded-lg border border-slate-200">
+    <div className="md-tabs-box my-4 overflow-clip rounded-lg border border-slate-200">
       <div className="flex flex-wrap gap-1 border-b border-slate-200 bg-slate-50 px-2 pt-2 print:hidden">
         {titles.map((t, i) => (
           <button

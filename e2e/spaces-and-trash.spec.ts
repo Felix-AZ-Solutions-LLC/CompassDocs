@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import { ADMIN, EDITOR, api, ensureUser, login } from "./helpers";
+import { ADMIN, EDITOR, api, ensureUser, layout, login } from "./helpers";
 
 // A space's page and the Trash (1.29.5) in a real browser:
 //   front page   pin from the menu, what a reader sees, the same pin from the document's own menu
@@ -73,11 +73,48 @@ test.describe("a space", () => {
       const reader = await other.newPage();
       await login(reader, EDITOR);
       await reader.goto(`/spaces/${space.slug}`);
-      await see(front(reader).getByRole("link", { name: new RegExp(`Cherry ${s}`) })).toHaveAttribute("href", `/doc/${docs.Cherry}`);
-      await expect(front(reader).getByRole("link", { name: new RegExp(`Banana ${s}`) })).toBeVisible();
+      const start = front(reader).getByRole("region", { name: "Start here" });
+      await see(start.getByRole("link", { name: new RegExp(`Cherry ${s}`) })).toHaveAttribute("href", `/doc/${docs.Cherry}`);
+      await expect(start.getByRole("link", { name: new RegExp(`Banana ${s}`) })).toBeVisible();
+      await expect(reader.locator("#main").getByRole("button", { name: /^More actions for Front / })).toHaveCount(0);
     } finally {
       await other.close();
     }
+  });
+
+  test("the front page's style is the space's: chosen on the page, drawn at once, and the blue card keeps clear of the blue around it", async ({ page }) => {
+    await page.goto(`/spaces/${space.slug}`);
+    const card = page.locator("#main .bg-compass-800").first();
+    // Inset on every side, with the side panel open, closed, and on a phone.
+    const clear = async () => {
+      const [c, m] = [(await card.boundingBox())!, (await page.locator("#main").boundingBox())!];
+      expect(Math.min(c.x - m.x, c.y - m.y, m.x + m.width - (c.x + c.width))).toBeGreaterThanOrEqual(12);
+    };
+    await see(card).toBeVisible();
+    await clear();
+    // White ink around it, dark ink in the search box.
+    const box = card.getByRole("textbox");
+    expect(await box.evaluate((el) => getComputedStyle(el).color)).not.toBe(await box.evaluate((el) => getComputedStyle(el).backgroundColor));
+    await page.getByRole("button", { name: "Close the side panel" }).click();
+    await page.waitForTimeout(400);
+    await clear();
+    await page.setViewportSize({ width: 390, height: 800 });
+    await clear();
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await page.locator("#main").getByRole("button", { name: /^More actions for Front / }).click();
+    await page.getByRole("menuitem", { name: "Front page style…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Front page style" });
+    await expect(dialog.getByRole("radio", { name: "Blue card" })).toBeChecked();
+    await dialog.getByRole("radio", { name: "Blue card" }).press("ArrowDown");
+    await expect(dialog.getByRole("radio", { name: "Open and white" })).toBeChecked();
+    await dialog.getByText("Two halves").click();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    await see(card).toHaveCount(0);
+    await expect(page.locator("#main").getByRole("heading", { level: 1 })).toContainText("Front ");
+    await page.reload();
+    await expect(card).toHaveCount(0);
   });
 
   test("filters are in the address: Back and another layout keep them; New document starts here", async ({ page }) => {
@@ -91,7 +128,7 @@ test.describe("a space", () => {
     await page.waitForURL(`**/doc/${docs.Draft}`);
     await page.goBack();
     await see(list(page).locator("tbody tr")).toHaveCount(1);
-    await page.getByRole("radiogroup", { name: "Space layout" }).getByRole("radio", { name: "Cards" }).click();
+    await layout(page, "Cards");
     await expect(list(page).getByRole("link")).toHaveCount(1);
     await filters.getByRole("button", { name: /^All/ }).click();
     await see(page).not.toHaveURL(/show=/);

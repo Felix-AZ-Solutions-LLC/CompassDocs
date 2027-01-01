@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { frontStyle } from "../src/lib/space-front-shared";
 
 // Undo tokens are signed with a key from the master key: CI has no key file.
 process.env.COMPASSDOCS_SECRET_KEY ||= "5b1e0c9d8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c";
@@ -31,6 +32,7 @@ const lookup = () => require("../src/app/api/documents/lookup/route") as { GET: 
 const trashRoute = () => require("../src/app/api/trash/route") as { GET: any; POST: any };
 const trashedRoute = () => require("../src/app/api/trash/[id]/route") as { GET: any; POST: any; DELETE: any };
 const attachmentRoute = () => require("../src/app/api/attachments/[id]/route") as { GET: any };
+const spaceRoute = () => require("../src/app/api/admin/spaces/[id]/route") as { PATCH: any };
 const frontRoute = () => require("../src/app/api/spaces/[id]/front/route") as { GET: any; POST: any };
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -494,6 +496,27 @@ describe("spaces and trash", () => {
       const find = await call(frontRoute().GET, request("GET", `/api/spaces/${space}/front?people=author+${STAMP}`, s.publisher), { id: String(space) });
       assert.deepEqual(find.body.people.map((p: any) => [p.kind, p.id]), [["user", who.author]]);
       assert.equal((await call(frontRoute().GET, request("GET", `/api/spaces/${space}/front?people=a`, s.reader), { id: String(space) })).status, 403);
+    });
+
+    test("its style is one of the space's settings: saved, on the record, refused to who can't change them, and never an unknown one", async () => {
+      const style = async () => (await db().getSpaceById(space))!.front_style;
+      const set = (as: Who, body: unknown) => call(spaceRoute().PATCH, request("PATCH", `/api/admin/spaces/${space}`, s[as], body), { id: String(space) });
+      assert.equal(await style(), "blue", "a new space's");
+      assert.equal((await db().getSpaceById(space))!.default_view, "front");
+      for (const as of ["reader", "author", "publisher"] as const) {
+        assert.equal((await set(as, { front_style: "open" })).status, 403, as);
+        assert.equal((await look(as)).canStyle, false);
+      }
+      assert.equal((await look("admin")).canStyle, true);
+      assert.equal((await set("admin", { front_style: "halves" })).body.space.front_style, "halves");
+      assert.deepEqual((await logged("space.update", space)).at(-1).details, { fields: ["front_style"] });
+      assert.equal((await set("admin", { front_style: "stripes" })).status, 400);
+      assert.equal(await style(), "halves");
+      assert.equal(frontStyle("halves"), "halves");
+      for (const odd of ["stripes", "", null, undefined, 3, "__proto__"]) assert.equal(frontStyle(odd), "blue");
+      const made = await db().createSpace({ slug: `${STAMP}-made`.toLowerCase(), name: `${STAMP} made`, front_style: "stripes" });
+      assert.equal(made.front_style, "blue", "an import with a word nobody knows");
+      await sql("DELETE FROM spaces WHERE id = $1", [made.id]);
     });
   });
 });

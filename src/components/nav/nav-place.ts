@@ -4,16 +4,10 @@
 // (NavPlace), and the sidebar opens the space, its parents and the row. The
 // address alone can't: /doc/12 doesn't name its space.
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
+import type { Place } from "@/lib/nav-tree";
 
-export interface Place {
-  spaceId: number;
-  docId: number;
-  title: string;
-  status: string;
-  /** The pages it is under, outermost first. */
-  trail: number[];
-}
+export type { Place };
 
 let place: Place | null = null;
 let version = 0;
@@ -38,7 +32,8 @@ export function pagesChanged(): void {
 
 export function PlaceSetter(next: Place): null {
   const key = JSON.stringify(next);
-  useEffect(() => {
+  // Before the page is painted, so the panel goes from one document to the next without a step between.
+  useLayoutEffect(() => {
     place = JSON.parse(key) as Place;
     tell();
   }, [key]);

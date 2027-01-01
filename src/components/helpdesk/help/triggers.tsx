@@ -44,7 +44,7 @@ export function ReportPageProblem({ docId, title, type }: { docId: number; title
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="ghost" size="sm" icon={<Flag />} onClick={() => setOpen(true)} className="mt-2 -ml-2.5 print:hidden">
+      <Button variant="ghost" size="sm" icon={<Flag />} onClick={() => setOpen(true)} className="print:hidden">
         Report a problem with this page
       </Button>
       <HelpRequestDialog

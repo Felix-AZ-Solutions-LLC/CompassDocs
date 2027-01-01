@@ -34,7 +34,7 @@ export function SuggestBox({ documentId }: { documentId: number }) {
 
   if (state === "done") {
     return (
-      <div className="notice-ok mt-8 rounded-xl border px-4 py-3 text-sm">
+      <div className="notice-ok w-full rounded-xl border px-4 py-3 text-sm">
         <span className="inline-flex items-center gap-1.5">
           <Check className="h-4 w-4" aria-hidden /> Thanks — your suggestion was sent to the review queue.
         </span>{" "}
@@ -46,7 +46,7 @@ export function SuggestBox({ documentId }: { documentId: number }) {
   }
 
   return (
-    <div className="mt-8 border-t border-slate-100 pt-6">
+    <div className={open ? "w-full" : undefined}>
       {!open ? (
         <button
           onClick={() => setOpen(true)}

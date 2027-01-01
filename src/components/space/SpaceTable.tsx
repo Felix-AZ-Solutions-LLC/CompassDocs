@@ -22,13 +22,10 @@ import { toast } from "@/components/Toasts";
 import { toastUndo } from "@/components/toast-undo";
 import { undoDocuments } from "@/components/undo-documents";
 import { reviewOverdue, TYPES } from "@/lib/space-filter";
+import type { SortKey, SpaceDoc } from "@/lib/space-list-shared";
 import { TYPE_LABEL } from "@/lib/ui";
-import type { DocumentWithSpace } from "@/lib/types";
-import { sortBy, useListParam } from "@/lib/use-list-state";
+import type { ListSort } from "@/lib/use-list-state";
 import { HandbookOnlyContext } from "./doc-row";
-
-const SORT_KEYS = ["title", "type", "status", "author", "updated_at"] as const;
-type SortKey = (typeof SORT_KEYS)[number];
 
 /** The server's limit for one request. */
 const CAP = 200;
@@ -36,13 +33,20 @@ const documents = (n: number) => `${n} document${n === 1 ? "" : "s"}`;
 
 export function SpaceTable({
   docs,
+  inOrder = false,
+  sort,
+  onSort,
   categories,
   bulk = false,
   canPublish = false,
   spaceId,
   moveTargets = [],
 }: {
-  docs: DocumentWithSpace[];
+  docs: SpaceDoc[];
+  /** `docs` are sorted already: the first pages of a longer list, in the order the server gave them. */
+  inOrder?: boolean;
+  sort: ListSort<SortKey>;
+  onSort: (sort: ListSort<SortKey>) => void;
   categories: { id: number; name: string }[];
   bulk?: boolean;
   canPublish?: boolean;
@@ -51,7 +55,6 @@ export function SpaceTable({
 }) {
   const router = useRouter();
   const handbookOnly = useContext(HandbookOnlyContext);
-  const [sort, setSort] = useListParam("sort", sortBy(SORT_KEYS, { key: "updated_at", dir: -1 }));
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -104,10 +107,11 @@ export function SpaceTable({
 
   const catName = useMemo(() => {
     const m = new Map<number, string>(categories.map((c) => [c.id, c.name]));
-    return (d: DocumentWithSpace) => (d.category_id !== null && m.get(d.category_id)) || "General";
+    return (d: SpaceDoc) => (d.category_id !== null && m.get(d.category_id)) || "General";
   }, [categories]);
 
   const sorted = useMemo(() => {
+    if (inOrder) return docs;
     const copy = [...docs];
     copy.sort((a, b) => {
       const va = sort.key === "updated_at" ? a.updated_at : String(a[sort.key] ?? "");
@@ -115,14 +119,14 @@ export function SpaceTable({
       return va < vb ? -sort.dir : va > vb ? sort.dir : 0;
     });
     return copy;
-  }, [docs, sort]);
+  }, [docs, sort, inOrder]);
 
   // The kit's <Th sort> wants "asc" | "desc"; the component keeps its 1 | -1.
   const thSort = (key: SortKey) => ({
     key,
     by: sort.key,
     dir: sort.dir === 1 ? ("asc" as const) : ("desc" as const),
-    onSort: () => setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === "updated_at" ? -1 : 1 })),
+    onSort: () => onSort(sort.key === key ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: key === "updated_at" ? -1 : 1 }),
   });
 
   const allSelected = chosen.length > 0 && chosen.length === sorted.length;

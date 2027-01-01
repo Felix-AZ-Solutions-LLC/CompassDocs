@@ -9,6 +9,9 @@
 //
 // While a filter hides pages there is no grip: "after this one" would be a
 // place among pages nobody can see.
+//
+// In a large space (1.37.0) every page is known but not drawn: branches start
+// folded, and the rows come a hundred at a time.
 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -20,11 +23,12 @@ import { MenuItem, Popover } from "@/components/Popover";
 import { toast } from "@/components/Toasts";
 import { toastUndo } from "@/components/toast-undo";
 import { applyMove, dropAt, pageTree, stepBy, type DropWhere, type MoveTo, type PageTree as Tree } from "@/lib/page-order";
-import type { DocumentWithSpace } from "@/lib/types";
-import { ids, useListParam } from "@/lib/use-list-state";
+import { PAGE, type IndexDoc } from "@/lib/space-list-shared";
+import { ids, useListParam, whole } from "@/lib/use-list-state";
 import { DocRowLink } from "./doc-row";
+import { MoreRows } from "./MoreRows";
 
-type Doc = DocumentWithSpace;
+type Doc = IndexDoc;
 interface Over {
   id: number;
   where: DropWhere;
@@ -34,7 +38,7 @@ interface Over {
 const post = (id: number, body: unknown) =>
   fetch(`/api/documents/${id}/move`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-export function PageTree({ docs, canMove = false }: { docs: Doc[]; canMove?: boolean }) {
+export function PageTree({ docs, canMove = false, large = false }: { docs: Doc[]; canMove?: boolean; large?: boolean }) {
   const router = useRouter();
   // The order on screen: the server's, until a move has been asked for.
   const [shown, setShown] = useState(docs);
@@ -44,7 +48,24 @@ export function PageTree({ docs, canMove = false }: { docs: Doc[]; canMove?: boo
     setShown(docs);
   }
   const tree = useMemo(() => pageTree(shown), [shown]);
-  const [folded, setFolded] = useListParam("folded", ids());
+  // By hand: folded, or in a large space opened.
+  const [turned, setTurned] = useListParam(large ? "open" : "folded", ids());
+  const isOpen = (id: number) => turned.includes(id) === large;
+  const turn = (id: number, open: boolean) => setTurned((t) => (open === large ? [...t.filter((x) => x !== id), id] : t.filter((x) => x !== id)));
+  const [rows, setRows] = useListParam("rows", whole(PAGE));
+  const { onScreen, rest } = useMemo(() => {
+    const order: number[] = [];
+    let rest = false;
+    const walk = (pages: Doc[]) => {
+      for (const p of pages) {
+        if (large && order.length >= rows) return void (rest = true);
+        order.push(p.id);
+        if (turned.includes(p.id) === large) walk(tree.kids.get(p.id) ?? []);
+      }
+    };
+    walk(tree.roots);
+    return { onScreen: new Set(order), rest };
+  }, [tree, turned, large, rows]);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<Over | null>(null);
@@ -64,7 +85,7 @@ export function PageTree({ docs, canMove = false }: { docs: Doc[]; canMove?: boo
     const before = shown;
     refocus.current = d.id;
     setShown((all) => applyMove(all, d.id, to));
-    if (to.parent_id !== null) setFolded((f) => f.filter((x) => x !== to.parent_id));
+    if (to.parent_id !== null) turn(to.parent_id, true);
     const res = await post(d.id, to).catch(() => null);
     const data = (await res?.json().catch(() => null)) as { error?: string; moved?: boolean; undo?: string } | null;
     setBusy(false);
@@ -114,7 +135,7 @@ export function PageTree({ docs, canMove = false }: { docs: Doc[]; canMove?: boo
     const box = e.currentTarget.getBoundingClientRect();
     const at = (e.clientY - box.top) / Math.max(1, box.height);
     let where: DropWhere = at < 0.3 ? "before" : at > 0.7 ? "after" : "under";
-    const kids = folded.includes(d.id) ? [] : tree.kids.get(d.id) ?? [];
+    const kids = isOpen(d.id) ? (tree.kids.get(d.id) ?? []) : [];
     // Right below a page whose sub-pages are open is above the first of them.
     const to = where === "after" && kids.length > 0 ? (kids[0].id === moving.id ? null : dropAt(tree, moving, kids[0], "before")) : dropAt(tree, moving, d, where);
     if (!to) {
@@ -144,14 +165,15 @@ export function PageTree({ docs, canMove = false }: { docs: Doc[]; canMove?: boo
   return (
     <div className="rounded-xl border border-slate-200 bg-surface p-3">
       <ul ref={box} aria-label="Pages" aria-busy={busy}>
-        {tree.roots.map((d) => (
+        {tree.roots.filter((d) => onScreen.has(d.id)).map((d) => (
           <TreeRow
             key={d.id}
             d={d}
             tree={tree}
             depth={0}
-            folded={folded}
-            onToggle={(id) => setFolded((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))}
+            isOpen={isOpen}
+            onScreen={onScreen}
+            onToggle={(id) => turn(id, !isOpen(id))}
             grip={
               canMove
                 ? { busy, dragging, over, row, onStart: setDragging, onStop: stop, onMove: (p, to) => void move(p, to), onUnder: (p) => void moveUnder(p) }
@@ -160,6 +182,7 @@ export function PageTree({ docs, canMove = false }: { docs: Doc[]; canMove?: boo
           />
         ))}
       </ul>
+      {rest && <MoreRows onMore={() => setRows((n) => n + PAGE)} shown={onScreen.size} />}
     </div>
   );
 }
@@ -186,21 +209,24 @@ function TreeRow({
   d,
   tree,
   depth,
-  folded,
+  isOpen,
+  onScreen,
   onToggle,
   grip,
 }: {
   d: Doc;
   tree: Tree<Doc>;
   depth: number;
-  folded: number[];
+  isOpen: (id: number) => boolean;
+  /** The rows that are drawn: all of them, or the first so many of a large space. */
+  onScreen: Set<number>;
   onToggle: (id: number) => void;
   grip?: Grips;
 }) {
   // A button can't be dragged in every browser, so the row is, once the grip is held.
   const [held, setHeld] = useState(false);
   const kids = tree.kids.get(d.id) ?? [];
-  const open = !folded.includes(d.id);
+  const open = isOpen(d.id);
   const mark = grip?.over?.id === d.id ? MARK[grip.over.where] : "";
   return (
     <li>
@@ -240,8 +266,8 @@ function TreeRow({
       </div>
       {open && kids.length > 0 && (
         <ul>
-          {kids.map((k) => (
-            <TreeRow key={k.id} d={k} tree={tree} depth={depth + 1} folded={folded} onToggle={onToggle} grip={grip} />
+          {kids.filter((k) => onScreen.has(k.id)).map((k) => (
+            <TreeRow key={k.id} d={k} tree={tree} depth={depth + 1} isOpen={isOpen} onScreen={onScreen} onToggle={onToggle} grip={grip} />
           ))}
         </ul>
       )}

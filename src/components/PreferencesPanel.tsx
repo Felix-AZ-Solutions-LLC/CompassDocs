@@ -194,7 +194,7 @@ export function PreferencesPanel({
         </div>
         <div className="mt-4 border-t border-slate-100 pt-4">
           <span className="mb-2 block text-xs font-medium text-slate-500">
-            Page width — how wide pages render across the whole app
+            Page width, for the whole app (a document has its own, in Aa on its page)
           </span>
           {/* Inside the app shell the width context is live: picking a width
               re-flows this page at once, which is the preview. */}

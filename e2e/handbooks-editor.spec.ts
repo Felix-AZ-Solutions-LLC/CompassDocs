@@ -157,8 +157,8 @@ test.describe("handbook editor", () => {
       // Someone who edits the space still sees it, marked, and told why.
       const editor = await editorCtx.newPage();
       await login(editor, EDITOR);
-      await editor.goto("/spaces/engineering");
-      // In the list: the space's front page and the sidebar name them too.
+      await editor.goto("/spaces/engineering?view=cards");
+      // In the list: the sidebar names them too.
       const list = editor.getByRole("region", { name: "Documents", exact: true });
       const card = list.getByRole("link").filter({ hasText: titleA });
       await expect(card).toHaveCount(1);
@@ -196,7 +196,7 @@ test.describe("handbook editor", () => {
   });
 
   test("the editor fits a 375px phone", async ({ page }) => {
-    // Sized before the first page, so the shell starts as a phone (the sidebar rail) rather than resizing into one.
+    // Sized before the first page, so the shell starts as a phone rather than resizing into one.
     await page.setViewportSize({ width: 375, height: 800 });
     await login(page, ADMIN);
     const created = await api(page, "/api/handbooks", {
@@ -208,10 +208,9 @@ test.describe("handbook editor", () => {
     made.handbooks.push(id);
     await page.goto(`/handbooks/${id}/edit`);
     await expect(page.getByRole("heading", { name: /^Contents/ })).toBeVisible();
-    // On a phone the shell is the sidebar's rail alone…
-    await expect(page.getByRole("button", { name: "Open the side panel" })).toBeVisible();
-    // …and nothing of its panel takes room.
-    await expect.poll(() => page.locator("aside[data-app-sidebar]").evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(80);
+    // On a phone the page has the whole width (1.37.0), and the menu is in the bar.
+    await expect(page.getByRole("button", { name: "Open the menu" })).toBeVisible();
+    await expect.poll(() => page.locator("#main").evaluate((el) => el.getBoundingClientRect().width)).toBe(375);
     const spill = await page.evaluate(() => {
       const w = document.documentElement.clientWidth;
       const wide = [...document.querySelectorAll("main *")]

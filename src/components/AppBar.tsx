@@ -9,6 +9,7 @@ import type { LogoLook } from "@/lib/logo-look";
 import type { SessionUser } from "@/lib/types";
 import { BarBrand } from "./Brand";
 import { EssentialsLinks } from "./nav/EssentialsLinks";
+import { MenuButton } from "./nav/MenuButton";
 import { NewDocumentButton } from "./nav/NewDocumentButton";
 import { NotificationsBell } from "./NotificationsBell";
 import { PaletteTrigger } from "./palette/PaletteTrigger";
@@ -45,7 +46,8 @@ export function AppBar({
   return (
     // Both ends take the same share, so the search box is in the middle whatever is beside it.
     <header data-app-bar className="nav-rail app-bar flex h-app-bar shrink-0 items-center gap-2 bg-compass-800 pl-3 pr-2 text-white md:gap-6 md:pl-[1.125rem] md:pr-4 print:hidden">
-      <div className="flex min-w-0 flex-1 md:basis-0">
+      <div className="flex min-w-0 flex-1 items-center gap-1 md:basis-0">
+        <MenuButton />
         <Link href="/" className="flex min-w-0 items-center gap-3 rounded-xl">
           <BarBrand name={companyName} logoUrl={logoUrl} wordUrl={wordUrl} look={logoLook} />
         </Link>

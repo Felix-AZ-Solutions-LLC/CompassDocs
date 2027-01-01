@@ -44,6 +44,8 @@ export interface RelatedDoc {
   direction: "out" | "in";
   id: number;
   title: string;
+  /** What its card says under the title; "" without one. */
+  summary: string;
   type: DocType;
   status: DocStatus;
   space_name: string;
@@ -70,7 +72,7 @@ export async function relationsFor(
   const rows = await q(
     `SELECT r.id AS relation_id, r.kind,
             (r.doc_id = $1) AS outgoing,
-            d.id, d.title, d.type, d.status,
+            d.id, d.title, d.summary, d.type, d.status,
             s.name AS space_name, s.icon AS space_icon
      FROM doc_relations r
      JOIN documents d ON d.id = CASE WHEN r.doc_id = $1 THEN r.target_id ELSE r.doc_id END
@@ -89,6 +91,7 @@ export async function relationsFor(
       direction: r.outgoing ? "out" : "in",
       id: r.id,
       title: r.title,
+      summary: r.summary ?? "",
       type: r.type,
       status: r.status,
       space_name: r.space_name,

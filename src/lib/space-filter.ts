@@ -33,12 +33,3 @@ export interface FilterCounts {
   show: Record<Show, number>;
   type: Record<(typeof TYPES)[number], number>;
 }
-
-/** What each chip would leave, with the other choice as it is. */
-export function filterCounts(docs: Filterable[], show: Show, type: TypeFilter, me: string[]): FilterCounts {
-  const n = (s: Show, t: TypeFilter) => docs.filter((d) => keeps(d, s, t, me)).length;
-  return {
-    show: Object.fromEntries(SHOW.map((s) => [s, n(s, type)])) as FilterCounts["show"],
-    type: Object.fromEntries(TYPES.map((t) => [t, n(show, t)])) as FilterCounts["type"],
-  };
-}

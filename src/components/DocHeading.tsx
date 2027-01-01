@@ -12,11 +12,16 @@ import { useEffect, useId, useRef, useState, type HTMLAttributes } from "react";
 import { Check, Link2 } from "lucide-react";
 import { copyText } from "./CopyButton";
 import { toast } from "./Toasts";
-import { assignHeadingIds } from "@/lib/open-heading";
+import { assignHeadingIds, idsOfHeadings } from "@/lib/open-heading";
 
 export type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
 
-export function DocHeading({ as: Tag, children, ...rest }: HTMLAttributes<HTMLHeadingElement> & { as: HeadingTag }) {
+export function DocHeading({
+  as: Tag,
+  beside,
+  children,
+  ...rest
+}: HTMLAttributes<HTMLHeadingElement> & { as: HeadingTag; /** The text stands beside the page's own: where its own page is, and how many levels lower it is drawn. */ beside?: { address: string; offset: number } }) {
   const words = useId();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -24,8 +29,10 @@ export function DocHeading({ as: Tag, children, ...rest }: HTMLAttributes<HTMLHe
 
   async function copy(e: React.MouseEvent<HTMLButtonElement>) {
     const heading = e.currentTarget.parentElement!;
-    if (!heading.id) assignHeadingIds(heading.closest("article, .doc-read") ?? document);
-    await copyText(`${location.origin}${location.pathname}#${encodeURIComponent(heading.id)}`);
+    const text = heading.closest("article, .doc-read") ?? document;
+    if (!beside && !heading.id) assignHeadingIds(text);
+    const id = beside ? (idsOfHeadings(text, beside.offset).get(heading) ?? "") : heading.id;
+    await copyText(`${location.origin}${beside?.address ?? location.pathname}#${encodeURIComponent(id)}`);
     setCopied(true);
     toast("ok", "Link copied");
     if (timer.current) clearTimeout(timer.current);

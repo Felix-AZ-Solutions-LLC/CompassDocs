@@ -1,0 +1,29 @@
+// How a person reads documents (1.37.0): the width of the sheet and the size
+// of the text. Chosen in "Aa" on a document and kept on the account, apart
+// from the app's own page width (Account → Preferences), so a wider document
+// doesn't widen every list. Pure.
+
+export const READ_WIDTHS = ["normal", "wide", "full"] as const;
+export const READ_SIZES = ["small", "normal", "large"] as const;
+export type ReadWidth = (typeof READ_WIDTHS)[number];
+export type ReadSize = (typeof READ_SIZES)[number];
+export interface ReadingPrefs {
+  width: ReadWidth;
+  size: ReadSize;
+}
+
+export const DEFAULT_READING: ReadingPrefs = { width: "normal", size: "normal" };
+
+const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefined => list.find((v) => v === value);
+
+/**
+ * What an account reads with. One that never chose gets the normal sheet,
+ * except somebody who had set the whole app to Full before documents had a
+ * width of their own: that was a choice, and it is kept.
+ */
+export function readingPrefs(u: { read_width?: string | null; read_size?: string | null; page_width?: string | null }): ReadingPrefs {
+  return {
+    width: oneOf(READ_WIDTHS, u.read_width) ?? (u.page_width === "full" ? "full" : DEFAULT_READING.width),
+    size: oneOf(READ_SIZES, u.read_size) ?? DEFAULT_READING.size,
+  };
+}

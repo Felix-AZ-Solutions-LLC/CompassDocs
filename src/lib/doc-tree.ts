@@ -311,6 +311,25 @@ export interface PageRow {
   children: boolean;
 }
 
+/** Who the tree is drawn for. `find`: handbook-only pages outside these spaces are left out; omit for none hidden. */
+export interface TreeViewer {
+  includeDrafts: boolean;
+  find?: FindScope;
+}
+
+/** What of the space in $1 the tree shows this viewer, for the documents table aliased `alias`. */
+export function seenInTree(alias: string, viewer: TreeViewer, params: unknown[]): string {
+  return `${alias}.space_id = $1 AND ${alias}.deleted_at IS NULL AND ${alias}.branch_of IS NULL${
+    viewer.includeDrafts ? "" : ` AND ${alias}.status = 'published'`
+  }${handbookFilterSql(alias, viewer.find, params)}`;
+}
+
+/** The order of one level of the tree, on `d`. At the top, pages whose parent this viewer can't see come last. */
+export function levelOrder(nested: boolean, top: boolean): string {
+  if (!nested) return "LOWER(d.title), d.id";
+  return `${top ? "(d.parent_id IS NOT NULL), " : ""}${SIBLING_ORDER}`;
+}
+
 /**
  * One level of a space's page tree as this viewer sees it (1.29.2: a level
  * at a time, so a space with thousands of documents costs one short list).
@@ -332,10 +351,7 @@ export async function pagesUnder(
 ): Promise<{ pages: PageRow[]; more: boolean }> {
   if (parent !== null && !opts.nested) return { pages: [], more: false };
   const limit = opts.limit ?? PAGES_PER_LEVEL;
-  const seen = (alias: string, params: unknown[]) =>
-    `${alias}.space_id = $1 AND ${alias}.deleted_at IS NULL AND ${alias}.branch_of IS NULL${
-      opts.includeDrafts ? "" : ` AND ${alias}.status = 'published'`
-    }${handbookFilterSql(alias, opts.find, params)}`;
+  const seen = (alias: string, params: unknown[]) => seenInTree(alias, opts, params);
   const level = async (only: number | null) => {
     const params: unknown[] = [spaceId];
     let where = seen("d", params);
@@ -355,7 +371,7 @@ export async function pagesUnder(
     return q<PageRow>(
       `SELECT d.id, d.title, d.status, ${children} AS children FROM documents d
        WHERE ${where}
-       ORDER BY ${!opts.nested ? "LOWER(d.title), d.id" : `${parent === null ? "(d.parent_id IS NOT NULL), " : ""}${SIBLING_ORDER}`}
+       ORDER BY ${levelOrder(opts.nested, parent === null)}
        LIMIT ${Math.max(1, Math.trunc(limit)) + 1}`,
       params
     );

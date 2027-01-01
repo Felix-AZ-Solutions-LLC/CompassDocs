@@ -11,7 +11,7 @@ import React, { act, type ReactElement } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { PortalRequestList, type PortalRequestCard } from "../src/components/helpdesk/portal/PortalRequestList";
-import { SpaceViews } from "../src/components/SpaceViews";
+import { SpaceScreen } from "../src/components/space/SpaceScreen";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { OrgChart } from "../src/components/directory/OrgChart";
 import { useDeskDepartmentFilter } from "../src/components/helpdesk/desk/settings/DeskDepartmentField";
@@ -89,7 +89,16 @@ describe("lists drawn from their address", () => {
     const views = React.createElement(
       AppRouterContext.Provider,
       { value: router as never },
-      React.createElement(SpaceViews as never, { docs: [doc(1, "Banana"), doc(2, "Under banana", 1), doc(3, "Apple")], categories: [], spaceId: 5, defaultView: "cards", nestedPages: true } as never)
+      React.createElement(SpaceScreen as never, {
+        space: { id: 5, slug: "x", name: "Ops", description: "", icon: "📦", color: "#2e75bd" },
+        docs: [doc(1, "Banana"), doc(2, "Under banana", 1), doc(3, "Apple")],
+        categories: [],
+        defaultView: "cards",
+        nestedPages: true,
+        front: { pins: [], popular: [], changed: [], people: [], contacts: "auto", canManage: false, canStyle: false },
+        style: "blue",
+        rights: { bulk: false, canMove: false, canPublish: false, moveTargets: [] },
+      } as never)
     );
     arrive("/spaces/x?view=tree", views);
     assert.match(words(), /Under banana/);
@@ -102,7 +111,10 @@ describe("lists drawn from their address", () => {
     click("Title");
     assert.equal(address(), "/spaces/x?view=table&sort=-title");
     assert.match(words(), /Under banana.*Banana.*Apple/s);
-    click("Tree");
+    click("View: Table");
+    const tree = [...document.querySelectorAll('[role="menuitemradio"]')].find((x) => x.textContent === "Tree");
+    assert.ok(tree, "every layout is in the one menu");
+    act(() => (tree as HTMLElement).click());
     assert.equal(address(), "/spaces/x?view=tree", "a layout starts its own over");
   });
 

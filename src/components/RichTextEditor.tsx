@@ -451,7 +451,10 @@ export function richTextExtensions() {
     TaskList,
     TaskItem.configure({ nested: true }),
     MdParagraph,
-    MdHeading.configure({ levels: [1, 2, 3] }),
+    // All six: a document may have been written in Markdown, and a level the
+    // editor doesn't know came back from it as plain text (1.37.0). The
+    // toolbar offers three.
+    MdHeading.configure({ levels: [1, 2, 3, 4, 5, 6] }),
     Underline,
     TextAlign.configure({ types: ["heading", "paragraph"] }),
     Indentable,

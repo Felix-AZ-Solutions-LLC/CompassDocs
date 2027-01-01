@@ -87,7 +87,10 @@ export async function POST(req: Request) {
     icon: String(body?.icon ?? "").trim().slice(0, 8) || "📁",
     color: /^#[0-9a-fA-F]{6}$/.test(body?.color) ? body.color : "#2e75bd",
     visibility,
+    front_style: body?.front_style,
   });
+  // The form has always sent it; until 1.37.0 a new space opened with Cards whatever was chosen.
+  if (typeof body?.default_view === "string") await updateSpace(space.id, { default_view: body.default_view });
   if (visibility === "private" && Array.isArray(body?.groupIds)) {
     await setSpaceGroups(
       space.id,

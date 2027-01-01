@@ -66,7 +66,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const aiPlan = await (await import("@/lib/plan-usage")).aiPlanStatus(reachable.includes(PLAN_SECTION));
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden print:h-auto print:overflow-visible">
+    // dvh: on a phone the browser's own bar comes and goes, and what is at the
+    // bottom of the page (a document's reading bar) stays above it.
+    <div className="flex h-dvh flex-col overflow-hidden print:h-auto print:overflow-visible">
       {/* Keyboard users: jump past the sidebar straight to the page content. */}
       <a
         href="#main"
@@ -104,7 +106,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <AiPlanProvider value={aiPlan}>
         {/* 1.21.4: a CompassDocs support session says so on every page (lib/support). */}
         {user.support && <SupportBanner support={user.support} />}
-        <WidthProvider initial={user.page_width}>{children}
+        <WidthProvider initial={user.page_width} reading={user.reading}>{children}
         <ToastHost />
         <ErrorReporter />
         <DialogHost /></WidthProvider>

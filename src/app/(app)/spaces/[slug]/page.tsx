@@ -1,31 +1,22 @@
-import Link from "next/link";
-import { buttonClass, iconButtonClass } from "@/components/Button";
-import { SpacePageCommands } from "@/components/nav/DocPageCommands";
-import { FavoriteButton } from "@/components/nav/Favorites";
 import { notFound } from "next/navigation";
-import { FileText, Plus } from "lucide-react";
-import {
-  getSpaceBySlug,
-  listDocumentsBySpace,
-  listSpaceCategories,
-  getSubscriptionState,
-  listSpaces,
-} from "@/lib/db";
-import { SubscribeButton } from "@/components/SubscribeButton";
-import { SpaceSearch } from "@/components/SpaceSearch";
-import { SpaceViews } from "@/components/SpaceViews";
-import { EmptyState } from "@/components/form";
-import { PageContainer } from "@/components/PageWidth";
+import { cookies } from "next/headers";
+import { listSpaceCategories, getSubscriptionState, listSpaces } from "@/lib/db";
+import { SpaceScreen } from "@/components/space/SpaceScreen";
 import { getCurrentUser, requireUser } from "@/lib/auth";
 import { spaceFront } from "@/lib/space-front";
-import { SpaceFrontMenu } from "@/components/space/SpaceFrontMenu";
-import { canPublishDirectly, canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace, userHolds } from "@/lib/access";
-import { getAppSettings } from "@/lib/settings-store";
-import { getApprovalMode } from "@/lib/db";
-import { findScopeFor, findScopeAllows, handbookOnlyMarks } from "@/lib/handbook-visibility";
+import { frontStyle } from "@/lib/space-front-shared";
+import { canPublishDirectly, spaceScopeFor, scopeAllows, canEditSpace, userHolds } from "@/lib/access";
+import { findScopeAllows, handbookOnlyMarks } from "@/lib/handbook-visibility";
 import type { HandbookOnlyMark } from "@/lib/handbook-visibility";
 import { SpaceHandbookNotice } from "@/components/handbooks/SpaceHandbookNotice";
-import type { DocumentWithSpace } from "@/lib/types";
+import { spaceCensus, spaceDocs, spaceDocsById, spaceIndex, spaceList } from "@/lib/space-list";
+import { listFor } from "@/lib/space-list-for";
+import { BOARD_PAGE, listKey, MOST, PAGE, SORT, type ListQuery } from "@/lib/space-list-shared";
+import { listsOf } from "@/lib/space-layouts";
+import { SHOW, TYPES } from "@/lib/space-filter";
+import { one, oneOf, whole } from "@/lib/list-params";
+import { readSpaceView, VIEW_COOKIE } from "@/lib/space-view-pref";
+import { SPACE_VIEWS } from "@/lib/types";
 
 import type { Metadata } from "next";
 import { cachedSpace } from "@/lib/page-data";
@@ -42,25 +33,28 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return { title: visible ? space!.name : "Space" };
 }
 
-export default async function SpacePage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function SpacePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
   const { slug } = await params;
   const space = await cachedSpace(slug);
   if (!space) notFound();
   if (!scopeAllows(await spaceScopeFor(user), space.id)) notFound();
 
-  const isEditor = await canSeeDrafts(user, space.id);
-  // Handbooks 1.18.0 (H6): readers don't come across handbook-only documents
-  // here; the people who look after the space still do, marked.
-  const find = await findScopeFor(user);
-  const [docs, categories, sub, canAuthor] = await Promise.all([
-    listDocumentsBySpace(space.id, isEditor, find),
+  // What this person is listed here: drafts, and (Handbooks 1.18.0, H6) the
+  // handbook-only documents, are for the people who look after the space.
+  const mine = await listFor(user, space.id);
+  const { drafts: isEditor, find, nested: nestedOn } = mine;
+  const [index, census, categories, sub, canAuthor, sp, jar] = await Promise.all([
+    spaceIndex(mine),
+    spaceCensus(mine),
     listSpaceCategories(space.id),
     getSubscriptionState(space.id, user.id),
     canEditSpace(user, space.id),
+    searchParams,
+    cookies(),
   ]);
-  const marks: Map<number, HandbookOnlyMark> = findScopeAllows(find, space.id)
-    ? await handbookOnlyMarks(docs.map((d) => d.id))
+  const marks: Map<number, HandbookOnlyMark> = findScopeAllows(find!, space.id)
+    ? await handbookOnlyMarks(index.map((d) => d.id))
     : new Map();
   const handbookOnly: Record<number, string[]> = {};
   const noticeHandbooks = new Map<number, { id: number; title: string }>();
@@ -69,106 +63,56 @@ export default async function SpacePage({ params }: { params: Promise<{ slug: st
     for (const h of m.handbooks) noticeHandbooks.set(h.id, h);
   }
 
-  const nestedOn = (await getAppSettings()).nested_pages_enabled;
-
   // Move targets for bulk actions: spaces this user can see (the API enforces
   // edit rights on the chosen target).
   const moveTargets = canAuthor
     ? (await listSpaces(await spaceScopeFor(user))).map((s) => ({ id: s.id, name: s.name }))
     : [];
 
-  // Ship the metadata each view needs, but never the full markdown bodies —
-  // they'd bloat the page payload for no reason.
-  const lite = docs.map(({ content, ...rest }) => rest) as DocumentWithSpace[];
   // 1.29.5: where to start, what changed, who to ask; made from the same list.
-  const front = await spaceFront(user, space.id, docs);
+  const front = await spaceFront(user, space.id, index);
+  // The layout this browser last chose here, else the space's own. Of a large
+  // space only its first rows are read (1.37.0); a small one is sent whole.
+  const usual = readSpaceView(jar.get(VIEW_COOKIE)?.value, space.id) ?? space.default_view ?? "front";
+  const isLarge = index.length > PAGE;
+  const docs = isLarge ? await spaceDocsById(mine, [...new Set([...front.pins, ...front.popular, ...front.changed])]) : await spaceDocs(mine);
+  const first = isLarge ? await firstPages() : {};
+
+  async function firstPages() {
+    const view = oneOf(SPACE_VIEWS, usual).read(one(sp.view));
+    const queries = listsOf(view === "tree" && !nestedOn ? "cards" : view, {
+      show: oneOf(SHOW, "").read(one(sp.show)),
+      type: oneOf(["", ...TYPES], "").read(one(sp.type)),
+      sort: SORT.read(one(sp.sort)),
+      by: oneOf(["status", "type"], "status").read(one(sp.by)),
+    });
+    // Back to a longer list: all that was on screen.
+    const rows = Math.min(MOST, Math.max(PAGE, whole(PAGE).read(one(sp.rows))));
+    const read = async (q: ListQuery) => [listKey(q), await spaceList(mine, q, { offset: 0, limit: q.group ? BOARD_PAGE : rows })] as const;
+    return Object.fromEntries(await Promise.all(queries.map(read)));
+  }
 
   return (
-    <PageContainer>
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-4">
-          <div
-            className="grid h-12 w-12 place-items-center rounded-xl text-2xl"
-            style={{ backgroundColor: `${space.color}1a` }}
-          >
-            {space.icon}
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-slate-900">{space.name}</h1>
-            <p className="text-slate-500">{space.description}</p>
-          </div>
-        </div>
-        {/* No shrink-0: on a phone this group wraps below the title instead of
-            sliding the "New in …" button off the right edge. */}
-        <div className="flex flex-wrap items-center gap-2">
-          <SpacePageCommands id={space.id} slug={space.slug} name={space.name} canCreate={isEditor && canAuthor} />
-          <FavoriteButton kind="space" id={space.id} className={iconButtonClass("bordered", "md")} />
-          <SubscribeButton
-            spaceId={space.id}
-            initialState={sub.state}
-            initialViaGroup={sub.viaGroup}
-          />
-          {isEditor && canAuthor && (
-            <Link
-              href={`/doc/new?space=${space.slug}`}
-              className={buttonClass("primary")}
-            >
-              <Plus className="h-4 w-4" aria-hidden /> New in {space.name}
-            </Link>
-          )}
-          {front.canManage && (
-            <SpaceFrontMenu
-              spaceId={space.id}
-              name={space.name}
-              front={front}
-              docs={docs.map((d) => ({ id: d.id, title: d.title, type: d.type, status: d.status }))}
-            />
-          )}
-        </div>
-      </div>
-
-      <SpaceHandbookNotice
-        count={marks.size}
-        handbooks={[...noticeHandbooks.values()].sort((a, b) => a.title.localeCompare(b.title))}
-      />
-
-      <SpaceSearch spaceId={space.id} spaceName={space.name}>
-        {docs.length === 0 ? (
-          <EmptyState
-            icon={<FileText />}
-            title="No documents in this space yet"
-            body={
-              isEditor && canAuthor
-                ? `Everything published to ${space.name} will be listed here.`
-                : `Everything published to ${space.name} will be listed here. Ask an editor to add the first document.`
-            }
-            action={
-              isEditor && canAuthor
-                ? {
-                    href: `/doc/new?space=${space.slug}`,
-                    label: "Create the first one",
-                    icon: <Plus />,
-                  }
-                : undefined
-            }
-          />
-        ) : (
-          <SpaceViews
-            docs={lite}
-            categories={categories.map((c) => ({ id: c.id, name: c.name }))}
-            spaceId={space.id}
-            defaultView={space.default_view ?? "cards"}
-            nestedPages={nestedOn}
-            bulk={isEditor && canAuthor}
-            canMove={nestedOn && isEditor && canAuthor && (await userHolds(user, "document.move", { spaceId: space.id, legacyMin: "editor" }))}
-            canPublish={await canPublishDirectly(user, space.id)}
-            moveTargets={moveTargets}
-            handbookOnly={handbookOnly}
-            me={[user.name, user.username].filter(Boolean)}
-            front={front}
-          />
-        )}
-      </SpaceSearch>
-    </PageContainer>
+    <SpaceScreen
+      space={{ id: space.id, slug: space.slug, name: space.name, description: space.description, icon: space.icon, color: space.color }}
+      docs={docs}
+      large={isLarge ? { census, first } : undefined}
+      categories={categories.map((c) => ({ id: c.id, name: c.name }))}
+      defaultView={usual}
+      nestedPages={nestedOn}
+      rights={{
+        bulk: isEditor && canAuthor,
+        canMove: nestedOn && isEditor && canAuthor && (await userHolds(user, "document.move", { spaceId: space.id, legacyMin: "editor" })),
+        canPublish: await canPublishDirectly(user, space.id),
+        moveTargets,
+      }}
+      handbookOnly={handbookOnly}
+      me={mine.me}
+      front={front}
+      style={frontStyle(space.front_style)}
+      canCreate={isEditor && canAuthor}
+      sub={{ state: sub.state, viaGroup: sub.viaGroup }}
+      notice={marks.size > 0 && <SpaceHandbookNotice count={marks.size} handbooks={[...noticeHandbooks.values()].sort((a, b) => a.title.localeCompare(b.title))} />}
+    />
   );
 }

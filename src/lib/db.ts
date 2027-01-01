@@ -13,7 +13,9 @@ import { HD_CC_SCHEMA } from "./helpdesk/cc-schema";
 import { HD_DRAFTS_SCHEMA } from "./helpdesk/drafts-schema";
 import { FILE_REQUESTS_SCHEMA } from "./file-requests-schema";
 import { ATTACHMENT_FILES_SCHEMA } from "./attachment-files-schema";
+import { frontStyle, isFrontStyle } from "./space-front-shared";
 import { SPACES_SCHEMA } from "./spaces-schema";
+import { SPACE_VIEWS } from "./types";
 import { HANDBOOKS_SCHEMA } from "./handbooks-schema";
 import { NEWS_SCHEMA } from "./news-schema";
 import { DIRECTORY_FINDING_SCHEMA } from "./directory-finding-schema";
@@ -364,6 +366,7 @@ async function initialize(): Promise<void> {
     await migrateBreakGlassSeed(client);
     await migrateTempPasswordExpiry(client);
     await migratePageOrder(client);
+    await migrateFrontPage(client);
     await bootstrapAuth(client);
   } finally {
     await client.query("SELECT pg_advisory_unlock(728341)").catch(() => {});
@@ -442,9 +445,11 @@ const SCHEMA_SQL = `
   -- Space security tiers: 'public' (anyone on the internet, no sign-in),
   -- 'internal' (any signed-in user — the default), 'private' (granted groups).
   ALTER TABLE spaces ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'internal';
-  -- Which layout a space opens with ('cards' | 'table' | 'tree' | 'board' | 'timeline' | 'tags');
+  -- Which layout a space opens with ('front' | 'cards' | 'table' | 'tree' | 'board' | 'timeline' | 'tags');
   -- visitors can switch views and their choice is remembered per browser.
-  ALTER TABLE spaces ADD COLUMN IF NOT EXISTS default_view text NOT NULL DEFAULT 'cards';
+  ALTER TABLE spaces ADD COLUMN IF NOT EXISTS default_view text NOT NULL DEFAULT 'front';
+  -- 1.37.0: how the top of its front page looks (lib/space-front-shared FRONT_STYLES).
+  ALTER TABLE spaces ADD COLUMN IF NOT EXISTS front_style text NOT NULL DEFAULT 'blue';
   -- Installs from before the 0.14 tiers carry the old default; SET DEFAULT
   -- takes an exclusive lock on spaces whether or not it changes anything,
   -- so it runs only while the stored default is something else.
@@ -1791,6 +1796,10 @@ const SCHEMA_SQL = `
 
   -- Per-user page width preference (normal | wide | full), applied app-wide.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS page_width text NOT NULL DEFAULT 'wide';
+  -- How they read documents (lib/reading-prefs): the sheet's width (normal | wide | full,
+  -- '' until chosen) and the text's size (small | normal | large).
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS read_width text NOT NULL DEFAULT '';
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS read_size text NOT NULL DEFAULT 'normal';
   -- Per-user interface scale (compact | default | large | larger), a multiplier
   -- on the fluid root size (globals.css --ui-scale).
   ALTER TABLE users ADD COLUMN IF NOT EXISTS ui_scale text NOT NULL DEFAULT 'default';
@@ -3706,6 +3715,18 @@ async function migratePageOrder(client: import("pg").PoolClient) {
 }
 
 /**
+ * 1.37.0: every space opens with its front page. Cards was the default nobody
+ * had to choose, so those spaces move; one set to open another way keeps it,
+ * and so does a person who picked a layout (their browser remembers it). Once.
+ */
+async function migrateFrontPage(client: import("pg").PoolClient) {
+  const mark = await client.query("INSERT INTO settings (key, value) VALUES ('migrated_front_page','1') ON CONFLICT (key) DO NOTHING RETURNING 1");
+  if (!mark.rowCount) return;
+  await client.query("UPDATE spaces SET default_view = 'front' WHERE default_view = 'cards'");
+  await client.query("ALTER TABLE spaces ALTER COLUMN default_view SET DEFAULT 'front'");
+}
+
+/**
  * 1.20.27 (second review, Low): a temporary password set before 1.20.27 had
  * no expiry. Once, at the upgrade, each one still waiting to be changed gets
  * the same 72 hours a new one gets (TEMP_PASSWORD_HOURS), counted from now.
@@ -4293,6 +4314,7 @@ export async function updateSpace(
     visibility?: string;
     default_template_id?: number | null;
     default_view?: string;
+    front_style?: string;
     /** The space layer of the deadline cascade (E1), stored whole: the route merges a PATCH over the current object first (lib/ack-due mergeLayer). */
     policy_defaults?: PolicyDefaultsLayer;
   }
@@ -4302,16 +4324,17 @@ export async function updateSpace(
   }
   if (
     patch.default_view !== undefined &&
-    !["cards", "table", "tree", "board", "timeline", "tags"].includes(patch.default_view)
+    !(SPACE_VIEWS as string[]).includes(patch.default_view)
   ) {
     delete patch.default_view;
   }
+  if (patch.front_style !== undefined && !isFrontStyle(patch.front_style)) delete patch.front_style;
   // Only known keys with values in range are stored; a junk value from a
   // direct caller is dropped, never written (the route refuses it with 400).
   if (patch.policy_defaults !== undefined) patch.policy_defaults = sanitizeLayer(patch.policy_defaults);
   const sets: string[] = [];
   const vals: any[] = [];
-  for (const key of ["name", "description", "icon", "color", "visibility", "default_template_id", "default_view"] as const) {
+  for (const key of ["name", "description", "icon", "color", "visibility", "default_template_id", "default_view", "front_style"] as const) {
     if (patch[key] !== undefined) {
       sets.push(`${key} = $${sets.length + 1}`);
       vals.push(patch[key]);
@@ -4417,10 +4440,11 @@ export async function createSpace(input: {
   icon?: string;
   color?: string;
   visibility?: string;
+  front_style?: unknown;
 }): Promise<Space> {
   const r = await q<Space>(
-    `INSERT INTO spaces (slug, name, description, icon, color, visibility)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    `INSERT INTO spaces (slug, name, description, icon, color, visibility, front_style)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
     [
       input.slug,
       input.name,
@@ -4428,6 +4452,7 @@ export async function createSpace(input: {
       input.icon ?? "📁",
       input.color ?? "#3366f2",
       ["public", "internal", "private"].includes(input.visibility ?? "") ? input.visibility : "internal",
+      frontStyle(input.front_style),
     ]
   );
   return r[0];
@@ -4776,11 +4801,11 @@ export async function setPageWidth(userId: number, width: string): Promise<void>
 /** Per-user appearance / locale preferences; only provided keys change. */
 export async function setUserPrefs(
   userId: number,
-  prefs: { theme?: string; dark_style?: string; timezone?: string; date_format?: string; ui_scale?: string; single_key_shortcuts?: boolean }
+  prefs: { theme?: string; dark_style?: string; timezone?: string; date_format?: string; ui_scale?: string; single_key_shortcuts?: boolean; read_width?: string; read_size?: string }
 ): Promise<void> {
   const sets: string[] = [];
   const vals: unknown[] = [];
-  for (const key of ["theme", "dark_style", "timezone", "date_format", "ui_scale", "single_key_shortcuts"] as const) {
+  for (const key of ["theme", "dark_style", "timezone", "date_format", "ui_scale", "single_key_shortcuts", "read_width", "read_size"] as const) {
     if (prefs[key] !== undefined) {
       vals.push(prefs[key]);
       sets.push(`${key} = $${vals.length}`);
@@ -5947,6 +5972,37 @@ export async function searchDocuments(
   return rows.map(mapHit);
 }
 
+/**
+ * 1.37.0: how many documents a search finds, not only how many it lists: the
+ * same words, the same rights and the same filters as searchDocuments, and
+ * `also`, the ones already found by meaning, each counted once.
+ */
+export async function countSearchDocuments(
+  raw: string,
+  includeDrafts: DraftScope,
+  scope: SpaceScope,
+  spaceId: number | undefined,
+  f: SearchSqlFilters | undefined,
+  find: FindScope | undefined,
+  own: string[][],
+  also: number[]
+): Promise<number> {
+  const words = raw.trim();
+  if (!words && (!f || Object.keys(f).length === 0)) return 0;
+  const params: unknown[] = [raw];
+  const p = (v: unknown) => `$${params.push(v)}`;
+  const filter = documentFilterSql({ drafts: includeDrafts, scope, find, spaceId }, f, params);
+  const concepts = words ? conceptsOf(raw, own) : null;
+  const from = "FROM documents d JOIN spaces s ON s.id = d.space_id WHERE d.deleted_at IS NULL AND d.branch_of IS NULL";
+  const found = concepts
+    ? `SELECT id FROM (${rankedSql(concepts, { typedQuery: OR_TSQUERY, title: "$1", filter, limit: "ALL" }, p).sql}) ranked`
+    : words
+      ? `SELECT d.id ${from} AND d.search @@ (${OR_TSQUERY})${filter}`
+      : `SELECT d.id ${from} AND $1::text IS NOT NULL${filter}`;
+  const rows = await q(`SELECT count(*)::int AS n FROM (${found} UNION SELECT unnest(${p(also)}::int[])) every`, params);
+  return rows[0].n;
+}
+
 export interface FileHit {
   id: number;
   filename: string;
@@ -6203,7 +6259,7 @@ export async function getAllSettings(): Promise<Record<string, string>> {
 
 const USER_COLUMNS = `id, username, email, name, role, status, auth_provider, external_id,
   must_change_password, totp_enabled, directory_person_id, email_notifications,
-  notify_webhook_url, page_width, ui_scale, single_key_shortcuts, newsletter_role, theme, dark_style, timezone, browser_timezone, date_format,
+  notify_webhook_url, page_width, read_width, read_size, ui_scale, single_key_shortcuts, newsletter_role, theme, dark_style, timezone, browser_timezone, date_format,
   avatar, notify_prefs, email_self_set, created_at, last_login_at`;
 
 export async function getUserById(id: number): Promise<User | undefined> {

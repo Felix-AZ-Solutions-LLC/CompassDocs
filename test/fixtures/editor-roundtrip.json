@@ -19,9 +19,9 @@
   },
   "headings": {
     "input": "# One\n\n## Two\n\n### Three\n\n#### Four is not offered\n\nBody text.",
-    "once": "# One\n\n## Two\n\n### Three\n\nFour is not offered\n\nBody text.",
-    "viaSetContent": "# One\n\n## Two\n\n### Three\n\nFour is not offered\n\nBody text.",
-    "twice": "# One\n\n## Two\n\n### Three\n\nFour is not offered\n\nBody text."
+    "once": "# One\n\n## Two\n\n### Three\n\n#### Four is not offered\n\nBody text.",
+    "viaSetContent": "# One\n\n## Two\n\n### Three\n\n#### Four is not offered\n\nBody text.",
+    "twice": "# One\n\n## Two\n\n### Three\n\n#### Four is not offered\n\nBody text."
   },
   "inline marks": {
     "input": "**bold** *italic* _also italic_ ~~strike~~ `code` <u>underline</u>\n\n***bold italic*** **bold with *nested italic* inside** <u>**bold underline**</u>\n\nMid**word**bold and snake_case_word and 2*3*4.",

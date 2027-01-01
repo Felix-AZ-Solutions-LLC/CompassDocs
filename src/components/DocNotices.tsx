@@ -1,10 +1,13 @@
 "use client";
 
 // One place for everything that used to be a stack of colored banners on the
-// doc page: read-confirmation (the reader's pointer), draft, branches in
-// progress, and pending changes. A single neutral container with one compact
-// row per notice, so document workflow state stops competing with the
-// content.
+// doc page: read-confirmation (the reader's pointer), retired, what changed
+// since the last visit (1.37.0: it was a line of its own), draft, branches in
+// progress, a review that is due, and pending changes. A single neutral
+// container with one compact row per notice, so document workflow state stops
+// competing with the content. A page with none of them starts with its text:
+// a confirmation that is done is on the quiet line under the title
+// (AckByline), not here.
 //
 // The reader's read-confirmation row (1.10.0, B1) is a pointer, not the
 // control: one sentence and one action that jumps to the card after the
@@ -29,9 +32,9 @@ import {
   Archive,
   ArrowDown,
   CalendarClock,
-  CircleCheckBig,
   FileCheck,
   GitBranch,
+  GitCompare,
   Hourglass,
   SquarePen,
 } from "lucide-react";
@@ -41,7 +44,7 @@ import { jumpToConfirmation, monthsLabel, useAckState } from "@/components/AckSt
 import type { PriorConfirmation } from "@/components/AckState";
 import { CONFIRM_SECTION_ID } from "@/lib/use-reached-end";
 
-const ROW = "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 text-sm";
+const ROW = "flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2 text-sm";
 const ICON = "h-4 w-4 shrink-0";
 
 const FIRST_REQUEST = "Please read this document carefully. You'll be asked to confirm at the end.";
@@ -91,6 +94,7 @@ export function DocNotices({
   pendingCount = 0,
   reviewOverdue,
   retired,
+  since = null,
 }: {
   docId: number;
   /** Reader-side read confirmation (enterprise): null = not applicable.
@@ -109,22 +113,29 @@ export function DocNotices({
    * and the sticky chip are gone because the policy asks nobody.
    */
   retired?: { at: string; replacedBy: { id: number; title: string } | null } | null;
+  /**
+   * "2 versions since you last read it" (lib/since-read). The server says it
+   * once, before this visit is recorded, so the first answer stays for as
+   * long as the page is open: key this by the document.
+   */
+  since?: { count: number; from: number } | null;
 }) {
+  const [changed] = useState(since);
   const fmt = useFormatDate();
   const ackState = useAckState();
   const ackedAt = ackState?.ackedAt ?? null;
-  const ackedRev = ackState?.ackedRev ?? null;
   const prior = ackState?.prior ?? null;
 
   const [reviewed, setReviewed] = useState(false);
   const { run, isBusy } = useAction();
 
-  const hasAckRow = ack !== undefined && ack !== null;
+  const hasAckRow = ack !== undefined && ack !== null && !ackedAt;
   const hasReviewRow = Boolean(reviewOverdue) && !reviewed;
   const hasRetiredRow = Boolean(retired);
   const rows =
     (hasAckRow ? 1 : 0) +
     (hasRetiredRow ? 1 : 0) +
+    (changed ? 1 : 0) +
     (isDraft ? 1 : 0) +
     (branchCount > 0 ? 1 : 0) +
     (pendingCount > 0 ? 1 : 0) +
@@ -132,7 +143,7 @@ export function DocNotices({
   if (rows === 0) return null;
 
   return (
-    <div className="mb-8 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-surface print:hidden">
+    <div className="mb-6 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-surface print:hidden" data-doc-notices>
       {/* Retired policy: a neutral statement of fact, no action. The
           replacement is a link only when the server found one the reader
           may open; otherwise the date stands alone. */}
@@ -159,19 +170,11 @@ export function DocNotices({
       {/* Reader row: tinted by the notice classes (both themes), ink
           inherited so the icon follows. One sentence and one action while
           pending (the action is w-full under sm: on a phone the row wraps
-          and the link takes the second line); one sentence once confirmed;
-          the permission explanation when the role cannot record one. */}
+          and the link takes the second line); the permission explanation
+          when the role cannot record one. */}
       {hasAckRow &&
         ack &&
-        (ackedAt ? (
-          <p className={`${ROW} notice-ok`}>
-            <CircleCheckBig className={ICON} aria-hidden />
-            <span className="min-w-0 flex-1">
-              You confirmed {ackedRev !== null ? `version ${ackedRev}` : "reading this document"} on{" "}
-              {fmt.dateTime(ackedAt)}.
-            </span>
-          </p>
-        ) : ack.canSubmit ? (
+        (ack.canSubmit ? (
           <div className={`${ROW} notice-warn`}>
             <FileCheck className={ICON} aria-hidden />
             <p className="min-w-0 flex-1">{withDueBy(prior ? reconfirmSentence(prior, fmt.date) : FIRST_REQUEST, ack.dueBy)}</p>
@@ -195,6 +198,18 @@ export function DocNotices({
             </span>
           </p>
         ))}
+
+      {changed && (
+        <p className={`${ROW} text-slate-600`}>
+          <GitCompare className={`${ICON} text-compass-600`} aria-hidden />
+          <span className="min-w-0 flex-1">
+            {changed.count} version{changed.count === 1 ? "" : "s"} since you last read it.
+          </span>
+          <Link href={`/doc/${docId}/history?from=${changed.from}&to=current`} className="shrink-0 font-medium text-compass-700 hover:underline">
+            See what changed
+          </Link>
+        </p>
+      )}
 
       {isDraft && (
         <p className={`${ROW} text-slate-600`}>
