@@ -69,6 +69,7 @@ import { HD_UNDO_SEND_SCHEMA } from "../src/lib/helpdesk/undo-send-schema";
 import { HD_DELETED_SETTINGS_SCHEMA } from "../src/lib/helpdesk/deleted-settings-schema";
 import { HD_WORKFLOW_START_SCHEMA } from "../src/lib/helpdesk/workflow-start-schema";
 import { HD_DESK_DEPARTMENTS_SCHEMA } from "../src/lib/helpdesk/desk-departments-schema";
+import { HD_AUTOMATION_RUNS_SCHEMA } from "../src/lib/helpdesk/automation-runs-schema";
 import { HD_ASKING_SCHEMA } from "../src/lib/helpdesk/asking-schema";
 import { HD_AUTOMATION_BODY_SCHEMA } from "../src/lib/helpdesk/automation-body-schema";
 
@@ -135,6 +136,7 @@ const INTERPOLATED: Record<string, string> = {
   HD_DESK_DEPARTMENTS_SCHEMA,
   HD_AUTOMATION_BODY_SCHEMA,
   HD_ASKING_SCHEMA,
+  HD_AUTOMATION_RUNS_SCHEMA,
 };
 
 const COLUMN_PREDICATE = (table: string, column: string) =>

@@ -155,7 +155,8 @@ test.describe("before you solve (licensed)", () => {
     await expect(row).toContainText("2 ticket fields · 2 closing fields");
 
     // A ticket of that team: the reply is typed, then Solve.
-    const number = await newTicket(page, "Laptop won't connect to VPN from home", teamId);
+    // No word of the starter rule "VPN and network": where that set is installed, it would move the ticket to IT.
+    const number = await newTicket(page, "Laptop won't connect from home", teamId);
     await page.goto(`/desk/tickets/${number}`);
     const reply = page.getByRole("textbox", { name: "Reply", exact: true });
     await slow(reply).toBeVisible({ timeout: 120_000 });
