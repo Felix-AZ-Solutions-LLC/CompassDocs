@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Ticket } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { toast } from "@/components/Toasts";
+import { toastUndo } from "@/components/toast-undo";
 import { UserAvatar } from "@/components/UserAvatar";
 import { monthDay } from "@/lib/helpdesk/business-waits-shared";
 import { dayOf } from "@/lib/helpdesk/desk-calendar-shared";
@@ -109,20 +110,14 @@ export function CardSteps({
     }
     set(s.id, "done");
     onChanged();
-    toast("ok", `Done: ${s.title}.`, {
-      action: {
-        label: "Undo",
-        busyLabel: "Undoing…",
-        onClick: async () => {
-          try {
-            await sendJson(`/api/helpdesk/steps/${s.id}/reopen`, "POST", {}, "Couldn't open the step again.");
-          } catch (e) {
-            toast("error", (e as Error).message);
-          }
-          set(s.id, null);
-          onChanged();
-        },
+    toastUndo(`Done: ${s.title}.`, () => fetch(`/api/helpdesk/steps/${s.id}/reopen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }), {
+      done: `"${s.title}" is open again.`,
+      fallback: "Couldn't open the step again.",
+      after: () => {
+        set(s.id, null);
+        onChanged();
       },
+      refresh: false,
     });
   }
 

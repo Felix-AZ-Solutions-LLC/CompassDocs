@@ -20,6 +20,7 @@ import { formDialog, promptDialog } from "@/components/Dialog";
 import { EmptyState } from "@/components/form";
 import { LoadingRow } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
+import { toastUndo, type UndoAnswer } from "@/components/toast-undo";
 import type { HdStepLine, HdStepsView } from "@/lib/helpdesk/run-steps-shared";
 import { sendJson } from "../api";
 import { useDeskCounts } from "../counts";
@@ -48,11 +49,12 @@ export function StepsPane({ number, steps, onChanged, banner }: { number: number
     if (view.here) setOpen(view.here);
   }, [first, view]);
 
-  async function run(key: string, ask: () => Promise<unknown>, ok: string, undo?: () => void): Promise<boolean> {
+  async function run(key: string, ask: () => Promise<unknown>, ok: string, undo?: () => Promise<UndoAnswer>): Promise<boolean> {
     setBusy(key);
     try {
       await ask();
-      if (ok) toast("ok", ok, undo ? { action: { label: "Undo", onClick: undo } } : {});
+      if (ok && undo) toastUndo(ok, undo, { refresh: false });
+      else if (ok) toast("ok", ok);
       await reload();
       onChanged?.();
       return true;
@@ -85,12 +87,12 @@ export function StepsPane({ number, steps, onChanged, banner }: { number: number
         setFinishing(s.key);
         return;
       }
-      await run(s.key, () => sendJson(`/api/helpdesk/steps/${s.id}/complete`, "POST", { outcome: "done" }, "Couldn't finish the step."), `Done: ${s.title}.`, () => void openAgain(s));
+      await run(s.key, () => sendJson(`/api/helpdesk/steps/${s.id}/complete`, "POST", { outcome: "done" }, "Couldn't finish the step."), `Done: ${s.title}.`, () => openAgain(s));
     },
     finished(s) {
       setOpen(null);
       setFinishing(null);
-      toast("ok", `Done: ${s.title}.`, { action: { label: "Undo", onClick: () => void openAgain(s) } });
+      toastUndo(`Done: ${s.title}.`, () => openAgain(s), { refresh: false });
       void reload();
       onChanged?.();
     },
@@ -115,7 +117,7 @@ export function StepsPane({ number, steps, onChanged, banner }: { number: number
         confirmLabel: "Skip step",
       });
       if (note === null) return;
-      const back = s.state === "pending" ? () => void act.unskip(s) : undefined;
+      const back = s.state === "pending" ? () => act.unskip(s) : undefined;
       await run(s.key, () => sendJson(runUrl("skip"), "POST", { step_key: s.key, note: note.trim() || undefined }, "Couldn't skip the step."), `Skipped: ${s.title}.`, back);
     },
     async unskip(s) {
