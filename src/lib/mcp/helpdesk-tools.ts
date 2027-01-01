@@ -1672,7 +1672,7 @@ async function updateChecklistTool(user: User, a: Args, ctx: Ctx) {
         const p = ci.checkItemPatch({ ...extra, ...(typeof it.done === "boolean" ? { done: it.done } : {}) });
         if (!p.ok) return refuse(`Item ${i + 1}: ${p.error} Nothing was changed.`);
         const ref = await ci.itemFor(toSessionUser(user), id, t.id);
-        if (!ref) return refuse(`Item ${id} isn't on #${t.number}'s checklists. Nothing was changed.`);
+        if (!ref) return refuse(`Item ${id} isn't on ${ticketRef(t)}'s checklists. Nothing was changed.`);
         const { done: _done, ...patch } = p.value;
         more.push({ ref, patch });
       }

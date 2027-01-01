@@ -24,6 +24,7 @@ import { hoursForTeam } from "./calendars";
 import { ITEM_PERSON } from "./checklists";
 import { hq } from "./db-core";
 import { inBusinessHours } from "./sla";
+import { ticketRef } from "./ticket-ref";
 import { HD_OPEN_STATUSES, type HdBusinessHours } from "./types";
 
 const BATCH = 1000;
@@ -35,6 +36,7 @@ interface Row {
   title: string;
   ticket_id: number;
   number: number;
+  step_ref: string;
   checklist_id: number;
   checklist: string;
   step_id: number | null;
@@ -50,7 +52,7 @@ interface Row {
 
 const OPEN = `i.done_at IS NULL AND i.cant_at IS NULL AND t.deleted_at IS NULL AND t.merged_into IS NULL AND t.parked_until IS NULL AND t.status = ANY($1::text[])
   AND (c.step_id IS NULL OR s.state = 'active') AND ($2::int[] IS NULL OR t.id = ANY($2::int[]))`;
-const SELECT = `SELECT i.id, i.title, i.ticket_id, t.number, c.id AS checklist_id, c.name AS checklist, c.step_id, i.team_id, t.team_id AS ticket_team, t.assignee_id AS owner_id,
+const SELECT = `SELECT i.id, i.title, i.ticket_id, t.number, t.step_ref, c.id AS checklist_id, c.name AS checklist, c.step_id, i.team_id, t.team_id AS ticket_team, t.assignee_id AS owner_id,
          ${ITEM_PERSON} AS person_id, to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.due_at, c.created_at, i.due_soon_at IS NOT NULL AS soon
     FROM hd_ticket_checklist_items i JOIN hd_ticket_checklists c ON c.id = i.checklist_id JOIN hd_tickets t ON t.id = i.ticket_id LEFT JOIN hd_workflow_steps s ON s.id = c.step_id`;
 
@@ -98,7 +100,7 @@ export async function itemSweep(opts: { now?: Date; claim?: boolean; ticketIds?:
   const given = await hq<Row>(`${SELECT} WHERE ${OPEN} AND i.assignee_id IS NOT NULL AND i.told_at IS NULL ORDER BY i.id LIMIT ${BATCH}`, args);
   const mine = await claim(given.map((r) => r.id), "told_at", now);
   for (const g of groups(given.filter((r) => mine.has(r.id)), (r) => `${r.ticket_id}:${r.person_id}`)) {
-    await notifyItems(g[0].ticket_id, [g[0].person_id!], "task_assigned", { title: `Yours on #${g[0].number}: ${count(g)}`, body: g.length === 1 ? `${g[0].checklist}${g[0].due_date ? `. Due ${shortDate(g[0].due_date)}.` : ""}` : titles(g) }, { checklistId: g[0].checklist_id, stepId: g[0].step_id });
+    await notifyItems(g[0].ticket_id, [g[0].person_id!], "task_assigned", { title: `Yours on ${ticketRef(g[0])}: ${count(g)}`, body: g.length === 1 ? `${g[0].checklist}${g[0].due_date ? `. Due ${shortDate(g[0].due_date)}.` : ""}` : titles(g) }, { checklistId: g[0].checklist_id, stepId: g[0].step_id });
     res.given++;
   }
 
@@ -142,13 +144,13 @@ export async function itemSweep(opts: { now?: Date; claim?: boolean; ticketIds?:
     const who = new Map<number, number[]>();
     for (const r of told) who.set(r.id, await peopleOf(r));
     for (const g of groups(told, (r) => `${r.ticket_id}:${who.get(r.id)!.join(",")}:${isLate ? "" : r.due_date}`)) {
-      const title = isLate ? `Late on #${g[0].number}: ${count(g)}` : `Due ${shortDate(g[0].due_date!)} on #${g[0].number}: ${count(g)}`;
+      const title = isLate ? `Late on ${ticketRef(g[0])}: ${count(g)}` : `Due ${shortDate(g[0].due_date!)} on ${ticketRef(g[0])}: ${count(g)}`;
       await notifyItems(g[0].ticket_id, who.get(g[0].id)!, isLate ? "sla_breach" : "sla_warning", { title, body: g.length === 1 ? g[0].checklist : titles(g) }, { checklistId: g[0].checklist_id, stepId: g[0].step_id });
       res[isLate ? "late" : "soon"] += g.length;
     }
     if (!isLate) continue;
     for (const g of groups(told.filter((r) => r.owner_id && !who.get(r.id)!.includes(r.owner_id)), (r) => String(r.ticket_id))) {
-      await notifyItems(g[0].ticket_id, [g[0].owner_id!], "sla_breach", { title: `Late on #${g[0].number}: ${count(g)}`, body: g.length === 1 ? g[0].checklist : titles(g) }, { checklistId: g[0].checklist_id, stepId: g[0].step_id });
+      await notifyItems(g[0].ticket_id, [g[0].owner_id!], "sla_breach", { title: `Late on ${ticketRef(g[0])}: ${count(g)}`, body: g.length === 1 ? g[0].checklist : titles(g) }, { checklistId: g[0].checklist_id, stepId: g[0].step_id });
       res.owners++;
     }
   }

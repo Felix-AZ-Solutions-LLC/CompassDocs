@@ -13,6 +13,7 @@ import { badRequest, loadTicketFor } from "@/lib/helpdesk/routes";
 import { addChecklistAs, ChecklistError, checklistsEditable, ticketChecklistView } from "@/lib/helpdesk/checklists";
 import { addMacroChecklistsAs } from "@/lib/helpdesk/macros";
 import { offeredChecklistCard } from "@/lib/helpdesk/claude/chats";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export async function POST(req: Request, { params }: Ctx) {
     const added = await addMacroChecklistsAs(gate, t, macroId);
     if (!added) return NextResponse.json({ error: "Macro not found." }, { status: 404 });
     for (const name of added) {
-      await audit({ actor: actorFrom(gate), action: "helpdesk.checklist.added", targetType: "helpdesk_ticket", targetId: t.id, targetLabel: `#${t.number} ${t.subject}`.slice(0, 200), details: { number: t.number, checklist: name, macro_id: macroId }, ip: ipFrom(req) });
+      await audit({ actor: actorFrom(gate), action: "helpdesk.checklist.added", targetType: "helpdesk_ticket", targetId: t.id, targetLabel: `${ticketRef(t)} ${t.subject}`.slice(0, 200), details: { number: t.number, checklist: name, macro_id: macroId }, ip: ipFrom(req) });
     }
     return NextResponse.json(await ticketChecklistView(gate, t), { status: 201 });
   }

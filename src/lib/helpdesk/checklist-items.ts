@@ -58,7 +58,7 @@ export interface ItemRef {
   team_id: number | null;
   assignee_id: number | null;
   step_id: number | null;
-  ticket: { id: number; number: number; subject: string; requester_id: number | null; team_id: number | null; assignee_id: number | null; status: HdStatus; merged_into: number | null };
+  ticket: { id: number; number: number; step_ref: string; subject: string; requester_id: number | null; team_id: number | null; assignee_id: number | null; status: HdStatus; merged_into: number | null };
   /** They work the ticket (or the step the list belongs to); else only this item. */
   works: boolean;
   /** An item of a step's list, and that step is finished. */
@@ -69,7 +69,7 @@ export async function itemFor(user: SessionUser, rawId: string | number, ticketI
   if (!/^\d{1,9}$/.test(String(rawId))) return undefined;
   const i = await hqOne<Omit<ItemRef, "works" | "over">>(
     `SELECT i.id, i.title, i.team_id, ${ITEM_PERSON} AS assignee_id, c.step_id,
-            jsonb_build_object('id', t.id, 'number', t.number, 'subject', t.subject, 'requester_id', t.requester_id, 'team_id', t.team_id, 'assignee_id', t.assignee_id, 'status', t.status, 'merged_into', t.merged_into) AS ticket
+            jsonb_build_object('id', t.id, 'number', t.number, 'step_ref', t.step_ref, 'subject', t.subject, 'requester_id', t.requester_id, 'team_id', t.team_id, 'assignee_id', t.assignee_id, 'status', t.status, 'merged_into', t.merged_into) AS ticket
        FROM hd_ticket_checklist_items i JOIN hd_ticket_checklists c ON c.id = i.checklist_id JOIN hd_tickets t ON t.id = i.ticket_id AND t.deleted_at IS NULL
       WHERE i.id = $1 AND ($2::int IS NULL OR t.id = $2)`,
     [Number(rawId), ticketId ?? null]
@@ -247,9 +247,10 @@ export async function changeItemAs(
         action: "helpdesk.checklist.item_changed",
         targetType: "helpdesk_ticket",
         targetId: ref.ticket.id,
-        targetLabel: `#${ref.ticket.number} ${ref.ticket.subject}`.slice(0, 200),
+        targetLabel: `${ticketRef(ref.ticket)} ${ref.ticket.subject}`.slice(0, 200),
         details: {
           number: ref.ticket.number,
+          step_ref: ref.ticket.step_ref || undefined,
           item_id: ref.id,
           title: ref.title,
           checklist: r.checklist,

@@ -1006,13 +1006,13 @@ export const notifyItems = guarded(
 
 /** An item can't be done: whoever owns the ticket hears it and why, unless they said so themselves. */
 export const notifyItemCantBeDone = guarded("item_cant", async (itemId: number, ctx: NotifyContext = {}) => {
-  const i = await hqOne<{ title: string; why: string; by: string; ticket_id: number; number: number; owner: number | null; checklist_id: number; step_id: number | null }>(
-    `SELECT i.title, i.cant_why AS why, i.cant_by_name AS by, t.id AS ticket_id, t.number, t.assignee_id AS owner, c.id AS checklist_id, c.step_id
+  const i = await hqOne<{ title: string; why: string; by: string; ticket_id: number; number: number; step_ref: string; owner: number | null; checklist_id: number; step_id: number | null }>(
+    `SELECT i.title, i.cant_why AS why, i.cant_by_name AS by, t.id AS ticket_id, t.number, t.step_ref, t.assignee_id AS owner, c.id AS checklist_id, c.step_id
        FROM hd_ticket_checklist_items i JOIN hd_ticket_checklists c ON c.id = i.checklist_id JOIN hd_tickets t ON t.id = i.ticket_id WHERE i.id = $1 AND i.cant_at IS NOT NULL`,
     [itemId]
   );
   if (!i?.owner) return;
-  await notifyItems(i.ticket_id, [i.owner], "mention_or_note", { title: `Can't be done on #${i.number}: ${i.title}`, body: `${i.by || "Someone"}: ${i.why}` }, { checklistId: i.checklist_id, stepId: i.step_id }, ctx);
+  await notifyItems(i.ticket_id, [i.owner], "mention_or_note", { title: `Can't be done on ${ticketRef(i)}: ${i.title}`, body: `${i.by || "Someone"}: ${i.why}` }, { checklistId: i.checklist_id, stepId: i.step_id }, ctx);
 });
 
 /**
