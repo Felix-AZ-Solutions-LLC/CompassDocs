@@ -288,12 +288,17 @@ describe("a step's ticket gets an owner", () => {
   });
 
   test("an assignment rule never moves a step its author gave to a team", async () => {
-    const ins = await pool().query("INSERT INTO hd_assignment_rules (name, position, conditions, action) VALUES ($1, -1000, $2, $3) RETURNING id", [
+    // scope_team_id: this file's own team, so no ticket another file makes meanwhile can match.
+    const ins = await pool().query("INSERT INTO hd_assignment_rules (name, position, scope_team_id, conditions, action) VALUES ($1, -1000, $2, $3, $4) RETURNING id", [
       `${STAMP} take all`,
-      JSON.stringify({ team_ids: [teams.it] }),
+      teams.it,
+      JSON.stringify({ match: "all", rules: [] }),
       JSON.stringify({ team_id: teams.other }),
     ]);
     try {
+      const plain = await tickets.createTicket({ subject: `${STAMP} plain`, body: "Hello", requester: { id: p.req.id, name: p.req.name, email: "" }, source: "desk", team_id: teams.it }, { silent: true } as never);
+      ticketIds.push(plain.id);
+      assert.equal((await row(plain.id)).team_id, teams.other, "the rule does move an ordinary ticket");
       const { tasks } = await start([task("a", "it")]);
       assert.equal((await row(tasks[0].id)).team_id, teams.it);
     } finally {

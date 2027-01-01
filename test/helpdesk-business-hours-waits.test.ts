@@ -243,7 +243,9 @@ before(async () => {
   await pool().query("INSERT INTO hd_team_members (team_id, user_id, role) VALUES ($1, $2, 'lead')", [teamId, userId]);
   const set = await calendars.createHolidaySet({
     name: `${STAMP} holidays`,
-    holidays: LONDON.holidayRanges!.map((h) => ({ date: h.date, name: h.name, recurring_yearly: false, closed_from: null, closed_to: null })),
+    holidays: LONDON.holidayRanges!.flatMap((h) =>
+      [h.date, `${Number(h.date.slice(0, 4)) + 11}${h.date.slice(4)}`].map((date) => ({ date, name: h.name, recurring_yearly: false, closed_from: null, closed_to: null }))
+    ),
   });
   setId = set.id;
   const cal = await calendars.createCalendar({ name: `${STAMP} London`, timezone: "Europe/London", schedule: LONDON.schedule!, holiday_set_ids: [setId] });
@@ -264,20 +266,22 @@ after(async () => {
 });
 
 describe("the engine counts business days in the team's calendar", () => {
+  // These run on the real clock, and a task is never due before it starts (1.40.0), so their dates are ahead:
+  // 11 years on, when the weekdays fall the same.
   test("a task due 3 business days before and a wait until 2 business days before the start date", async () => {
     const typeId = await publishedType([
       { key: "t", kind: "task", title: "Laptop and accounts", team_id: teamId, due: { field: "start_date", offset_days: -3 }, count: "business" },
       { key: "w", kind: "wait", title: "Until 2 business days before", until: { field: "start_date", offset_days: -2 }, count: "business" },
     ]);
-    const req = await raise(typeId, "2027-01-04");
+    const req = await raise(typeId, "2038-01-04");
     const child = (await pool().query("SELECT id, resolve_due FROM hd_tickets WHERE parent_ticket_id = $1", [req.id])).rows[0];
     assert.ok(child, "the task ticket was opened");
     // Dec 31 and Jan 1 are holidays, Dec 28 too: Dec 30, Dec 29, then Dec 24 is the third business day back.
-    assert.equal(new Date(child.resolve_due).toISOString(), "2026-12-24T17:30:00.000Z");
+    assert.equal(new Date(child.resolve_due).toISOString(), "2037-12-24T17:30:00.000Z");
     await tickets.updateTicket(child.id, { status: "solved" }, { id: userId, name: "Bea Business" }, { silent: true });
     const wait = (await pool().query("SELECT wait_until FROM hd_workflow_steps WHERE run_id = $1 AND step_key = 'w'", [req.workflow_run_id])).rows[0];
     assert.ok(wait, "the wait started once the task was done");
-    assert.equal(new Date(wait.wait_until).toISOString(), "2026-12-29T09:00:00.000Z");
+    assert.equal(new Date(wait.wait_until).toISOString(), "2037-12-29T09:00:00.000Z");
   });
 
   test("calendar steps (and runs pinned to them) keep the 1.19.0 times", async () => {
@@ -285,22 +289,22 @@ describe("the engine counts business days in the team's calendar", () => {
       { key: "t", kind: "task", title: "Laptop", team_id: teamId, due: { field: "start_date", offset_days: -3 } },
       { key: "w", kind: "wait", title: "Until the start date", until: { field: "start_date" } },
     ]);
-    const req = await raise(typeId, "2027-01-04");
+    const req = await raise(typeId, "2038-01-04");
     const child = (await pool().query("SELECT id, resolve_due FROM hd_tickets WHERE parent_ticket_id = $1", [req.id])).rows[0];
-    assert.equal(new Date(child.resolve_due).toISOString(), "2027-01-01T17:00:00.000Z");
+    assert.equal(new Date(child.resolve_due).toISOString(), "2038-01-01T17:00:00.000Z");
     await tickets.updateTicket(child.id, { status: "solved" }, { id: userId, name: "Bea Business" }, { silent: true });
     const wait = (await pool().query("SELECT wait_until FROM hd_workflow_steps WHERE run_id = $1 AND step_key = 'w'", [req.workflow_run_id])).rows[0];
-    assert.equal(new Date(wait.wait_until).toISOString(), "2027-01-04T00:00:00.000Z");
+    assert.equal(new Date(wait.wait_until).toISOString(), "2038-01-04T00:00:00.000Z");
   });
 
   test("count_team_id names another team's calendar (the default calendar here)", async () => {
     const typeId = await publishedType([
       { key: "t", kind: "task", title: "Badge", team_id: teamId, due: { field: "start_date", offset_days: -2 }, count: "business", count_team_id: otherTeam },
     ]);
-    const req = await raise(typeId, "2027-01-04");
+    const req = await raise(typeId, "2038-01-04");
     const child = (await pool().query("SELECT resolve_due FROM hd_tickets WHERE parent_ticket_id = $1", [req.id])).rows[0];
     const hours = await calendars.hoursForTeam(otherTeam);
-    const want = countedTaskDue({ field: "start_date", offset_days: -2 }, { start_date: "2027-01-04" }, new Date(), "business", hours);
+    const want = countedTaskDue({ field: "start_date", offset_days: -2 }, { start_date: "2038-01-04" }, new Date(), "business", hours);
     assert.equal(new Date(child.resolve_due).toISOString(), want!.toISOString());
   });
 
