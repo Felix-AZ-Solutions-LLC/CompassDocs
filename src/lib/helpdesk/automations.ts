@@ -948,7 +948,7 @@ const draftOf = (a: Pick<HdAutomation, "name" | "event" | "conditions" | "action
 });
 
 /**
- * Update a rule (Desk settings → Automations' PATCH, already checked with
+ * Update a rule (Desk settings → Rules' PATCH, already checked with
  * validateAutomationInput(…, true)). The row is locked while it is read and
  * written. 1.20.16, drafts from Claude (the 1.20.14 review's rules):
  *   - a plain save edits the live rule, or the unpublished draft, and keeps
