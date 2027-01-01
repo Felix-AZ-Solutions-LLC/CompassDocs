@@ -1126,6 +1126,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     message: "Thanks Jordan. Can you try the new VPN profile I've just pushed and tell me if it still drops?",
     ticket_url: "/help/requests/1047",
     thread_ref: "[#1047 ref:k7q2xz9m4pqa1b2c]",
+    progress_line: "",
   },
   hd_assigned: {
     ticket_number: "1047",
@@ -1184,6 +1185,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     message: "Everything is ready for Ana's first day: laptop, desk and HR induction are booked.",
     ticket_url: "/help/requests/1050",
     thread_ref: "[#1050 ref:h4n7cx1b8zqa1b2c]",
+    progress_line: "Where it is: First day, 1 of 4 done.",
   },
   hd_sla_warning: {
     ticket_number: "1047",
