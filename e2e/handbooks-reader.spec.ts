@@ -87,24 +87,28 @@ test("the reader: introduction, contents, one address per policy, the policy pag
 
     await page.goto(`/handbooks/${f.handbookId}`);
     await expect(page.getByRole("heading", { level: 1, name: `${STAMP} Handbook` })).toBeVisible();
-    await expect(page.getByText(/3 policies in 2 sections · updated .* · for the whole workspace/)).toBeVisible();
+    await expect(page.locator(".doc-sheet")).toContainText(/3 policies in 2 sections\s*·\s*updated .*\s*·\s*for the whole workspace/);
     const nav = page.getByRole("navigation", { name: "Handbook contents" });
     await expect(nav.getByRole("link", { name: "Introduction" })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Introduction" })).toBeVisible();
+    // One title: the introduction is the handbook's own sheet (1.39.0).
+    await expect(page.locator("#main h1")).toHaveCount(1);
     await expect(page.getByRole("link", { name: "Print or save as PDF" })).toHaveAttribute("href", `/handbooks/${f.handbookId}/print?print=1`);
 
     // Start reading → the first policy at its own address.
     await page.getByRole("link", { name: /Start reading/ }).click();
     await page.waitForURL(`**/handbooks/${f.handbookId}/${f.docs[0]}`);
-    await expect(page.getByRole("heading", { level: 2, name: `${STAMP} Paid Time Off Policy` })).toBeVisible();
-    await expect(page.getByText("Policy 1 of 3", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: `${STAMP} Paid Time Off Policy` })).toBeVisible();
+    await expect(page.locator(".doc-sheet")).toContainText("Policy 1 of 3");
+    // The same sheet, width and bar as the document's own page (1.39.0).
+    await expect(page.locator(".doc-sheet")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /^Contents/ }).last()).toBeVisible();
     await expect(nav.getByRole("link", { name: /Paid Time Off Policy/ })).toHaveAttribute("aria-current", "page");
-    // The facts row and "In short".
+    // The facts box, the document page's own, with "In short" in it.
     const facts = page.locator("dl");
     await expect(facts.getByText("Applies to")).toBeVisible();
     await expect(facts.getByText("All employees")).toBeVisible();
-    await expect(page.getByRole("region", { name: "In short" })).toContainText("You get 25 days a year.");
-    await expect(page.getByRole("region", { name: "In short" }).locator("strong")).toHaveText("25 days");
+    await expect(page.locator("#in-short")).toContainText("You get 25 days a year.");
+    await expect(page.locator("#in-short strong")).toHaveText("25 days");
     // The policy's own headings nest under it in the rail, with "In short" first.
     const onThis = nav.getByRole("list", { name: "On this policy" });
     await expect(onThis.getByRole("link")).toHaveText(["In short", "Purpose", "Scope", "Details"]);
@@ -113,11 +117,11 @@ test("the reader: introduction, contents, one address per policy, the policy pag
     await expect(page.locator("article.doc-read").getByRole("heading")).toHaveText(["Purpose", "Scope", "Details"]);
 
     // Next → the second policy; its address can be opened directly.
-    await page.getByRole("link", { name: `Next: ${STAMP} Remote Work Policy` }).click();
+    await page.getByRole("link", { name: new RegExp(`Next policy.*${STAMP} Remote Work Policy`) }).click();
     await page.waitForURL(`**/handbooks/${f.handbookId}/${f.docs[1]}`);
-    await expect(page.getByText("Policy 2 of 3", { exact: true })).toBeVisible();
+    await expect(page.locator(".doc-sheet")).toContainText("Policy 2 of 3");
     await page.goto(`/handbooks/${f.handbookId}/${f.docs[2]}`);
-    await expect(page.getByRole("heading", { level: 2, name: `${STAMP} Board Conduct Policy` })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: `${STAMP} Board Conduct Policy` })).toBeVisible();
 
     // A document that isn't in the handbook, and a handbook that doesn't exist, are 404s.
     expect((await page.goto(`/handbooks/${f.handbookId}/1`))?.status()).toBe(404);
@@ -137,6 +141,12 @@ test("the reader: introduction, contents, one address per policy, the policy pag
       return m.scrollWidth - m.clientWidth;
     });
     expect(overflow, "no sideways scroll at 375px").toBeLessThanOrEqual(0);
+    // Narrower still, the buttons above the sheet go onto a second line: none is cut off.
+    await page.setViewportSize({ width: 320, height: 800 });
+    for (const control of await page.locator("main .doc-actions > *").all()) {
+      const box = (await control.boundingBox())!;
+      expect(box.x + box.width, await control.innerText()).toBeLessThanOrEqual(320);
+    }
   } finally {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await teardown(page, made);
@@ -163,7 +173,7 @@ test("a handbook opens its policies: a reader outside the space reads it here, w
     const secret = f.docs[2];
     expect((await reader.goto(`/doc/${secret}`))?.status(), "the space stays closed").toBe(404);
     await reader.goto(`/handbooks/${f.handbookId}/${secret}`);
-    await expect(reader.getByRole("heading", { level: 2, name: `${STAMP} Board Conduct Policy` })).toBeVisible();
+    await expect(reader.getByRole("heading", { level: 1, name: `${STAMP} Board Conduct Policy` })).toBeVisible();
     await expect(reader.locator("article.doc-read")).toContainText("The rest of the Board Conduct Policy.");
     // No "Edit" for a reader.
     await expect(reader.getByRole("link", { name: "Edit" })).toHaveCount(0);
@@ -182,7 +192,7 @@ test("a handbook opens its policies: a reader outside the space reads it here, w
   }
 });
 
-test("licensed: confirm a policy from the bar; the status, the tick and the progress follow", async ({ browser }) => {
+test("licensed: confirm a policy from its card; the card, the tick and the progress follow", async ({ browser }) => {
   test.setTimeout(120_000);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await ctx.newPage();
@@ -197,20 +207,13 @@ test("licensed: confirm a policy from the bar; the status, the tick and the prog
     await page.goto(`/handbooks/${f.handbookId}/${f.docs[0]}`);
     const nav = page.getByRole("navigation", { name: "Handbook contents" });
     await expect(nav.getByRole("progressbar", { name: "Policies confirmed" })).toHaveAttribute("aria-valuenow", "0");
-    await expect(page.getByText("To confirm", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Confirm handbook" }).first()).toBeVisible();
-
-    const bar = page.getByRole("region", { name: "Confirm this policy" });
-    const confirm = bar.getByRole("button", { name: "Confirm" });
-    // Not ticked: the button explains itself and records nothing.
-    await expect(confirm).toHaveAttribute("aria-disabled", "true");
-    await expect(bar.getByText("Tick the statement to confirm")).toBeVisible();
-    await bar.getByRole("checkbox").check();
-    await expect(confirm).not.toHaveAttribute("aria-disabled", "true");
-    await confirm.click();
-    await expect(page.getByText("Confirmation recorded.")).toBeVisible();
-    await expect(page.getByRole("region", { name: "Confirmation recorded" })).toContainText("You confirmed version 1");
-    await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
+    // The same card as on the document's own page, after the text (1.39.0).
+    const card = page.locator("#your_confirmation");
+    await expect(card.getByRole("heading", { name: "Confirm you've read this document" })).toBeVisible();
+    await expect(card.getByRole("checkbox")).toHaveCount(0);
+    await card.getByRole("button", { name: "I've read and understood this" }).click();
+    await expect(card.getByText(/^You confirmed version 1 on /)).toBeVisible();
     await expect(nav.getByRole("link", { name: /Paid Time Off Policy/ })).toContainText("(confirmed)");
     await expect(nav.getByRole("progressbar", { name: "Policies confirmed" })).toHaveAttribute("aria-valuenow", "1");
 

@@ -7,7 +7,7 @@
 // free: MarkdownView takes it as `rewriteUrl`.
 //
 // The function answers the address to keep, or null to drop it: a link
-// keeps its text, and an image, a video or an embed whose source is
+// keeps its text, as plain text and not in a link's color, and an image, a video or an embed whose source is
 // dropped goes entirely. srcset is always dropped (each of its addresses
 // would need the same check).
 
@@ -54,6 +54,11 @@ export function rehypeRewriteUrls(rewrite: UrlRewrite) {
           if (next === null) {
             if (removesElement(child.tagName, key, props)) return false;
             delete props[key];
+            if (child.tagName === "a" && key === "href") {
+              child.tagName = "span";
+              delete props.className;
+              delete props.title;
+            }
           } else {
             props[key] = next;
           }

@@ -11817,7 +11817,7 @@ function myPolicyParams(userId: number, scope: SpaceScope, grace: number | null)
  * policy whose audience admits them. The person-facing rows carry it as
  * `via_handbook` (null when the person can open the space: the space path
  * wins), and such a row's link is the handbook reader's,
- * `/handbooks/{id}/{docId}#confirm-reading`, not `/doc/{docId}`.
+ * `/handbooks/{id}/{docId}`, not `/doc/{docId}`.
  */
 export interface ViaHandbook {
   id: number;
@@ -12376,7 +12376,7 @@ export interface PolicyTranscriptRow {
   /**
    * The same handbook with its id (1.18.3), null exactly when
    * `via_handbook_title` is: on the person's own record the policy links to
-   * the handbook reader (`/handbooks/{id}/{docId}#confirm-reading`) instead
+   * the handbook reader (`/handbooks/{id}/{docId}`) instead
    * of /doc/{docId}, which they cannot open.
    */
   via_handbook: ViaHandbook | null;

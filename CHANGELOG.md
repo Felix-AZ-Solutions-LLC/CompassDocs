@@ -4,6 +4,35 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.39.0] - 2026-12-31
+
+Handbooks, share links and public pages read like every other document, and authors hear about
+comments.
+
+### Added
+- **Handbooks use the document page**: the same sheet, text size, contents bar, cover, facts box
+  and page breaks. A policy's attached PDF shows in the handbook too.
+- **Share links and public pages** have the same sheet, with Contents and Aa. Text size and width
+  are kept in the visitor's browser.
+- **Authors are told about comments**: whoever wrote the newest version and whoever wrote the
+  document first, once each. The setting is now called **Comments**.
+
+### Changed
+- **One way to confirm.** A policy, a policy in a handbook and a whole handbook have the same card,
+  with one button: "I've read and understood this". Handbooks no longer have a box to tick first.
+  What is recorded, who may confirm and signatures are the same as before.
+- **Requests to read a policy open it at the start**, not at the confirm button: notifications,
+  emails, to-dos, the dashboard, Slack and Teams. Links already sent do the same.
+- A public policy or procedure shows its facts box: who it applies to, when it was last reviewed
+  and the key points. The owner is never named there.
+
+### Fixed
+- On public and shared pages a link to another document led to the sign-in page. It now goes to
+  that document's public page, or is plain text when it isn't public.
+- Public and shared pages sent the document's source text to the browser, with the addresses of
+  private documents it links to and comments hidden in its Markdown.
+- A handbook with one policy showed an empty "Next policy" box.
+
 ## [1.38.0] - 2026-12-31
 
 Write on the same sheet readers see, with an optional cover, a facts box on policies and

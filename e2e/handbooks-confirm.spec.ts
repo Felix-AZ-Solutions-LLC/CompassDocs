@@ -74,7 +74,7 @@ test("the confirm page has the page skeleton, and the licence gate on a communit
   expect(missing?.status(), "a handbook that does not exist").toBe(404);
 });
 
-test("one confirmation covers every waiting policy; the button waits for the tick; the done state replaces the form", async ({ page }) => {
+test("one confirmation covers every waiting policy; the done state replaces the form", async ({ page }) => {
   owner = page;
   await login(page, ADMIN);
   const s = stamp();
@@ -103,28 +103,13 @@ test("one confirmation covers every waiting policy; the button waits for the tic
   await expect(list.getByRole("listitem").filter({ hasText: `HB info ${s}` })).toContainText("For information");
   await expect(page.getByText("1 confirmed · 1 to confirm · 1 for information")).toBeVisible();
 
-  const button = page.getByRole("button", { name: "Confirm 1 policy" });
-  await expect(button).toHaveAttribute("aria-disabled", "true");
-  await expect(button).toHaveAccessibleDescription("Tick the statement above to confirm");
-  // Unticked, the click sends nothing and records nothing.
-  const posts: string[] = [];
-  const onRequest = (r: { method: () => string; url: () => string }) => {
-    if (r.method() === "POST" && new URL(r.url()).pathname === `/api/handbooks/${hb}/confirm`) posts.push(r.url());
-  };
-  page.on("request", onRequest);
-  // aria-disabled, not disabled: it stays focusable, so Playwright's
-  // enabled check would wait forever; force the click a person can make.
-  await button.click({ force: true });
-  await expect(page.getByRole("status").getByText("1 confirmation recorded.")).toHaveCount(0);
-  page.off("request", onRequest);
-  expect(posts, "no confirmation was sent").toEqual([]);
-  const still = await api(page, `/api/handbooks/${hb}/confirm`);
-  expect(still.status).toBe(200);
-  expect(still.body.counts.outstanding, "the policy is still waiting").toBe(1);
-
-  await page.getByRole("checkbox", { name: `I have read and understood all 3 policies in HB flow ${s}, and I agree to follow them.` }).check();
-  await expect(button).not.toHaveAttribute("aria-disabled", "true");
-  await button.click();
+  // The one confirm card (1.39.0): the sentence that is recorded, what it
+  // covers, and the same button as on a policy. Opening the page records nothing.
+  const card = page.getByRole("region", { name: "Confirm you've read this handbook" });
+  await expect(card.getByText(`I have read and understood all 3 policies in HB flow ${s}, and I agree to follow them.`)).toBeVisible();
+  await expect(card.getByText("Confirms 1 policy, at the version you can read now.")).toBeVisible();
+  expect((await api(page, `/api/handbooks/${hb}/confirm`)).body.counts.outstanding, "the policy is still waiting").toBe(1);
+  await card.getByRole("button", { name: "I've read and understood this" }).click();
   await expect(page.getByText("1 confirmation recorded.")).toBeVisible();
   await expect(page.getByText(/^You confirmed this handbook on /)).toBeVisible();
   await expect(list.getByRole("listitem").filter({ hasText: `HB waiting ${s}` })).toContainText("Confirmed");

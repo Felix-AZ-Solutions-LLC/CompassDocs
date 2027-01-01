@@ -634,8 +634,8 @@ test("My to-dos: a policy under To do with its link to the confirmation card, th
     await expect(todoTabs(page).getByRole("link", { name: /^To do/ })).toHaveAttribute("aria-current", "page");
     const row = page.locator("#main li", { hasText: title });
     await expect(row).toBeVisible();
-    await expect(row.getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/doc/${docId}#confirm-reading`);
-    await expect(row.getByRole("link", { name: `Read ${title}` })).toHaveAttribute("href", `/doc/${docId}#confirm-reading`);
+    await expect(row.getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/doc/${docId}`);
+    await expect(row.getByRole("link", { name: `Read ${title}` })).toHaveAttribute("href", `/doc/${docId}`);
     // No history, print or CSV here (those wait for the person record).
     await expect(page.getByRole("link", { name: /Export CSV/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Print/ })).toHaveCount(0);
@@ -648,7 +648,7 @@ test("My to-dos: a policy under To do with its link to the confirmation card, th
     await expect(attention).toBeVisible();
     const label = (await attention.textContent()) ?? "";
     const href = (await attention.getAttribute("href")) ?? "";
-    if (/^1 policy needs/.test(label)) expect(href).toBe(`/doc/${docId}#confirm-reading`);
+    if (/^1 policy needs/.test(label)) expect(href).toBe(`/doc/${docId}`);
     else expect(href).toBe("/todo?kind=policies");
 
     // Confirmed through the API: the row moves to Done with the date and
@@ -730,7 +730,7 @@ test("a viewer with a policy in scope sees My to-dos with its badge and no Compl
       await expect(todoTabs(vpage).getByRole("link")).toHaveCount(2);
       const row = vpage.locator("#main li", { hasText: title });
       await expect(row).toBeVisible();
-      await expect(row.getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/doc/${docId}#confirm-reading`);
+      await expect(row.getByRole("link", { name: title, exact: true })).toHaveAttribute("href", `/doc/${docId}`);
 
       // The person's own API opens; the portal's does not, and its pages
       // answer the shell's not-found page, as /training/person does.

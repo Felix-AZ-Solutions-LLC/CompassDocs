@@ -42,10 +42,11 @@ function sameHeading(a: string, b: string): boolean {
 /** Clear of the sticky doc bar; the same offset the headings scroll to. */
 const TOP_OFFSET_PX = 96;
 
-/** The headings of the text being read (lib/reading-area), with ids, plus the one in view. */
-export function useHeadings(title?: string): { items: TocItem[]; active: string } {
+/** The headings of the text being read (lib/reading-area), with ids, plus the one in view; `begun` once the first, or the end, has been reached. */
+export function useHeadings(title?: string): { items: TocItem[]; active: string; begun: boolean } {
   const [items, setItems] = useState<TocItem[]>([]);
   const [active, setActive] = useState("");
+  const [begun, setBegun] = useState(false);
   const landed = useRef(false);
 
   useEffect(() => {
@@ -95,13 +96,15 @@ export function useHeadings(title?: string): { items: TocItem[]; active: string 
     const update = () => {
       frame = 0;
       let current = items[0].id;
+      let reached = false;
       const top = paneTop() + TOP_OFFSET_PX;
       for (const it of items) {
         const el = document.getElementById(it.id);
         // In a tab that isn't the one shown, or a closed accordion: nowhere on the page.
         if (!el || el.getClientRects().length === 0) continue;
-        if (el.getBoundingClientRect().top <= top) current = it.id;
-        else break;
+        if (el.getBoundingClientRect().top > top) break;
+        current = it.id;
+        reached = true;
       }
       // When the end of the article is on screen the last heading may never
       // reach the bar (a short closing section cannot scroll that far), but
@@ -109,8 +112,10 @@ export function useHeadings(title?: string): { items: TocItem[]; active: string 
       const end = readingEnd();
       if (end !== null && end <= window.innerHeight) {
         current = items[items.length - 1].id;
+        reached = true;
       }
       setActive((prev) => (prev === current ? prev : current));
+      setBegun(reached);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
@@ -127,7 +132,7 @@ export function useHeadings(title?: string): { items: TocItem[]; active: string 
     };
   }, [items]);
 
-  return { items, active };
+  return { items, active, begun };
 }
 
 export function DocToc({ title }: { title?: string }) {

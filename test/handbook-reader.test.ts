@@ -220,6 +220,8 @@ after(async () => {
   await complianceLock?.release();
 });
 
+/** Where the reader stands on the policy shown, as its card, notice and quiet line have it. */
+const standing = (v: { ackSeed: { ackedAt: string | null; prior?: unknown } | null }) => (!v.ackSeed ? null : v.ackSeed.ackedAt ? "confirmed" : v.ackSeed.prior ? "updated" : "to_confirm");
 const facts = (v: { facts: { label: string; value: string }[] }) => Object.fromEntries(v.facts.map((f) => [f.label, f.value]));
 
 describe("the handbook reader (licensed)", () => {
@@ -227,17 +229,16 @@ describe("the handbook reader (licensed)", () => {
     assert.equal(await hasOpenAssignment(ptoId, reader.id), true, "the space's reader is asked");
     assert.equal(await hasOpenAssignment(ptoId, stranger.id), false, "nobody outside the space and the handbook is");
     let { base, v } = await view(reader, ptoId);
-    assert.equal(v.standing, "to_confirm");
+    assert.equal(standing(v), "to_confirm");
     assert.deepEqual(base.progress, { confirmed: 0, total: 1 }, "only the policy that asks counts");
     assert.equal(base.contents[0].items[0].confirmed, false);
     assert.ok(v.ackSeed, "the bar is seeded");
     let [latest] = await listVersions(ptoId);
     assert.equal(v.ackSeed!.versionId, latest.id, "the bar confirms the version on screen");
     assert.equal(v.ackSeed!.rev, 2, "version 2: the approved change request");
-    assert.equal(v.confirm.forInformation, false);
+    assert.equal(v.forInformation, false);
     assert.equal(v.whatChanged, null);
-    assert.equal(v.number, 1);
-    assert.equal(v.total, 3);
+    assert.equal(v.card?.meta.rev, 2, "and its card names it");
     assert.equal(v.next?.href, `/handbooks/${hbId}/${infoId}`);
     assert.equal(v.finish, null, "not the last policy");
     // The facts row, derived: the policy's own owner, the reviewer who
@@ -261,7 +262,7 @@ describe("the handbook reader (licensed)", () => {
     const r = await recordAcknowledgement(ptoId, reader.id, "", latest.id, {});
     assert.equal(r.recorded, true);
     ({ base, v } = await view(reader, ptoId));
-    assert.equal(v.standing, "confirmed");
+    assert.equal(standing(v), "confirmed");
     assert.equal(base.contents[0].items[0].confirmed, true, "the rail ticks it");
     assert.deepEqual(base.progress, { confirmed: 1, total: 1 });
     assert.ok(v.ackSeed!.ackedAt, "the bar opens on its done state");
@@ -276,14 +277,16 @@ describe("the handbook reader (licensed)", () => {
       ackReason: "Carry-over rose from 3 to 5 days",
     });
     ({ base, v } = await view(reader, ptoId));
-    assert.equal(v.standing, "updated");
+    assert.equal(standing(v), "updated");
     assert.equal(base.contents[0].items[0].confirmed, false, "the tick leaves with the lapse");
     assert.ok(v.whatChanged, "the box shows");
     assert.equal(v.whatChanged!.rev, 3);
     assert.equal(v.whatChanged!.confirmedRev, 2);
     assert.deepEqual(v.whatChanged!.notes, ["Carry-over rose from 3 to 5 days"]);
     assert.equal(v.whatChanged!.compareHref, `/doc/${ptoId}/history?from=${confirmedVersion.id}&to=current`, "the reader may open the space");
-    assert.equal(v.ackSeed!.ackedAt, null, "the bar asks again");
+    assert.equal(v.ackSeed!.ackedAt, null, "the card asks again");
+    assert.equal(v.ackSeed!.prior?.rev, 2, "and says so, as on the document's own page");
+    assert.deepEqual(v.card!.changesSince!.map((c) => c.note), ["Carry-over rose from 3 to 5 days"]);
     assert.equal(v.ackSeed!.rev, 3);
     // The facts follow the version on screen: version 3 went live without a review.
     [latest] = await listVersions(ptoId);
@@ -296,16 +299,17 @@ describe("the handbook reader (licensed)", () => {
 
   test("a policy that asks nobody is For information; the last one offers Confirm handbook", async () => {
     const { v } = await view(reader, infoId);
-    assert.equal(v.standing, null);
+    assert.equal(standing(v), null);
     assert.equal(v.ackSeed, null);
-    assert.equal(v.confirm.forInformation, true);
+    assert.equal(v.forInformation, true);
     // No owner anywhere: the owner is the version's publisher (createDocument: the byline).
     assert.equal(facts(v).Owner, "Aisha Rahman");
     assert.equal(facts(v)["Approved by"], "");
     const last = await view(reader, secretId);
     assert.equal(last.v.next, null);
-    assert.deepEqual(last.v.finish, { href: `/handbooks/${hbId}/confirm`, label: "Confirm handbook" });
+    assert.equal(last.v.finish, `/handbooks/${hbId}/confirm`);
     assert.equal(last.v.handbookOnly, true);
+    assert.equal(last.v.card, null, "nothing to confirm, no card");
   });
 
   test("a reader who cannot browse the space reads through the handbook, without links that would 404", async () => {
@@ -314,7 +318,7 @@ describe("the handbook reader (licensed)", () => {
     assert.equal(scopeAllows(await spaceScopeFor(outsider), closedSpaceId), false);
     const { v } = await view(outsider, secretId);
     assert.ok(v.content.includes("Twenty-five days"), "the content comes through the handbook");
-    assert.equal(v.standing, null);
+    assert.equal(standing(v), null);
     // Only the handbook's audience, only what the handbook holds.
     assert.equal(await handbooks.getHandbookPolicy(stranger, hbId, secretId), undefined, "not in the audience");
     assert.equal(await handbooks.getHandbookPolicy(outsider, hbId, outsideId), undefined, "a closed-space document the handbook does not hold");
@@ -328,11 +332,11 @@ describe("the handbook reader (licensed)", () => {
     assert.equal(await hasOpenAssignment(boardId, outsider.id), true, "the handbook's reader is in the policy's audience");
     assert.equal(await hasOpenAssignment(boardId, reader.id), false, "the board handbook is not the reader's");
     let { v } = await view(outsider, boardId, boardHbId);
-    assert.equal(v.standing, "to_confirm");
+    assert.equal(standing(v), "to_confirm");
     const [v1] = await listVersions(boardId);
     assert.equal((await recordAcknowledgement(boardId, outsider.id, "", v1.id, {})).recorded, true);
     ({ v } = await view(outsider, boardId, boardHbId));
-    assert.equal(v.standing, "confirmed");
+    assert.equal(standing(v), "confirmed");
     await updateDocument(boardId, {
       content: `${BODY}\n\nSpending over 10,000 needs two approvals.`,
       status: "published",
@@ -341,13 +345,14 @@ describe("the handbook reader (licensed)", () => {
       ackReason: "Two approvals over 10,000",
     });
     ({ v } = await view(outsider, boardId, boardHbId));
-    assert.equal(v.standing, "updated");
+    assert.equal(standing(v), "updated");
     assert.ok(v.whatChanged, "the box shows what changed");
     assert.equal(v.whatChanged!.rev, 2);
     assert.equal(v.whatChanged!.confirmedRev, 1);
     assert.deepEqual(v.whatChanged!.notes, ["Two approvals over 10,000"]);
     assert.equal(v.whatChanged!.compareHref, null, "no Compare versions link: /doc/{id}/history would 404 for them");
-    assert.equal(v.ackSeed!.rev, 2, "the bar asks for version 2");
+    assert.equal(v.ackSeed!.rev, 2, "the card asks for version 2");
+    assert.equal(v.canOpenDocument, false, "and offers no version history either");
   });
 });
 
@@ -359,9 +364,9 @@ describe("the handbook reader (unlicensed)", () => {
       assert.equal(base.ackLicensed, false);
       assert.equal(base.progress, null);
       assert.equal(base.confirmWhole, false);
-      assert.equal(v.standing, null);
+      assert.equal(standing(v), null);
       assert.equal(v.ackSeed, null);
-      assert.equal(v.confirm.forInformation, false, "nothing about confirming at all");
+      assert.equal(v.forInformation, false, "nothing about confirming at all");
       assert.equal(v.finish, null);
     } finally {
       edition.features = ["policy_ack"];

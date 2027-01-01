@@ -153,11 +153,11 @@ describe("To do and Done", () => {
   });
 
   test("the next one is offered where the last was finished; the last one says so; a failure says nothing", async () => {
-    answer = () => ({ body: { left: 3, next: { kind: "policy", title: "Remote work", href: "/doc/2#confirm-reading" } } });
+    answer = () => ({ body: { left: 3, next: { kind: "policy", title: "Remote work", href: "/doc/2" } } });
     await arrive("/doc/1", React.createElement(NextTodo, { kind: "policy", id: 1 }));
     assert.equal(calls[0].url, "/api/todo?kind=policy&id=1");
     assert.match(text(), /3 left\. Next: Remote work/);
-    assert.equal(one("a", "Read Remote work").getAttribute("href"), "/doc/2#confirm-reading");
+    assert.equal(one("a", "Read Remote work").getAttribute("href"), "/doc/2");
     answer = () => ({ body: { left: 0, next: null } });
     await arrive("/doc/1", React.createElement(NextTodo, { kind: "policy", id: 1 }));
     assert.match(text(), /That was the last one/);

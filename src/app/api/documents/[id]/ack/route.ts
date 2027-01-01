@@ -113,7 +113,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 // document.ack_submit is then stood in for by the handbook (mayConfirmPolicy:
 // the permission held somewhere, and that handbook's grant); the policy's
 // own audience row is required exactly as for anyone else. The reader's
-// confirm bar sends `handbook_id`: the person must be able to read that
+// confirmation sends `handbook_id`: the person must be able to read that
 // handbook and it must hold this document (404 otherwise), and when its
 // "Require a typed signature" is on the signature is asked as if the
 // policy required one. A reader who reaches the policy only through a

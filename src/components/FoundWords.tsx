@@ -15,7 +15,7 @@ import { matchersFor, termsInHash } from "@/lib/find-in-doc";
 import { findWords, goToMatch, paintWords, unpaintWords, type FoundMatch } from "@/lib/found-words";
 import { partsBeside } from "@/lib/reading-area";
 
-export function FoundWords({ content }: { content: string }) {
+export function FoundWords({ text: shown }: { /** Changes with the text on the page. */ text: string }) {
   const here = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState<FoundMatch[]>([]);
   const [at, setAt] = useState(0);
@@ -74,7 +74,7 @@ export function FoundWords({ content }: { content: string }) {
       setFound([]);
       unpaintWords();
     },
-    [content]
+    [shown]
   );
 
   function go(by: number) {

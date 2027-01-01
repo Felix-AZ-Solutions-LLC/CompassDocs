@@ -364,7 +364,8 @@ export async function remindHandbookPeople(user: HandbookUser, handbookId: numbe
 async function sendReminders(row: HandbookRow, ids: number[], actor: string): Promise<void> {
   if (!ids.length) return;
   const origin = await mailOrigin();
-  const link = `/handbooks/${row.id}/confirm`;
+  // The start of the handbook (1.39.0): what it asks for is reading, and the reader leads to the confirmation.
+  const link = `/handbooks/${row.id}`;
   const item = { title: dueNoticeTitle(row.title, null, false), body: "You still need to confirm this handbook.", link };
   await notify(ids, { kind: "ack_due", ...item, actorName: actor, origin });
   if (!(await mailConfigured())) return;

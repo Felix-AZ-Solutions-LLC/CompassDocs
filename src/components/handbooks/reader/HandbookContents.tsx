@@ -1,35 +1,33 @@
 "use client";
 
-// The handbook reader's contents rail (1.18.0): the reader's progress (with
-// read confirmation licensed and at least one policy asking them), then
-// every section with its numbered policies, a tick on each one the reader
-// has confirmed, and, nested under the policy on screen, that policy's own
-// headings, marked as they are read. A sticky card beside the policy from
-// lg; above it, collapsed behind one "Contents" button, on a phone, so the
-// policy is the first thing a small screen shows.
+// The handbook reader's contents rail (1.18.0): which handbook this is, the
+// reader's progress (with read confirmation licensed and at least one policy
+// asking them), then every section with its numbered policies, a tick on each
+// one the reader has confirmed, and, nested under the policy on screen, that
+// policy's own headings, marked as they are read. A sticky card beside the
+// sheet where the page has room for both (`rail:`, globals.css); elsewhere
+// above it, collapsed behind one "Contents" button, so the policy is the first
+// thing a small screen shows.
 //
-// The headings come from the rendered body (article.doc-read), as DocToc
-// reads them on the document page; DocToc itself is not mounted here, so
-// this rail assigns the ids (the same slug rule) and lands a #heading deep
-// link once they exist. Policies are links (one URL each, so a policy can
-// be bookmarked and shared); the one on screen carries aria-current="page"
-// and a heading being read aria-current="location".
+// The headings are the ones the bar at the bottom has (DocToc useHeadings).
+// Policies are links (one URL each, so a policy can be bookmarked and shared);
+// the one on screen carries aria-current="page" and a heading being read
+// aria-current="location".
 //
 // Since 1.29.9 the rail opens with "Find in this handbook" (HandbookFind),
 // whose results stand in the list's place, and it remembers the heading being
 // read as this person's place (useKeptPlace).
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronDown, TableOfContents } from "lucide-react";
-import { headingIds } from "@/lib/heading-slug";
+import { useHeadings } from "@/components/DocToc";
 import { RAIL_GROUP_TEXT } from "@/components/RailLink";
 import { CARD_CLASS } from "@/components/Card";
 import type { DocType } from "@/lib/types";
 import { handbookKind, handbookPositionLabel, handbookTypeCounts, itemKind, kindNoun, kindNounTitle } from "@/lib/handbook-shared";
 import { HandbookFind, useFoundWords } from "./HandbookFind";
 import { useKeptPlace } from "./use-kept-place";
-import { paneTop } from "@/lib/pane";
 
 export interface ContentsItem {
   docId: number;
@@ -49,97 +47,14 @@ export interface ContentsSection {
   items: ContentsItem[];
 }
 
-interface Heading {
-  id: string;
-  text: string;
-  level: number;
-}
-
-/** Clear of the page top; the offset headings scroll to. */
-const TOP_OFFSET_PX = 96;
-
-/** The policy body's headings (the two shallowest levels present), with ids, and the one being read. */
-function usePolicyHeadings(key: number | null): { items: Heading[]; active: string } {
-  const [items, setItems] = useState<Heading[]>([]);
-  const [active, setActive] = useState("");
-  const landed = useRef(false);
-
-  useEffect(() => {
-    const article = document.querySelector("article.doc-read");
-    if (!article || key === null) {
-      setItems([]);
-      return;
-    }
-    const idFor = headingIds();
-    const found: Heading[] = [];
-    // Every level: the body's headings are shifted under the policy's h2
-    // (MarkdownView headingOffset, an authored h1 is an h3 here), and the
-    // rail keeps the two shallowest present whatever their tags.
-    article.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6").forEach((h) => {
-      const text = (h.textContent || "").trim();
-      if (!text) return;
-      if (!h.id) h.id = idFor(text);
-      h.style.scrollMarginTop = "5rem";
-      found.push({ id: h.id, text, level: Number(h.tagName[1]) });
-    });
-    const top = Math.min(...found.map((f) => f.level));
-    setItems(found.filter((f) => f.level <= top + 1));
-
-    if (!landed.current && window.location.hash.length > 1) {
-      landed.current = true;
-      let id = "";
-      try {
-        id = decodeURIComponent(window.location.hash.slice(1));
-      } catch {
-        id = window.location.hash.slice(1);
-      }
-      document.getElementById(id)?.scrollIntoView();
-    }
-  }, [key]);
-
-  // The last heading whose top has passed the offset; the last one once the
-  // end of the body is on screen (a short closing section never gets there).
-  useEffect(() => {
-    if (items.length === 0) return;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      let current = "";
-      const top = paneTop() + TOP_OFFSET_PX;
-      for (const it of items) {
-        const el = document.getElementById(it.id);
-        if (!el) continue;
-        if (el.getBoundingClientRect().top <= top) current = it.id;
-        else break;
-      }
-      const article = document.querySelector("article.doc-read");
-      if (current && article && article.getBoundingClientRect().bottom <= window.innerHeight) {
-        current = items[items.length - 1].id;
-      }
-      setActive((prev) => (prev === current ? prev : current));
-    };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    update();
-    // The app shell scrolls #main, not the window: listen in the capture phase.
-    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    window.addEventListener("resize", onScroll);
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      document.removeEventListener("scroll", onScroll, { capture: true });
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [items]);
-
-  return { items, active };
-}
-
 export function HandbookContents({
   handbookId,
   keepPlace,
+  title,
+  about,
   sections,
   activeDocId,
+  activeTitle,
   introHref,
   introActive,
   hasIntroduction,
@@ -149,9 +64,15 @@ export function HandbookContents({
   handbookId: number;
   /** Remember where they are: a published handbook, not a draft its editor looks through. */
   keepPlace: boolean;
+  /** The handbook's. */
+  title: string;
+  /** "8 policies in 3 sections · updated Nov 2, 2026 · owned by People Ops", said here while a policy has the page's title. */
+  about: string;
   sections: ContentsSection[];
   /** The policy on screen; null on the introduction. */
   activeDocId: number | null;
+  /** The title over the text on screen. */
+  activeTitle: string;
   introHref: string;
   /** The introduction is on screen. */
   introActive: boolean;
@@ -163,24 +84,27 @@ export function HandbookContents({
 }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
-  const { items: headings, active } = usePolicyHeadings(activeDocId);
+  // The same headings, and the same one marked, as in the bar at the bottom.
+  const { items, active, begun } = useHeadings(activeTitle);
+  const top = Math.min(...items.map((h) => h.level));
+  const headings = activeDocId === null ? [] : items.filter((h) => h.level <= top + 1);
   const total = sections.reduce((n, s) => n + s.items.length, 0);
   const flat = sections.flatMap((s) => s.items);
   const activeItem = flat.find((i) => i.docId === activeDocId) ?? null;
   const mix = handbookTypeCounts(flat);
   useFoundWords(activeDocId);
-  useKeptPlace(keepPlace ? handbookId : null, activeDocId, active, flat[0]?.docId === activeDocId);
+  useKeptPlace(keepPlace ? handbookId : null, activeDocId, begun ? active : "", flat[0]?.docId === activeDocId);
   const pct = progress && progress.total > 0 ? Math.round((progress.confirmed / progress.total) * 100) : 0;
 
   // A phone closes the panel after a jump, so the policy is what it shows.
   const close = () => setOpen(false);
 
   return (
-    <nav aria-label="Handbook contents" className={`${CARD_CLASS} px-2 py-3 lg:sticky lg:top-6 lg:max-h-[calc(var(--pane-h,100vh)-3rem)] lg:overflow-y-auto print:hidden`}>
+    <nav aria-label="Handbook contents" className={`${CARD_CLASS} px-2 py-3 rail:sticky rail:top-14 rail:max-h-[calc(var(--pane-h,100vh)-4.5rem)] rail:overflow-y-auto print:hidden`}>
       <HandbookFind handbookId={handbookId} noun={handbookKind(mix)}>
         <button
           type="button"
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm font-medium text-slate-700 lg:hidden"
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm font-medium text-slate-700 rail:hidden"
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((v) => !v)}
@@ -194,7 +118,15 @@ export function HandbookContents({
           <ChevronDown className={`h-4 w-4 text-slate-400 transition ${open ? "rotate-180" : ""}`} aria-hidden />
         </button>
 
-        <div id={listId} className={`${open ? "mt-2 block" : "hidden"} lg:mt-0 lg:block`}>
+        <div id={listId} className={`${open ? "mt-2 block" : "hidden"} rail:mt-0 rail:block`}>
+          {!introActive && (
+            <div className="px-2 pb-3 pt-1">
+              <Link href={introHref} onClick={close} className="break-words text-sm font-semibold text-slate-900 hover:text-compass-700 hover:underline">
+                {title}
+              </Link>
+              <p className="mt-0.5 text-xs text-slate-500">{about}</p>
+            </div>
+          )}
           {progress && progress.total > 0 && (
             <div className="px-2 pb-2">
               <div className={RAIL_GROUP_TEXT}>Your progress</div>
@@ -279,8 +211,8 @@ export function HandbookContents({
                             </li>
                           )}
                           {headings.map((h) => {
-                            const cur = h.id === active;
-                            const indent = h.level > Math.min(...headings.map((x) => x.level)) ? "pl-13" : "pl-10";
+                            const cur = begun && h.id === active;
+                            const indent = h.level > top ? "pl-13" : "pl-10";
                             return (
                               <li key={h.id}>
                                 <a

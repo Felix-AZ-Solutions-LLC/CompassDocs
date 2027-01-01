@@ -199,7 +199,7 @@ describe("the list", () => {
     assert.equal(t.action, "Start");
     assert.match(t.note, /Before the audit/);
     assert.ok(t.note_by);
-    assert.ok(mine.find((i) => i.kind === "policy")!.href.endsWith("#confirm-reading"));
+    assert.ok(mine.find((i) => i.kind === "policy")!.href.match(/^\/doc\/\d+$/), "at the start of the text, not at its confirmation");
   });
 
   test("a part shows only where it is licensed", async () => {

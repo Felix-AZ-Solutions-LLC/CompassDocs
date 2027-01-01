@@ -40,7 +40,7 @@ import { MyTeamTile } from "@/components/dashboard/MyTeamTile";
 import { PeopleThisWeekTile } from "@/components/dashboard/PeopleThisWeekTile";
 import { MyTrainingTile } from "@/components/dashboard/MyTrainingTile";
 import { TeamComplianceTile } from "@/components/dashboard/TeamComplianceTile";
-import { handbookConfirmHref } from "@/components/handbooks/ThroughHandbookTag";
+import { handbookPolicyHref } from "@/components/handbooks/ThroughHandbookTag";
 import { helpdeskAttention } from "@/lib/helpdesk/attention";
 import { openWhatsNew } from "@/lib/whats-new";
 import {
@@ -315,19 +315,19 @@ async function PinnedBlocks({
               />
             )}
             {pendingAcks.length > 0 && (
-              // One policy: straight to its confirmation card. More: My
+              // One policy: the policy itself, from the start. More: My
               // policies, which lists them all (B4). The count is the whole
               // list, no longer the first twenty. The label counts the
               // overdue ones and the detail names each deadline (E1). A
               // policy asked through a handbook (1.18.3) is named "{title}
               // (in {handbook})" with no space icon, and alone it opens the
-              // handbook reader's confirm bar, never /doc.
+              // handbook reader, never /doc.
               <AttentionRow
                 href={
                   pendingAcks.length === 1
                     ? pendingAcks[0].via_handbook
-                      ? handbookConfirmHref(pendingAcks[0].via_handbook.id, pendingAcks[0].id)
-                      : `/doc/${pendingAcks[0].id}#confirm-reading`
+                      ? handbookPolicyHref(pendingAcks[0].via_handbook.id, pendingAcks[0].id)
+                      : `/doc/${pendingAcks[0].id}`
                     : "/todo?kind=policies"
                 }
                 icon={<ClipboardCheck className="h-4 w-4" aria-hidden />}

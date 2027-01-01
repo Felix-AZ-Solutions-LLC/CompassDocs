@@ -2,11 +2,11 @@
 
 // The end-of-document confirmation card (B1, 1.10.0): the one place a reader
 // records that they have read a document, placed after the article so the
-// reading comes first. Laid out like the training deck's final gate panel —
-// an icon in a 48px circle, the title, the confirmation statement as the only
-// sentence, a meta line naming the version being confirmed, and one large
-// primary button. The statement printed beside the button is the question;
-// it does not open a dialog (STYLEGUIDE §Overlays).
+// reading comes first. Its look and its words are the one confirmation's
+// (components/confirm/ConfirmCard, 1.39.0); this file is what a document
+// confirms and how it is recorded. In a handbook (`handbookId`) the policy is
+// confirmed on this same card: the POST names the handbook, so the server
+// applies the handbook's own signature switch and admits a reader it let in.
 //
 // Nothing here is gated (B5): the button is live from first paint. The POST
 // carries the version id the page rendered, so a document that changed while
@@ -28,8 +28,8 @@
 // The statement (C2, 1.12.0) is the policy's own when it has one, else the
 // workspace default, rendered through MarkdownView directly above the
 // button so pressing the button is the attestation. When the policy
-// requires a typed signature, the "Sign to confirm" block from the training
-// player sits between the statement and the button: the full name, and for
+// requires a typed signature, the "Sign to confirm" block sits between the
+// statement and the button: the full name, and for
 // a local account the password; the button is aria-disabled, with the help
 // "Sign above to confirm", until the typed name matches the account's
 // (nameKey, the same rule lib/attestation applies on the server). The one
@@ -52,17 +52,13 @@
 // (/compliance/person/me), the one page every reader can open for
 // themselves; the link lives in the card, never on the sticky chip.
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CalendarClock, CircleAlert, CircleCheckBig, ClipboardCheck, History, PenLine, ShieldCheck } from "lucide-react";
-import { Button } from "@/components/Button";
-import { CARD_CLASS } from "@/components/Card";
-import { chipClass } from "@/components/Chip";
-import { CardTitle, SubHeading } from "@/components/Heading";
+import { History } from "lucide-react";
+import { ConfirmCard, type Signed } from "@/components/confirm/ConfirmCard";
 import { DocDiff } from "@/components/DocDiff";
 import { NextTodo } from "@/components/todo/NextTodo";
-import { Field, TextInput } from "@/components/form";
 import { MarkdownView } from "@/components/MarkdownView";
 import { useFormatDate } from "@/components/SettingsProvider";
 import { monthsLabel, useAckState } from "@/components/AckState";
@@ -71,19 +67,12 @@ import { recertMetaLine } from "@/lib/ack-recert";
 import type { DueTone } from "@/lib/ack-due";
 import { diffLines, diffStats } from "@/lib/diff";
 import { useAction } from "@/lib/use-action";
-import { CONFIRM_SECTION_ID } from "@/lib/use-reached-end";
 
 /** The house statement; the workspace and each policy may override it (E4, C2). */
 export const DEFAULT_CONFIRMATION_STATEMENT = "I confirm that I have read and understood this document.";
 
 const STALE_MESSAGE =
   "This document changed while you were reading it. The page has been refreshed; please read the changes.";
-
-/** The visible help under the button until the typed name matches (C2). */
-export const SIGN_FIRST_HELP = "Sign above to confirm";
-
-/** Whitespace-collapsed, case-insensitive name comparison: the rule lib/attestation applies on the server. */
-const nameKey = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** A version written since the one the reader confirmed (B3). */
 export interface VersionSince {
@@ -120,22 +109,11 @@ export function reasonSentence(r: AckReason, date: (iso: string) => string): str
   }
 }
 
-export function AckCard({
-  docId,
-  statement = DEFAULT_CONFIRMATION_STATEMENT,
-  signature = false,
-  localAccount = false,
-  signedName = null,
-  meta,
-  effectiveAt = null,
-  recertMonths = null,
-  due = null,
-  readerName,
-  current,
-  baseline = null,
-  changesSince = [],
-}: {
+/** What the card shows, as lib/ack-view works it out for the document's page and for a handbook. */
+export interface AckCardProps {
   docId: number;
+  /** The handbook it is read in, sent as handbook_id: its signature switch applies on the server. */
+  handbookId?: number;
   /** The confirmation statement (the only sentence on the card), rendered as Markdown. */
   statement?: string;
   /** The policy requires a typed signature (C2): the Sign to confirm block gates the button. */
@@ -165,17 +143,34 @@ export function AckCard({
   baseline?: AckText | null;
   /** Versions written since the confirmed one, newest first (B3). */
   changesSince?: VersionSince[];
-}) {
+  /** They may open the document's own version history: not somebody who reads it through a handbook alone. */
+  history?: boolean;
+}
+
+export function AckCard({
+  docId,
+  handbookId,
+  statement = DEFAULT_CONFIRMATION_STATEMENT,
+  signature = false,
+  localAccount = false,
+  signedName = null,
+  meta,
+  effectiveAt = null,
+  recertMonths = null,
+  due = null,
+  readerName,
+  current,
+  baseline = null,
+  changesSince = [],
+  history = true,
+}: AckCardProps) {
   const ack = useAckState();
   const fmt = useFormatDate();
   const router = useRouter();
   const { run, isBusy } = useAction();
   const section = useRef<HTMLElement>(null);
-  const signHelpId = useId();
-  // The signature as typed (C2). The name the record shows follows the
-  // server's answer after a POST, so the done state never trusts the input.
-  const [typedName, setTypedName] = useState("");
-  const [password, setPassword] = useState("");
+  // The name the record shows follows the server's answer after a POST, so
+  // the done state never trusts the input.
   const [signedAs, setSignedAs] = useState<string | null>(signedName);
   // Confirmed on this visit: the next one is offered here (1.29.10), not on every later look at the page.
   const [justNow, setJustNow] = useState(false);
@@ -195,13 +190,9 @@ export function AckCard({
   // version than the text on screen, so the card offers a re-confirmation.
   const canReconfirm =
     confirmed && ack.ackedVersionId !== null && ack.versionId !== null && ack.ackedVersionId !== ack.versionId;
-  // The typed name matches the account's: the button is live (C2). Without
-  // a signature requirement it always is.
-  const signed = !signature || (typedName.trim() !== "" && nameKey(typedName) === nameKey(readerName));
-  const showSignBlock = signature && (!confirmed || canReconfirm);
 
-  async function confirm() {
-    if (!ack || !signed) return;
+  async function confirm(signed: Signed): Promise<boolean> {
+    if (!ack) return false;
     // Holders rather than plain lets: the assignments happen inside run()'s
     // callback, which TypeScript's narrowing cannot see.
     const outcome: {
@@ -221,7 +212,8 @@ export function AckCard({
           body: JSON.stringify({
             version_id: ack.versionId,
             reached_end: ack.reachedEnd,
-            ...(signature ? { signed_name: typedName.trim(), ...(localAccount ? { password } : {}) } : {}),
+            ...(handbookId ? { handbook_id: handbookId } : {}),
+            ...(signature ? { signed_name: signed.name, ...(localAccount ? { password: signed.password } : {}) } : {}),
           }),
         });
         if (res.status === 409) {
@@ -246,7 +238,7 @@ export function AckCard({
     );
     if (outcome.stale) {
       router.refresh();
-      return;
+      return false;
     }
     if (ok) {
       const { recorded } = outcome;
@@ -256,14 +248,12 @@ export function AckCard({
         versionId: recorded?.version_id ?? ack.versionId,
         rev: recorded?.rev ?? ack.rev,
       });
-      if (signature) {
-        setSignedAs(recorded?.signed_name ?? typedName.trim());
-        setPassword("");
-      }
+      if (signature) setSignedAs(recorded?.signed_name ?? signed.name);
       // The toast announces; focus lands on the section so the confirmed
       // state is the next thing a keyboard or screen-reader user meets.
       section.current?.focus({ preventScroll: true });
     }
+    return ok;
   }
 
   const metaLine = [
@@ -293,220 +283,99 @@ export function AckCard({
   // version; a manual or annual re-ask without a text change has nothing
   // to show, and the reason line stands alone.
   const showChanges = Boolean(prior && prior.changed && changesSince.length > 0);
-  const historyHref = prior && prior.versionId !== null ? `/doc/${docId}/history?from=${prior.versionId}&to=current` : null;
+  const historyHref = history && prior && prior.versionId !== null ? `/doc/${docId}/history?from=${prior.versionId}&to=current` : null;
 
-  // The "Sign to confirm" block (C2), the training player's recipe: a
-  // bounded panel on the canvas tint, the name field with the account's
-  // name as its help, and the password field for a local account.
-  const signBlock = showSignBlock ? (
-    <div className="mt-5 w-full max-w-md rounded-lg border border-slate-200 bg-canvas p-4 text-left">
-      <SubHeading as="h3" icon={<PenLine />}>
-        Sign to confirm
-      </SubHeading>
-      <Field
-        label="Type your full name to sign"
-        help={`Exactly as it appears on your account: ${readerName}`}
-        className="mt-2"
-      >
-        <TextInput
-          autoComplete="name"
-          value={typedName}
-          onChange={(e) => setTypedName(e.target.value)}
-          disabled={isBusy("ack")}
-        />
-      </Field>
-      {localAccount && (
-        <Field label="Re-enter your account password" className="mt-3">
-          <TextInput
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={isBusy("ack")}
-          />
-        </Field>
+  const whatChanged = showChanges && prior && (
+    <details className="mt-5 w-full rounded-lg border border-slate-200 bg-surface text-left [&[open]>summary]:border-b [&[open]>summary]:border-slate-100">
+      <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-semibold text-slate-700 hover:text-compass-700 marker:text-compass-500">
+        What changed since you last confirmed ({changesSince.length} version
+        {changesSince.length === 1 ? "" : "s"})
+      </summary>
+      {prior.rev !== null && (
+        <p className="px-4 pt-3 text-xs text-slate-500">
+          Compared with version {prior.rev}
+          {prior.inferred ? " (version inferred)" : ""}, which you confirmed on {fmt.date(prior.ackedAt)}.
+        </p>
       )}
-    </div>
-  ) : null;
-
-  // The button stays focusable while it waits for the signature
-  // (aria-disabled, not disabled), so the help under it is discoverable
-  // and read with the button's name; the click is ignored until then.
-  const gateProps: { "aria-disabled"?: true; "aria-describedby"?: string; className?: string } = signed
-    ? {}
-    : { "aria-disabled": true, "aria-describedby": signHelpId, className: "aria-disabled:cursor-not-allowed aria-disabled:opacity-60" };
-  const signHelp = !signed ? (
-    <p id={signHelpId} className="mt-2 text-xs text-slate-500">
-      {SIGN_FIRST_HELP}
-    </p>
-  ) : null;
+      <ol className="divide-y divide-slate-100 px-4 py-1 text-sm">
+        {changesSince.map((v) => (
+          <li key={v.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-2">
+            <span className="font-medium text-slate-800">v{v.rev}</span>
+            {v.note && <span className="min-w-0 flex-1 text-slate-700">{v.note}</span>}
+            <span className="text-xs text-slate-500">
+              {v.author}
+              {v.author ? " · " : ""}
+              {fmt.date(v.createdAt)}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {stats && baseline && current && (
+        <>
+          <div className="border-t border-slate-100 px-4 py-2 text-xs font-medium text-slate-700">
+            <span className="text-emerald-600">+{stats.added}</span> /{" "}
+            <span className="text-red-500">−{stats.removed}</span> lines
+          </div>
+          {/* Bounded so a long policy's diff never swallows the
+              page; the diff folds unchanged runs on its own. */}
+          <div className="max-h-[max(24rem,50vh)] overflow-auto border-t border-slate-100">
+            <DocDiff
+              oldText={baseline.content}
+              newText={current.content}
+              oldTitle={baseline.title}
+              newTitle={current.title}
+              docKey={`since-${docId}`}
+              className="overflow-x-auto"
+            />
+          </div>
+        </>
+      )}
+      {historyHref && (
+        <div className="border-t border-slate-100 px-4 py-2.5 text-sm">
+          <Link
+            href={historyHref}
+            className="inline-flex items-center gap-1.5 font-medium text-compass-700 hover:underline"
+          >
+            <History className="h-4 w-4" aria-hidden />
+            Open in version history
+          </Link>
+        </div>
+      )}
+    </details>
+  );
 
   return (
     <>
-      <section
-        id={CONFIRM_SECTION_ID}
-        ref={section}
-        tabIndex={-1}
-        aria-labelledby={`${CONFIRM_SECTION_ID}-title`}
-        // scroll-mt-20 is the same 5rem the headings use to clear the sticky bar.
-        className={`${CARD_CLASS} mt-10 scroll-mt-20 p-6 print:hidden sm:p-8`}
-      >
-        <div className="flex flex-col items-center text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-compass-50 text-compass-600">
-            {confirmed ? (
-              <CircleCheckBig className="h-6 w-6 text-emerald-500" aria-hidden />
-            ) : (
-              <ShieldCheck className="h-6 w-6" aria-hidden />
-            )}
-          </span>
-          <CardTitle as="h2" id={`${CONFIRM_SECTION_ID}-title`} className="mt-3">
-            {confirmed ? "Confirmation recorded" : "Confirm you've read this document"}
-          </CardTitle>
-
-          {confirmed ? (
-            <>
-              <p className="mt-2 max-w-md text-sm text-slate-600">{confirmedSentence}</p>
-              {/* The reader's own record (F3): every policy they must
-                  confirm, with the evidence and prior cycles. */}
-              <Link
-                href="/compliance/person/me"
-                className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-compass-700 hover:underline"
-              >
-                <ClipboardCheck className="h-4 w-4" aria-hidden />
-                View your record
-              </Link>
-              {justNow && <NextTodo kind="policy" id={docId} className="mt-4" />}
-              {/* A kept edit (A2): the confirmation still counts but cites an
-                  older version than the text on screen. Re-confirming posts
-                  the latest version id; the ledger keeps both rows, and a
-                  signature policy asks for the signature again. */}
-              {canReconfirm && (
-                <>
-                  {signBlock}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon={<ShieldCheck />}
-                    busy={isBusy("ack")}
-                    onClick={() => void confirm()}
-                    {...gateProps}
-                    className={`mt-3 ${gateProps.className ?? ""}`.trim()}
-                  >
-                    Re-confirm the current text{ack.rev !== null ? ` (v${ack.rev})` : ""}
-                  </Button>
-                  {signHelp}
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              {/* The deadline (E1): a status chip, never a gate. */}
-              {due && (
-                <span className={chipClass(due.tone, "md", "mt-2")}>
-                  {due.tone === "error" ? (
-                    <CircleAlert className="h-3 w-3" aria-hidden />
-                  ) : (
-                    <CalendarClock className="h-3 w-3" aria-hidden />
-                  )}
-                  {due.label}
-                </span>
-              )}
-              {prior?.reason && (
-                <p className="mt-2 max-w-md text-sm font-medium text-slate-700">
-                  {reasonSentence(prior.reason, fmt.date)}
-                </p>
-              )}
-              {/* The statement as Markdown, at the card's own size (the
-                  prose recipe is the document's; this is one sentence).
-                  Inline-only: emphasis, a link, code; never an image, an
-                  embed, a directive or a task list in what a reader signs. */}
-              <div className="mt-2 max-w-md text-sm text-slate-600 [&_.doc-prose]:text-sm [&_.doc-prose]:leading-6 [&_.doc-prose]:text-slate-600 [&_.doc-prose_p]:my-0">
-                <MarkdownView content={statement} docKey={`ack-statement-${docId}`} inline />
-              </div>
-              {metaLine && <p className="mt-1 text-xs text-slate-500">{metaLine}</p>}
-              {recertLine && <p className="mt-0.5 text-xs text-slate-500">{recertLine}</p>}
-
-              {showChanges && prior && (
-                <details className="mt-5 w-full rounded-lg border border-slate-200 bg-surface text-left [&[open]>summary]:border-b [&[open]>summary]:border-slate-100">
-                  <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-semibold text-slate-700 hover:text-compass-700 marker:text-compass-500">
-                    What changed since you last confirmed ({changesSince.length} version
-                    {changesSince.length === 1 ? "" : "s"})
-                  </summary>
-                  {prior.rev !== null && (
-                    <p className="px-4 pt-3 text-xs text-slate-500">
-                      Compared with version {prior.rev}
-                      {prior.inferred ? " (version inferred)" : ""}, which you confirmed on {fmt.date(prior.ackedAt)}.
-                    </p>
-                  )}
-                  <ol className="divide-y divide-slate-100 px-4 py-1 text-sm">
-                    {changesSince.map((v) => (
-                      <li key={v.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-2">
-                        <span className="font-medium text-slate-800">v{v.rev}</span>
-                        {v.note && <span className="min-w-0 flex-1 text-slate-700">{v.note}</span>}
-                        <span className="text-xs text-slate-500">
-                          {v.author}
-                          {v.author ? " · " : ""}
-                          {fmt.date(v.createdAt)}
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                  {stats && baseline && current && (
-                    <>
-                      <div className="border-t border-slate-100 px-4 py-2 text-xs font-medium text-slate-700">
-                        <span className="text-emerald-600">+{stats.added}</span> /{" "}
-                        <span className="text-red-500">−{stats.removed}</span> lines
-                      </div>
-                      {/* Bounded so a long policy's diff never swallows the
-                          page; the diff folds unchanged runs on its own. */}
-                      <div className="max-h-[max(24rem,50vh)] overflow-auto border-t border-slate-100">
-                        <DocDiff
-                          oldText={baseline.content}
-                          newText={current.content}
-                          oldTitle={baseline.title}
-                          newTitle={current.title}
-                          docKey={`since-${docId}`}
-                          className="overflow-x-auto"
-                        />
-                      </div>
-                    </>
-                  )}
-                  {historyHref && (
-                    <div className="border-t border-slate-100 px-4 py-2.5 text-sm">
-                      <Link
-                        href={historyHref}
-                        className="inline-flex items-center gap-1.5 font-medium text-compass-700 hover:underline"
-                      >
-                        <History className="h-4 w-4" aria-hidden />
-                        Open in version history
-                      </Link>
-                    </div>
-                  )}
-                </details>
-              )}
-
-              {signBlock}
-
-              {/* Overdue (E1): the same button; only the copy says the date
-                  recorded is today's, not the one that passed. */}
-              {due?.overdueCopy && <p className="mt-4 max-w-md text-sm text-slate-700">{due.overdueCopy}</p>}
-
-              <Button
-                variant="primary"
-                size="lg"
-                icon={<ShieldCheck />}
-                busy={isBusy("ack")}
-                onClick={() => void confirm()}
-                {...gateProps}
-                className={`mt-5 w-full sm:w-auto ${gateProps.className ?? ""}`.trim()}
-              >
-                I&apos;ve read and understood this
-              </Button>
-              {signHelp}
-            </>
-          )}
-        </div>
-      </section>
+      <ConfirmCard
+        what="document"
+        cardRef={section}
+        done={
+          confirmed
+            ? {
+                sentence: confirmedSentence,
+                // In a handbook the next policy is right under the card.
+                children: justNow && !handbookId && <NextTodo kind="policy" id={docId} className="mt-4" />,
+                // A kept edit (A2): the confirmation still counts but cites an
+                // older version than the text on screen. Confirming that one
+                // posts the latest version id; the ledger keeps both rows.
+                again: canReconfirm ? `Re-confirm the current text${ack.rev !== null ? ` (v${ack.rev})` : ""}` : null,
+              }
+            : null
+        }
+        due={due}
+        reason={prior?.reason ? reasonSentence(prior.reason, fmt.date) : null}
+        // Inline-only: emphasis, a link, code; never an image, an embed, a
+        // directive or a task list in what a reader signs.
+        statement={<MarkdownView content={statement} docKey={`ack-statement-${docId}`} inline />}
+        lines={[metaLine, recertLine]}
+        more={whatChanged}
+        signature={signature ? { readerName, localAccount } : null}
+        // Overdue (E1): the same button; only the copy says the date recorded
+        // is today's, not the one that passed.
+        before={due?.overdueCopy}
+        busy={isBusy("ack")}
+        onConfirm={confirm}
+      />
 
       {/* The printed policy carries the printer's standing instead of the card. */}
       <p className="mt-6 hidden text-xs text-slate-500 print:block">

@@ -117,7 +117,7 @@ test("a policy with a deadline: My to-dos says how long is left, the dashboard d
     await page.goto(`/doc/${docId}`);
     await expect(page.locator("h1")).toContainText(title);
     await expect(page.getByText(POINTER_BY)).toBeVisible();
-    const card = page.locator("#confirm-reading");
+    const card = page.locator("#your_confirmation");
     await expect(card.getByText(/^Due .+$/)).toBeVisible();
     await expect(card.getByText(OVERDUE_COPY)).toHaveCount(0);
     const bar = await stickyBar(page);
@@ -188,7 +188,7 @@ test("an overdue policy: My to-dos lists it first with its late chip, the dashbo
     await page.goto(`/doc/${lateId}`);
     await expect(page.locator("h1")).toContainText(titleLate);
     await expect(page.getByText(POINTER_BY)).toBeVisible();
-    const card = page.locator("#confirm-reading");
+    const card = page.locator("#your_confirmation");
     await expect(card.getByText(/^Overdue since .+$/)).toBeVisible();
     await expect(card.getByText(OVERDUE_COPY)).toBeVisible();
     await expect(card.getByRole("button", { name: CONFIRM })).toBeEnabled();

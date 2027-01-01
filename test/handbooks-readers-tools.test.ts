@@ -320,8 +320,8 @@ describe("who still has to confirm", () => {
     await Promise.all([a.sending, b.sending]);
     assert.equal(a.reminded + b.reminded, 4, "each person once between two presses");
     assert.equal(sent.length, 4);
-    assert.ok(sent.every((m) => m.text.includes(`/handbooks/${handbook}/confirm`)));
-    assert.equal((await bells(`/handbooks/${handbook}/confirm`, "ack_due")).filter((x) => x.user_id === uid.cyd).length, 0);
+    assert.ok(sent.every((m) => new RegExp(`/handbooks/${handbook}(?![\\d/])`).test(m.text)), "the mail opens the handbook at its start, not its confirm page");
+    assert.equal((await bells(`/handbooks/${handbook}`, "ack_due")).filter((x) => x.user_id === uid.cyd).length, 0);
     assert.equal((await post(api.people.POST, "chief", handbook)).body.reminded, 0);
   });
 

@@ -123,7 +123,7 @@ test("read confirmation: the entitlement gate holds in the community build", asy
       // The page shows none of the reader chrome.
       await page.goto(`/doc/${docId}`);
       await expect(page.locator("h1")).toContainText("E2E ack gate");
-      await expect(page.locator("#confirm-reading")).toHaveCount(0);
+      await expect(page.locator("#your_confirmation")).toHaveCount(0);
       await expect(page.getByText(POINTER)).toHaveCount(0);
       await expect(page.getByRole("button", { name: CONFIRM })).toHaveCount(0);
     } else {
@@ -161,13 +161,13 @@ test("admin requires confirmation; the reader is pointed to the card, confirms t
     await expect(page.getByText(POINTER)).toBeVisible();
     const jump = page.getByRole("link", { name: "Jump to confirmation" });
     await expect(jump).toBeVisible();
-    await expect(jump).toHaveAttribute("href", "#confirm-reading");
+    await expect(jump).toHaveAttribute("href", "#your_confirmation");
     await expect(page.getByRole("button", { name: CONFIRM })).toHaveCount(1);
 
     // The card: after the article, before "Was this helpful?", the statement
     // beside the button and the version being confirmed.
-    const card = page.locator("#confirm-reading");
-    await expect(card).toHaveAttribute("aria-labelledby", "confirm-reading-title");
+    const card = page.locator("#your_confirmation");
+    await expect(card).toHaveAttribute("aria-labelledby", "your_confirmation-title");
     await expect(card.getByRole("heading", { name: "Confirm you've read this document" })).toBeVisible();
     await expect(card.getByText(STATEMENT)).toBeVisible();
     await expect(card.getByText(/published .+ by /)).toBeVisible();
@@ -176,7 +176,7 @@ test("admin requires confirmation; the reader is pointed to the card, confirms t
     await expect(page.getByText("Was this helpful?", { exact: true })).toBeVisible();
     const order = await page.evaluate(() => {
       const article = document.querySelector("article.doc-read");
-      const section = document.getElementById("confirm-reading");
+      const section = document.getElementById("your_confirmation");
       const feedback = Array.from(document.querySelectorAll("span")).find((s) => s.textContent === "Was this helpful?");
       return {
         afterArticle: Boolean(article && section && article.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -218,7 +218,7 @@ test("admin requires confirmation; the reader is pointed to the card, confirms t
     await page.waitForTimeout(400);
     const stickyNow = page.getByRole("link", { name: "Confirm now" });
     await expect(stickyNow).toBeVisible();
-    await expect(stickyNow).toHaveAttribute("href", "#confirm-reading");
+    await expect(stickyNow).toHaveAttribute("href", "#your_confirmation");
     await expect(page.getByRole("link", { name: "Confirmation pending" })).toHaveCount(0);
 
     // Confirm: a toast announces, the card shows the record, focus stays on
@@ -267,7 +267,7 @@ test("admin requires confirmation; the reader is pointed to the card, confirms t
     await expect(page.getByText(CONFIRMED).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Jump to confirmation" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: CONFIRM })).toHaveCount(0);
-    await expect(page.locator("#confirm-reading").getByRole("link", { name: "View your record" })).toHaveAttribute("href", "/compliance/person/me");
+    await expect(page.locator("#your_confirmation").getByRole("link", { name: "View your record" })).toHaveAttribute("href", "/compliance/person/me");
   } finally {
     if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
   }
@@ -311,7 +311,7 @@ for (const width of [375, 390]) {
       const bar = page.getByRole("region", { name: "Document bar" });
       const control = bar.getByRole("link", { name: "Pending" });
       await expect(control).toBeVisible();
-      await expect(control).toHaveAttribute("href", "#confirm-reading");
+      await expect(control).toHaveAttribute("href", "#your_confirmation");
       await expect(bar.getByText(title)).toBeVisible();
       await expect(bar.getByRole("link", { name: "Edit", exact: true })).toBeHidden();
       await expect(bar.getByText("Published", { exact: true })).toBeHidden();
@@ -1200,7 +1200,7 @@ test("re-confirmation after a material change: the strip names the day, the stic
     await expect(page.getByText(POINTER)).toHaveCount(0);
     const jump = page.getByRole("link", { name: "Jump to confirmation" });
     await expect(jump).toBeVisible();
-    await expect(jump).toHaveAttribute("href", "#confirm-reading");
+    await expect(jump).toHaveAttribute("href", "#your_confirmation");
 
     // The sticky control, before the end has been on screen: still a jump
     // link, with the re-confirmation label.
@@ -1208,12 +1208,12 @@ test("re-confirmation after a material change: the strip names the day, the stic
     await page.waitForTimeout(400);
     const sticky = page.getByRole("link", { name: "Re-confirm needed" });
     await expect(sticky).toBeVisible();
-    await expect(sticky).toHaveAttribute("href", "#confirm-reading");
+    await expect(sticky).toHaveAttribute("href", "#your_confirmation");
     await expect(page.getByRole("link", { name: "Confirmation pending" })).toHaveCount(0);
 
     // The card: the change note above the statement, then the disclosure
     // with the version since, the diff header, the added text and the link.
-    const card = page.locator("#confirm-reading");
+    const card = page.locator("#your_confirmation");
     await expect(card.getByRole("heading", { name: "Confirm you've read this document" })).toBeVisible();
     await expect(card.getByText(new RegExp(`^Updated .+ by .+: "${NOTE}"$`))).toBeVisible();
     await expect(card.getByText(STATEMENT)).toBeVisible();
@@ -1290,7 +1290,7 @@ test("a manual re-ask with no text change: the reason line, an honest strip sent
 
     // The card: the manager's reason in place of the disclosure, the
     // statement under it, no diff and no history link.
-    const card = page.locator("#confirm-reading");
+    const card = page.locator("#your_confirmation");
     await expect(card.getByText(new RegExp(`^.+ asked everyone to confirm this document again on .+: "${REASON}"$`))).toBeVisible();
     await expect(card.getByText(STATEMENT)).toBeVisible();
     await expect(card.locator("details")).toHaveCount(0);
@@ -1380,7 +1380,7 @@ test("a per-person re-ask: the person asked reads their own reason on the strip 
       await expect(vpage.locator("h1")).toContainText(title);
       await expect(vpage.getByText(ASKED_YOU)).toBeVisible();
       await expect(vpage.getByText(ASKED_AGAIN)).toHaveCount(0);
-      const vcard = vpage.locator("#confirm-reading");
+      const vcard = vpage.locator("#your_confirmation");
       await expect(vcard.getByText(new RegExp(`^.+ asked you to confirm this document again on .+: "${ONE}"$`))).toBeVisible();
       await expect(vcard.locator("details")).toHaveCount(0);
       await vpage.locator("#main").evaluate((el) => el.scrollTo(0, 600));
@@ -1392,7 +1392,7 @@ test("a per-person re-ask: the person asked reads their own reason on the strip 
       await page.goto(`/doc/${docId}`);
       await expect(page.getByText(ASKED_AGAIN)).toBeVisible();
       await expect(page.getByText(ASKED_YOU)).toHaveCount(0);
-      const card = page.locator("#confirm-reading");
+      const card = page.locator("#your_confirmation");
       await expect(card.getByText(new RegExp(`^.+ asked everyone to confirm this document again on .+: "${ALL}"$`))).toBeVisible();
       await expect(card.getByText(ONE)).toHaveCount(0);
 
@@ -1594,7 +1594,7 @@ test("a policy with a typed signature: the button waits for the name, the record
     // Sign to confirm block, and a button that waits for the name.
     await page.goto(`/doc/${docId}`);
     await expect(page.locator("h1")).toContainText(title);
-    const card = page.locator("#confirm-reading");
+    const card = page.locator("#your_confirmation");
     await expect(card.getByText(custom)).toBeVisible();
     await expect(card.getByText(STATEMENT)).toHaveCount(0);
     await expect(card.getByRole("heading", { name: "Sign to confirm" })).toBeVisible();
@@ -1655,7 +1655,7 @@ test("a policy with a typed signature: the button waits for the name, the record
 
     // A fresh load shows the record's name, not a remembered click.
     await page.goto(`/doc/${docId}`);
-    await expect(page.locator("#confirm-reading").getByText(/signed as /)).toBeVisible();
+    await expect(page.locator("#your_confirmation").getByText(/signed as /)).toBeVisible();
 
     // The Settings tab holds the same two settings, under the shared header.
     await page.goto(`/doc/${docId}/acknowledgements/settings`);

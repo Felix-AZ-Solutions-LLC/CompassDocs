@@ -132,20 +132,22 @@ none of those pages writes an `<h1>` of its own.
   `(print)/handbooks/[id]/print` (1.18.0, §Print), with no sidebar,
   palette or skip link. It repeats what `(app)/layout.tsx` does first
   (sign-in, the forced password change) before its own read check.
-- **A chapter inside a page keeps the ladder** (1.18.0). In the handbook
-  reader the h1 is the handbook's (PageHeader); the policy on screen is an
-  `h2` at the document-title size (`text-3xl font-bold tracking-tight`),
-  so a policy reads as the document it is while the page keeps one h1
-  (§Handbooks).
+- **A policy in a handbook is the page** (1.39.0). Its title is the h1, on
+  the sheet, as on its own page; the handbook's name is in the breadcrumb and
+  over its contents. Only the printed handbook keeps the handbook's title as
+  h1 and lowers each document (§Reading measure, Heading offset).
 
 ### Standalone link pages (the one exception)
 
 Pages reached by an unauthenticated tokenized link — the share page
 (`/share/<token>`) and the file drop page (`/upload/<token>`) — sit outside
 the app shell and **do** hard-code a column — `mx-auto max-w-standalone` (a
-`clamp(56rem, 52vw, 76rem)` token, so it grows with the screen) for a document
-column, `max-w-2xl` for a form — with a `<Brand>` header instead of the
-sidebar. The public site (`/public`) uses the same column. That is not a violation of the
+`clamp(56rem, 52vw, 76rem)` token, so it grows with the screen) for the header
+and for a list, `max-w-2xl` for a form — with a `<Brand>` header instead of the
+sidebar. The public site (`/public`) uses the same column (`PublicPage`). A
+document there is not in that column but on its sheet, as in the app
+(`StandaloneDoc`, §A document being read, 1.39.0), and the page is a
+`standalone-page`, so the desk fills what the header and footer leave. That is not a violation of the
 rule above: the rule protects a *preference*, and the person opening one of
 these links may have no account at all, so there is nothing to honor. They also
 skip the lucide page-title icon — the h1 is the thing itself (a document title,
@@ -243,17 +245,8 @@ what changed for the person reading it. Its words are `whats-new.json`
   "Open in version history" link; a re-ask that changed no text shows the
   reason line and no disclosure. The sticky control reads **Re-confirm
   needed** when an earlier confirmation lapsed. A policy that requires a
-  typed signature (1.12.0) adds, between the statement and the button, the
-  **Sign to confirm** block (the training player's recipe: a `max-w-md
-  rounded-lg border bg-canvas p-4` panel, a `SubHeading` with `PenLine`,
-  `<Field label="Type your full name to sign" help="Exactly as it appears
-  on your account: {name}"><TextInput autoComplete="name"/>` and, for a
-  local account, `<Field label="Re-enter your account password"><TextInput
-  type="password" autoComplete="current-password"/>`). The button is
-  `aria-disabled` (never `disabled`, so it stays focusable) with
-  `aria-describedby` pointing at a visible `text-xs text-slate-500` line
-  "Sign above to confirm" until the typed name matches under `nameKey`;
-  the click is ignored until then. The statement itself renders through
+  typed signature (1.12.0) has the **Sign to confirm** block between the
+  statement and the button (§One confirmation). The statement itself renders through
   `MarkdownView` at the card's size. The done
   state is plain text inside the same card — the emerald `CircleCheckBig`
   and "You confirmed version 12 on {date}" (", signed as {name}" on a
@@ -262,17 +255,17 @@ what changed for the person reading it. Its words are `whats-new.json`
   section after success. The done state carries one `link`, **View your
   record** (1.14.0, `/compliance/person/me`), beside the confirmed line;
   My to-dos (1.29.10) links the other way, from its rows to this card
-  (a policy asked through a handbook, 1.18.3, to the reader's
-  `PolicyConfirmBar` instead, §Handbooks), and to the same record as
+  (a policy asked through a handbook, 1.18.3, to that policy in the
+  handbook), and to the same record as
   **Your record**. Right after confirming, the card offers the next one
   (§What waits on you). The strip at the top keeps **one
   sentence and one action**: a `secondary` `sm` `<Button
-  href="#confirm-reading">` (a real anchor so it works without JS;
+  href={`#${CONFIRM_SECTION_ID}`}>` (a real anchor so it works without JS;
   `onClick` adds `scrollIntoView` unless reduced motion, then focuses the
   section). Change notes, reasons and diffs belong in the card, not the
   strip. A `hidden print:block text-xs` line after the article states the
   reader's standing, so a printed policy carries it. `AckCard`
-  (`#confirm-reading`) is the first.
+  is the first.
 - **A triage queue** (1.14.0; the compliance Overview's Needs attention in
   `PortalOverview` is the worked example): a `padding="none"` `Card` whose description is
   the count line ("showing 12 of 19 · 7 snoozed"), rows in a `divide-y`
@@ -344,6 +337,35 @@ Jan 3)"), and only then sends. The confirming button carries the number
 pressing it send one reminder. With nobody to remind the dialog says why and
 has no button but Close. A lead reaches their own people; whoever runs the
 program reaches everyone (`lib/remind-overdue`).
+
+### One confirmation
+
+Saying "I have read this" looks and reads the same wherever it is asked
+(1.39.0): a policy on its own page, the same policy in a handbook, and a whole
+handbook. It is `components/confirm/ConfirmCard`; don't build another.
+
+- **Top to bottom**: a round `ShieldCheck`, "Confirm you've read this
+  document" (or "handbook"), when it is due, why it is asked again, the
+  sentence that is recorded, what it covers in `text-xs`, what belongs to it
+  (what changed, other policies' own sentences), the signature, one `primary`
+  button "**I've read and understood this**", and at most one line under it.
+- **The button is the act.** No tick box before it and no other label: the
+  sentence above is what is recorded, and the small line says how much ("Confirms
+  5 policies, each at the version you can read now.").
+- **Sign to confirm** (`SignToConfirm`, the training player's too): a panel
+  with `PenLine`, "Type your full name to sign" and, for a local account,
+  "Re-enter your account password". The button is `aria-disabled` (never
+  `disabled`, so it stays focusable) with `aria-describedby` on a visible
+  "Sign above to confirm", and a click does nothing, until the name matches.
+- **Done**, the same card says "Confirmation recorded", when, and **View your
+  record**. Never a second card.
+- **It comes after the text.** Read, then confirm.
+- **What asks somebody to read opens the text at its start** (1.39.0): a
+  notification, an email, a to-do, the dashboard, a chat message, a
+  handbook's reminder. Never put the card's id in such a link. Only the
+  controls on the page itself go to the card (`CONFIRM_SECTION_ID`: "Jump to
+  confirmation", "Confirm now"). The id changed with 1.39.0, so an old link
+  that still says `#confirm-reading` opens at the start too.
 
 ## Dashboard tiles
 
@@ -2952,9 +2974,9 @@ desk's: **To confirm** (`accent`), **Updated since you confirmed**
 (`warn`: they confirmed an earlier version) and **For information**
 (`neutral`: the policy does not ask them), beside **Confirmed** (`ok`,
 with `Check`). One component renders all four, `StandingChip`
-(`components/handbooks/confirm`, `sm`), on the confirm-the-handbook list
-and the reader's policy masthead alike; never a second switch over the
-same words. The contents rail does not repeat the chip: it shows a
+(`components/handbooks/confirm`, `sm`), on the confirm-the-handbook list;
+never a second switch over the same words (on the policy itself its notice,
+its card and its quiet line say it, as on its own page). The contents rail does not repeat the chip: it shows a
 confirmed policy as an emerald `Check` with "(confirmed)" for screen
 readers, and nothing for the others.
 
@@ -4071,9 +4093,10 @@ are in `components/doc/`, each its own, so another page can use one:
   the page). The next sheet lies a small gap under this one, and its name is
   its first heading: in Contents, in "3 of 9", with a link of its own. An
   empty sheet is never drawn. Only on the top level; inside a callout, a tab
-  or a list it does nothing and is not shown as text. A page that shows a
-  document as one piece (a shared or public page, a handbook, a document
-  opened beside) has a thin line there and the name as a heading. Whoever
+  or a list it does nothing and is not shown as text. A handbook's
+  policy and a shared or public page have the same sheets (1.39.0). What
+  shows a document as one piece (a document opened beside, a handbook's
+  introduction) has a thin line there and the name as a heading. Whoever
   reads the Markdown itself (email, exports to other forms, search, Ask,
   training) takes `withoutPageBreaks(md)` first. The divider (`---`) is
   still a line, and in training still the next slide.
@@ -4143,6 +4166,25 @@ are in `components/doc/`, each its own, so another page can use one:
   wide by nature goes past it, to both sides alike; a picture on its own
   starts where the text does and grows past it when it is larger. At Full on
   a large screen, text against the left edge leaves half a sheet of nothing.
+- **The same sheet everywhere it is read** (1.39.0). A handbook's policy
+  (`PolicyPage`) and a document anybody may read (`StandaloneDoc`: a share
+  link, the public site) are made of these pieces, not of copies, with the
+  same title, line, width, size and bar. What is different is only what the
+  place needs: a handbook has its contents beside the sheet (§Handbooks), and
+  a page that isn't about one document starts with `SheetTitle` (a handbook's
+  introduction).
+- **On a page anybody may read**, nobody is named and nothing is listed:
+  type, "Updated 2 Oct 2026" and the minutes, its cover when it has one (else
+  the summary over the text), a policy's facts box **without its owner**
+  (`publicFacts`), the text, its tags (plain) and its files. **Aa** is kept in the browser (`compass-reading`, a cookie, so
+  the page comes as they chose it; `WidthProvider account={false}`). **A link
+  in the text** goes to another document only when that one is public, at its
+  public address; any other link into the workspace is the author's words as
+  plain text, a `<span>`, never an `<a>` without an address and never the
+  sign-in page. `lib/public-doc` decides that on the server, with the one rule
+  `/public` itself asks (`isPublicDocument`); don't write it again. Nothing a
+  visitor can't see goes to the browser either: not in a prop, not in an
+  attribute.
 - **Headings inside a document** have a look at all six levels. 4 to 6 are
   the text's own size, so weight, ink and the room above make them headings:
   bold `slate-900`, semibold `slate-800`, and `text-sm` semibold `slate-600`.
@@ -4181,25 +4223,23 @@ density, so the measure widens with it, while staying bounded: uncapped, that
 column is ~190 characters at 2000px.
 
 The share page and the public document page render `components/StandaloneDoc`
-(1.9.2) — one masthead, summary, reading card, attachments panel and print
-output — and pass the title as `dropTitle` to `MarkdownView`, as the document
-page does, so a body that opens with "# Title" is not shown twice
-(`lib/drop-title`: the first block only, an H1 only, loosely matched). No
-other `MarkdownView` host passes it.
+(1.9.2; on the sheet since 1.39.0) and pass the title as `dropTitle` to `MarkdownView`, as the document
+page and a handbook do, so a body that opens with "# Title" is not shown twice
+(`lib/drop-title`: the first block only, an H1 only, loosely matched).
 
 **Heading offset** (1.18.0). A host whose own title already holds a place
 in the outline passes `headingOffset` to `MarkdownView`, and the body's
 headings are re-tagged that many levels down (capped at h6), so the page
-keeps one h1 and an unbroken ladder. The handbook reader's policy page,
-its introduction and the printed handbook pass `2`: the policy title (or
-"Introduction") is the h2, so an authored `# Heading` is an h3 there. The
+keeps one h1 and an unbroken ladder. The printed handbook passes `2`: each
+document's title (or "Introduction") is an h2 there, so an authored `# Heading` is an h3 there. The
 tag is the outline; the look stays the level the author wrote: each
 shifted heading carries `data-md-level` and that level's `.doc-prose`
 look as `!`-utilities (the prose rules are unlayered), so a reader sees
 the same document as on its own page. Anything that reads a body's
 headings (a contents rail) queries h1-h6 and takes the shallowest levels
-present, never a fixed `h1, h2, h3`. The document page itself passes
-nothing: its title is the page's h1.
+present, never a fixed `h1, h2, h3`. A page that shows one document (its
+own, a handbook's policy since 1.39.0, a shared or public one) passes nothing:
+that title is the page's h1.
 
 **A host that is read** (1.36.0) passes `reading` to `MarkdownView`: the
 document page, the share and public pages, a handbook's policy and its
@@ -4254,7 +4294,10 @@ public pages, a share link), or the row is itself a link, a tag is plain.
 A person's own comment has a pencil; it opens the box in the comment's
 place, Escape closes it while nothing was changed, and focus returns to the
 pencil. An edited one says "edited 2 hours ago" beside its date. Admins can
-remove another person's comment, never rewrite it.
+remove another person's comment, never rewrite it. A new comment is told
+to the people in the thread and, since 1.39.0, to the author of the newest
+version and whoever wrote the document first, each once, as **Comments** in
+a person's notification settings.
 
 **Model output** (1.26.0). Text a model wrote (the Ask answer, Claude's
 text and Claude's draft in the desk) passes `modelOutput` to
@@ -4267,9 +4310,8 @@ site), and ```` ```mermaid ```` / ```` ```plantuml ```` fences show as
 code. Links stay links. A document or anything else a person wrote never
 passes it.
 
-Surfaces with no `data-page-width` ancestor — the share page, the public
-document page — fall back to `60ch` / ~78 characters. They have no preference
-to read, and legibility is the right default for an anonymous reader.
+A `.doc-read` with neither attribute above it falls back to `60ch` / ~78
+characters.
 
 Note `1ch` is the advance of "0", but the average prose glyph is narrower, so a
 `ch` value renders about 1.26x more characters than it names. Quote the
@@ -4433,13 +4475,13 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   sentence about a handbook's items comes from `lib/handbook-shared`
   (`handbookItemsLabel`, `handbookPositionLabel`, `handbookKind`,
   `kindNoun`) and `lib/handbook-confirm-shared` (`handbookStatement`,
-  `confirmButtonLabel`), so the list, reader, rail, confirm page, printed
+  `confirmsLine`), so the list, reader, rail, confirm page, printed
   copy and editor agree. Never hand-write "policies" next to a count.
   - **Policies only** (or empty): the 1.18.0 words, unchanged — "8
-    policies", "Policy 3 of 8", "Confirm 5 policies", "I have read and
+    policies", "Policy 3 of 8", "Confirms 5 policies, …", "I have read and
     understood all 8 policies in {title}, and I agree to follow them."
   - **SOPs only**: the same words with **SOP / SOPs** (always upper case,
-    the `TypeBadge` label) — "4 SOPs", "SOP 2 of 4", "Confirm 2 SOPs",
+    the `TypeBadge` label) — "4 SOPs", "SOP 2 of 4", "Confirms 2 SOPs, …",
     "…all 4 SOPs in {title}…"; "an SOP" where an article is needed.
   - **A mix**: counts name each kind, policies first, then SOPs, then
     every other type as **other documents** — "3 policies and 2 SOPs",
@@ -4454,7 +4496,7 @@ one (§Print) and, with read confirmation licensed, confirmed as one
     SOPs in {title}"), except for policies only, which keep "all 2
     policies". Only other types: "4 documents".
   - **One document** speaks of itself by its own kind wherever it is read:
-    "this policy", "this SOP", "this document" (the confirm bar, "On this
+    "this policy", "this SOP", "this document" ("For information.", "On this
     SOP" in the rail), and so does a list row's screen-reader prefix on
     the confirm page ("SOP 3: " in a mix; the number is the handbook's).
     What leads to the **next** document names the handbook's kind, not the
@@ -4467,36 +4509,37 @@ one (§Print) and, with read confirmation licensed, confirmed as one
     handbook's sentence must stay byte-identical; a change to any of these
     helpers is a change to evidence wording.
 
-- **The reader's frame** (`HandbookReader`) is the page skeleton: a
-  `Breadcrumbs` back to Handbooks, then `PageHeader` with `BookOpen`, the
-  handbook's title and the subtitle "N policies in M sections · updated
-  {date} · for the whole workspace" (or "owned by {space}"). The actions,
-  in order: **Edit** (`secondary`
-  `Pencil`, editors only), **Print or save as PDF** (`secondary`
-  `Printer`, to `/handbooks/{id}/print?print=1`) and **Confirm handbook**
-  (`primary` `ShieldCheck`, to `/handbooks/{id}/confirm`; published
-  handbooks that ask for it, under the license), each `print:hidden`. A
-  draft shows one `notice-warn` line under the header ("This handbook is
-  a draft…"). Under it, `lg:grid-cols-[16rem_minmax(0,1fr)]`: the
-  contents rail and the pane. A handbook with an introduction opens on it
-  (`HandbookIntro`: a `CARD_CLASS` section, an h2 "Introduction", the
-  Markdown, and one `primary` "Start reading: {title}" or "Continue:
-  {title}").
+- **The reader's frame** (`HandbookReader`, `handbook-page`; 1.39.0) is the
+  desk of §A document being read with one thing beside the sheet: the
+  handbook's contents. The row above has the `Breadcrumbs` (Handbooks, then
+  the handbook) and the actions in this order: **Edit** (`secondary`
+  `Pencil`, editors only), **Confirm handbook** (`primary` `ShieldCheck`, to
+  `/handbooks/{id}/confirm`; published handbooks that ask for it, under the
+  license), **Aa** and **Print or save as PDF** (icons). A draft has one
+  `notice-warn` line under it. A handbook with an introduction opens on it
+  (`HandbookIntro`): a sheet with the handbook's title as h1, "N policies in M
+  sections · updated {date} · for the whole workspace" (or "owned by
+  {space}") as its quiet line, the text, and one `primary` "Start reading:
+  {title}" or "Continue: {title}".
 - **The contents rail** (`HandbookContents`) is a `<nav aria-label=
   "Handbook contents">` on `CARD_CLASS px-2 py-3`, **sticky beside the
-  pane from `lg`** (`lg:sticky lg:top-6`, capped at the viewport and
-  scrolling itself). On a phone it sits above the pane **collapsed behind
+  sheet where the page has room for both**: a large window, or a smaller one
+  with the side panel closed. That is the variant `rail:` (`globals.css`;
+  not `lg:`, which doesn't know about the panel, and not a container query,
+  §Scaling). It is under the slim bar, capped at the viewport and scrolls
+  itself. Anywhere else it sits above the sheet **collapsed behind
   one button**, "Contents · Policy k of N · x of y confirmed" (the noun
   per §Naming what a handbook holds)
   (`TableOfContents`, a turning `ChevronDown`, `aria-expanded` /
   `aria-controls`), so the policy is the first thing a small screen
-  shows; following a link closes it. Inside, top to bottom: **Your
+  shows; following a link closes it. Inside, top to bottom: the handbook's
+  title and its quiet line while a policy has the page's title, **Your
   progress** (a `RAIL_GROUP_TEXT` label, "x of y confirmed" and the
   percentage, a `role="progressbar"` `h-1.5` bar in `bg-compass-600`;
   only when the license is on and some policy asks this reader), the
   Introduction link, then each section as a group label ("1 · Working
-  here", a `RAIL_GROUP_TEXT` div, not a heading — the policy's h2 owns
-  the outline) over an `<ol>` of numbered policy links (`tabular-nums`
+  here", a `RAIL_GROUP_TEXT` div, not a heading: the policy owns the
+  outline) over an `<ol>` of numbered policy links (`tabular-nums`
   number, title, the emerald `Check` once confirmed). The policy on
   screen is `aria-current="page"` on `bg-compass-50 font-semibold
   text-compass-700`, and under it an "On this policy" list: "In short"
@@ -4505,19 +4548,22 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   offset), the one being read `aria-current="location"` with a 2px
   inset accent bar. Each policy is a link with its own address
   (`/handbooks/{id}/{docId}`), so it can be bookmarked and shared.
-- **The policy masthead** (`PolicyPage`) sits on `CARD_CLASS` with an
-  accent wash (`bg-linear-to-b from-compass-50 to-transparent`, dropped in
-  print). One wrapping row of badges: `TypeBadge`, `HandbookOnlyChip`
-  when that is where people find it (its tooltip naming this handbook), "Policy k of N" ("SOP k of N", "Document k of N" for a mix; `text-xs
-  text-slate-500`, plain text), and the reader's `StandingChip` pushed
-  right (`ml-auto`). Then the title (an h2 at the document-title size,
-  §Page skeleton) and the **facts row** (`PolicyFacts`): a `<dl>` of
-  Owner, Approved by, Version, Effective, Next review, Applies to, each a
-  `text-3xs` uppercase `dt` over a `text-sm font-medium` `dd`, wrapping
-  `gap-x-7 gap-y-3`; an empty fact is left out, never a dash.
-- **In short** (`InShort`): up to five summary points in an accent panel
-  (`rounded-lg border-compass-200 bg-compass-50`, an h3 "In short" in
-  `text-sm font-bold text-compass-700`, a disc list), above the body. A
+- **The policy** (`PolicyPage`, 1.39.0) is that document on its sheet, by the
+  pieces of its own page: `DocTitle` with "Policy k of N" in the quiet line
+  ("SOP k of N", "Document k of N" for a mix, and nothing when there is only
+  one; `HandbookOnlyChip` first when that is where people find it),
+  `DocNotices`, then what a handbook adds, in the sheet's `between`: the
+  **facts box** (`DocFacts`, the document page's own, with the handbook's facts
+  as `more`: Owner, Approved by, Version, Effective, Next review, Applies to,
+  then Last reviewed and In short; an empty fact is left out, never a dash),
+  and What changed. A document with a cover has it here too. After the text: an attached PDF, Related, **the
+  confirm card** (`AckCard`, §One confirmation) or "For information. This
+  policy doesn't ask you to confirm it.", and **Previous and Next** in the
+  handbook's order (§Naming). With nothing before or after it there is no such
+  row, never an empty box. On the last policy **Confirm handbook** follows
+  when the handbook asks for it. Files, comments, feedback and "Linked from"
+  are the document's own page's.
+- **In short**: up to five summary points in the facts box (1.39.0). A
   point is one sentence; `**bold**` is the only markup it keeps, rendered
   as React text (`boldRuns`) so a point can never carry a link or HTML,
   on paper too: the printed sheet's "In short" uses the same
@@ -4529,35 +4575,13 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   a **Compare versions** link (underlined in the notice's own ink, not
   the accent, which loses contrast on amber in dark mode) only for a
   reader who may open the document's own page.
-- **The body** is the document renderer in a `doc-read` article (the
-  reading measure, §Reading measure) with `headingOffset={2}` (its h1 is
-  an h3 under the policy's h2), then **the confirm bar**
-  (`PolicyConfirmBar`): the end-of-article action (§Sections and cards)
-  in a handbook's clothes — the same `AckProvider` state, the same POST
-  and typed signature — on a `rounded-lg border bg-slate-50` strip. A
-  **tick box** beside the policy's own confirmation statement (rendered
-  through `MarkdownView`, with the version line under it) **gates the
-  button**: **Confirm** (`primary`, `Check`) is `aria-disabled` with
-  `aria-describedby` on a visible "Tick the statement to confirm" line
-  (then "Sign above to confirm" on a signature policy) until ticked and
-  signed. When a signature is asked, the **Sign to confirm** block sits
-  between the statement and the button row, so the order on screen is the
-  tab order: tick, sign, Confirm, Next. Done, the strip says "You
-  confirmed version N on {date}" with the emerald `CircleCheckBig` and
-  **View your record** (a `link`, inside the sentence); a policy that
-  does not ask says "For information." in one sentence. The navigation
-  sits in the same strip: "Next: {title} →" (`secondary`), or on the last
-  policy **Confirm handbook** when the handbook asks for it, else the
-  previous policy. Every navigation button is `max-w-full` with its label
-  in a `min-w-0 truncate` span, in a `min-w-0 max-w-full` wrapper (never
-  `shrink-0`), so a long title truncates instead of widening a phone.
-  The **Related** documents under the strip are `link`s.
-- **Confirm the whole handbook** (`HandbookConfirm`) lists every policy
-  with its `StandingChip`, one statement checkbox ("I have read and
-  understood all N policies in {title}, and I agree to follow them."),
-  the **Sign to confirm** block only when an outstanding policy needs a
-  typed signature, and one `primary` "Confirm K policies" ("Confirm the
-  handbook" once every policy already counts).
+- **Confirm the whole handbook** (`HandbookConfirm`) lists every policy with
+  its `StandingChip`, then has the one confirm card (§One confirmation) for a
+  "handbook": the statement "I have read and understood all N policies in
+  {title}, and I agree to follow them.", "Confirms K policies, each at the
+  version you can read now." (nothing once every policy already counts), the
+  policies that ask in their own words, and **Sign to confirm** only when an
+  outstanding policy needs a typed signature, saying which.
 - **Find in this handbook** (`HandbookFind`, 1.29.9) is the first thing in
   the contents rail, above the phone's Contents button: a search box over
   this handbook's documents, by words, everyday words included. While
@@ -4567,7 +4591,7 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   document at that heading with the words marked as in §Reading measure
   ("Search opens at the words", `lib/found-words`); the heading is at the top, and the page goes on to
   the first of them only when it would be off screen. The words
-  stay in the address (`?q=`). Under `lg` the results go once one is
+  stay in the address (`?q=`). Where the contents are folded the results go once one is
   followed, and "Show what was found" brings them back.
 - **Continue where you stopped** (1.29.9). The reader keeps the person's
   place (the heading being read) after a few seconds there and when they
@@ -4679,8 +4703,8 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   and dashboard rows), and every place that lists their policies says so
   instead of pointing at a space they can't open. In **My to-dos** the
   row is otherwise identical: its line reads "Policy · in {handbook}"; the
-  title and the button link to `handbookConfirmHref` —
-  `/handbooks/{id}/{docId}#confirm-reading`, the reader's confirm bar —
+  title and the button link to `handbookPolicyHref`
+  (`/handbooks/{id}/{docId}`, the policy at its start, §One confirmation),
   never to `/doc`; the filter matches the handbook's title too. On the
   **dashboard**'s Needs your attention the count includes them, the
   detail line names one as "{title} (in {handbook}, due {date})" with no

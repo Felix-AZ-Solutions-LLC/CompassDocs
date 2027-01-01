@@ -136,8 +136,8 @@ async function readerConfirm(who: string, handbookId: number, docId: number) {
   assert.ok(policy, `handbook ${handbookId} opens ${docId} to ${who}`);
   const base = await readerData.loadReaderBase(user, policy.handbook, SETTINGS_DEFAULTS);
   const view = await readerData.loadPolicyView(user, base, policy, SETTINGS_DEFAULTS);
-  assert.ok(view.ackSeed, `${who} is asked to confirm it`);
-  return view.confirm;
+  assert.ok(view.ackSeed && view.card, `${who} is asked to confirm it`);
+  return { ...view.card, handbookId: view.handbookId };
 }
 
 type Handler = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;

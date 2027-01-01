@@ -12,7 +12,7 @@ import { listAttachments, isTrainingDeckDoc } from "@/lib/db";
 import { StandaloneDoc } from "@/components/StandaloneDoc";
 import { AttachedPdf } from "@/components/files/AttachedPdf";
 import { pdfsOnPage } from "@/lib/attached-pdf";
-import { PrintButton } from "@/components/PrintButton";
+import { publicFacts, publicLinks } from "@/lib/public-doc";
 import { Brand } from "@/components/Brand";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +46,7 @@ export default async function SharedDocPage({ params }: { params: Promise<{ toke
   );
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="standalone-page bg-canvas">
       <header className="border-b border-slate-200 bg-surface print:hidden">
         <div className="mx-auto flex max-w-standalone items-center justify-between gap-4 px-6 py-4">
           <Brand name={settings.company_name} logoUrl={settings.logo_url || undefined} />
@@ -56,11 +56,13 @@ export default async function SharedDocPage({ params }: { params: Promise<{ toke
         </div>
       </header>
 
-      <main className="mx-auto max-w-standalone px-6 py-10">
+      <main>
         <StandaloneDoc
           doc={{ ...doc, content }}
           updatedLabel={`Updated ${formatDate(doc.updated_at, settings)}`}
           docKey={`share-${doc.id}`}
+          links={await publicLinks(content)}
+          facts={await publicFacts(doc, settings)}
           slideBreaks={(await isTrainingDeckDoc(doc.id)) ? "hidden" : undefined}
           attachments={attachments.map((a) => ({
             id: a.id,
@@ -68,13 +70,12 @@ export default async function SharedDocPage({ params }: { params: Promise<{ toke
             href: `/api/attachments/${a.id}?share=${token}`,
           }))}
           afterText={<AttachedPdf files={pdfsOnPage(attachments, doc.content)} query={`share=${token}`} />}
-          trailing={<PrintButton compact />}
         />
-
-        <p className="mt-8 text-center text-xs text-slate-500 print:hidden">
-          Shared from {settings.company_name} via CompassDocs.
-        </p>
       </main>
+
+      <footer className="border-t border-slate-200 py-6 text-center text-xs text-slate-500 print:hidden">
+        Shared from {settings.company_name} via CompassDocs.
+      </footer>
     </div>
   );
 }

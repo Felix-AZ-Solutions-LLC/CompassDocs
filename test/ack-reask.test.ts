@@ -594,7 +594,7 @@ describe("ask one person to re-confirm (D4)", () => {
     );
     assert.deepEqual(
       inbox.rows.map((x) => [x.body, x.link]),
-      [[REASON, `/doc/${id}#confirm-reading`]],
+      [[REASON, `/doc/${id}`]],
       "B3's manual re-ask wording: the reason is the body"
     );
     const bInbox = await pool().query<{ n: number }>(

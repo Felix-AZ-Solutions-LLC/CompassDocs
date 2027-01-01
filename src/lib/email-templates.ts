@@ -240,7 +240,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     tags: [
       T("requester_name", "Who asked (or who made the change)"),
       T("doc_title", "Policy title"),
-      T("doc_url", "Link to the policy (lands on the confirmation card)"),
+      T("doc_url", "Link to the policy"),
       T("request_type", "requested / sent a reminder / changed the document and asks again / asks again"),
       T("request_label", "Action required / Reminder / Updated / Annual re-confirmation"),
       T("change_note", "What changed (blank unless the document changed)"),
@@ -281,7 +281,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       "Sent automatically when a policy someone must confirm is due soon or overdue (per the policy's reminder cadence). Sent regardless of personal notification settings.",
     tags: [
       T("doc_title", "Policy title"),
-      T("doc_url", "Link to the policy (lands on the confirmation card)"),
+      T("doc_url", "Link to the policy"),
       T("due_date", "Due date (blank when the policy has no deadline)"),
       T("due_line", 'The sentence "Please confirm by 29 Oct 2026." (blank when there is no due date)'),
       T("status_label", "Due soon / Overdue / Reminder"),
@@ -1043,7 +1043,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
   ack_request: {
     requester_name: "Dana Whitfield",
     doc_title: "Code of Conduct",
-    doc_url: "/doc/42#confirm-reading",
+    doc_url: "/doc/42",
     request_type: "changed the document and asks again",
     request_label: "Updated",
     change_note: "Section 4 now covers contractors as well as employees.",
@@ -1057,7 +1057,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
   },
   ack_due: {
     doc_title: "Acceptable Use Policy",
-    doc_url: "/handbooks/7/42#confirm-reading",
+    doc_url: "/handbooks/7/42",
     due_date: "29 Oct 2026",
     due_line: "Please confirm by 29 Oct 2026.",
     status_label: "Due soon",

@@ -198,7 +198,7 @@ describe("the per-person notice log", () => {
     // The subject may end " by {date}" (E1, 1.13.0): the person's own due date, from their assignment row.
     assert.match(mail.subject, new RegExp(`Action required: confirm "${doc.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"( by .+)?$`));
     assert.match(mail.text, /Not Actor requested that you read and confirm:/);
-    assert.ok(mail.text.includes(`${ORIGIN}/doc/${doc.id}#confirm-reading`), "the link lands on the card");
+    assert.ok(mail.text.includes(`${ORIGIN}/doc/${doc.id})`) || new RegExp(`/doc/${doc.id}(?![\\d#])`).test(mail.text), "the link opens the policy at its start");
     // End of a line, not of the mail: the Standard footer may follow (1.19.0 email parts).
     assert.match(mail.text, /and confirm at the end that you have read and understood it\.$/m);
     assert.doesNotMatch(mail.text, /acknowledg/i, "glossary");
@@ -313,7 +313,7 @@ describe("the per-person notice log", () => {
     assert.ok(mail.html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"), "the tag is escaped");
     assert.ok(mail.html.includes("**now**"), "and so is the emphasis");
     assert.ok(mail.html.includes("escape &amp; *stars*"), "the title too");
-    assert.ok(mail.html.includes(`href="${ORIGIN}/doc/${doc.id}#confirm-reading"`), "the template's own link survives");
+    assert.ok(mail.html.includes(`href="${ORIGIN}/doc/${doc.id}"`), "the template's own link survives");
     assert.ok(mail.text.includes(reason), "the text part carries the reason as written");
     assert.ok(mail.subject.includes(`confirm "${doc.title}"`), "the subject is plain text, unescaped");
     assert.doesNotMatch(mail.subject, /\\/, "no backslashes in the subject");

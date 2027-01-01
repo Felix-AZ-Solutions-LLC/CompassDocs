@@ -27,7 +27,7 @@ export function HandbookFind({ handbookId, noun, children }: { handbookId: numbe
   const [docs, setDocs] = useState<FoundDocument[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  // Under lg the results would push the document they opened off the screen:
+  // Where there is no room beside the sheet the results would push the document they opened off the screen:
   // there they show from the first key, and go once one is followed.
   const [shown, setShown] = useState(false);
   const box = useRef<HTMLInputElement>(null);
@@ -98,11 +98,11 @@ export function HandbookFind({ handbookId, noun, children }: { handbookId: numbe
       ) : (
         <>
           {!shown && (
-            <button type="button" onClick={() => setShown(true)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm font-medium text-slate-700 lg:hidden">
+            <button type="button" onClick={() => setShown(true)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm font-medium text-slate-700 rail:hidden">
               Show what was found
             </button>
           )}
-          <div className={`${shown ? "" : "hidden lg:block"} ${busyClass(loading && docs !== null)}`.trim()} aria-busy={loading}>
+          <div className={`${shown ? "" : "hidden rail:block"} ${busyClass(loading && docs !== null)}`.trim()} aria-busy={loading}>
             {error ? (
               <p role="alert" className="px-2 py-3 text-sm text-red-600">
                 {error}

@@ -1,3 +1,4 @@
+import { PublicPage } from "@/components/PublicPage";
 import Link from "next/link";
 import { BookOpen } from "lucide-react";
 import { listPublicSpaces } from "@/lib/db";
@@ -9,7 +10,7 @@ export default async function PublicHome() {
   const spaces = await listPublicSpaces();
 
   return (
-    <div>
+    <PublicPage>
       <h1 className="text-2xl font-bold text-slate-900">Knowledge base</h1>
       <p className="mt-1 text-slate-500">Browse the published documentation.</p>
 
@@ -48,6 +49,6 @@ export default async function PublicHome() {
           ))}
         </div>
       )}
-    </div>
+    </PublicPage>
   );
 }

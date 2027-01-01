@@ -45,8 +45,8 @@ async function policies(user: SessionUser, tz: string, now: Date, date: (iso: st
     label.set(name, setGroupLabel(name, mine.filter((r) => r.state === "confirmed").length, mine.length));
   }
   const place = (r: (typeof rows)[number]) => (r.via_handbook ? `in ${r.via_handbook.title}` : r.space_name);
-  // #confirm-reading: the card at the end of the document; the handbook reader has its own bar.
-  const href = (r: (typeof rows)[number]) => (r.via_handbook ? `/handbooks/${r.via_handbook.id}/${r.id}#confirm-reading` : `/doc/${r.id}#confirm-reading`);
+  // At the start of the text (1.39.0): reading comes first, and the card is after it.
+  const href = (r: (typeof rows)[number]) => (r.via_handbook ? `/handbooks/${r.via_handbook.id}/${r.id}` : `/doc/${r.id}`);
   return {
     open: waiting.map((r) => ({
       key: `policy:${r.id}`,

@@ -20,31 +20,25 @@ import { requireUser } from "@/lib/auth";
 import type { SessionUser } from "@/lib/types";
 import type { AppSettings } from "@/lib/settings";
 import type { AckSeed } from "@/components/AckState";
+import type { Byline } from "@/components/doc/DocTitle";
+import { ackView, confirmationAsked, type AckView } from "@/lib/ack-view";
+import { pdfsOnPage } from "@/lib/attached-pdf";
+import { resolveAuthorPerson } from "@/lib/directory";
+import { readMinutes } from "@/lib/helpdesk/help-front-shared";
 import type { ContentsSection } from "./HandbookContents";
-import type { PolicyFact } from "./PolicyFacts";
-import type { ReaderLink } from "./PolicyConfirmBar";
 import {
-  getAckVersionInfo,
-  getCurrentAck,
-  getLatestAck,
-  getMyAssignment,
-  getUserByUsername,
+  listAttachments,
   listMyPolicies,
   listVersions,
 } from "@/lib/db";
 import type { MyPolicyState } from "@/lib/db";
-import type { HandbookStanding } from "@/lib/handbook-confirm-shared";
 import { EVERY_SPACE_UNFILTERED, scopeAllows, spaceScopeFor } from "@/lib/access";
 import { featureEnabled } from "@/lib/ee";
-import { getComplianceSettings } from "@/lib/compliance-settings";
 import { relationsFor } from "@/lib/relations";
 import { findScopeFor } from "@/lib/handbook-visibility";
 import { formatDate, formatDue } from "@/lib/format";
 import { handbookItemsLabel, handbookKind, handbookPositionLabel, handbookTypeCounts, itemKind } from "@/lib/handbook-shared";
 import type { HandbookNounKind, HandbookTypeCounts } from "@/lib/handbook-shared";
-
-/** The reader's standing on one policy, as the status chip says it (HandbookStanding without 'info'). */
-export type PolicyStanding = Exclude<HandbookStanding, "info">;
 
 export const handbookHref = (id: number) => `/handbooks/${id}`;
 export const policyHref = (id: number, docId: number) => `/handbooks/${id}/${docId}`;
@@ -82,6 +76,8 @@ export interface ReaderBase {
   progress: { confirmed: number; total: number } | null;
   /** "8 policies in 3 sections · updated Nov 2, 2026 · owned by People Ops" ("3 policies and 2 SOPs in …" for a mix). */
   subtitle: string;
+  /** The same, in its parts: the quiet line under the handbook's title. */
+  about: string[];
   /** What the reader's view holds, by kind (1.18.2): the counts and "Policy k of N" name it. */
   mix: HandbookTypeCounts;
   /** "Confirm handbook" is offered: licensed and the handbook asks for it. */
@@ -127,11 +123,11 @@ export async function loadReaderBase(user: SessionUser, handbook: Handbook, fmt:
   const sectionCount = contents.length;
   const mix = handbookTypeCounts(items);
   const owner = handbook.space_id === null ? "for the whole workspace" : `owned by ${handbook.owner_label}`;
-  const subtitle = [
+  const about = [
     `${handbookItemsLabel(mix)} in ${count(sectionCount, "section", "sections")}`,
     `updated ${formatDate(handbook.updated_at, fmt)}`,
     owner,
-  ].join(" · ");
+  ];
   return {
     handbook,
     items,
@@ -139,7 +135,8 @@ export async function loadReaderBase(user: SessionUser, handbook: Handbook, fmt:
     states,
     contents,
     progress,
-    subtitle,
+    subtitle: about.join(" · "),
+    about,
     mix,
     confirmWhole: ackLicensed && handbook.confirm_whole,
   };
@@ -163,26 +160,39 @@ export async function readerResume(user: SessionUser, base: ReaderBase): Promise
   };
 }
 
+/** A document of this handbook, at its page in the reader. */
+export interface ReaderLink {
+  id: number;
+  title: string;
+  href: string;
+}
+
 export interface PolicyView {
   docId: number;
   title: string;
   type: HandbookItem["type"];
   content: string;
-  number: number;
-  total: number;
+  /** The attached PDFs the page shows, as the document's own page does. */
+  pdfs: Awaited<ReturnType<typeof listAttachments>>;
   /** "Policy 2 of 5"; "SOP 2 of 5" in a handbook of SOPs, "Document 2 of 5" in a mixed one. */
   position: string;
   /** This document's own noun (policy, SOP, else document): "This SOP doesn't ask you to confirm it." */
   noun: HandbookNounKind;
-  /** What the handbook holds (handbookKind of the reader's mix): the bar's "Next policy / SOP / document". */
+  /** What the handbook holds (handbookKind of the reader's mix): "Next policy / SOP / document". */
   handbookNoun: HandbookNounKind;
   handbookOnly: boolean;
-  /** The handbook it is read in: the Handbook only chip's tooltip names it. */
+  /** The handbook it is read in, and the one a confirmation is made in (POST /ack's handbook_id). */
+  handbookId: number;
   handbookTitle: string;
-  /** The reader's standing; null when the policy does not ask them (or read confirmation is off). */
-  standing: PolicyStanding | null;
-  facts: PolicyFact[];
+  /** The quiet line's: when and by whom it was updated, how long it takes, the day it was last reviewed. */
+  updatedAt: string;
+  by: Byline;
+  minutes: number;
+  lastReviewed: string | null;
+  facts: { label: string; value: string }[];
   summaryPoints: string[];
+  /** The document is shown with a cover: its summary, or "". */
+  cover?: string;
   whatChanged: {
     rev: number | null;
     confirmedRev: number | null;
@@ -190,22 +200,20 @@ export interface PolicyView {
     updatedLabel: string | null;
     compareHref: string | null;
   } | null;
-  /** Seeds AckProvider; null when the bar has nothing to confirm. */
+  /** Seeds AckProvider; null when there is nothing to confirm. */
   ackSeed: AckSeed | null;
-  confirm: {
-    /** The handbook the confirmation is made in (POST /ack's handbook_id). */
-    handbookId: number;
-    statement: string | undefined;
-    /** A typed signature is asked (POST /ack's rule): the policy requires one, or this handbook does, or — read only through handbooks — any of the reader's handbooks holding it does. */
-    signature: boolean;
-    localAccount: boolean;
-    signedName: string | null;
-    readerName: string;
-    forInformation: boolean;
-  };
+  /** The confirmation card, the notice's deadline and the slim bar's (lib/ack-view); null and nothing when it doesn't ask them. */
+  card: AckView["card"];
+  dueBy: string | null;
+  dueSticky: AckView["dueSticky"];
+  /** Read confirmation is licensed but this policy does not ask this reader. */
+  forInformation: boolean;
+  /** They may open the document's own page, and its version history. */
+  canOpenDocument: boolean;
   prev: ReaderLink | null;
   next: ReaderLink | null;
-  finish: ReaderLink | null;
+  /** On the last policy of a handbook confirmed as a whole: where that is done. */
+  finish: string | null;
   related: { href: string; title: string }[];
 }
 
@@ -216,12 +224,7 @@ export async function loadPolicyView(
   fmt: AppSettings
 ): Promise<PolicyView> {
   const { document: doc, item, handbook } = policy;
-  const readerName = user.name || user.username;
-  const [scope, versions, ackVersion] = await Promise.all([
-    spaceScopeFor(user),
-    listVersions(doc.id),
-    getAckVersionInfo(doc.id),
-  ]);
+  const [scope, versions, attachments] = await Promise.all([spaceScopeFor(user), listVersions(doc.id), listAttachments(doc.id)]);
   const canOpenDoc = scopeAllows(scope, doc.space_id);
 
   // Read confirmation, decided exactly as the document page decides it: a
@@ -230,56 +233,53 @@ export async function loadPolicyView(
   // on the space, or, for a reader who reaches the policy through this
   // handbook, held anywhere with the handbook standing in for the space
   // (lib/handbooks mayConfirmPolicy, the rule POST /ack applies).
-  const ackActive =
-    base.ackLicensed &&
-    doc.ack_required === 1 &&
-    doc.status === "published" &&
-    doc.branch_of === null &&
-    doc.ack_retired_at === null;
-  const [myAck, myRow, canSubmitAck] = ackActive
-    ? await Promise.all([
-        getCurrentAck(doc.id, user.id),
-        getMyAssignment(doc.id, user.id),
-        mayConfirmPolicy(user, doc, handbook.id),
-      ])
-    : [undefined, null, false];
-  const asked = ackActive && canSubmitAck && myRow !== null;
-  const priorAck = asked && !myAck ? await getLatestAck(doc.id, user.id) : undefined;
-  const latestVersionId = ackVersion.latest_version_id ?? ackVersion.version_id ?? doc.ack_version_id;
-  const latestRev = ackVersion.latest_rev ?? ackVersion.rev ?? null;
+  // The typed signature is asked exactly when POST /ack will demand it: the
+  // policy's own, or this handbook's "Require a typed signature" (the card
+  // sends handbook_id), or — for a reader who has the policy ONLY through
+  // handbooks (no space access: documentReadVia 'handbook') — any published
+  // handbook of theirs that holds it with the switch on
+  // (handbookSignatureRequired), whichever handbook it is read in.
+  const canSubmit = confirmationAsked(base.ackLicensed, doc) && (await mayConfirmPolicy(user, doc, handbook.id));
+  const ack = canSubmit
+    ? await ackView({
+        user,
+        doc,
+        versions,
+        canSubmit,
+        signature: doc.ack_signature === 1 || handbook.require_signature || (!canOpenDoc && (await handbookSignatureRequired(user, doc.id))),
+        fmt,
+      })
+    : null;
+  const asked = Boolean(ack?.card);
+  const seed = asked ? ack!.seed : null;
 
   // The version the reader confirmed, when it is older than the text on
   // screen: a lapsed confirmation (the text changed and everyone was
   // asked again) or one that still counts after a kept edit.
-  const baseVersion = asked
-    ? myAck
-      ? myAck.version_id !== null && latestVersionId !== null && myAck.version_id !== latestVersionId
-        ? { id: myAck.version_id, rev: myAck.rev }
+  const baseVersion = !seed
+    ? null
+    : seed.ackedAt !== null
+      ? seed.ackedVersionId !== null && seed.versionId !== null && seed.ackedVersionId !== seed.versionId
+        ? { id: seed.ackedVersionId, rev: seed.ackedRev }
         : null
-      : priorAck && priorAck.version_id !== null
-        ? { id: priorAck.version_id, rev: priorAck.rev }
-        : null
-    : null;
+      : seed.prior && seed.prior.versionId !== null
+        ? { id: seed.prior.versionId, rev: seed.prior.rev }
+        : null;
   const since = baseVersion ? versions.filter((v) => v.id > baseVersion.id) : [];
   const whatChanged =
     baseVersion && since.length > 0
       ? {
-          rev: latestRev,
+          rev: seed?.rev ?? null,
           confirmedRev: baseVersion.rev,
           notes: [...since].reverse().map((v) => v.note),
           updatedLabel: formatDate(since[0].created_at, fmt),
           compareHref: canOpenDoc ? `/doc/${doc.id}/history?from=${baseVersion.id}&to=current` : null,
         }
       : null;
-  // The confirm page's standings (lib/handbook-confirm-shared): a counting
-  // confirmation is "confirmed" even after a kept edit (the box above and
-  // the bar's Re-confirm say what changed); "updated" is one that lapsed.
-  const standing: PolicyStanding | null = !asked ? null : myAck ? "confirmed" : priorAck ? "updated" : "to_confirm";
-
   // The facts row: Owner, Approved by, Version and Effective are the
   // item's (lib/handbooks, one rule with the printed copy, so the two can
   // never disagree); the next review is the review schedule's.
-  const facts: PolicyFact[] = [
+  const facts: { label: string; value: string }[] = [
     { label: "Owner", value: item.owner_name },
     { label: "Approved by", value: item.approver_name },
     { label: "Version", value: item.version !== null ? String(item.version) : "" },
@@ -288,19 +288,8 @@ export async function loadPolicyView(
     { label: "Applies to", value: item.applies_to || "" },
   ];
 
-  const complianceSettings = asked ? await getComplianceSettings() : null;
-  // The typed signature, exactly when POST /ack will demand it: the
-  // policy's own, or this handbook's "Require a typed signature" (the bar
-  // sends handbook_id), or — for a reader who has the policy ONLY through
-  // handbooks (no space access: documentReadVia 'handbook') — any published
-  // handbook of theirs that holds it with the switch on
-  // (handbookSignatureRequired), whichever handbook it is read in.
-  const signature =
-    asked &&
-    (doc.ack_signature === 1 ||
-      handbook.require_signature ||
-      (!canOpenDoc && (await handbookSignatureRequired(user, doc.id))));
-  const localAccount = signature ? Boolean((await getUserByUsername(user.username))?.password_hash) : false;
+  const author = versions[0]?.author || doc.author;
+  const person = await resolveAuthorPerson(author);
 
   // Related documents (the document's own typed relations), published
   // only: one inside this handbook opens here, whatever its space; one
@@ -321,47 +310,37 @@ export async function loadPolicyView(
   }
 
   const toLink = (i: HandbookItem | null): ReaderLink | null =>
-    i ? { href: policyHref(handbook.id, i.doc_id), label: i.title } : null;
+    i ? { id: i.doc_id, title: i.title, href: policyHref(handbook.id, i.doc_id) } : null;
 
   return {
     docId: doc.id,
     title: doc.title,
     type: doc.type,
     content: doc.content,
-    number: item.number,
-    total: base.items.length,
-    position: handbookPositionLabel(base.mix, item.number, base.items.length),
+    pdfs: pdfsOnPage(attachments, doc.content),
+    position: base.items.length > 1 ? handbookPositionLabel(base.mix, item.number, base.items.length) : "",
     noun: itemKind(doc.type),
     handbookNoun: handbookKind(base.mix),
     handbookOnly: item.effective_find_mode === "handbook_only",
+    handbookId: handbook.id,
     handbookTitle: handbook.title,
-    standing,
+    updatedAt: doc.updated_at,
+    by: { name: author, href: person ? `/directory/${person.id}` : null, about: person ? [person.title, person.department].filter(Boolean).join(" · ") : undefined },
+    minutes: readMinutes(doc.content),
+    lastReviewed: doc.last_reviewed_at ? formatDate(doc.last_reviewed_at, fmt) : null,
     facts,
     summaryPoints: item.summary_points ?? [],
+    cover: doc.cover ? doc.summary.trim() : undefined,
     whatChanged,
-    ackSeed: asked
-      ? {
-          ackedAt: myAck?.acknowledged_at ?? null,
-          ackedVersionId: myAck?.version_id ?? null,
-          ackedRev: myAck?.rev ?? null,
-          versionId: latestVersionId,
-          rev: latestRev,
-          canSubmit: canSubmitAck,
-          prior: null,
-        }
-      : null,
-    confirm: {
-      handbookId: handbook.id,
-      statement: asked ? (doc.ack_statement ?? complianceSettings?.compliance_statement_default) : undefined,
-      signature,
-      localAccount,
-      signedName: myAck?.signed_name ?? null,
-      readerName,
-      forInformation: base.ackLicensed && !asked,
-    },
+    ackSeed: seed,
+    card: ack?.card ?? null,
+    dueBy: asked ? ack!.dueBy : null,
+    dueSticky: asked ? ack!.dueSticky : null,
+    forInformation: base.ackLicensed && !asked,
+    canOpenDocument: canOpenDoc,
     prev: toLink(policy.prev),
     next: toLink(policy.next),
-    finish: !policy.next && base.confirmWhole ? { href: `${handbookHref(handbook.id)}/confirm`, label: "Confirm handbook" } : null,
+    finish: !policy.next && base.confirmWhole ? `${handbookHref(handbook.id)}/confirm` : null,
     related,
   };
 }

@@ -19,12 +19,18 @@
 import { useEffect, useState } from "react";
 import { readingEnd } from "./reading-area";
 
-/** The id of the end-of-document confirmation section (AckCard). */
-export const CONFIRM_SECTION_ID = "confirm-reading";
+/**
+ * The id of the confirmation after a text (components/confirm/ConfirmCard),
+ * for the jumps to it on the page itself. A link from anywhere else opens the
+ * text at its start (1.39.0). The id was "confirm-reading" until then, which
+ * links in mails and messages already sent still name: nothing has that id
+ * now, so they open at the start too. No heading can have this one
+ * (lib/heading-slug leaves out an underscore).
+ */
+export const CONFIRM_SECTION_ID = "your_confirmation";
 
 /** Pixels of slack below the viewport that still count as "on screen". */
 export const REACHED_END_SLACK_PX = 8;
-
 
 function viewportHeight(): number {
   return window.visualViewport?.height ?? window.innerHeight;
