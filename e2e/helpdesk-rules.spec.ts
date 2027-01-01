@@ -9,7 +9,7 @@ import { add, chip, newRule, panel, ruleRow } from "./rule-page";
 // assignment rule sits in its own part of the same list; a team lead reads
 // the rules of their team and can change none.
 // Licensed rig only. Every rule looks for this file's own word, since other
-// files run beside it on the same database, and it opens two tickets in all.
+// files run beside it on the same database, and it opens three tickets in all.
 //
 // E2E_SHOTS=<dir> saves pictures.
 
@@ -40,10 +40,13 @@ test.describe.serial("rules (licensed)", () => {
   const FIRST = `Pay questions ${stamp}`;
   const SECOND = `Pay questions wait ${stamp}`;
   const OWNER = `Pay owner ${stamp}`;
+  const LIST = `Laptop return ${stamp}`;
+  const LEAVER = `zqleave${stamp}`;
   let it = 0;
   let hr = 0;
   let lead = 0;
   let before = 0;
+  let list = 0;
   const tickets: number[] = [];
 
   const open = async (page: Page, subject: string) => {
@@ -76,6 +79,7 @@ test.describe.serial("rules (licensed)", () => {
     for (const r of ((await api(page, "/api/helpdesk/admin/rules")).body.rules ?? []) as { name: string; kind: string; id: number }[]) {
       if (r.name.includes(stamp)) await api(page, `/api/helpdesk/admin/${r.kind === "automation" ? "automations" : "assignment/rules"}/${r.id}`, { method: "DELETE" });
     }
+    if (list) await api(page, `/api/helpdesk/admin/checklists/${list}`, { method: "DELETE" });
     for (const n of tickets) await api(page, `/api/helpdesk/tickets/${n}`, { method: "DELETE" });
     for (const id of [it, hr]) if (id) await api(page, `/api/helpdesk/admin/teams/${id}`, { method: "DELETE" });
     if (lead) await api(page, `/api/helpdesk/admin/agents/${lead}`, { method: "DELETE" });
@@ -172,6 +176,36 @@ test.describe.serial("rules (licensed)", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true);
       await shot(page, `phone${path.replace(/\W+/g, "-")}`);
     }
+  });
+
+  test("a rule adds a checklist, and a ticket it adds one to shows it once", async ({ page }) => {
+    test.setTimeout(240_000);
+    const made = await api(page, "/api/helpdesk/admin/checklists", { method: "POST", body: { name: LIST, items: [{ title: "Collect the laptop", required: true }, { title: "Wipe it" }] } });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    list = made.body.template.id;
+    await newRule(page, `Leaver ${stamp}`);
+    await (await add(page, "condition", "Subject")).getByLabel("Words or phrases").fill(LEAVER);
+    const lists = await add(page, "action", "Add checklists");
+    await lists.getByRole("button", { name: /^Add (a )?checklist/ }).click();
+    await page.getByRole("menuitemradio", { name: new RegExp(LIST) }).click();
+    await expect(chip(page, `Add checklist “${LIST}”`)).toBeVisible();
+    await shot(page, "rule-checklist");
+
+    // A ticket's number only: what isn't one is said before anything is asked.
+    await page.getByLabel("Or on one ticket").fill("nine");
+    await page.getByRole("button", { name: "Check this ticket" }).click();
+    await expect(page.getByText("Write a ticket's number, like 1047 or 1047-2.")).toBeVisible();
+
+    await page.getByRole("button", { name: "Save and turn on" }).click();
+    await slow(page.getByText("Rule saved. It's on.")).toBeVisible();
+    const number = await open(page, `Our ${LEAVER} on Friday`);
+    await page.goto(`/desk/tickets/${number}`);
+    await slow(page.getByText("Collect the laptop").first()).toBeVisible();
+    await shot(page, "ticket-checklist");
+    // In use: it can't be deleted until the rule lets go of it.
+    const del = await api(page, `/api/helpdesk/admin/checklists/${list}`, { method: "DELETE" });
+    expect(del.status).toBe(409);
+    expect(del.body.error).toContain(`Leaver ${stamp}`);
   });
 
   test("a team lead reads the rules that touch their team, and can change none", async ({ page }) => {

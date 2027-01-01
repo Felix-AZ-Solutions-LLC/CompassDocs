@@ -18,7 +18,7 @@ import { Segmented } from "@/components/Segmented";
 import { PickMenu } from "../PickMenu";
 import { CategoryChecks } from "../categories/CategoryChecks";
 import { CategoryFields } from "../categories/CategoryFields";
-import { ChecklistField } from "../checklists/ChecklistPicker";
+import { ChecklistPicker } from "../checklists/ChecklistPicker";
 import { SkillsActionPanel } from "../skills/SkillsActionPanel";
 import { CopyValuesAction, PatternField, REQUESTER_EVENTS, RequesterAction, newCopy, type RuleField } from "../settings/AutomationBodyFields";
 import { DeskDepartmentSelect, deptPayload } from "../settings/DeskDepartmentField";
@@ -671,7 +671,12 @@ function ActPanel({ t, d, onChange, choices, tried, error }: { t: ActType; d: Ru
         </Field>
       );
     case "checklists":
-      return <ChecklistField help="Each is added once. One that is already on the ticket stays as it is." ids={d.checklists} onChange={(checklists) => set({ checklists })} from="the rule" dept={deptPayload(d.dept)} />;
+      return (
+        <div data-testid="checklist-field">
+          <p className="text-xs text-slate-500">Each is added once. One that is already on the ticket stays as it is.</p>
+          <ChecklistPicker ids={d.checklists} onChange={(checklists) => set({ checklists })} from="the rule" dept={deptPayload(d.dept)} />
+        </div>
+      );
     case "notify": {
       const id = d.notify.startsWith("user:") ? Number(d.notify.slice(5)) : null;
       return (
