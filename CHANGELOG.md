@@ -13,21 +13,20 @@ A request with a workflow, followed in one place, and workflows started from the
   4 of #1003. Steps made before this version get theirs too, and old links still work. Type 1003-4 in
   search, in a dialog or to Claude to find it. The API, webhooks and Claude's tools add `ref`; `number`
   stays the key.
-- **The Steps tab** on a request shows what is next, how far along it is, and each stage with its steps:
-  who has each one, when it is due and how it stands. Finish a step there, give it out before it starts,
+- **The Steps tab** on a request shows what is next, how far along it is, and every step: who has it,
+  when it is due and how it stands. Finish a step there, give it out before it starts,
   skip it, add one, send it back, or say it can't be done. It takes the place of the workflow cards
   beside the ticket.
-- **Steps without a ticket.** A step can be a line in its request: its own owner, due day, hand-off and
-  checklist, and no ticket. Rules don't see these steps.
+- **Add a step to one request** as it runs. It is a line in the request, with its own owner and due day,
+  and no ticket. Rules don't see these steps.
 - **The queue folds steps under their request,** with the next one and how many are open. Show each step
   as a card of its own from the sort menu.
 - **Late steps are chased.** Whoever has a step hears the working day before it is due, and when it is
   late. Steps already late when you update are not announced again.
 - **Cover.** When someone is away, their steps move the way their team's tickets do. Steps of someone who
   has left always move.
-- **The person who asked follows the stages,** with how much of each is done. Without stages they see
-  what they see today. A workflow's "The person who asked sees each step" changes it, and
-  `{{progress_line}}` puts the progress in an email.
+- **Choose what the person who asked sees.** They see each step, as today. Switch off a workflow's "The
+  person who asked sees each step" and they see only how many are done.
 - A workflow's lines in the conversation fold into one. Notices and emails say "step", not "task".
 
 ### Start a workflow from the desk

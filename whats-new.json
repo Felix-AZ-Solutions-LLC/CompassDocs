@@ -7,11 +7,6 @@
       "title": "Every step in one place",
       "items": [
         {
-          "for": "everyone",
-          "title": "See how far your request is",
-          "text": "When a request goes through stages, you see each one and how much of it is done, such as \"Getting ready: 3 of 3 done\"."
-        },
-        {
           "for": "agents",
           "title": "The Steps tab",
           "text": "See every step of a request in one place: what is next, who has it and when it is due. Finish, skip, add or give out a step right there."
