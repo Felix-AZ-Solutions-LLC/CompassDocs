@@ -8228,6 +8228,10 @@ learn that.
   written (`DisagreeNotes`: amber `text-xs`, `TriangleAlert`): which sets
   what, which comes after and changes it, and a link to the other. Only
   rules that are on count, and only ones the reader may see are named.
+- **A rule that moves a new ticket whatever team it has** says so under its
+  sentence (`MovesPickedTeam`: `text-xs text-slate-600`, `Info`), with one
+  secondary `sm` button, **Only when no team is set**, that adds the
+  condition. Who may only look gets the line without the button.
 - **With no rules yet, ready-made ones come first** (`RecipeCards`: a grid
   of bordered cards, an accent icon, a bold name and one line on what it
   does), then a secondary **Start empty**. A new rule's page shows them too,

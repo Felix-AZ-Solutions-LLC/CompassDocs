@@ -27,6 +27,7 @@ import type { HdAssignmentRule } from "./assignment/shared";
 import { deskDepartmentAccess, mayManageDept, maySeeDept, type DeskDepartmentAccess } from "./desk-departments";
 import { DISAGREE_WORDS, assignmentRuleView, automationView, disagreements, type Disagreement, type DisagreeField, type RuleView } from "./rule-disagree";
 import { hdAnyCapGate, hdCan } from "./roles";
+import { movesPickedTeam } from "./rule-checks";
 import { parseRuleKey, type RuleDisagreement, type RuleRow, type RuleRun, type RuleRuns, type RuleRunsAnswer, type RulesAnswer, type TicketWhy } from "./rules-page-shared";
 import { HD_PRIORITY_LABEL, HD_STATUS_LABEL, type HdAutomation } from "./types";
 
@@ -224,6 +225,7 @@ export async function rulesFor(v: RulesViewer): Promise<RulesAnswer> {
       can_edit: v.all,
       runs: only(rRuns.get(r.id) ?? NEVER, ok),
       disagree: disagree(`r${r.id}`),
+      moves_picked_team: false,
     };
   });
   autos.forEach((a, i) =>
@@ -241,6 +243,7 @@ export async function rulesFor(v: RulesViewer): Promise<RulesAnswer> {
       can_edit: mayChange(v, a),
       runs: only(aRuns.get(a.id) ?? NEVER, ok),
       disagree: disagree(`a${a.id}`),
+      moves_picked_team: movesPickedTeam(a),
     })
   );
   const also = await hqOne<{ workflows: number; checklists: number }>(

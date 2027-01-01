@@ -231,7 +231,7 @@ export const TOOL_SPECS: ToolSpec[] = [
           type: "array",
           description: "More to check, up to 12; empty for none.",
           items: obj({
-            field: { type: "string", description: 'status, owner (user ids), tags, language, automated, integration, requester_department, requester_office, requester_vip, hours (open or closed), or "answer:<form key>".' },
+            field: { type: "string", description: 'status, owner (user ids), team (is_empty or not_empty only; which team is team_ids), tags, language, automated, integration, requester_department, requester_office, requester_vip, hours (open or closed), or "answer:<form key>".' },
             op: { type: "string", enum: ["in", "not_in", "contains", "not_contains", "equals", "not_equals", "is_empty", "not_empty", "is_true", "is_false"] },
             values: { type: "array", items: { type: "string" }, description: "Empty with is_empty, not_empty, is_true and is_false." },
           }),

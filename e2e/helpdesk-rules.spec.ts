@@ -143,6 +143,12 @@ test.describe.serial("rules (licensed)", () => {
     await (await add(page, "action", "Move to a team")).getByLabel("Team").selectOption({ label: IT });
     // Said while it is written: the first rule moves the same tickets somewhere else.
     await slow(page.getByTestId("rule-disagrees")).toContainText(`“${FIRST}” sets`);
+    // It would move a ticket somebody already gave a team, and says so; one press and it only takes those with none,
+    // so there is nothing left to disagree about.
+    await page.getByTestId("rule-moves-picked").getByRole("button", { name: "Only when no team is set" }).click();
+    await expect(chip(page, "No team is set")).toBeVisible();
+    await expect(page.getByTestId("rule-moves-picked")).toHaveCount(0);
+    await slow(page.getByTestId("rule-disagrees")).toHaveCount(0);
     await add(page, "action", "Stop here");
     await page.getByRole("button", { name: "Save, keep off" }).click();
     await slow(page.getByText("It's off: turn it on when you're ready.")).toBeVisible();

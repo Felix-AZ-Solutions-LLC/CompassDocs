@@ -55,6 +55,7 @@ test("an automation comes back as it was", () => {
       more: [
         { field: "status", op: "in", value: ["open"] },
         { field: "owner", op: "is_empty" },
+        { field: "team", op: "not_empty" },
         { field: "owner", op: "not_in", value: ["5"] },
         { field: "tags", op: "in", value: ["vip", "board"] },
         { field: "language", op: "equals", value: "fr" },
@@ -121,4 +122,13 @@ test("a new rule can change kind: what the other kind can't do is left out", () 
   const r = R.asKind(d, "assignment", assign);
   assert.deepEqual(r.conds.map((c) => c.field), ["priority"]);
   assert.deepEqual(r.acts, ["team", "give"]);
+});
+
+test("one press limits it to tickets with no team, where that narrows it", () => {
+  const d: R.RuleDraft = { ...R.emptyDraft(), match: "any", conds: [R.cond("words", "in", { text: "vpn" })], acts: ["team"], team: 1 };
+  assert.equal(R.canLimitToNoTeam(d), true);
+  const only = R.onlyWithNoTeam(d);
+  assert.deepEqual(R.automationConditions(only, auto), { keywords: ["vpn"], more: [{ field: "team", op: "is_empty" }] });
+  assert.equal(R.condText(only.conds[1], auto), "No team is set");
+  assert.equal(R.canLimitToNoTeam({ ...only, match: "any" }), false);
 });

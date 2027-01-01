@@ -97,6 +97,24 @@ describe("the list", () => {
     assert.equal((await one("SELECT active FROM hd_automations WHERE id = $1", [made.everywhere])).active, 1);
   });
 
+  test("a rule that moves a ticket out of a team someone picked says so; limited to no team, it leaves that ticket alone", async () => {
+    const add = async (more?: object[]) => (await one("INSERT INTO hd_automations (name, event, conditions, actions, active, position) VALUES ($1, 'ticket_created', $2, $3, 0, 9998) RETURNING id", [`${S} picked ${!!more}`, JSON.stringify({ keywords: [`${S}picked`], ...(more ? { more } : {}) }), JSON.stringify({ team_id: hr })])).id as number;
+    const more = [{ field: "team", op: "is_empty" }];
+    const always = await add();
+    const limited = await add(more);
+    const rows = (await list(admin)).rules;
+    assert.deepEqual([always, limited].map((id) => rows.find((r) => r.key === `a${id}`)!.moves_picked_team), [true, false]);
+    assert.ok(rows.find((r) => r.key === `a${limited}`)!.words.if.includes("no team is set"));
+    const t = await ticket("picked", it);
+    const meets = async (n: number) => (await call<RuleTryAnswer>(TRY, { as: admin, method: "POST", path: "/x", body: { event: "ticket_created", conditions: { more }, actions: { team_id: hr }, desk_department_id: null, ticket_number: n } })).body.one!.matches;
+    assert.equal(await meets(t.number), false);
+    await pool().query("UPDATE hd_tickets SET team_id = NULL WHERE id = $1", [t.id]);
+    assert.equal(await meets(t.number), true);
+    const bad = await call<{ error?: string }>(TRY, { as: admin, method: "POST", path: "/x", body: { event: "ticket_created", conditions: { more: [{ field: "team", op: "in", value: ["1"] }] }, actions: { team_id: hr }, desk_department_id: null } });
+    assert.equal(bad.status, 400);
+    await pool().query("DELETE FROM hd_automations WHERE id = ANY($1::int[])", [[always, limited]]);
+  });
+
   test("says when two disagree, to who sees both", async () => {
     const x = await rule("clash", { priorities: ["normal"] }, { team_id: it });
     await pool().query("INSERT INTO hd_automations (name, event, conditions, actions, position, active, desk_department_id) VALUES ($1, 'ticket_updated', $2, $3, 9999, 1, NULL)", [`${S} clash two`, JSON.stringify({ subject_contains: [`${S}-clash`.toLowerCase()], team_ids: [hr, it] }), JSON.stringify({ team_id: hr })]);

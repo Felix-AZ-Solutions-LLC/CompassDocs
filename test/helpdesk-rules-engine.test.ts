@@ -276,6 +276,11 @@ describe("two rules that disagree", () => {
     assert.deepEqual(found(a("ticket_created", { priorities: ["high"] }, { team_id: 1 }), a("ticket_updated", {}, { team_id: 2 })), []);
     assert.deepEqual(found(a("ticket_updated", { priorities: ["high"] }, { team_id: 1, priority: "low" }), a("ticket_updated", { team_ids: [3] }, { priority: "urgent" })), [], "the first one moved it away");
   });
+  test("only when no team is set: nothing left to undo once the first one gave it a team", () => {
+    const noTeam: HdAutomationConditions = { more: [{ field: "team", op: "is_empty" }] };
+    assert.deepEqual(found(a("ticket_created", { priorities: ["high"] }, { team_id: 1 }), a("ticket_created", noTeam, { team_id: 2 })), []);
+    assert.deepEqual(found(a("ticket_created", noTeam, { team_id: 1 }), a("ticket_created", { more: [{ field: "team", op: "not_empty" }] }, { team_id: 2 })), ["team"]);
+  });
   test("a general rule below a particular one undoes it", () => {
     assert.deepEqual(found(a("ticket_created", { keywords: ["payroll"] }, { team_id: 2 }), a("ticket_created", {}, { team_id: 1 })), ["team"]);
   });

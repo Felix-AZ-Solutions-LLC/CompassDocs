@@ -50,6 +50,8 @@ export interface RuleRow {
   can_edit: boolean;
   runs: RuleRuns;
   disagree: RuleDisagreement[];
+  /** It moves a new ticket even when somebody picked a team for it (lib/helpdesk/rule-checks, movesPickedTeam). */
+  moves_picked_team: boolean;
 }
 
 export interface RulesAnswer {

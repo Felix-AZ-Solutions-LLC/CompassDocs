@@ -489,7 +489,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
       "conditions (all optional; every one must match, or any one with match: \"any\"): {team_ids, categories (names from hd_list_categories), subcategories:[{category, subcategory}], priorities, request_type_ids, sources, keywords (whole words in subject or body), " +
       "subject_contains / subject_not_contains / body_contains / body_not_contains (lists of phrases: exact text, any case, not whole words; contains = any phrase appears, not_contains = none does), " +
       "subject_pattern / body_pattern ({pattern, match_case}: a regular expression on a linear-time RE2 engine, up to 200 characters, matched on the first 100 KB, any case unless match_case; no lookarounds or backreferences), " +
-      "more (up to 12 of {field, op, value}: field is status, owner (user ids), tags, language, automated, integration (ids), requester_department, requester_office, requester_vip, hours (\"open\"|\"closed\"), or \"answer:<form key>\"; op is in, not_in, contains, not_contains, equals, not_equals, is_empty, not_empty, is_true or is_false, as the field allows), " +
+      "more (up to 12 of {field, op, value}: field is status, owner (user ids), team (is_empty or not_empty only; which team is team_ids), tags, language, automated, integration (ids), requester_department, requester_office, requester_vip, hours (\"open\"|\"closed\"), or \"answer:<form key>\"; op is in, not_in, contains, not_contains, equals, not_equals, is_empty, not_empty, is_true or is_false, as the field allows), " +
       "quiet (ticket_quiet only: {waiting_for: \"us\" (nobody has answered the requester) | \"requester\" | \"anyone\", amount, unit: \"hours\"|\"days\", working? (default true: the team's office hours)})}. " +
       "actions (at least one): {team_id, assignee_id, give (instead of assignee_id: someone in the ticket's team: \"team\" the way it shares out, \"round_robin\" the next in turn, \"load_balanced\" the least busy, \"on_call\"), stop: true (the rules after it don't run on that ticket this time), priority, status, category, subcategory, tags_add, internal_note, macro_id (a shared macro), checklist_ids (up to 5 published checklists to add, ids from hd_list_checklists), notify: \"assignee\"|\"team\"|{user_id}, " +
       "requester_set: {user_id} or {email, name?}, keep_cc? (make that person the requester; keep_cc keeps the previous requester as a CC), " +
@@ -523,7 +523,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
           description: "More to check, up to 12.",
           items: obj(
             {
-              field: { type: "string", description: 'status, owner, tags, language, automated, integration, requester_department, requester_office, requester_vip, hours, or "answer:<form key>".' },
+              field: { type: "string", description: 'status, owner, team, tags, language, automated, integration, requester_department, requester_office, requester_vip, hours, or "answer:<form key>".' },
               op: { type: "string", enum: ["in", "not_in", "contains", "not_contains", "equals", "not_equals", "is_empty", "not_empty", "is_true", "is_false"] },
               value: { description: "A text or a list of them (ids as text); none with is_empty, not_empty, is_true and is_false." },
             },

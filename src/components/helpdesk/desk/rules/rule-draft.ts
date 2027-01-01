@@ -149,7 +149,7 @@ export function fieldChoices(kind: RuleKind, n: RuleNames): FieldChoice[] {
     return { key, label: d.label, group: d.group === "When" ? "Time" : d.group, kind: d.kind, ops: d.ops, options: lists[key] ?? d.options };
   };
   return [
-    { key: "team", label: "Team", group: "Ticket", kind: "choice", ops: IN, options: lists.team, once: true },
+    { key: "team", label: "Team", group: "Ticket", kind: "choice", ops: [...IN, "is_empty", "not_empty"], options: lists.team, once: true },
     { key: "request_type", label: "Request type", group: "Ticket", kind: "choice", ops: IN, options: lists.request_type, once: true },
     { key: "category", label: "Category", group: "Ticket", kind: "category", ops: IN, once: true },
     { key: "priority", label: "Priority", group: "Ticket", kind: "choice", ops: IN, options: HD_PRIORITIES.map((p) => ({ value: p, label: HD_PRIORITY_LABEL[p] })), once: true },
@@ -280,6 +280,12 @@ const ONE_KEY: Record<string, keyof HdAutomationConditions> = {
   "subject:matches": "subject_pattern",
   "body:matches": "body_pattern",
 };
+
+/** Whether one press can limit it: with "any of these" and several conditions, one more would widen it instead. */
+export const canLimitToNoTeam = (d: RuleDraft) => d.match === "all" || d.conds.length < 2;
+
+/** The same rule, only for tickets nobody gave a team. */
+export const onlyWithNoTeam = (d: RuleDraft): RuleDraft => ({ ...d, match: "all", conds: [...d.conds, cond("team", "is_empty")] });
 
 export function automationConditions(d: RuleDraft, fields: FieldChoice[]): HdAutomationConditions {
   const out: Record<string, unknown> = {};

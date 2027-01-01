@@ -133,7 +133,11 @@ function canMeet(first: RuleView, then: RuleView): boolean {
       if (has && ![...has].some((x) => want.has(x))) return false;
     }
   }
-  for (const [what, yes] of then.flags) if (first.flags.has(what) && first.flags.get(what) !== yes) return false;
+  for (const [what, yes] of then.flags) {
+    // (A team or an owner the first one sets is there for the second one.)
+    const set = what.endsWith(":set") && first.sets[what.slice(0, -4) as DisagreeField] !== undefined ? true : first.flags.get(what);
+    if (set !== undefined && set !== yes) return false;
+  }
   if (first.words && then.words && ![...first.words].some((w) => then.words!.has(w))) return false;
   return true;
 }

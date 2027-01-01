@@ -20,9 +20,11 @@ import { HD_STATUSES, HD_STATUS_LABEL, type HdAutomationConditions, type HdAutom
 
 const CHOICE: HdAssignFieldDef["ops"] = ["in", "not_in"];
 
-/** The fields `conditions.more` takes. Team, category, priority, request type, way in and words have lists of their own. */
+/** The fields `conditions.more` takes. Which team, category, priority, request type, way in and words have lists of their own. */
 export const RULE_CHECK_FIELDS: Readonly<Record<string, HdAssignFieldDef>> = {
   status: { label: "Status", group: "Ticket", kind: "choice", ops: CHOICE, options: HD_STATUSES.map((s) => ({ value: s, label: HD_STATUS_LABEL[s] })) },
+  // (Which team is `team_ids`; here only whether it has one.)
+  team: { label: "Team", group: "Ticket", kind: "choice", ops: ["is_empty", "not_empty"] },
   owner: { label: "Owner", group: "Ticket", kind: "choice", ops: ["in", "not_in", "is_empty", "not_empty"] },
   tags: HD_ASSIGN_FIELDS.tags,
   language: HD_ASSIGN_FIELDS.language,
@@ -49,6 +51,9 @@ export const HD_AUTOMATION_GIVE_WORDS_SHORT: Record<HdAutomationGive, (team: str
 
 type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/** Checked here and not by the assignment rules' conditions. */
+const OWN_FIELDS: ReadonlySet<string> = new Set(["status", "owner", "team"]);
+
 export const MAX_RULE_CHECKS = ASSIGNMENT_LIMITS.conditions;
 
 export function validateRuleChecks(raw: unknown): Checked<HdRuleCheck[] | undefined> {
@@ -59,7 +64,7 @@ export function validateRuleChecks(raw: unknown): Checked<HdRuleCheck[] | undefi
     const field = c && typeof c === "object" && typeof c.field === "string" ? c.field : "";
     const def = ruleCheckDef(field);
     if (!def) return { ok: false, error: `Unknown condition field "${field.slice(0, 60)}".` };
-    if (field !== "status" && field !== "owner") {
+    if (!OWN_FIELDS.has(field)) {
       const v = validateAssignConditions({ rules: [c] });
       if (!v.ok) return v;
       out.push(v.value.rules[0]);
@@ -85,8 +90,9 @@ export function validateRuleChecks(raw: unknown): Checked<HdRuleCheck[] | undefi
 export type RuleFacts = HdAssignFacts & { status: string; owner_id: number | null };
 
 export function checkHolds(c: HdRuleCheck, f: RuleFacts): boolean {
-  if (c.field === "status" || c.field === "owner") {
-    const now = c.field === "status" ? f.status : f.owner_id === null ? "" : String(f.owner_id);
+  if (OWN_FIELDS.has(c.field)) {
+    const id = c.field === "team" ? f.team_id : f.owner_id;
+    const now = c.field === "status" ? f.status : id === null ? "" : String(id);
     const vals = Array.isArray(c.value) ? c.value : c.value ? [c.value] : [];
     if (c.op === "is_empty") return now === "";
     if (c.op === "not_empty") return now !== "";
@@ -107,6 +113,10 @@ export function checkWords(c: HdRuleCheck, name: (field: string, value: string) 
       return c.op === "is_true" ? "the requester is a VIP" : "the requester isn't a VIP";
     case "automated":
       return c.op === "is_true" ? "a machine sent it" : "a person sent it";
+    case "team":
+      if (c.op === "is_empty") return "no team is set";
+      if (c.op === "not_empty") return "a team is set";
+      break;
     case "owner":
       if (c.op === "is_empty") return "nobody owns it";
       if (c.op === "not_empty") return "somebody owns it";
@@ -151,6 +161,15 @@ export function quietWords(q: HdAutomationQuiet | undefined): string {
   if (!q) return "A ticket goes quiet";
   const who = q.waiting_for === "us" ? "Nobody has answered the requester" : q.waiting_for === "requester" ? "The requester hasn't answered" : "Nobody has written";
   return `${who} for ${quietSpan(q)}`;
+}
+
+/**
+ * A rule that moves a new ticket whatever team it is in already: one an agent picked in New ticket, or its form or
+ * mailbox set. True of every such rule that asks nothing about the team; its page says so and offers to limit it.
+ */
+export function movesPickedTeam(r: { event: string; conditions?: HdAutomationConditions | null; actions?: { team_id?: number } | null }): boolean {
+  const c = r.conditions ?? {};
+  return r.event === "ticket_created" && !!r.actions?.team_id && !c.team_ids?.length && !(c.more ?? []).some((m) => m.field === "team");
 }
 
 /** The conditions a rule has, without how they combine and without "quiet" (which is its When). */

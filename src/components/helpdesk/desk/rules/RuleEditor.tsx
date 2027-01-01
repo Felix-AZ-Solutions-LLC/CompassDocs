@@ -32,6 +32,7 @@ import { copyName } from "@/lib/copy-name";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { waitsForReview } from "@/lib/helpdesk/claude-drafts-shared";
 import type { HdAssignmentRule } from "@/lib/helpdesk/assignment/shared";
+import { movesPickedTeam } from "@/lib/helpdesk/rule-checks";
 import { RULES_HREF, parseRuleKey, ruleHref, type RuleDisagreement, type RuleRow, type RulesAnswer } from "@/lib/helpdesk/rules-page-shared";
 import type { HdAutomation } from "@/lib/helpdesk/types";
 import { sendJson } from "../api";
@@ -40,10 +41,10 @@ import type { AssignmentChoices } from "../assignment/data";
 import { ClaudeDraftStrip } from "../settings/ClaudeDraftStrip";
 import { deptPayload, deptValue, deskDepartmentsChanged, useDeskDepartmentChoices } from "../settings/DeskDepartmentField";
 import { toastDeletedSetting } from "../settings/DeletedSettings";
-import { DisagreeNotes, RecipeCards, RuleToRead } from "./RuleParts";
+import { DisagreeNotes, MovesPickedTeam, RecipeCards, RuleToRead } from "./RuleParts";
 import { RuleSentence, type RuleChoices } from "./RuleSentence";
 import { HistoryCard, TryCard, askOf, type Ask } from "./RuleSide";
-import { RECIPES, asKind, assignmentPayload, automationActions, automationConditions, draftOfAssignment, draftOfAutomation, emptyDraft, fieldChoices, firstProblem, suggestedName, type Recipe, type RuleDraft } from "./rule-draft";
+import { RECIPES, asKind, assignmentPayload, automationActions, automationConditions, canLimitToNoTeam, draftOfAssignment, draftOfAutomation, emptyDraft, fieldChoices, firstProblem, onlyWithNoTeam, suggestedName, type Recipe, type RuleDraft } from "./rule-draft";
 import { getAssignmentRules, getAutomations, getMacros, namesOf, useRules, type AutomationRow, type AutomationsAnswer } from "./use-rules";
 
 const BACK = { href: RULES_HREF, label: "Rules" };
@@ -86,6 +87,7 @@ function ReadRule({ row, data }: { row: RuleRow; data: RulesAnswer }) {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="space-y-3">
           <RuleToRead words={row.words} />
+          {row.moves_picked_team && <MovesPickedTeam />}
           <DisagreeNotes found={row.disagree} />
         </div>
         <HistoryCard ruleKey={row.key} />
@@ -207,6 +209,7 @@ function EditRule({ ruleKey, row, data, reload }: { ruleKey: string; row: RuleRo
   };
 
   const problem = draft && firstProblem(draft, fields);
+  const movesPicked = draft?.kind === "automation" && movesPickedTeam({ event: draft.event, conditions: automationConditions(draft, fields), actions: { team_id: draft.acts.includes("team") ? (draft.team ?? undefined) : undefined } });
   const existing: AutomationRow | undefined = row?.kind === "automation" ? stored?.autos?.automations.find((a) => a.id === row.id) : undefined;
   const claude = existing && waitsForReview({ published: existing.published !== false, draft: existing.draft }) ? existing : null;
   const changesWaiting = !!claude && claude.published !== false;
@@ -448,6 +451,7 @@ function EditRule({ ruleKey, row, data, reload }: { ruleKey: string; row: RuleRo
                 problem={problem}
                 onKind={isNew && may.assignment && may.automation ? (k) => change(asKind(draft, k, fieldChoices(k, withPeople))) : undefined}
               />
+              {movesPicked && <MovesPickedTeam onLimit={canLimitToNoTeam(draft) ? () => change(onlyWithNoTeam(draft)) : undefined} />}
               <DisagreeNotes found={disagree} />
               <FormError>{saveError}</FormError>
             </div>

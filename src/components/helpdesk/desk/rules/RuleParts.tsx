@@ -5,7 +5,8 @@
 // can press, for someone who may look but not change.
 
 import Link from "next/link";
-import { CalendarClock, Hash, Hourglass, Languages, ListFilter, Star, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Button } from "@/components/Button";
+import { CalendarClock, Hash, Hourglass, Info, Languages, ListFilter, Star, TriangleAlert, type LucideIcon } from "lucide-react";
 import { ruleHref, type RuleDisagreement, type RulesAnswer } from "@/lib/helpdesk/rules-page-shared";
 import { RECIPES, type Recipe } from "./rule-draft";
 
@@ -25,6 +26,23 @@ export function DisagreeNotes({ found, className = "" }: { found: RuleDisagreeme
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A rule that moves a new ticket whatever team was picked for it says so, with one press to stop that. */
+export function MovesPickedTeam({ onLimit }: { onLimit?: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-600" data-testid="rule-moves-picked">
+      <p className="flex min-w-0 flex-1 basis-64 items-start gap-1.5">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+        <span>This rule moves a new ticket even when someone already picked another team for it, or its form or mailbox did.</span>
+      </p>
+      {onLimit && (
+        <Button size="sm" variant="secondary" onClick={onLimit}>
+          Only when no team is set
+        </Button>
+      )}
+    </div>
   );
 }
 
