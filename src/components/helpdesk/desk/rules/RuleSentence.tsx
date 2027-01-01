@@ -537,6 +537,12 @@ const GIVE_LABEL: Record<GiveHow, string> = {
 };
 const GIVE_KIND: Record<GiveHow, HdAssignActionKind> = { team: "team_mode", person: "user", round_robin: "round_robin_in_team", load_balanced: "load_balanced_in_team", on_call: "on_call", skills: "skills", queue: "leave_unassigned" };
 
+/** "Ticket language is French" above starts "speaks French" here. */
+function saidLanguage(d: RuleDraft): string | null {
+  const c = d.conds.find((x) => x.field === "language" && x.op === "equals");
+  return c?.values.length === 1 ? c.values[0] : null;
+}
+
 /** What giving it out does with an owner the ticket already has (lib/helpdesk/automations applyRule). */
 function ownerNote(d: RuleDraft): string {
   if (d.event === "ticket_updated" || d.event === "requester_message") return "Only when nobody owns the ticket: an owner it has stays.";
@@ -571,7 +577,7 @@ function ActPanel({ t, d, onChange, choices, tried, error }: { t: ActType; d: Ru
             label="Who gets it"
             name="rule-give"
             value={d.give.how}
-            onChange={(how) => setGive({ how })}
+            onChange={(how) => setGive({ how, ...(how === "skills" && !d.give.skills.language && !d.give.skills.skill_ids.length ? { skills: { ...d.give.skills, language: saidLanguage(d) } } : {}) })}
             options={GIVE_CARDS[d.kind].map((how) => ({
               value: how,
               label: GIVE_LABEL[how],

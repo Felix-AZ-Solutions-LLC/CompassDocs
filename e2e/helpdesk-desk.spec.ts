@@ -132,7 +132,7 @@ test.describe("desk (licensed)", () => {
       ["/desk/settings/request-types", "Forms and fields"], // 1.20.13: a tab of Forms and fields, whose name is the h1
       ["/desk/settings/sla", "Reply targets"],
       ["/desk/settings/email", "Email"],
-      ["/desk/settings/automations", "Automations"],
+      ["/desk/settings/rules", "Rules and schedules"],
       ["/desk/settings/macros", "Macros"],
       ["/desk/settings/csat", "Satisfaction"],
       ["/desk/approvals", "Approvals"],

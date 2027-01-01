@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { ADMIN, login, api, showWholeConversation } from "./helpers";
+import { add, chip, newRule, panel, ruleRow } from "./rule-page";
 
 // Automations that read the body and change the requester (1.20.33):
 //   - a rule built in the editor: a body phrase, "Change the requester from
@@ -154,37 +155,32 @@ test.describe("automations that read the body and change the requester (licensed
   test("a rule built in the editor: a body phrase, the requester from the message scoped to the forwarder, a value copied", async ({ page }) => {
     test.setTimeout(300_000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/desk/settings/automations");
-    await slow(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible({ timeout: 120_000 });
-    await page.getByRole("button", { name: "New rule" }).first().click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading", { name: "New rule" })).toBeVisible();
-    await dialog.getByLabel("Name").fill(ruleName);
-    // If: a body phrase (Subject and body).
-    const body = dialog.getByTestId("rule-subject-body");
-    await body.getByLabel("Body contains any of").fill(PHRASE);
+    await newRule(page, ruleName);
+    // If: a phrase in the message.
+    await (await add(page, "condition", "Message")).getByLabel("Words or phrases").fill(PHRASE);
     // Then: change the requester from the message.
-    const req = dialog.getByTestId("rule-requester");
+    await add(page, "action", "Change the requester");
+    const req = page.getByTestId("rule-requester");
     await req.getByRole("radio", { name: "From the message" }).click();
     await expect(req.getByRole("radio", { name: "After a label, on the same line" })).toBeChecked();
     await expect(req.getByLabel("Labels")).toHaveValue("From:, Email:");
-    // Without the sender scope the form refuses, saying why.
-    await dialog.getByRole("button", { name: "Create rule" }).click();
+    // Without the sender scope the page refuses, saying why.
+    await page.getByRole("button", { name: "Save and turn on" }).click();
     await expect(req.getByRole("alert")).toContainText("List who these messages come from");
     await req.getByLabel("Only for messages from").fill(FORWARDER);
     // Copy the asset tag into its field.
-    const copy = dialog.getByTestId("rule-copy-values");
-    await copy.getByRole("button", { name: "Add a value to copy" }).click();
+    await shots(page, "automation-requester-editor");
+    await add(page, "action", "Copy a value into a field");
+    const copy = page.getByTestId("rule-copy-values");
     const row = copy.getByRole("listitem", { name: "Copy 1" });
     await row.getByRole("textbox", { name: "Label", exact: true }).fill("Asset tag:");
     await row.getByLabel("Into").selectOption({ label: `${assetLabel} (Short text)` });
     await expect(row.getByLabel("Only if the field is empty")).toBeChecked();
     await expect(row.getByRole("button", { name: "Remove copy 1" })).toHaveAttribute("data-tt", "Remove");
-    await req.scrollIntoViewIfNeeded();
-    await shots(page, "automation-requester-editor");
-    await dialog.getByRole("button", { name: "Create rule" }).click();
-    await slow(page.getByText("Rule created.")).toBeVisible();
-    const listed = page.getByRole("listitem").filter({ hasText: ruleName });
+    await page.getByRole("button", { name: "Save and turn on" }).click();
+    await slow(page.getByText("Rule saved. It's on.")).toBeVisible();
+    await page.goto("/desk/settings/rules");
+    const listed = ruleRow(page, ruleName);
     await expect(listed).toContainText('then make the email address after "From:" or "Email:" in the message the requester');
     await expect(listed).toContainText('copy the text after "Asset tag:" in the message into Asset tag');
     // As saved: the scope, the default labels, the copy.
@@ -222,17 +218,13 @@ test.describe("automations that read the body and change the requester (licensed
   test("a pattern condition and a pattern copy into a choice field; Try it shows the match and its group", async ({ page }) => {
     test.setTimeout(300_000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/desk/settings/automations");
-    await slow(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible({ timeout: 120_000 });
-    await page.getByRole("button", { name: "New rule" }).first().click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Name").fill(patternRule);
-    const body = dialog.getByTestId("rule-subject-body");
-    await body.getByText("Advanced: patterns").click();
-    await body.getByLabel("Body matches pattern").fill(`Ref ${stamp}`);
+    await newRule(page, patternRule);
+    const body = await add(page, "condition", "Message");
+    await body.getByLabel("How to compare").selectOption({ label: "matches a pattern" });
+    await body.getByRole("textbox", { name: "Pattern", exact: true }).fill(`Ref ${stamp}`);
     // Then: copy the impact with a pattern, tried first in the Try it box.
-    const copy = dialog.getByTestId("rule-copy-values");
-    await copy.getByRole("button", { name: "Add a value to copy" }).click();
+    await add(page, "action", "Copy a value into a field");
+    const copy = page.getByTestId("rule-copy-values");
     const row = copy.getByRole("listitem", { name: "Copy 1" });
     await row.getByLabel("Find it").selectOption({ label: "With a pattern" });
     await row.getByRole("textbox", { name: "Pattern", exact: true }).fill("Impact:\\s*(\\w+)");
@@ -250,8 +242,8 @@ test.describe("automations that read the body and change the requester (licensed
     await tester.scrollIntoViewIfNeeded();
     await shots(page, "automation-try-it");
     await row.getByLabel("Into").selectOption({ label: `${impactLabel} (Pick one)` });
-    await dialog.getByRole("button", { name: "Create rule" }).click();
-    await slow(page.getByText("Rule created.")).toBeVisible();
+    await page.getByRole("button", { name: "Save and turn on" }).click();
+    await slow(page.getByText("Rule saved. It's on.")).toBeVisible();
 
     const n = await mailIn(page, FORWARDER, `Printer ${stamp}`, `Ref ${stamp}\nImpact: high\nThe printer is offline.`);
     const t = await api(page, `/api/helpdesk/tickets/${n}`);
@@ -308,20 +300,21 @@ test.describe("automations that read the body and change the requester (licensed
     });
     expect(r.isError, r.text).toBe(false);
     expect(r.out.saved).toBe("draft (switched off, not published)");
-    await page.goto(`/desk/settings/automations?id=${r.out.id}`);
-    const dialog = page.getByRole("dialog");
-    const strip = dialog.getByRole("region", { name: "Draft from Claude" });
+    await page.goto(`/desk/settings/rules/a${r.out.id}`);
+    const strip = page.getByRole("region", { name: "Draft from Claude" });
     await slow(strip).toBeVisible({ timeout: 120_000 });
     const words = strip.getByTestId("rule-summary");
     await expect(words).toContainText('the subject contains "[Web form]"');
     await expect(words).toContainText(`only for messages from ${FORWARDER}`);
     await expect(words).toContainText(`into ${assetLabel} while it is empty`);
-    // The form shows the draft's parts to edit.
-    await expect(dialog.getByTestId("rule-requester").getByRole("radio", { name: "From the message" })).toHaveAttribute("aria-checked", "true");
-    await expect(dialog.getByTestId("rule-requester").getByLabel("Only for messages from")).toHaveValue(FORWARDER);
-    await expect(dialog.getByTestId("rule-subject-body").getByLabel("Body matches pattern")).toHaveValue("Asset tag:\\s*\\S+");
-    await dialog.getByRole("button", { name: "Close" }).click();
-    const listed = page.getByRole("listitem").filter({ hasText: name });
+    // The sentence shows the draft's parts to edit.
+    await chip(page, "Requester from the message").click();
+    await expect(page.getByTestId("rule-requester").getByRole("radio", { name: "From the message" })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("rule-requester").getByLabel("Only for messages from")).toHaveValue(FORWARDER);
+    await chip(page, /^Message matches/).click();
+    await expect(panel(page).getByRole("textbox", { name: "Pattern", exact: true })).toHaveValue("Asset tag:\\s*\\S+");
+    await page.goto("/desk/settings/rules");
+    const listed = ruleRow(page, name);
     await expect(listed.getByText("Draft from Claude")).toBeVisible();
     await expect(listed.getByText("Off")).toBeVisible();
   });

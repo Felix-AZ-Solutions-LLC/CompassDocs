@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN, login, api, ensureUser } from "./helpers";
+import { add, newRule, panel, ruleRow } from "./rule-page";
 
 // Long checklists and the rule list (1.40.0). The checklist editor: a pasted
 // list becomes an item a line (with Undo), several items take a team and
@@ -177,27 +178,22 @@ test.describe("long lists (licensed)", () => {
     test.setTimeout(150_000);
     await page.setViewportSize({ width: 1440, height: 1000 });
     const name = `Payroll questions ${stamp}`;
-    await page.goto("/desk/settings/automations");
-    await expect(async () => {
-      await page.getByRole("button", { name: "New rule" }).first().click();
-      await expect(page.getByRole("dialog")).toBeVisible({ timeout: 3_000 });
-    }).toPass({ timeout: 60_000 });
-    const box = page.getByRole("dialog");
-    await box.getByRole("textbox", { name: /^Name/ }).fill(name);
-    await expect(box.getByText("In the subject or the message that opened the ticket. Comma-separated.")).toBeVisible();
-    await box.getByRole("combobox", { name: /^When/ }).selectOption("requester_message");
-    await expect(box.getByText("In the subject or the message they just sent. Comma-separated.")).toBeVisible();
-    await box.getByRole("combobox", { name: /^When/ }).selectOption("ticket_created");
-    await box.getByLabel("Mentions any of these words").fill(`payslip-${stamp}, holiday-${stamp}`);
-    await box.getByLabel("Move to team").selectOption({ label: `Payroll ${stamp}` });
-    await box.getByLabel("Assign to").selectOption({ label: "Jon Berg" });
-    const warn = box.getByTestId("rule-left-out");
+    await newRule(page, name);
+    const words = await add(page, "condition", "Words in the subject or message");
+    await expect(words.getByText("In the subject or the message that opened the ticket.")).toBeVisible();
+    await words.getByLabel("Words or phrases").fill(`payslip-${stamp}, holiday-${stamp}`);
+    await (await add(page, "action", "Move to a team")).getByLabel("Team").selectOption({ label: `Payroll ${stamp}` });
+    await (await add(page, "action", "Give it to someone")).getByRole("radio", { name: "One person" }).check();
+    await panel(page).getByLabel("Person").selectOption({ label: "Jon Berg" });
+    const warn = page.getByTestId("rule-left-out");
     await expect(warn).toContainText(`Jon Berg isn't in Payroll ${stamp}`);
     await warn.scrollIntoViewIfNeeded();
     await shot(page, "rule-person-not-in-team");
-    await box.getByLabel("Notify").selectOption("team");
-    await box.getByRole("button", { name: "Create rule" }).click();
-    const row = page.getByRole("listitem").filter({ hasText: name });
+    await (await add(page, "action", "Tell someone")).getByLabel("Who to tell").selectOption("team");
+    await page.getByRole("button", { name: "Save and turn on" }).click();
+    await slow(page.getByText("Rule saved. It's on.")).toBeVisible();
+    await page.goto("/desk/settings/rules");
+    const row = ruleRow(page, name);
     await slow(row.getByTestId("rule-words")).toHaveText(
       `When a ticket is created, if it mentions "payslip-${stamp}" or "holiday-${stamp}", then move it to Payroll ${stamp}, assign it to Jon Berg and notify the team.`
     );

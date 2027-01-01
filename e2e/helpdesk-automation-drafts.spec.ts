@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { ADMIN, login, api } from "./helpers";
+import { ruleRow } from "./rule-page";
 
 // Claude drafts for categories, automations and recurring tickets (1.20.16),
 // reviewed in Desk settings. Drafts are made the way Claude's tools save them
@@ -120,26 +121,26 @@ test.describe("claude drafts in desk settings (licensed)", () => {
       ASKED,
     ]);
 
-    await page.goto("/desk/settings/automations");
-    await slow(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible({ timeout: 60_000 });
-    const draftRow = page.getByRole("listitem").filter({ hasText: draftName });
+    await page.goto("/desk/settings/rules");
+    await slow(page.getByRole("heading", { level: 1, name: "Rules" })).toBeVisible({ timeout: 60_000 });
+    const draftRow = ruleRow(page, draftName);
     await slow(draftRow.getByText("Draft from Claude", { exact: true })).toBeVisible();
     await expect(draftRow.getByText("Off", { exact: true })).toBeVisible();
     await expect(draftRow.getByRole("button", { name: /^Turn on/ })).toHaveCount(0);
-    const liveRow = page.getByRole("listitem").filter({ hasText: liveName });
+    const liveRow = ruleRow(page, liveName);
     await expect(liveRow.getByText("Changes from Claude", { exact: true })).toBeVisible();
     await draftRow.scrollIntoViewIfNeeded();
     await shots(page, "automations-list-drafts");
 
-    // ?id= opens the draft for review.
+    // The links Claude handed out before the Rules page (?id=) still open the draft for review.
     await page.goto(`/desk/settings/automations?id=${draftId}`);
-    const dialog = page.getByRole("dialog");
-    const strip = dialog.getByRole("region", { name: "Draft from Claude" });
+    const strip = page.getByRole("region", { name: "Draft from Claude" });
     await slow(strip).toBeVisible({ timeout: 60_000 });
     await expect(strip).toContainText(`asked by ${ASKED}`);
     await expect(strip).toContainText("not published");
     await expect(strip).toContainText("Publishing switches it on");
-    await expect(dialog.getByRole("heading", { name: `Draft ${draftName}` })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/desk/settings/rules/a${draftId}$`));
+    await expect(page.getByRole("heading", { level: 1, name: draftName })).toBeVisible();
     // Review fix: everything the draft does, read-only, in the strip.
     const summary = strip.getByRole("list", { name: "What this rule will do" });
     await expect(summary).toContainText("When a ticket is created");
@@ -148,29 +149,33 @@ test.describe("claude drafts in desk settings (licensed)", () => {
     await expect(summary).toContainText("and set the priority to High");
     await expect(summary).toContainText("and add the tag printer");
     await shots(page, "automations-draft-review");
-    await small(page, `/desk/settings/automations?id=${draftId}`, "automations-draft-review", async (p) => {
-      await slow(p.getByRole("dialog").getByRole("region", { name: "Draft from Claude" })).toBeVisible({ timeout: 60_000 });
+    await small(page, `/desk/settings/rules/a${draftId}`, "automations-draft-review", async (p) => {
+      await slow(p.getByRole("region", { name: "Draft from Claude" })).toBeVisible({ timeout: 60_000 });
     });
     // Save draft keeps it off; then Publish rule switches it on.
-    await dialog.getByRole("button", { name: "Save draft" }).click();
+    await page.getByRole("button", { name: "Save draft" }).click();
     await slow(page.getByText("Draft saved. It stays off.")).toBeVisible();
     expect((await db.query("SELECT active, published FROM hd_automations WHERE id = $1", [draftId])).rows[0]).toEqual({ active: 0, published: 0 });
-    await draftRow.getByRole("button", { name: /^Review/ }).click();
-    await slow(dialog.getByRole("button", { name: "Publish rule" })).toBeVisible();
-    await dialog.getByRole("button", { name: "Publish rule" }).click();
+    await page.goto("/desk/settings/rules");
+    await draftRow.getByRole("link", { name: /^Review/ }).click();
+    await slow(page.getByRole("button", { name: "Publish rule" })).toBeVisible();
+    await page.getByRole("button", { name: "Publish rule" }).click();
     await slow(page.getByText("Rule published and switched on.")).toBeVisible();
+    await page.goto("/desk/settings/rules");
     await expect(draftRow.getByText("Draft from Claude", { exact: true })).toHaveCount(0);
     await expect(draftRow.getByRole("button", { name: /^Turn off/ })).toBeVisible();
     expect((await db.query("SELECT active, published FROM hd_automations WHERE id = $1", [draftId])).rows[0]).toEqual({ active: 1, published: 1 });
 
     // Changes beside the running rule: reviewed, then discarded.
-    await liveRow.getByRole("button", { name: `Edit ${liveName}` }).click();
-    const changes = dialog.getByRole("region", { name: "Changes from Claude" });
+    await liveRow.getByRole("link", { name: `Edit ${liveName}` }).click();
+    const changes = page.getByRole("region", { name: "Changes from Claude" });
     await slow(changes).toBeVisible();
     await expect(changes).toContainText("keeps running as it is");
     await shots(page, "automations-changes-review");
-    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await page.getByRole("button", { name: "Discard changes" }).click();
     await slow(page.getByText("Changes discarded. The rule runs as it did.")).toBeVisible();
+    await page.goto("/desk/settings/rules");
+    await slow(liveRow).toBeVisible();
     await expect(liveRow.getByText("Changes from Claude", { exact: true })).toHaveCount(0);
     const after = (await db.query("SELECT actions, draft FROM hd_automations WHERE id = $1", [liveId])).rows[0];
     expect(after).toEqual({ actions: { tags_add: ["toner"] }, draft: null });

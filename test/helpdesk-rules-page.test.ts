@@ -181,4 +181,16 @@ describe("trying a rule", () => {
     assert.equal(o.body.one!.matches, false);
     assert.equal(o.body.one!.conditions[0].holds, false);
   });
+
+  test("only_check says the rules it disagrees with, and reads no ticket", async () => {
+    const name = `${S} check`;
+    const made = await one<{ id: number }>("INSERT INTO hd_automations (name, event, conditions, actions, active, position) VALUES ($1, 'ticket_created', $2, $3, 1, 9999) RETURNING id", [name, JSON.stringify({ keywords: [`${S}check`] }), JSON.stringify({ priority: "low" })]);
+    const body = { event: "ticket_created", conditions: { keywords: [`${S}check`] }, actions: { priority: "high" }, desk_department_id: null, only_check: true };
+    const r = await call<Partial<RuleTryAnswer>>(TRY, { as: admin, method: "POST", path: "/x", body });
+    assert.equal(r.body.tickets, undefined);
+    assert.ok(r.body.disagree!.some((d) => d.other.key === `a${made!.id}` && /to Low, then this rule changes it to High/.test(d.text)), JSON.stringify(r.body));
+    // The stored rule the page is changing isn't another one.
+    assert.ok(!(await call<Partial<RuleTryAnswer>>(TRY, { as: admin, method: "POST", path: "/x", body: { ...body, id: made!.id } })).body.disagree!.some((d) => d.other.key === `a${made!.id}`));
+    await pool().query("DELETE FROM hd_automations WHERE id = $1", [made!.id]);
+  });
 });

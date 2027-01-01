@@ -428,7 +428,8 @@ function EditRule({ ruleKey, row, data, reload }: { ruleKey: string; row: RuleRo
           {claude && (
             <ClaudeDraftStrip changes={changesWaiting} askedBy={claude.draft_by_name ?? ""} at={claude.draft_at ?? null} className="mb-4">
               <p>{changesWaiting ? "The changes are below. The rule keeps running as it is until you publish them." : "It is below. It is off and runs on no ticket until you publish it. Publishing switches it on."}</p>
-              {changesWaiting && existing?.in_words && <p className="mt-1 text-xs text-slate-600">Now: when {existing.in_words.when.charAt(0).toLowerCase() + existing.in_words.when.slice(1)}, if {existing.in_words.if.join(", and ")}, then {existing.in_words.then.join(", ")}.</p>}
+              {/* Everything the draft would do, in full: a chip is shorter than what stands behind it. */}
+              {(changesWaiting ? claude.draft_in_words : claude.in_words) && <WholeRule words={(changesWaiting ? claude.draft_in_words : claude.in_words)!} />}
             </ClaudeDraftStrip>
           )}
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -459,6 +460,25 @@ function EditRule({ ruleKey, row, data, reload }: { ruleKey: string; row: RuleRo
         </>
       )}
     </PageContainer>
+  );
+}
+
+/** A drafted rule in plain words, read-only, as the server describes it. */
+function WholeRule({ words }: { words: { when: string; if: string[]; then: string[] } }) {
+  return (
+    <div className="mt-2 rounded-lg border border-slate-200 bg-surface px-3 py-2" data-testid="rule-summary">
+      <p className="text-xs font-semibold text-slate-700">What this rule will do</p>
+      <ul aria-label="What this rule will do" className="mt-1 space-y-0.5 text-xs text-slate-700 [overflow-wrap:anywhere]">
+        <li>When {words.when.charAt(0).toLowerCase() + words.when.slice(1)}</li>
+        <li>If {words.if.join(", and ")}</li>
+        {words.then.map((t, i) => (
+          <li key={i}>
+            {i === 0 ? "Then " : "and "}
+            {t}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

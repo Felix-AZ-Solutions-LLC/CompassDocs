@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN, login, api } from "./helpers";
+import { add, chip, newRule } from "./rule-page";
 
 // Managed categories and sub-categories (1.20.6). Desk settings → Categories:
 // a new category with two sub-categories, a name that is taken is refused in
@@ -245,23 +246,16 @@ test.describe("categories (licensed)", () => {
   test("the automations editor ticks categories from the list and sets one from a Select", async ({ page }) => {
     test.setTimeout(420_000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/desk/settings/automations");
-    await slow(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible({ timeout: 120_000 });
-    const editor = page.getByRole("dialog", { name: "New rule" });
-    await expect(async () => {
-      await page.getByRole("button", { name: "New rule" }).first().click();
-      await expect(editor).toBeVisible({ timeout: 3_000 });
-    }).toPass({ timeout: 90_000 });
-    const checks = editor.getByTestId("category-checks");
+    await newRule(page, "Never saved");
+    const checks = (await add(page, "condition", "Category")).getByTestId("category-checks");
     await slow(checks.getByRole("checkbox", { name: HARDWARE, exact: true })).toBeVisible({ timeout: 120_000 });
     await checks.getByRole("checkbox", { name: `${HARDWARE}, Laptop` }).check();
     await expect(checks.getByRole("textbox")).toHaveCount(0);
-    const set = editor.getByRole("combobox", { name: "Set the category" });
-    await set.selectOption({ label: HARDWARE });
-    await editor.getByRole("combobox", { name: "Set the sub-category" }).selectOption({ label: "Screen" });
-    await expect(editor.getByRole("textbox", { name: /category/i })).toHaveCount(0);
+    const set = await add(page, "action", "Set the category");
+    await set.getByRole("combobox", { name: "Category", exact: true }).selectOption({ label: HARDWARE });
+    await set.getByRole("combobox", { name: "Sub-category" }).selectOption({ label: "Screen" });
+    await expect(page.getByRole("textbox", { name: /category/i })).toHaveCount(0);
+    await expect(chip(page, `Set category ${HARDWARE} › Screen`)).toBeVisible();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-automations-category-1440-light.png`, fullPage: false });
-    await editor.getByRole("button", { name: "Cancel" }).click();
-    await expect(editor).toHaveCount(0);
   });
 });

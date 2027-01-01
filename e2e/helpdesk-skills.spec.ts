@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN, api, ensureUser, login } from "./helpers";
+import { add, chip, newRule, panel, ruleRow } from "./rule-page";
 
 // Skills and languages routing (1.19.2, agent W2). Desk settings → Skills
 // and languages: add a skill, add French if the workspace lacks it, tag an
@@ -126,42 +127,45 @@ test.describe.serial("skills and languages (licensed)", () => {
 
   test("Rules: language condition, the skills action, N agents match today, Test a ticket", async ({ page }) => {
     test.setTimeout(300_000);
+    // The rules' own address before 1.44.0 leads to the Rules page.
     await page.goto("/desk/settings/assignment/rules");
-    await slow(page.getByRole("heading", { level: 1, name: "Assignment" })).toBeVisible({ timeout: 60_000 });
-    await page.getByRole("button", { name: "New rule" }).first().click();
-    const editor = page.getByRole("dialog");
-    await editor.getByLabel("Name").fill(ruleName);
-    await editor.getByLabel("Applies to").selectOption({ label: `Only ${teamName}'s tickets` });
-    await editor.getByRole("button", { name: "Add a condition" }).click();
-    await editor.getByRole("combobox", { name: "Condition 1: what to check" }).selectOption({ label: "Ticket language" });
-    await expect(editor.getByRole("combobox", { name: "Condition 1: how to compare" })).toHaveValue("equals");
-    await editor.getByRole("checkbox", { name: "French" }).check();
+    await expect(page).toHaveURL(/\/desk\/settings\/rules$/, { timeout: 60_000 });
+    await newRule(page, ruleName);
+    await chip(page, "A ticket is created").click();
+    await panel(page).getByLabel("When").selectOption({ label: "A ticket is created, and needs an owner" });
+    await panel(page).getByLabel("Applies to").selectOption({ label: `Only ${teamName}'s tickets` });
+    const lang = await add(page, "condition", "Ticket language");
+    await expect(lang.getByLabel("How to compare")).toHaveValue("equals");
+    await lang.getByRole("checkbox", { name: "French" }).check();
 
-    await editor.getByRole("radio", { name: "An agent with the right skills or language" }).check();
+    await chip(page, /^Give to/).click();
+    const editor = panel(page);
+    await editor.getByRole("radio", { name: "Someone with the right skills or language" }).check();
     await expect(editor.getByText("Among available agents of the team, in turn.")).toBeVisible();
-    await expect(editor.getByRole("combobox", { name: "Speaks" })).toHaveValue("fr");
+    await editor.getByRole("combobox", { name: "Speaks" }).selectOption("fr");
     await editor.getByRole("button", { name: "Skill", exact: true }).click();
     await page.getByRole("menuitemradio", { name: skillName }).click();
     await expect(editor.getByText(skillName, { exact: true })).toBeVisible();
     await expect(editor.getByRole("combobox", { name: "Nobody matching available?" })).toHaveValue("team");
     await slow(editor.getByText(`1 agent matches today: ${AGENT_NAME}.`)).toBeVisible({ timeout: 30_000 });
-    await expect(editor.getByText(`In ${teamName}: if ticket language is French, then assign to an agent who speaks French and knows ${skillName} (else the team's turn).`)).toBeVisible();
+    await expect(chip(page, `Give to someone who speaks French and knows ${skillName}`)).toBeVisible();
+    await add(page, "action", "Stop here");
     if (SHOTS) {
       await page.setViewportSize({ width: 1440, height: 1100 });
-      await editor.getByRole("radio", { name: "An agent with the right skills or language" }).scrollIntoViewIfNeeded();
+      await chip(page, /^Give to someone who/).click();
       await page.screenshot({ path: `${SHOTS}/b2-skills-rule-1440-light.png` });
     }
 
     const created = page.waitForResponse((r) => r.url().endsWith("/api/helpdesk/admin/assignment/rules") && r.request().method() === "POST");
-    await editor.getByRole("button", { name: "Create rule" }).click();
+    await page.getByRole("button", { name: "Save and turn on" }).click();
     const res = await created;
     expect(res.status()).toBe(201);
     ruleId = (await res.json()).rule.id;
-    await slow(page.getByText("Rule created.")).toBeVisible();
-    await slow(page.getByRole("listitem").filter({ hasText: ruleName })).toContainText(`speaks French and knows ${skillName}`);
+    await slow(page.getByText("Rule saved. It's on.")).toBeVisible();
+    await page.goto("/desk/settings/rules");
+    await slow(ruleRow(page, ruleName)).toContainText(`speaks French and knows ${skillName}`);
 
     // Test a ticket: a made-up French ticket for the team.
-    // (The editor is closed: these fields are the test box's.)
     await page.getByLabel("Subject").fill(`VPN ${stamp}`);
     await page.getByRole("combobox", { name: "Team", exact: true }).selectOption({ label: teamName });
     await page.getByLabel("Ticket language").selectOption("fr");

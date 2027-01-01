@@ -4,9 +4,8 @@
 // (lib/helpdesk/automation-body-shared; STYLEGUIDE §Helpdesk: automations,
 // subject and body).
 //
-//   If    "Subject and body": four phrase lists (one phrase a line), then a
-//         closed "Advanced: patterns" with Subject / Body matches pattern,
-//         each with Match case and a "Try it" box.
+//   If    a pattern the subject or the message matches, with Match case and a
+//         "Try it" box.
 //   Then  "Change the requester": leave it, to a person (a workspace person
 //         or an address), or from the message (where to look, the required
 //         "Only for messages from", optional domains, keep the sender as a
@@ -28,89 +27,13 @@ import { Tooltip } from "@/components/Tooltip";
 import { chipClass } from "@/components/Chip";
 import { AUTOMATION_BODY_LIMITS, DEFAULT_REQUESTER_LABELS } from "@/lib/helpdesk/automation-body-limits";
 import { CUSTOM_FIELD_KIND_LABEL } from "@/lib/helpdesk/custom-fields-shared";
-import type { HdAutomationActions, HdAutomationConditions, HdAutomationCopy, HdFormFieldType, HdFormOption } from "@/lib/helpdesk/types";
+import type { HdAutomationActions, HdAutomationCopy, HdFormFieldType, HdFormOption } from "@/lib/helpdesk/types";
 import { personOption, usePeople } from "../people";
 
-const lines = (s: string) => s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 const list = (s: string) => s.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
-const SUMMARY = "cursor-pointer text-sm font-semibold text-slate-800";
 const BOX = "rounded-lg border border-slate-200 p-3";
 
-// --- If: subject and body --------------------------------------------------------------------
-
-/** The editor's text for the subject and body conditions. */
-export interface BodyConditionsDraft {
-  subject_contains: string;
-  subject_not_contains: string;
-  body_contains: string;
-  body_not_contains: string;
-  subject_pattern: string;
-  subject_case: boolean;
-  body_pattern: string;
-  body_case: boolean;
-}
-
-export function bodyConditionsDraft(c: HdAutomationConditions | undefined): BodyConditionsDraft {
-  return {
-    subject_contains: (c?.subject_contains ?? []).join("\n"),
-    subject_not_contains: (c?.subject_not_contains ?? []).join("\n"),
-    body_contains: (c?.body_contains ?? []).join("\n"),
-    body_not_contains: (c?.body_not_contains ?? []).join("\n"),
-    subject_pattern: c?.subject_pattern?.pattern ?? "",
-    subject_case: c?.subject_pattern?.match_case === true,
-    body_pattern: c?.body_pattern?.pattern ?? "",
-    body_case: c?.body_pattern?.match_case === true,
-  };
-}
-
-/** The conditions the draft stands for (only the ones in use). */
-export function bodyConditionsOf(d: BodyConditionsDraft): HdAutomationConditions {
-  const out: HdAutomationConditions = {};
-  for (const k of ["subject_contains", "subject_not_contains", "body_contains", "body_not_contains"] as const) {
-    const v = lines(d[k]);
-    if (v.length) out[k] = v;
-  }
-  if (d.subject_pattern.trim()) out.subject_pattern = { pattern: d.subject_pattern, ...(d.subject_case ? { match_case: true } : {}) };
-  if (d.body_pattern.trim()) out.body_pattern = { pattern: d.body_pattern, ...(d.body_case ? { match_case: true } : {}) };
-  return out;
-}
-
-export function SubjectBodyConditions({ value, onChange }: { value: BodyConditionsDraft; onChange: (next: BodyConditionsDraft) => void }) {
-  const set = (k: keyof BodyConditionsDraft, v: string | boolean) => onChange({ ...value, [k]: v });
-  const hasPattern = !!(value.subject_pattern.trim() || value.body_pattern.trim());
-  // Closed by default; opened when the rule has a pattern (on load), and then left as the admin leaves it.
-  const [advanced, setAdvanced] = useState(false);
-  useEffect(() => {
-    if (hasPattern) setAdvanced(true);
-  }, [hasPattern]);
-  const phrase = (k: "subject_contains" | "subject_not_contains" | "body_contains" | "body_not_contains", label: string, placeholder: string) => (
-    <Field label={label}>
-      <Textarea value={value[k]} onChange={(e) => set(k, e.target.value)} rows={2} className="h-16" placeholder={placeholder} spellCheck={false} />
-    </Field>
-  );
-  return (
-    <fieldset className={BOX} data-testid="rule-subject-body">
-      <legend className="px-1 text-xs font-medium text-slate-500">Subject and body</legend>
-      <p className="mb-2 text-xs text-slate-500">One phrase a line. Any case, exact text (part of a word counts). The body is the message the rule reads, as agents see it.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {phrase("subject_contains", "Subject contains any of", "[Web form]")}
-        {phrase("subject_not_contains", "Subject doesn't contain", "Out of office")}
-        {phrase("body_contains", "Body contains any of", "Submitted via the web form")}
-        {phrase("body_not_contains", "Body doesn't contain", "This is a test")}
-      </div>
-      <details className="mt-3" open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
-        <summary className={SUMMARY}>Advanced: patterns</summary>
-        <p className="mt-1 text-xs text-slate-500">
-          Regular expressions (RE2: no lookarounds or backreferences), up to {AUTOMATION_BODY_LIMITS.pattern} characters, matched on the first 100 KB of the body. Any case unless you tick Match case.
-        </p>
-        <div className="mt-3 space-y-4">
-          <PatternField label="Subject matches pattern" pattern={value.subject_pattern} matchCase={value.subject_case} onPattern={(v) => set("subject_pattern", v)} onCase={(v) => set("subject_case", v)} />
-          <PatternField label="Body matches pattern" pattern={value.body_pattern} matchCase={value.body_case} onPattern={(v) => set("body_pattern", v)} onCase={(v) => set("body_case", v)} />
-        </div>
-      </details>
-    </fieldset>
-  );
-}
+// --- If: a pattern -----------------------------------------------------------------------------
 
 export function PatternField({
   label,
