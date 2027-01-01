@@ -101,18 +101,22 @@ test.describe("desk (licensed)", () => {
     await page.goto("/desk/workflows");
     await expect(page.getByRole("heading", { level: 1, name: "Workflows" })).toBeVisible();
     await page.getByRole("button", { name: "New workflow" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Start empty/ }).click();
     await page.getByRole("dialog").getByRole("textbox").fill(`E2E flow ${stamp}`);
     await page.getByRole("button", { name: "Create workflow" }).click();
     await expect(page.getByRole("heading", { level: 1, name: `E2E flow ${stamp}` })).toBeVisible({ timeout: 20_000 });
 
-    await page.getByRole("button", { name: "Add a step at the end" }).click();
-    await page.getByRole("menuitem", { name: /^Approval/ }).click();
-    await page.getByRole("button", { name: "Add a step at the end" }).click();
-    await page.getByRole("menuitem", { name: /^Wait/ }).click();
+    for (const kind of [/^Approval/, /^Wait/]) {
+      await page.getByRole("button", { name: "Add something else" }).click();
+      await page.getByRole("menuitem", { name: kind }).click();
+    }
     await expect(page.getByText("Unsaved changes")).toBeVisible();
-    // Move the wait above the approval (Finish, when there is one, must stay last: the server refuses otherwise).
-    await page.getByRole("button", { name: "Move or remove Wait a day" }).click();
+    const names = () => page.getByRole("textbox", { name: /^Name of step/ }).evaluateAll((all) => all.map((e) => (e as HTMLTextAreaElement).value));
+    expect(await names()).toEqual(["Manager approves", "Wait a day"]);
+    // Move the wait above the approval, from the grip's menu.
+    await page.getByRole("button", { name: "Move Wait a day" }).click();
     await page.getByRole("menuitem", { name: "Move up" }).click();
+    expect(await names()).toEqual(["Wait a day", "Manager approves"]);
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByText("Draft saved.")).toBeVisible({ timeout: 15_000 });
 

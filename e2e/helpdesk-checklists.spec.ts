@@ -210,9 +210,10 @@ test.describe("checklists (licensed)", () => {
     const slug = wf.body.workflow.slug as string;
     workflows.push(id);
     await page.goto(`/desk/workflows/${slug}`);
-    await slow(page.getByText("Accounts and devices").first()).toBeVisible({ timeout: 60_000 });
-    await page.getByText("Accounts and devices").first().click();
-    const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Checklists" }) });
+    const settings = page.getByRole("button", { name: "Settings of Accounts and devices" });
+    await slow(settings).toBeVisible({ timeout: 60_000 });
+    await settings.click();
+    const section = page.getByRole("region", { name: "Checklists", exact: true });
     await slow(section.getByRole("button", { name: "Add checklist" })).toBeVisible();
     await section.getByRole("button", { name: "Add checklist" }).click();
     await page.getByRole("menuitemradio", { name: new RegExp(name) }).click();

@@ -131,11 +131,12 @@ export function WorkflowOutline({
 
   function addStageAt(index: number) {
     const r = addStage(def, index, "New stage");
-    b.run(r, { focus: r.stage });
+    b.run(r, { focus: r.stage, all: true });
   }
   function add(spot: Spot, kind: LineKind = "task") {
     const r = addLines(def, spot, [{ kind }]);
-    b.run(r, { focus: r.ok ? r.keys[0] : undefined });
+    // An approval or a wait comes with a name: type over it, or leave it.
+    b.run(r, { focus: r.ok ? r.keys[0] : undefined, all: true });
   }
 
   /** A list pasted into a name: where the line is, in its place when it was empty. */

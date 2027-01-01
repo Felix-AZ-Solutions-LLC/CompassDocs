@@ -5756,25 +5756,12 @@ open in its own tab beside CompassDocs. Components live in
   since the installed desk is `viewportFit: cover`.
 - **A list pane alone on a phone has no right border** (`lg:border-r`, the
   queue's list and the workflows rail).
-- **The workflow builder** (`/desk/workflows/[slug]`): the workflows rail,
-  a centered `max-w-[40rem]` column of step cards from the violet **Starts
-  when** card to the emerald Finish, and a `xl:w-80` settings panel for the
-  selected step (it stacks under the steps below `xl`). A step card is a
-  `rounded-xl` card whose title is a `button` stretched over it
-  (`after:absolute after:inset-0`, `aria-pressed`); the selected card is
-  `border-compass-500 ring-2 ring-compass-500/20`. A parallel group is a
-  dashed box headed **At the same time** (`Split`) holding task cards in an
-  auto-fit grid. Between steps a dashed 28px `+` opens the step menu.
-  **Moving is a menu**, not drag and drop: each card's `GripVertical`
-  button opens Move up, Move down (left and right inside a group), Remove.
-  Remove asks nothing: the step goes and the notice has **Undo**
-  (`toastUndo`, 1.40.0). A group may have a name, shown before "at the same
-  time". A new task takes the team of the task before it; with none before
-  it, its Team is empty and says "Choose the team that does this." Never
-  fill in the first team on the list.
-  Save draft appears only while dirty (`useUnsavedChanges`, the leave
-  guard); **Publish changes** asks first and says that running requests
-  keep their version.
+- **The workflow builder** (`/desk/workflows/[slug]`): the workflows rail
+  beside one `max-w-5xl` column: the header, then one card with what starts
+  the workflow, a toolbar and the steps as an outline (§Helpdesk: the
+  workflow outline, 1.42.0). Save draft appears only while dirty
+  (`useUnsavedChanges`, the leave guard); **Publish changes** asks first and
+  says that running requests keep their version.
 - **Settings** (`/desk/settings/*`): a desk settings rail beside the page
   (§Helpdesk: desk settings for its groups, search and tabs), which is a
   `PageContainer` with its own `PageHeader`. Pages follow §Settings pages:
@@ -6104,6 +6091,91 @@ Personal and team queue views (1.19.1, mock-up #1). Components live in
   description while chosen. Without a team to share with, one line says
   only you see it. Cancel and **Save view**.
 
+## Helpdesk: the workflow outline
+
+1.42.0, the owner's choice: a workflow is a list you type, not a canvas of
+cards. Components in `components/helpdesk/desk/workflows`; the rules of the
+order are `outline.ts`, pure and tested, and no operation there can make an
+order the server refuses.
+
+- **The card.** One `CARD_CLASS` card: a row with what starts the workflow
+  ("Starts when someone sends" and a dense `Select`), a toolbar (`Segmented`
+  `sm` **Outline / Picture**, then **Put these in stages** while it has
+  none, **Select**, and Undo and Redo as quiet icon buttons), then the
+  stages.
+- **A stage** is a `bg-slate-50` heading row: grip, a `ChevronDown` that
+  folds it (turned `-rotate-90`), its name edited in place, "4 steps", and
+  its menu. Folded, it says how many things are missing inside it. Numbers
+  run on across stages.
+- **A line** is one row, in this order: grip, number, name with its marks
+  under it, who, when, settings, menu. From `@2xl` of the card's own width
+  who and when are columns (`13rem`, `11rem`); under it they share a second
+  row. Nothing is only in the menu that changes what the line says.
+- **Names are edited where they stand** (`NameBox`): no box until the
+  pointer or the cursor is on it. The name wraps; it never ends in an
+  ellipsis. It is the whole keyboard: **Enter** adds the next step (at the
+  start of a name, one above), **Backspace** on an empty line takes it
+  away, **Up / Down** go to the next line (in who and when too), **Alt+Up /
+  Alt+Down** move the step, **Tab** goes to who and when, **Ctrl+Enter**
+  adds the next step from anywhere on the line. An empty last line is no
+  step: it is dropped on save and nothing is said about it.
+- **Quiet cells** (`CELL`): who and when are buttons without a border until
+  hovered or open. Typing on one opens it with what was typed: `i`, `v`,
+  Enter is Ivy Chen; `7`, Enter is seven days before. Focus returns to the
+  button, so Tab goes on.
+- **Who** (`WhoList`) is a search box over a list of teams ("Shared out the
+  team's usual way"), people with the team they would do it for, and what is
+  decided when the step starts (the request's owner, Same as {step}). Typed
+  letters match the start of a name first, the step's own team before
+  another.
+- **Marks** (`LineMarks`) are `sm` chips that are buttons: each says one
+  thing set on the step and opens its settings, with the whole sentence as
+  its tooltip. They are the only chips that act; everywhere else a chip is
+  status. Steps that start at the same time share a `border-l-2` accent bar
+  beside their names, and the first of them says how many there are. A step
+  with a ticket of its own has a `Ticket` glyph alone, so an older workflow
+  isn't a wall of chips.
+- **Settings open under the line**, never in a panel beside it: a `region`
+  named "Settings of {step}", two columns from `@3xl`. First **Kind of
+  step**, then for a task **Where it is done** (`RadioCards`: "In the
+  request", "Its own ticket", each saying when to pick it). A new step is in
+  the request; a stored one without a choice is a ticket, and stays one.
+- **Dragging** (`use-drag`, `OutlineGrip`) uses pointer events, so a finger
+  drags as a mouse does: the grip is `touch-none`, the row still scrolls the
+  page. The accent line shows where it lands, the pane scrolls near its
+  edge, Escape puts it back. Pressed, the grip is a menu: Move up, Move
+  down, To {stage}. Selected steps move together. This differs from
+  §Putting a list in order, whose HTML drag has no touch: use this recipe
+  where rows nest or go between groups.
+- **Order is kept, not policed.** Finish stays last by itself. A step moved
+  above the one it reads from is allowed, and both the notice and the line
+  say what broke ("“Build the laptop” is no longer before this step…").
+- **What is missing is said on its line**, in `text-xs text-red-600` under
+  the name, with the cell it belongs to outlined. Nothing is said while the
+  workflow is being typed: only after Save draft, Publish or Test run was
+  pressed, which also puts the cursor in the first. What a move or the form
+  broke is said at once.
+- **Undo** is a button, Ctrl+Z, and every change (`use-history`); letters
+  typed in one place are one step back. Removing steps also has Undo on the
+  notice. So nothing here asks first, except removing a stage with its
+  steps.
+- **Several at once**: pointing at a number turns it into a checkbox (on
+  touch, **Select** does); Shift takes the range. The bar is §Tables' bulk
+  bar, `sticky top-0`: Who, When, Where, Stage, At the same time, Duplicate,
+  Remove. The copies stay selected.
+- **Paste a list**: the dialog says what it read before anything is added
+  ("16 steps in 3 stages. 13 with somebody to do them, 10 with a day."). A
+  list pasted into a name does the same where it stands.
+- **The picture** (`WorkflowPicture`) is read only: cards in a
+  `max-w-[40rem]` column under their stage's name, steps at the same time
+  side by side in a dashed box, and **Print**. A card opens its line.
+- **Ready-made workflows** (`NewWorkflow`) come first under **New workflow**
+  and on the page with none open, as cards with **Start empty** last
+  (`border-dashed`). One screen follows: a name and one team for each job,
+  guessed from the teams' names; a job nobody has is "Nobody: leave these
+  steps out". It makes an unpublished draft and, if no form of the desk
+  fits, its request form switched off; publishing asks to show it.
+
 ## Workflow conditions and hand-offs
 
 Multi-team workflows (1.19.0, Enterprise `helpdesk`): a step that runs
@@ -6112,16 +6184,17 @@ when it can't do its task, and what it hands on. Components live in
 `components/helpdesk/desk/workflow-multi`; the builder panel
 (`workflows/StepSettings`) and the ticket pane mount them.
 
-- **Builder panel sections.** Under a step's own settings, each extra is
-  a section under a hairline (`border-t border-slate-100 pt-4`) with a
-  `SUB_HEADING_TEXT` heading and a 14px `slate-400` lucide glyph:
-  **Only if…** (`Filter`, on every step, a parallel group included),
-  and for a task **Route to team by answer** (`Signpost`), **If the team
-  can't do it** (`CircleSlash`) and **Hand-off fields** (`ClipboardList`).
-  Repeated rows (rules, route rows, fields) are `rounded-lg border
-  border-slate-200 p-2.5` boxes with dense controls stacked to fit the
-  320px panel. Their controls are named for screen readers ("Rule 2:
-  what to check"), and remove, move up and move down are quiet `sm` icon
+- **Sections under a line.** Under a step's own settings (§Helpdesk: the
+  workflow outline), each extra is a section under a hairline (`border-t
+  border-slate-100 pt-4`) with a `SUB_HEADING_TEXT` heading and a 14px
+  `slate-400` lucide glyph: **Only if…** (`Filter`, on every step), and for
+  a task **At the same time** (`Split`, while it starts with others),
+  **Checklists** (`ListChecks`), **Route to team by answer** (`Signpost`),
+  **If the team can't do it** (`CircleSlash`) and **Hand-off fields**
+  (`ClipboardList`). Repeated rows (rules, route rows, fields) are
+  `rounded-lg border border-slate-200 p-2.5` boxes with dense controls
+  stacked to fit 320px. Their controls are named for screen readers ("Rule
+  2: what to check"), and remove, move up and move down are quiet `sm` icon
   buttons with one-word tooltips.
 - **Every rule set says itself in plain words.** Under the rules, a
   `rounded-lg bg-slate-50 px-3 py-2 text-sm` line says it the way a
@@ -6129,8 +6202,8 @@ when it can't do its task, and what it hands on. Components live in
   ("or" for Any of these; "is London or Paris" for is one of). A route
   says "By Office: London → Facilities UK, Paris → Facilities FR;
   anything else → Facilities." These sentences come from
-  `workflow-multi/conditions` and nowhere else. The step card's chip
-  tooltip uses the same sentence.
+  `workflow-multi/conditions` and nowhere else. A line's mark and a
+  card's chip use the same sentence.
 - **What a rule can check** is one `Select` with `optgroup`s: The request
   form, The requester's directory entry, Earlier steps' hand-off fields
   (only tasks that finish before this step; a task in the same parallel
@@ -6144,26 +6217,31 @@ when it can't do its task, and what it hands on. Components live in
 - **Can't-do choice** is `RadioCards`, two cards: "Stop and hand back to
   {coordinating team}" (the request type's team, by name) and "Carry on",
   each with one sentence saying what happens next.
-- **How long and how many days** (1.40.0, `workflows/AmountFields`): a
-  number box (`w-24`) with a `Select` beside it for the unit ("hours",
-  "days", or "business hours", "business days") or the direction ("days
-  before", "on the day of", "days after"). Never a list of ready-made
+- **How long and how many days** (1.40.0; one form since 1.42.0,
+  `workflows/WhenCell`): a number box (`w-20`) with one `Select` beside it
+  that says the rest, grouped by what it counts from: for each date on the
+  form "days before", "on that day", "days after"; then "days" or "hours
+  after it starts"; "No due date" first. Never a list of ready-made
   amounts: a stored amount that isn't on the list reads as another one. The
   box keeps what is typed; an empty or impossible number says so under it
-  and leaves the step as it was. Changing what is counted keeps the number
-  of days.
-- **Who does it** (1.40.0, `WhoDoesIt`) is a `Select` under a task's Team:
-  The team's usual way (the default), A named person (`EntityPicker`, the
-  team's own people first), The request's owner, Same person as an earlier
-  step. The help line says what happens when that person can't take the
-  team's tickets: the team's usual way, and the task's ticket says why.
+  and **Set** stays off. 0 days is the day itself. Changing what is counted
+  keeps the number of days.
+- **Who does it** (1.40.0) is picked on the line (`WhoCell`). Its team is a
+  `Select` in the settings (`StepTeam`), with what happens when the person
+  can't take the team's tickets: the team's usual way, and the step says
+  why.
+- **A step nobody would get** (1.40.0): its team shares nothing out and it
+  names nobody. Said three times at most, each where it can be changed:
+  under the name on the line ("Waits until someone takes it", `ink-warn`),
+  in the Who list with the two ways out (choose a person, or the link to
+  Desk settings → Assignment), and once above the outline for all of them.
 - **Hand-off fields** show each field's message placeholder in
   `font-mono text-2xs`: `{{outputs.<step>.<key>}}`. A key follows its
   label only while the field is new in this sitting. Once saved, a later
   message may quote the key, so it stays put.
-- **Step card chips** (`StepBadges`) sit under the card's sub-line, `sm`,
+- **The picture's chips** (`StepBadges`) sit under a card's sub-line, `sm`,
   each `tabIndex={0}` with the full sentence as `data-tt` (`data-tt-wrap`)
-  and in an `sr-only` span, raised above the card's stretched select
+  and in an `sr-only` span, raised above the card's stretched
   button (`relative z-10`): **Only if: {the rule}** (`accent`, `Filter`,
   cut with an ellipsis at the card's width), **By {field}** (`info`,
   `Signpost`), and `neutral` ones: who does it (`UserRound`, only when the
@@ -8104,7 +8182,7 @@ live in `components/helpdesk/desk/checklists`.
   draft" with a "Review in Categories / Automations / Recurring tickets"
   link. Save as draft is claimed by the settings route (one card, one
   draft), and is `disabled` while its decision is in flight, as Apply is.
-- **The workflow builder's Task step** has a "Checklists" section like
+- **A task's settings in the workflow builder** have a "Checklists" section like
   "If the team can't do it": rows naming each chosen checklist with its
   item count and a quiet `X`, and a secondary `sm` **Add checklist**
   picker.
@@ -8289,8 +8367,7 @@ copy); a pair is written **Category › Sub-category** (`categoryLabel`).
   automation", or "Not used yet"), then quiet 28px icon buttons: **Add a
   sub-category** (`Plus`), **Rename** (`Pencil`) and **More**
   (`MoreMenu`): Move up, Move down,
-  Archive or Restore, Merge into…, Delete (`danger`). Moving is a menu,
-  as in the workflow builder. Sub-categories are a nested list under
+  Archive or Restore, Merge into…, Delete (`danger`). Moving is a menu. Sub-categories are a nested list under
   their category behind a hairline guide (`border-l border-slate-200
   pl-3`), each with the same facts line, Rename and More. Every change
   acts at once (a toast, then the list reloads); the page has no Save

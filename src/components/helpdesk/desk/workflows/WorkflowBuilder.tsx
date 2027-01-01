@@ -147,7 +147,7 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
         toast("error", r.why);
         return false;
       }
-      if (then?.focus) focus(then.focus, "end");
+      if (then?.focus) focus(then.focus, then.all ? "all" : "end");
       change(r.def);
       const at = read(r.def).lines;
       const i = at.findIndex((l) => l.step.key === r.keys[0]);

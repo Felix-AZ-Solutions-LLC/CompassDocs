@@ -8,7 +8,8 @@
 // Keys in a name: Enter adds the next step (at the very start, one above;
 // on an empty line it ends the group it is in, then the list), Backspace on
 // an empty line takes it away, Up and Down go to the line above and below,
-// Alt+Up and Alt+Down move the step, Tab goes on to who and when.
+// Alt+Up and Alt+Down move the step, Tab goes on to who and when. Ctrl+Enter
+// anywhere on the line adds the next step, so a whole workflow can be typed.
 
 import { useId, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpToLine, ChevronDown, CopyPlus, Inbox, ListEnd, SlidersHorizontal, Split, Ticket, Trash2, Unlink } from "lucide-react";
@@ -135,7 +136,7 @@ export function OutlineLine({
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     const el = e.currentTarget;
     const start = el.selectionStart === 0 && el.selectionEnd === 0;
-    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       // "Order the laptop | Ivy Chen | 7 days before" in one go.
       if (/\s\|\s/.test(title) && s.kind === "task") return onPasteList(title, s.key);
@@ -164,8 +165,21 @@ export function OutlineLine({
     }
   }
 
+  /** On who and when: up and down the column, and on to the next step. */
+  function onRowKey(e: KeyboardEvent<HTMLElement>) {
+    if (b.readOnly || e.defaultPrevented || !(e.target instanceof HTMLElement) || e.target.closest('[role="dialog"], [role="menu"], [role="region"]')) return;
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      const r = addLines(b.def, { after: s.key }, [{}]);
+      b.run(r, { focus: r.ok ? r.keys[0] : undefined });
+    } else if (e.target.dataset.cell && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.altKey && e.target.getAttribute("aria-expanded") !== "true") {
+      if (step(e.target, e.key === "ArrowUp" ? -1 : 1)) e.preventDefault();
+    }
+  }
+
   return (
     <li
+      onKeyDown={onRowKey}
       data-line={s.key}
       data-last={finish ? "" : undefined}
       className={`group/line relative border-t border-slate-100 ${landing ? LAND : ""} ${moving ? "opacity-50" : ""} ${selected ? "bg-compass-50/60" : open ? "bg-slate-50/60" : ""}`}
@@ -190,7 +204,7 @@ export function OutlineLine({
           )}
         </label>
         <div className="grid min-w-0 flex-1 gap-x-2 @2xl:grid-cols-[minmax(0,1fr)_13rem_11rem]">
-          <div className={`min-w-0 ${line.group ? "border-l-2 border-compass-200 pl-1.5" : ""}`}>
+          <div className={`min-w-0 ${line.group ? "border-l-2 border-compass-300 pl-1.5 dark:border-compass-500/40" : ""}`}>
             {line.group && <span className="sr-only">{joined ? "At the same time as the step above." : "The first of those that start at the same time."}</span>}
             {b.readOnly ? (
               <p className="px-2 py-1.5 text-sm font-medium leading-6 text-slate-900 [overflow-wrap:anywhere]">{title}</p>
@@ -250,7 +264,7 @@ export function OutlineLine({
               items={[
                 !finish && { key: "below", label: "Add a step below", icon: <ArrowDownToLine />, onClick: () => { const r = addLines(b.def, { after: s.key }, [{}]); b.run(r, { focus: r.ok ? r.keys[0] : undefined }); } },
                 { key: "above", label: "Add a step above", icon: <ArrowUpToLine />, onClick: () => { const r = addLines(b.def, { before: s.key }, [{}]); b.run(r, { focus: r.ok ? r.keys[0] : undefined }); } },
-                !finish && { key: "stage", label: "Start a new stage here", icon: <ListEnd />, onClick: () => { const r = stageFrom(b.def, s.key); b.run(r, { focus: r.stage }); } },
+                !finish && { key: "stage", label: "Start a new stage here", icon: <ListEnd />, onClick: () => { const r = stageFrom(b.def, s.key); b.run(r, { focus: r.stage, all: true }); } },
                 !finish && { key: "copy", label: "Duplicate", icon: <CopyPlus />, separated: true, onClick: () => { const r = duplicateLines(b.def, [s.key]); b.run(r, { focus: r.ok ? r.keys[0] : undefined }); } },
                 s.kind === "task" && above?.step.kind === "task" && above.stage === line.stage && !joined && { key: "join", label: "Start at the same time as the step above", icon: <Split />, onClick: () => b.run(joinAbove(b.def, s.key), { said: "Starts at the same time as the step above." }) },
                 joined && { key: "split", label: "Start after the step above", icon: <Unlink />, onClick: () => b.run(splitAbove(b.def, s.key), { said: "Starts after the step above." }) },

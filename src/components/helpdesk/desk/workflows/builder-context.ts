@@ -23,7 +23,7 @@ export interface Builder {
   /** Put a changed definition in place. */
   change: (next: HdWorkflowDefinition | ((now: HdWorkflowDefinition) => HdWorkflowDefinition), tag?: string) => void;
   /** An operation's answer: put in place, or say why not. True when it went through. */
-  run: (r: Done, then?: { focus?: string; said?: string }) => boolean;
+  run: (r: Done, then?: { focus?: string; /** Select the whole name, ready to type over. */ all?: boolean; said?: string }) => boolean;
   /** Put the cursor in a line's name (or a stage's) after the next change. */
   focus: (key: string, where?: "start" | "end" | "all") => void;
 }
