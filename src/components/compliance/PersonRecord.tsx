@@ -47,7 +47,7 @@ import { toast } from "@/components/Toasts";
 import { toastUndo } from "@/components/toast-undo";
 import { Tooltip } from "@/components/Tooltip";
 import { dayIn, exemptDialog, extendDialog, reaskDialog, today } from "@/components/AckRoster";
-import { ThroughHandbookTag, handbookConfirmHref } from "@/components/handbooks/ThroughHandbookTag";
+import { ThroughHandbookTag, handbookPolicyHref } from "@/components/handbooks/ThroughHandbookTag";
 import { exemptionText, snoozeText } from "@/lib/ack-assignments";
 import type { AssignmentAction } from "@/lib/ack-assignments";
 import { readTimeLabel, supersededByText } from "@/lib/read-evidence";
@@ -192,7 +192,7 @@ function SignedCell({ row }: { row: PolicyTranscriptRow }) {
  * page they cannot open. Anyone else viewing the record can open the space.
  */
 export function recordPolicyHref(docId: number, handbook: { id: number } | null | undefined, self: boolean): string {
-  return self && handbook ? handbookConfirmHref(handbook.id, docId) : `/doc/${docId}`;
+  return self && handbook ? handbookPolicyHref(handbook.id, docId) : `/doc/${docId}`;
 }
 
 /** The policy's title as a link to the document (or, on the person's own record, the handbook they read it in); plain when the policy is gone. */

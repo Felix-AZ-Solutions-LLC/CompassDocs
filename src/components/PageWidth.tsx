@@ -7,7 +7,7 @@
 // written has a width of its own ("Aa", components/doc/ReadingOptions).
 
 import { createContext, useContext, useState } from "react";
-import { DEFAULT_READING, type ReadingPrefs } from "@/lib/reading-prefs";
+import { DEFAULT_READING, readingCookie, type ReadingPrefs } from "@/lib/reading-prefs";
 import { Segmented } from "./Segmented";
 import { useSettingsSubPage } from "./SettingsSubPage";
 
@@ -54,11 +54,14 @@ function save(body: Record<string, string>) {
 export function WidthProvider({
   initial,
   reading: readingAtFirst = DEFAULT_READING,
+  account = true,
   children,
 }: {
   initial: Width;
   /** How they read documents: a width and a text size of their own (1.37.0). */
   reading?: ReadingPrefs;
+  /** False on the public pages and a share link: nobody is signed in there, so the browser keeps how they read. */
+  account?: boolean;
   children: React.ReactNode;
 }) {
   const [width, setWidthState] = useState<Width>(initial);
@@ -70,6 +73,10 @@ export function WidthProvider({
   }
   function setReading(next: Partial<ReadingPrefs>) {
     setReadingState((r) => ({ ...r, ...next }));
+    if (!account) {
+      document.cookie = readingCookie({ ...reading, ...next }, location.protocol === "https:");
+      return;
+    }
     save({ ...(next.width && { read_width: next.width }), ...(next.size && { read_size: next.size }) });
   }
 

@@ -1,3 +1,4 @@
+import { PublicPage } from "@/components/PublicPage";
 import Link from "next/link";
 import { chipClass } from "@/components/Chip";
 import { notFound } from "next/navigation";
@@ -36,7 +37,7 @@ export default async function PublicSpacePage({
   const docs = await listDocumentsBySpace(space.id, false, FIND_ANONYMOUS);
 
   return (
-    <div>
+    <PublicPage>
       <div className="flex items-center gap-4">
         <span
           className="flex h-12 w-12 items-center justify-center rounded-xl text-2xl"
@@ -80,6 +81,6 @@ export default async function PublicSpacePage({
           ))}
         </ul>
       )}
-    </div>
+    </PublicPage>
   );
 }

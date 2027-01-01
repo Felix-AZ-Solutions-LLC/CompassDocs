@@ -62,7 +62,7 @@ export function ReportPageProblem({ docId, title, type }: { docId: number; title
   );
 }
 
-/** Handbook policy page: "Ask about this policy", after the confirm bar. */
+/** Handbook policy page: "Ask about this policy", after the text. */
 export function AskAboutPolicy({
   handbookId,
   handbookTitle,

@@ -28,6 +28,17 @@ export function readingPrefs(u: { read_width?: string | null; read_size?: string
   };
 }
 
+/** Where a browser without an account keeps them (the public pages, a share link): read on the server, so the page comes as they chose it. */
+export const READING_COOKIE = "compass-reading";
+
+export const readingCookie = (p: ReadingPrefs, secure = false): string =>
+  `${READING_COOKIE}=${p.width}.${p.size}; path=/; max-age=31536000; samesite=lax${secure ? "; secure" : ""}`;
+
+export function readingFromCookie(value: string | undefined): ReadingPrefs {
+  const [width, size] = (value ?? "").split(".");
+  return readingPrefs({ read_width: width, read_size: size });
+}
+
 /**
  * How wide the sheet is with these, in rem: --sheet-width in globals.css
  * ([data-read-width]), for a page that puts something beside it. Full has no

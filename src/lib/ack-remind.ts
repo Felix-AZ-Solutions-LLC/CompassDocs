@@ -147,14 +147,13 @@ export function listNote(handbook: string | null | undefined, rest: string): str
 
 /**
  * Where a read-confirmation notice sends a person (1.18.3): the handbook
- * reader's page for the policy, at its confirm bar
- * (`/handbooks/{handbookId}/{docId}#confirm-reading`), for someone who reads
- * it only through that handbook; the document's confirmation card
- * (`/doc/{docId}#confirm-reading`) for everyone else. The anchor is the one
- * both confirm sections carry (lib/use-reached-end CONFIRM_SECTION_ID).
+ * reader's page for the policy (`/handbooks/{handbookId}/{docId}`), for
+ * someone who reads it only through that handbook; the document
+ * (`/doc/{docId}`) for everyone else. At the start of the text, never at the
+ * confirmation after it (1.39.0): the notice asks them to read it.
  */
 export function ackConfirmHref(docId: number, handbook: { id: number } | null | undefined): string {
-  return handbook ? `/handbooks/${handbook.id}/${docId}#confirm-reading` : `/doc/${docId}#confirm-reading`;
+  return handbook ? `/handbooks/${handbook.id}/${docId}` : `/doc/${docId}`;
 }
 
 /** The in-app body's and the plain notice's sentence naming the handbook (1.18.3): "It's in Employee Handbook."; '' without one. */

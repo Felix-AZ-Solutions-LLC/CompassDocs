@@ -254,7 +254,7 @@ export const NOTIFY_EVENTS: readonly NotifyEventDef[] = [
   { id: "ack_escalation", section: "read_confirmations", label: "Compliance escalations", hint: "People you own or lead are overdue on a policy", channels: BWE, digest: false, evidence: true, audience: "Owners and leads", templates: ["ack_escalation"] },
   // Documents and comments
   { id: "mention", section: "documents", label: "Mentions", hint: "Someone @mentions you in a comment", channels: BWE, digest: true, templates: ["mention"] },
-  { id: "comment", section: "documents", label: "Comment replies", hint: "New comments on threads you're in", channels: BW, digest: false },
+  { id: "comment", section: "documents", label: "Comments", hint: "New comments on documents you wrote and in threads you're in", channels: BW, digest: false },
   { id: "doc_update", section: "documents", label: "Subscribed spaces", hint: "A document in a space you follow is published or updated", channels: BWE, digest: true, templates: ["doc_update"] },
   // 1.29.9 (lib/handbook-notice): sent only when the handbook's editor chooses to tell its readers.
   { id: "handbook_published", section: "documents", label: "Handbooks", hint: "A handbook you can read is published or changed", channels: BWE, digest: true, templates: ["handbook_published"] },

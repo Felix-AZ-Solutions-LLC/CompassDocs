@@ -33,9 +33,9 @@ import {
   type HandbookTypeCounts,
 } from "../src/lib/handbook-shared";
 import {
-  confirmButtonLabel,
   confirmItemPrefix,
   confirmStale,
+  confirmsLine,
   CONFIRM_STALE,
   handbookStatement,
   handbookStatementFor,
@@ -176,9 +176,9 @@ describe("naming what a handbook holds", () => {
     assert.equal(handbookItemsLabel(mix(1, 0)), "1 policy");
     assert.equal(handbookItemsLabel(mix(0, 0)), "0 policies");
     assert.equal(handbookPositionLabel(mix(8, 0), 3), "Policy 3 of 8");
-    assert.equal(confirmButtonLabel(5, mix(5, 0)), "Confirm 5 policies");
-    assert.equal(confirmButtonLabel(5), "Confirm 5 policies", "the old call still answers");
-    assert.equal(confirmButtonLabel(0, mix(0, 0)), "Confirm the handbook");
+    assert.equal(confirmsLine(5, mix(5, 0)), "Confirms 5 policies, each at the version you can read now.");
+    assert.equal(confirmsLine(5), "Confirms 5 policies, each at the version you can read now.", "the old call still answers");
+    assert.equal(confirmsLine(0, mix(0, 0)), "", "nothing to add when every policy already counts");
     // The stored sentence: byte-identical, with or without the mix.
     const old = "I have read and understood all 8 policies in Employee Handbook 2026, and I agree to follow them.";
     assert.equal(handbookStatement("Employee Handbook 2026", 8), old);
@@ -200,7 +200,7 @@ describe("naming what a handbook holds", () => {
     assert.equal(handbookItemsLabel(mix(0, 4)), "4 SOPs");
     assert.equal(handbookItemsLabel(mix(0, 1)), "1 SOP");
     assert.equal(handbookPositionLabel(mix(0, 4), 2), "SOP 2 of 4");
-    assert.equal(confirmButtonLabel(2, mix(0, 2)), "Confirm 2 SOPs");
+    assert.equal(confirmsLine(2, mix(0, 2)), "Confirms 2 SOPs, each at the version you can read now.");
     assert.equal(handbookStatement("Store SOPs", 4, mix(0, 4)), "I have read and understood all 4 SOPs in Store SOPs, and I agree to follow them.");
     assert.equal(handbookStatement("Store SOPs", 1, mix(0, 1)), "I have read and understood the SOP in Store SOPs, and I agree to follow it.");
     assert.equal(ownStatementsIntro(mix(0, 2)), "These SOPs ask you to confirm in their own words:");
@@ -213,7 +213,7 @@ describe("naming what a handbook holds", () => {
     assert.equal(handbookItemsLabel(mix(3, 2)), "3 policies and 2 SOPs");
     assert.equal(handbookItemsLabel(mix(1, 1)), "1 policy and 1 SOP");
     assert.equal(handbookPositionLabel(mix(3, 2), 2), "Document 2 of 5");
-    assert.equal(confirmButtonLabel(3, mix(2, 1)), "Confirm 2 policies and 1 SOP");
+    assert.equal(confirmsLine(3, mix(2, 1)), "Confirms 2 policies and 1 SOP, each at the version you can read now.");
     assert.equal(
       handbookStatement("Employee Handbook", 5, mix(3, 2)),
       "I have read and understood all 5 documents in Employee Handbook (3 policies and 2 SOPs), and I agree to follow them."
@@ -330,7 +330,7 @@ describe("SOPs in a handbook", () => {
     const asks = await view(reader, id, docs["Opening the store"]);
     assert.ok(asks.base.subtitle.startsWith("2 policies and 2 SOPs in 1 section · updated "), asks.base.subtitle);
     assert.deepEqual(asks.base.mix, { policy: 2, sop: 2, other: 0 });
-    assert.equal(asks.v.type, "sop", "the masthead's TypeBadge gets the SOP type");
+    assert.equal(asks.v.type, "sop", "the quiet line gets the SOP type");
     assert.equal(asks.v.position, "Document 3 of 4");
     assert.equal(asks.v.noun, "sop");
     assert.equal(asks.v.handbookNoun, "document", "the bar's Next names what the handbook holds");
@@ -338,14 +338,14 @@ describe("SOPs in a handbook", () => {
     const leave = await view(reader, id, docs["Leave policy"]);
     assert.equal(leave.v.noun, "policy");
     assert.equal(nextItemLabel(leave.v.handbookNoun), "Next document", "not the policy on screen: the next is an SOP");
-    assert.equal(asks.v.standing, "to_confirm", "an SOP that requires confirmation asks the reader");
-    assert.ok(asks.v.ackSeed, "its confirm bar is seeded");
-    assert.equal(asks.v.confirm.forInformation, false);
+    assert.ok(asks.v.card && !asks.v.ackSeed?.ackedAt, "an SOP that requires confirmation asks the reader");
+    assert.ok(asks.v.ackSeed, "its card is seeded");
+    assert.equal(asks.v.forInformation, false);
     assert.equal(asks.base.contents[0].items[2].type, "sop");
     assert.deepEqual(asks.base.progress, { confirmed: 0, total: 3 }, "both policies and the SOP that asks count");
     const info = await view(reader, id, docs["Restocking shelves"]);
-    assert.equal(info.v.standing, null);
-    assert.equal(info.v.confirm.forInformation, true, "an SOP that does not ask is For information");
+    assert.equal(info.v.ackSeed, null);
+    assert.equal(info.v.forInformation, true, "an SOP that does not ask is For information");
   });
 
   test("confirming the mixed handbook counts and confirms the SOP that asks, names the mix, and leaves the other SOP alone", async () => {
@@ -361,7 +361,7 @@ describe("SOPs in a handbook", () => {
     const statement = `I have read and understood all 4 documents in ${STAMP} Store handbook to confirm (2 policies and 2 SOPs), and I agree to follow them.`;
     assert.equal(view1.statement, statement);
     const waiting = view1.items.filter((i) => i.standing === "to_confirm" || i.standing === "updated");
-    assert.equal(confirmButtonLabel(view1.counts.outstanding, handbookTypeCounts(waiting)), "Confirm 2 policies and 1 SOP");
+    assert.equal(confirmsLine(view1.counts.outstanding, handbookTypeCounts(waiting)), "Confirms 2 policies and 1 SOP, each at the version you can read now.");
 
     const versions = Object.fromEntries(waiting.map((i) => [i.doc_id, i.version_id]));
     const r = await confirm.confirmHandbook(

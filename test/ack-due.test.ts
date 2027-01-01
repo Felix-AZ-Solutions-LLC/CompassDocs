@@ -766,7 +766,7 @@ describe("the email tags", () => {
     const base = {
       requester_name: "Dana",
       doc_title: `${STAMP} tags`,
-      doc_url: `${ORIGIN}/doc/1#confirm-reading`,
+      doc_url: `${ORIGIN}/doc/1`,
       request_type: "requested",
       request_label: "Action required",
       change_note: "",

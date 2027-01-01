@@ -2,8 +2,6 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import {
-  getSpaceBySlug,
-  getDocumentBySpaceAndSlug,
   listAttachments,
   isTrainingDeckDoc,
 } from "@/lib/db";
@@ -11,19 +9,15 @@ import { StandaloneDoc } from "@/components/StandaloneDoc";
 import { AttachedPdf } from "@/components/files/AttachedPdf";
 import { pdfsOnPage } from "@/lib/attached-pdf";
 import { ViewTracker } from "@/components/ViewTracker";
-import { PrintButton } from "@/components/PrintButton";
+import { publicDocument, publicFacts, publicLinks } from "@/lib/public-doc";
 import { getAppSettings } from "@/lib/settings-store";
 import { formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
+// Drafts are never public, and a wrong slug 404s indistinguishably.
 async function publicDoc(spaceSlug: string, docSlug: string) {
-  const space = await getSpaceBySlug(spaceSlug);
-  if (!space || space.visibility !== "public") notFound();
-  const doc = await getDocumentBySpaceAndSlug(space.id, docSlug);
-  // Drafts are never public, and a wrong slug 404s indistinguishably.
-  if (!doc || doc.status !== "published") notFound();
-  return { space, doc };
+  return (await publicDocument(spaceSlug, docSlug)) ?? notFound();
 }
 
 export async function generateMetadata({
@@ -48,24 +42,20 @@ export default async function PublicDocPage({
   const settings = await getAppSettings();
 
   return (
-    <div>
+    <>
       <ViewTracker docId={doc.id} />
-      <Breadcrumbs
-        items={[
-          { href: "/public", label: "Home" },
-          { href: `/public/${space.slug}`, label: space.name },
-        ]}
-      />
       {/* The same standalone document as the share page (1.9.2). */}
       <StandaloneDoc
         doc={doc}
         updatedLabel={`Updated ${formatDate(doc.updated_at, settings)}`}
         docKey={`pub-${doc.id}`}
         slideBreaks={(await isTrainingDeckDoc(doc.id)) ? "hidden" : undefined}
+        links={await publicLinks(doc.content)}
+        facts={await publicFacts(doc, settings)}
         attachments={attachments.map((a) => ({ id: a.id, filename: a.filename, href: `/api/attachments/${a.id}` }))}
         afterText={<AttachedPdf files={pdfsOnPage(attachments, doc.content)} />}
-        trailing={<PrintButton compact />}
+        leading={<Breadcrumbs className="" items={[{ href: `/public/${space.slug}`, label: `${space.icon} ${space.name}` }]} />}
       />
-    </div>
+    </>
   );
 }

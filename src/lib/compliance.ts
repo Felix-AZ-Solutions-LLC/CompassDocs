@@ -471,7 +471,7 @@ export async function notifyAckRequest(input: NotifyAckInput): Promise<NotifyAck
   const dueOf = (u: { due_at?: string | null }) => u.due_at ?? input.dueAt ?? null;
   // Where each person reads the policy (1.18.3): someone who cannot open its
   // space but reads it through a published handbook is sent into that
-  // handbook, at its confirm bar, and their notice names it; everyone else
+  // handbook, and their notice names it; everyone else
   // lands on the document's confirmation card, as before.
   const routes = await ackHandbookRoutes(
     [...input.users, ...(input.resumeEmail ?? [])].map((u) => ({ document_id: input.docId, user_id: u.id }))

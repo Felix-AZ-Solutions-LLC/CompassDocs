@@ -120,6 +120,13 @@ function tabTitles(node: any): string[] {
   return titles;
 }
 
+/** A short mark that changes with the text. */
+function textKey(content: string): string {
+  let h = 5381;
+  for (let i = 0; i < content.length; i++) h = ((h * 33) ^ content.charCodeAt(i)) | 0;
+  return `${content.length}.${h}`;
+}
+
 export function MarkdownView({
   content,
   docKey,
@@ -455,8 +462,10 @@ export function MarkdownView({
   if (!reading || beside) return body;
   return (
     <>
-      <ReadingAnchors content={content} />
-      <FoundWords content={content} />
+      {/* Which text it is, never the text itself: what the browser gets has nothing the page doesn't show (an author's
+          comments, the address of a page this reader can't open). */}
+      <ReadingAnchors text={textKey(content)} />
+      <FoundWords text={textKey(content)} />
       {body}
     </>
   );

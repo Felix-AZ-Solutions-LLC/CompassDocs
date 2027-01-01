@@ -3,10 +3,12 @@
 //   - comments can be disabled workspace-wide (admin setting),
 //   - bodies are checked against the admin's restricted-word list,
 //   - @mentions notify the mentioned user by email (comment + doc link) AND
-//     in the notification inbox (the sidebar bell), with a doc link.
+//     in the notification inbox (the sidebar bell), with a doc link,
+//   - a new comment is told to the people in the thread and to the document's
+//     authors (authorsToTell, 1.39.0).
 
 import "server-only";
-import { getDocument, type DocComment } from "./db";
+import { getDocument, pool, type DocComment } from "./db";
 import { canSeeDrafts, scopeAllows, spaceScopeFor } from "./access";
 import type { DocumentWithSpace, Role } from "./types";
 import { notify } from "./notifications";
@@ -62,6 +64,38 @@ export async function commentableDocument(user: { id: number; role: Role }, id: 
   if (!doc || !scopeAllows(await spaceScopeFor(user), doc.space_id)) return null;
   if (doc.status === "draft" && !(await canSeeDrafts(user, doc.space_id))) return null;
   return doc;
+}
+
+/**
+ * Who should answer a comment (1.39.0): the author of the newest version and
+ * whoever wrote the document first, which is its first version's byline:
+ * documents.author follows every save. Bylines are names, so a name becomes an
+ * account the way a policy's author does (lib/db ACK_AUTHOR): the account
+ * itself, or one linked to the directory person of that name. A version saved
+ * by the account it names is that account's and no namesake's. Only people who
+ * may still read the document, and never the commenter.
+ */
+export async function authorsToTell(doc: Pick<DocumentWithSpace, "id" | "author">, commenterId: number): Promise<number[]> {
+  const { rows } = await pool().query<{ id: number; role: Role }>(
+    `WITH ends AS (
+       (SELECT author, published_by FROM doc_versions WHERE document_id = $1 ORDER BY id DESC LIMIT 1)
+       UNION ALL
+       (SELECT author, published_by FROM doc_versions WHERE document_id = $1 ORDER BY id LIMIT 1)
+       UNION ALL
+       SELECT $2::text, NULL WHERE NOT EXISTS (SELECT 1 FROM doc_versions WHERE document_id = $1)
+     ), byline AS (
+       SELECT e.author, (SELECT p.id FROM users p WHERE p.id = e.published_by AND e.author IN (p.name, p.username)) AS account FROM ends e
+     )
+     SELECT DISTINCT u.id, u.role FROM byline b JOIN users u ON u.status = 'active' AND u.id <> $3 AND (
+       u.id = b.account
+       OR (b.account IS NULL AND b.author <> '' AND (
+         b.author IN (u.name, u.username)
+         OR EXISTS (SELECT 1 FROM directory_people p WHERE p.id = u.directory_person_id AND p.name = b.author)
+         OR EXISTS (SELECT 1 FROM users a WHERE a.directory_person_id = u.directory_person_id AND a.name = b.author))))`,
+    [doc.id, doc.author, commenterId]
+  );
+  const may = await Promise.all(rows.map((u) => commentableDocument(u, doc.id)));
+  return rows.filter((_, i) => may[i]).map((u) => u.id);
 }
 
 export interface MentionTarget {

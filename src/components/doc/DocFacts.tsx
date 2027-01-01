@@ -2,7 +2,8 @@
 // to, who owns it, when somebody last reviewed it, and the "In short" points.
 // It fills itself in from what the document already keeps: nothing to switch
 // on, only what exists is shown, and with nothing to say there is no box.
-// The same facts the handbook reader has (components/handbooks/reader).
+// A handbook has the same box with what it adds of its own (1.39.0, `more`:
+// the version, who approved it, from when it counts).
 // Server-safe.
 
 import Link from "next/link";
@@ -15,18 +16,25 @@ import type { Byline } from "./DocTitle";
 export const hasFacts = (type: DocType): boolean => type === "policy" || type === "sop";
 
 export function DocFacts({
-  appliesTo,
-  owner,
+  appliesTo = "",
+  owner = null,
   lastReviewed,
   points,
+  more = [],
+  shortId,
 }: {
-  appliesTo: string;
-  owner: Byline | null;
+  appliesTo?: string;
+  /** Left out for anybody who isn't signed in: nobody is named on a public page. */
+  owner?: Byline | null;
   /** The day, formatted for this reader; null when nobody has reviewed it. */
   lastReviewed: string | null;
   points: string[];
+  /** Facts as they are, before the others; an empty one is left out. */
+  more?: { label: string; value: string }[];
+  /** What a contents list calls "In short" by. */
+  shortId?: string;
 }) {
-  const facts: [string, ReactNode][] = [];
+  const facts: [string, ReactNode][] = more.filter((f) => f.value.trim()).map((f) => [f.label, f.value]);
   if (appliesTo.trim()) facts.push(["Applies to", appliesTo.trim()]);
   if (owner?.name)
     facts.push([
@@ -51,7 +59,7 @@ export function DocFacts({
         </div>
       ))}
       {short.length > 0 && (
-        <div className="doc-facts-short">
+        <div className="doc-facts-short scroll-mt-20" id={shortId}>
           <dt>In short</dt>
           <dd>
             <ul>

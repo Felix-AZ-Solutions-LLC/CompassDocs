@@ -9,7 +9,7 @@ import {
 } from "@/lib/db";
 import { notify } from "@/lib/notifications";
 import { getAppSettings } from "@/lib/settings-store";
-import { commentableDocument, notifyMentions, readComment } from "@/lib/comments";
+import { authorsToTell, commentableDocument, notifyMentions, readComment } from "@/lib/comments";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
@@ -94,12 +94,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     });
   }
 
-  // Everyone else in the thread hears about the new comment (mentioned users
-  // already got the more specific mention notification above).
+  // Everyone else in the thread and the document's authors hear about the new
+  // comment, each of them once (mentioned users already got the more specific
+  // mention notification above).
   const mentioned = new Set(comment.mentions.map((m) => m.id));
-  const thread = (await listCommenterIds(doc.id, gate.id)).filter((uid) => !mentioned.has(uid));
+  const [thread, authors] = await Promise.all([listCommenterIds(doc.id, gate.id), authorsToTell(doc, gate.id)]);
   const excerpt = body.length > 200 ? body.slice(0, 200) + "…" : body;
-  void notify(thread, {
+  void notify([...new Set([...thread, ...authors])].filter((uid) => !mentioned.has(uid)), {
     kind: "comment",
     title: `${gate.name || gate.username} commented on "${doc.title}"`,
     body: excerpt,

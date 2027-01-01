@@ -129,8 +129,8 @@ export function useAckState(): AckState | null {
 }
 
 /**
- * Click handler for the "#confirm-reading" anchors (the pointer row and the
- * sticky control). The href is a real anchor so the jump works without JS;
+ * Click handler for the anchors of the confirmation card (the pointer row and
+ * the sticky control). The href is a real anchor so the jump works without JS;
  * with JS it scrolls smoothly unless the person prefers reduced motion, then
  * moves focus to the section so the next Tab lands on the confirm button and
  * screen readers announce where they are. Leaves the browser's own anchor

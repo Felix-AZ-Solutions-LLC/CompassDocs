@@ -727,7 +727,7 @@ test("retire and un-retire: program_read only is 403; a holder of document.ack_r
       await qpage.goto(`/doc/${docId}`);
       await expect(qpage.locator("h1")).toContainText(title);
       await expect(qpage.getByText(/^Retired \S/).first()).toBeVisible();
-      await expect(qpage.locator("#confirm-reading")).toHaveCount(0);
+      await expect(qpage.locator("#your_confirmation")).toHaveCount(0);
       await expect(qpage.getByRole("link", { name: "Jump to confirmation" })).toHaveCount(0);
     } finally {
       await qctx.close();
@@ -768,7 +768,7 @@ test("retire and un-retire: program_read only is 403; a holder of document.ack_r
     expect(after?.ack_retired_at).toBeNull();
     expect(after?.ack_retired_reason).toBe("");
     await page.goto(`/doc/${docId}`);
-    await expect(page.locator("#confirm-reading")).toHaveCount(1);
+    await expect(page.locator("#your_confirmation")).toHaveCount(1);
     await expect(page.getByText(/^Retired \S/)).toHaveCount(0);
     const unretiredAudit = await auditRows(page, (r) => r.action === "ack.unretired" && Number(r.target_id) === docId);
     expect(unretiredAudit.length).toBe(1);

@@ -5,6 +5,7 @@ import { canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/ac
 import { getAttachment, getDocument, getTrashedDocument, deleteAttachmentRow } from "@/lib/db";
 import { mayPreview } from "@/lib/trash";
 import { recordDownload } from "@/lib/analytics";
+import { isPublicDocument } from "@/lib/public-doc";
 import { getPublicSiteConfig } from "@/lib/public-site";
 import { documentReadVia } from "@/lib/handbooks";
 import { deleteUpload, isInlineImage, isInlineVideo } from "@/lib/uploads";
@@ -49,8 +50,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     // Anonymous: allowed via the public site, or via a share-link token that
     // covers exactly this attachment's document.
     const publiclyVisible =
-      doc.space_visibility === "public" &&
-      doc.status === "published" &&
+      isPublicDocument(doc) &&
       (await getPublicSiteConfig()).enabled;
     let sharedVisible = false;
     if (!publiclyVisible) {

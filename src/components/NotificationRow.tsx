@@ -25,7 +25,6 @@ import {
 import Link from "next/link";
 import { iconButtonClass } from "@/components/Button";
 import { timeAgo } from "@/lib/ui";
-import { CONFIRM_SECTION_ID } from "@/lib/use-reached-end";
 
 export interface NotificationItem {
   id: number;
@@ -54,20 +53,13 @@ const KIND_ICON: Record<string, React.ReactNode> = {
   ack_escalation: <ShieldAlert className="h-4 w-4" aria-hidden />,
 };
 
-/** The inbox kinds that ask for a read confirmation (a request, a reminder, a re-confirmation notice share one kind; the automatic reminder (E2) is its own). */
-const ACK_KINDS = new Set(["ack_requested", "ack_due"]);
-
 /**
- * Where a notification opens. A read-confirmation notice lands on the
- * confirmation card at the end of the document (H1, 1.10.1): the outbox
- * writes `/doc/{id}#confirm-reading`, and rows written before 1.10.1 carry
- * the bare document link, so the hash is added here for the ack kinds when
- * it is missing. Every other kind opens exactly what it stored.
+ * Where a notification opens: what it stored. A request to read a policy
+ * opens it at the start (1.39.0); one written before that names the
+ * confirmation after the text (`#confirm-reading`), which is left out.
  */
 export function notificationHref(item: Pick<NotificationItem, "kind" | "link">): string {
-  const link = item.link || "";
-  if (!ACK_KINDS.has(item.kind) || !link || link.includes("#")) return link;
-  return /^\/doc\/\d+/.test(link) ? `${link}#${CONFIRM_SECTION_ID}` : link;
+  return (item.link || "").replace(/#confirm-reading$/, "");
 }
 
 export function NotificationRow({

@@ -6,6 +6,7 @@
 // it is hidden from screen readers.
 
 import { useEffect, useRef } from "react";
+import { paneTop } from "@/lib/pane";
 import { readingEnd } from "@/lib/reading-area";
 
 export function ReadingProgress() {
@@ -14,11 +15,12 @@ export function ReadingProgress() {
     let frame = 0;
     const look = () => {
       frame = 0;
-      const pane = document.getElementById("main");
+      // The app shell scrolls #main; a page outside it (a shared or public one), the window.
+      const pane = document.getElementById("main") ?? document.documentElement;
       const end = readingEnd();
-      if (!line.current || !pane || end === null) return;
+      if (!line.current || end === null) return;
       // How far the page scrolls until the end of the text is on screen.
-      const whole = end - pane.getBoundingClientRect().top + pane.scrollTop - pane.clientHeight;
+      const whole = end - paneTop() + pane.scrollTop - pane.clientHeight;
       const long = whole > 0;
       line.current.style.opacity = long ? "1" : "0";
       line.current.style.transform = `scaleX(${long ? Math.min(1, Math.max(0, pane.scrollTop / whole)) : 0})`;
@@ -27,7 +29,6 @@ export function ReadingProgress() {
       if (!frame) frame = requestAnimationFrame(look);
     };
     look();
-    // The app shell scrolls #main, not the window (see DocToc).
     document.addEventListener("scroll", soon, { capture: true, passive: true });
     window.addEventListener("resize", soon);
     return () => {

@@ -51,8 +51,14 @@ export default async function HandbookPolicyPage({ params }: Params) {
   return (
     <HandbookReader
       base={base}
-      activeDocId={view.docId}
-      activeHasInShort={view.summaryPoints.some((p) => p.trim() !== "")}
+      active={{
+        docId: view.docId,
+        title: view.title,
+        position: view.position,
+        hasInShort: view.summaryPoints.some((p) => p.trim() !== ""),
+        ackSeed: view.ackSeed,
+        dueSticky: view.dueSticky,
+      }}
       canEdit={canEdit}
     >
       {resume && <HandbookContinue {...resume} here={resume.docId === view.docId} />}

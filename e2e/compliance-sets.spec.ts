@@ -220,8 +220,8 @@ test("New set takes two policies in order, Assign to a group switches them on an
       const group = mpage.getByRole("region", { name: `${name} · 0 of 2 done` });
       const rows = group.locator("li");
       await expect(rows).toHaveCount(2);
-      await expect(rows.nth(0).getByRole("link", { name: titleA, exact: true })).toHaveAttribute("href", `/doc/${docA}#confirm-reading`);
-      await expect(rows.nth(1).getByRole("link", { name: titleB, exact: true })).toHaveAttribute("href", `/doc/${docB}#confirm-reading`);
+      await expect(rows.nth(0).getByRole("link", { name: titleA, exact: true })).toHaveAttribute("href", `/doc/${docA}`);
+      await expect(rows.nth(1).getByRole("link", { name: titleB, exact: true })).toHaveAttribute("href", `/doc/${docB}`);
     } finally {
       await ctx.close();
     }

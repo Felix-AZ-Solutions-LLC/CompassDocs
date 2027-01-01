@@ -164,7 +164,7 @@ const emailOf = (id: number) => (id === readerId ? `${STAMP}-reader@example.test
 /** The user's notifications of a kind for one of this file's policies (another file's policies may notify the same account). */
 async function inbox(userId: number, kind: string, docId = policy.id): Promise<{ title: string; body: string; link: string }[]> {
   const r = await pool().query(
-    "SELECT title, body, link FROM notifications WHERE user_id = $1 AND kind = $2 AND link LIKE '%/' || $3::text || '#%' ORDER BY id",
+    "SELECT title, body, link FROM notifications WHERE user_id = $1 AND kind = $2 AND link LIKE '%/' || $3::text ORDER BY id",
     [userId, kind, docId]
   );
   return r.rows;
@@ -327,8 +327,8 @@ describe("handbook-only readers (1.18.3)", () => {
     ]);
     assert.deepEqual(routes.get(ackRouteKey(policy.id, readerId)), { id: mainHb, title: mainHbTitle });
     assert.equal(routes.has(ackRouteKey(policy.id, spaceReaderId)), false);
-    assert.equal(ackConfirmHref(policy.id, { id: mainHb }), `/handbooks/${mainHb}/${policy.id}#confirm-reading`);
-    assert.equal(ackConfirmHref(policy.id, null), `/doc/${policy.id}#confirm-reading`);
+    assert.equal(ackConfirmHref(policy.id, { id: mainHb }), `/handbooks/${mainHb}/${policy.id}`);
+    assert.equal(ackConfirmHref(policy.id, null), `/doc/${policy.id}`);
   });
 
   test("Remind's stamp and the request fan-out reach the reader, linked into the handbook with a line naming it", async () => {
@@ -348,20 +348,22 @@ describe("handbook-only readers (1.18.3)", () => {
 
     const readerBell = await inbox(readerId, "ack_requested");
     assert.equal(readerBell.length, 1);
-    assert.equal(readerBell[0].link, `/handbooks/${mainHb}/${policy.id}#confirm-reading`);
+    assert.equal(readerBell[0].link, `/handbooks/${mainHb}/${policy.id}`);
     assert.ok(readerBell[0].body.endsWith(`It's in ${mainHbTitle}.`), readerBell[0].body);
     const spaceBell = await inbox(spaceReaderId, "ack_requested");
     assert.equal(spaceBell.length, 1);
-    assert.equal(spaceBell[0].link, `/doc/${policy.id}#confirm-reading`);
+    assert.equal(spaceBell[0].link, `/doc/${policy.id}`);
     assert.ok(!spaceBell[0].body.includes("It's in"), spaceBell[0].body);
 
     const readerMail = sent.find((m) => m.to === emailOf(readerId));
     const spaceMail = sent.find((m) => m.to === emailOf(spaceReaderId));
     assert.ok(readerMail && spaceMail, "one mail each");
-    assert.ok(readerMail!.text.includes(`${ORIGIN}/handbooks/${mainHb}/${policy.id}#confirm-reading`), readerMail!.text);
+    assert.ok(!readerMail!.text.includes("#confirm"), "the link opens the policy at its start");
+    assert.ok(readerMail!.text.includes(`${ORIGIN}/handbooks/${mainHb}/${policy.id}`), readerMail!.text);
     assert.ok(readerMail!.text.includes(`It's in ${mainHbTitle}.`), readerMail!.text);
     assert.ok(readerMail!.html.includes(`<strong>${mainHbTitle}</strong>`), "the handbook line keeps its bold");
-    assert.ok(spaceMail!.text.includes(`${ORIGIN}/doc/${policy.id}#confirm-reading`));
+    assert.ok(!spaceMail!.text.includes("#confirm"), "the link opens the policy at its start");
+    assert.ok(spaceMail!.text.includes(`${ORIGIN}/doc/${policy.id}`));
     assert.ok(!spaceMail!.text.includes("It's in") && !spaceMail!.html.includes("It's in"), "no handbook line for a space reader");
   });
 
@@ -381,11 +383,11 @@ describe("handbook-only readers (1.18.3)", () => {
     await drain(first.mailer);
     const due = await inbox(readerId, "ack_due");
     assert.equal(due.length, 1);
-    assert.equal(due[0].link, `/handbooks/${mainHb}/${policy.id}#confirm-reading`);
+    assert.equal(due[0].link, `/handbooks/${mainHb}/${policy.id}`);
     assert.ok(due[0].body.includes(`It's in ${mainHbTitle}.`));
-    assert.equal((await inbox(spaceReaderId, "ack_due"))[0].link, `/doc/${policy.id}#confirm-reading`);
+    assert.equal((await inbox(spaceReaderId, "ack_due"))[0].link, `/doc/${policy.id}`);
     const mail = first.sent.find((m) => m.to === emailOf(readerId))!;
-    assert.ok(mail.text.includes(`/handbooks/${mainHb}/${policy.id}#confirm-reading`) && mail.text.includes(`It's in ${mainHbTitle}.`), mail.text);
+    assert.ok(mail.text.includes(`/handbooks/${mainHb}/${policy.id}`) && mail.text.includes(`It's in ${mainHbTitle}.`), mail.text);
     assert.ok(!first.sent.find((m) => m.to === emailOf(spaceReaderId))!.text.includes("It's in"));
 
     // Four due rows for the reader in one batch: one bundled notice whose list names the handbook.
@@ -427,7 +429,7 @@ describe("handbook-only readers (1.18.3)", () => {
     const base = {
       requester_name: "Dana",
       doc_title: "Code of Conduct",
-      doc_url: "/doc/1#confirm-reading",
+      doc_url: "/doc/1",
       request_type: "requested",
       request_label: "Action required",
       change_note: "",
@@ -596,7 +598,7 @@ describe("handbook-only readers (1.18.3)", () => {
 
   test("the record links a handbook-only policy into the handbook on the person's own record only", async () => {
     const { recordPolicyHref } = await import("../src/components/compliance/PersonRecord");
-    assert.equal(recordPolicyHref(policy.id, { id: mainHb }, true), `/handbooks/${mainHb}/${policy.id}#confirm-reading`);
+    assert.equal(recordPolicyHref(policy.id, { id: mainHb }, true), `/handbooks/${mainHb}/${policy.id}`);
     assert.equal(recordPolicyHref(policy.id, { id: mainHb }, false), `/doc/${policy.id}`, "someone else viewing keeps the document");
     assert.equal(recordPolicyHref(policy.id, null, true), `/doc/${policy.id}`);
   });

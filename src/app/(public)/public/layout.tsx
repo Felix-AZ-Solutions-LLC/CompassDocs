@@ -32,7 +32,7 @@ export default async function PublicLayout({ children }: { children: React.React
   const [settings, spaces] = await Promise.all([getAppSettings(), listPublicSpaces()]);
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="standalone-page bg-canvas">
       {/* 1.20.35: the public site wears the workspace's default dark style. */}
       <DarkStyleSync style={settings.dark_style} />
       <header className="border-b border-slate-200 bg-surface print:hidden">
@@ -83,7 +83,7 @@ export default async function PublicLayout({ children }: { children: React.React
         )}
       </header>
 
-      <main className="mx-auto max-w-standalone px-6 py-8">{children}</main>
+      <main>{children}</main>
 
       <footer className="border-t border-slate-200 py-6 text-center text-xs text-slate-500 print:hidden">
         {settings.company_name} knowledge base · powered by{" "}

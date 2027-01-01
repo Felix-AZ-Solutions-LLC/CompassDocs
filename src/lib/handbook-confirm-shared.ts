@@ -62,12 +62,12 @@ export interface HandbookConfirmView {
   };
   items: ConfirmItem[];
   counts: ConfirmCounts;
-  /** The sentence the reader ticks, served by the server and stored on every row it writes that has no statement of its own. */
+  /** The sentence the reader confirms, served by the server and stored on every row it writes that has no statement of its own. */
   statement: string;
   /**
    * The outstanding policies that ask in their own words (ConfirmItem
    * `statement`), in reading order: listed under `statement`, covered by the
-   * same tick, each stored on its own row. [] when none does.
+   * same press, each stored on its own row. [] when none does.
    */
   own_statements: { doc_id: number; title: string; statement: string }[];
   /**
@@ -118,13 +118,11 @@ export function confirmStale(c: HandbookTypeCounts): string {
   return CONFIRM_STALE.replace("A policy", kind === "sop" ? "An SOP" : "A document");
 }
 export const CONFIRM_UNLICENSED = "Read confirmations are not included in your license.";
-/** The visible help under the button until the statement is ticked. */
-export const TICK_FIRST_HELP = "Tick the statement above to confirm";
-/** The visible help under the button until the typed name matches (the card's SIGN_FIRST_HELP). */
+/** The visible help under the button until the typed name matches. */
 export const SIGN_FIRST_HELP = "Sign above to confirm";
 
 /**
- * The statement the reader ticks: "I have read and understood all 8
+ * The statement the reader confirms: "I have read and understood all 8
  * policies in Employee Handbook 2026, and I agree to follow them." It is
  * stored on every row it covers, so a handbook of policies only keeps the
  * 1.18.0 sentence byte for byte (including "all 2 policies"). `mix`
@@ -165,14 +163,15 @@ export function countsLine(c: ConfirmCounts): string {
 }
 
 /**
- * The button: "Confirm 5 policies"; "Confirm the handbook" when every policy
- * already counts. `mix` (1.18.2), the kinds of the outstanding ones:
- * "Confirm 2 SOPs", "Confirm 3 policies and 2 SOPs".
+ * What the button covers, in small print under the statement: "Confirms 5
+ * policies, each at the version you can read now." '' when every policy
+ * already counts. `mix` (1.18.2), the kinds of the outstanding ones: "Confirms
+ * 2 SOPs…", "Confirms 3 policies and 2 SOPs…".
  */
-export function confirmButtonLabel(outstanding: number, mix?: HandbookTypeCounts): string {
-  if (outstanding === 0) return "Confirm the handbook";
-  if (mix && handbookKind(mix) !== "policy") return `Confirm ${handbookItemsLabel(mix)}`;
-  return `Confirm ${outstanding} ${outstanding === 1 ? "policy" : "policies"}`;
+export function confirmsLine(outstanding: number, mix?: HandbookTypeCounts): string {
+  if (outstanding === 0) return "";
+  const what = mix && handbookKind(mix) !== "policy" ? handbookItemsLabel(mix) : `${outstanding} ${outstanding === 1 ? "policy" : "policies"}`;
+  return `Confirms ${what}, ${outstanding === 1 ? "at the version you can read now" : "each at the version you can read now"}.`;
 }
 
 /** The confirm page's list heading: "5 policies", "3 policies and 2 SOPs". */

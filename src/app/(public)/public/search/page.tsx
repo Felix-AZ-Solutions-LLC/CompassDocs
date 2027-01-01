@@ -1,3 +1,4 @@
+import { PublicPage } from "@/components/PublicPage";
 import Link from "next/link";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
@@ -38,7 +39,7 @@ export default async function PublicSearchPage({
   }
 
   return (
-    <div>
+    <PublicPage>
       <h1 className="text-2xl font-bold text-slate-900">Search</h1>
       {!q && <p className="mt-2 text-slate-500">Type something in the search box above.</p>}
 
@@ -77,6 +78,6 @@ export default async function PublicSearchPage({
           </ul>
         </>
       )}
-    </div>
+    </PublicPage>
   );
 }

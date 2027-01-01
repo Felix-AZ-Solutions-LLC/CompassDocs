@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import { assignHeadingIds, openHeading, partOf, reveal } from "@/lib/open-heading";
 import { partsBeside } from "@/lib/reading-area";
 
-export function ReadingAnchors({ content }: { content: string }) {
+export function ReadingAnchors({ text: shown }: { /** Changes with the text on the page. */ text: string }) {
   const here = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const text = here.current ? partsBeside(here.current) : [];
@@ -44,6 +44,6 @@ export function ReadingAnchors({ content }: { content: string }) {
       document.removeEventListener("click", onClick, true);
       window.removeEventListener("hashchange", onHash);
     };
-  }, [content]);
+  }, [shown]);
   return <span ref={here} hidden />;
 }

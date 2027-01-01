@@ -23,7 +23,7 @@ import { MarkdownView } from "@/components/MarkdownView";
 import { isTypingTarget } from "@/lib/hotkeys";
 import { overlayOpen } from "@/lib/overlay-stack";
 import { useFormatDate } from "@/components/SettingsProvider";
-import { controlClass } from "@/components/form";
+import { SignToConfirm } from "@/components/confirm/ConfirmCard";
 import { confirmDialog } from "@/components/Dialog";
 import { NextTodo } from "@/components/todo/NextTodo";
 import { blankQuestions, fitAnswers, questionSlides } from "@/lib/training-shared";
@@ -375,31 +375,16 @@ export function TrainingPlayer({
               </div>
             )}
             {signatureRequired && !preview && (
-              <div className="mt-4 w-full max-w-md rounded-lg border border-slate-200 bg-canvas px-4 py-3 text-left text-sm">
-                <p className="font-medium text-slate-700">Sign to confirm</p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Type your full name{signature?.passwordRequired ? " and re-enter your password" : ""} —
-                  recorded with this confirmation.
-                </p>
-                <input
-                  value={typedName}
-                  onChange={(e) => setTypedName(e.target.value)}
-                  placeholder={signature?.expectedName}
-                  aria-label="Type your full name to sign"
-                  className={controlClass(false, "mt-2 px-3", true)}
-                />
-                {signature?.passwordRequired && (
-                  <input
-                    type="password"
-                    value={signPassword}
-                    onChange={(e) => setSignPassword(e.target.value)}
-                    placeholder="Account password"
-                    aria-label="Re-enter your account password to sign"
-                    autoComplete="current-password"
-                    className={controlClass(false, "mt-2 px-3", true)}
-                  />
-                )}
-              </div>
+              <SignToConfirm
+                className="mt-4"
+                readerName={signature?.expectedName ?? ""}
+                localAccount={signature?.passwordRequired === true}
+                name={typedName}
+                onName={setTypedName}
+                password={signPassword}
+                onPassword={setSignPassword}
+                busy={busy}
+              />
             )}
             {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
             {done ? (

@@ -44,21 +44,16 @@ export default async function HandbookPage({ params }: { params: Promise<{ id: s
   const resume = first ? await readerResume(user, base) : null;
 
   return (
-    <HandbookReader base={base} activeDocId={null} canEdit={canEdit}>
-      {first ? (
-        <HandbookIntro
-          handbookId={handbook.id}
-          introduction={introduction}
-          start={{ href: policyHref(handbook.id, first.doc_id), title: first.title }}
-          resume={resume}
-        />
-      ) : (
-        <>
-          {introduction && (
-            <div className="mb-6">
-              <HandbookIntro handbookId={handbook.id} introduction={introduction} start={null} resume={null} />
-            </div>
-          )}
+    <HandbookReader base={base} canEdit={canEdit}>
+      <HandbookIntro
+        handbookId={handbook.id}
+        title={handbook.title}
+        about={base.about}
+        introduction={introduction}
+        start={first && { href: policyHref(handbook.id, first.doc_id), title: first.title }}
+        resume={resume}
+      >
+        {!first && (
           <EmptyState
             icon={<BookOpen />}
             title="No policies in this handbook yet"
@@ -69,8 +64,8 @@ export default async function HandbookPage({ params }: { params: Promise<{ id: s
             }
             action={canEdit ? { href: `/handbooks/${handbook.id}/edit`, label: "Edit handbook", icon: <Pencil /> } : undefined}
           />
-        </>
-      )}
+        )}
+      </HandbookIntro>
     </HandbookReader>
   );
 }

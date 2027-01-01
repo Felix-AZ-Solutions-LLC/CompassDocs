@@ -6,8 +6,8 @@ import { ADMIN, login, api } from "./helpers";
 // sees it where they look for their policies, and the compliance desk sees
 // how they are asked. My to-dos lists it with BookOpen in the icon slot,
 // "In {handbook}" as its subtitle and a link to the handbook reader at its
-// confirm bar; the dashboard's Needs your attention names it "{title} (in
-// {handbook}, …)"; following the row lands on the reader's confirm bar;
+// policy; the dashboard's Needs your attention names it "{title} (in
+// {handbook}, …)"; following the row opens the policy at its start;
 // the policy's Record tab marks the person "Through a handbook".
 //
 // Read confirmation is entitlement-gated (policy_ack). CI runs the
@@ -39,7 +39,7 @@ async function makeGroup(page: Page, name: string, memberIds: number[]): Promise
   return id;
 }
 
-test("a policy asked only through a handbook: My to-dos and the dashboard point at the handbook, the row lands on the reader's confirm bar, the Record tab tags the person", async ({
+test("a policy asked only through a handbook: My to-dos and the dashboard point at the handbook, the row opens the policy at its start, the Record tab tags the person", async ({
   page,
   browser,
 }) => {
@@ -102,7 +102,7 @@ test("a policy asked only through a handbook: My to-dos and the dashboard point 
     const published = await api(page, `/api/handbooks/${handbookId}/publish`, { method: "POST", body: { publish: true } });
     expect(published.status, JSON.stringify(published.body)).toBe(200);
 
-    const readerHref = `/handbooks/${handbookId}/${docId}#confirm-reading`;
+    const readerHref = `/handbooks/${handbookId}/${docId}`;
 
     const ctx = await browser.newContext();
     const vpage = await ctx.newPage();
@@ -122,8 +122,8 @@ test("a policy asked only through a handbook: My to-dos and the dashboard point 
       await vpage.goto("/todo?kind=policies");
       await expect(vpage.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: /^My to-dos \d+ to do$/ })).toBeVisible();
 
-      // The row names the handbook, and its title links to the reader's
-      // confirm bar.
+      // The row names the handbook, and its title links to the policy in it,
+      // at the start of the text (1.39.0).
       const row = vpage.locator("#main li", { hasText: policyTitle });
       await expect(row).toBeVisible();
       await expect(row.getByText(new RegExp(`in ${handbookTitle}`, "i"))).toBeVisible();
@@ -150,15 +150,16 @@ test("a policy asked only through a handbook: My to-dos and the dashboard point 
       // Alone, the row opens the reader; with others, the list.
       await expect(attention).toHaveAttribute("href", pending.length === 1 ? readerHref : "/todo?kind=policies");
 
-      // Following the row lands on the reader's confirm bar.
+      // Following the row opens the policy at its start; its confirmation is after the text.
       await vpage.goto("/todo?kind=policies");
       await vpage.locator("#main li").getByRole("link", { name: policyTitle, exact: true }).click();
-      await vpage.waitForURL((u) => u.pathname === `/handbooks/${handbookId}/${docId}` && u.hash === "#confirm-reading");
-      await expect(vpage.getByRole("heading", { level: 2, name: policyTitle })).toBeVisible();
-      const bar = vpage.locator("#confirm-reading");
-      await expect(bar).toBeVisible();
-      await expect(bar).toBeInViewport();
-      await expect(bar.getByRole("button", { name: /^Confirm/ })).toBeVisible();
+      await vpage.waitForURL((u) => u.pathname === `/handbooks/${handbookId}/${docId}` && u.hash === "");
+      await expect(vpage.getByRole("heading", { level: 1, name: policyTitle })).toBeInViewport();
+      const card = vpage.locator("#your_confirmation");
+      await expect(card.getByRole("button", { name: "I've read and understood this" })).toBeVisible();
+      // A link from before 1.39.0 opens at the start too.
+      await vpage.goto(`${readerHref}#confirm-reading`);
+      await expect(vpage.getByRole("heading", { level: 1, name: policyTitle })).toBeInViewport();
     } finally {
       await ctx.close();
     }

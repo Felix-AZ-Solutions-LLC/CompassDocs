@@ -473,9 +473,9 @@ describe("what is public (publicHelpArticles, the one rule)", () => {
     assert.deepEqual(page!.links, [[doc.ok2, ok2Href]], "only the public link targets are known");
     const html = render(page!.body, page!.links);
     assert.ok(html.includes(`href="${ok2Href}"`), "a link to a public document points at its article");
-    assert.match(html, /<a( title="draft")?>the draft<\/a>/, "a link to a draft keeps only its text");
+    assert.match(html, /<span>the draft<\/span>/, "a link to a draft keeps only its text, and doesn't look like a link");
     assert.ok(!html.includes(`/doc/${doc.draft}`) && !html.includes("/doc/"), "no address of a document survives");
-    assert.ok(!html.includes("/admin/users") && html.includes("<a>Users</a>"), "an app link keeps only its text");
+    assert.ok(!html.includes("/admin/users") && html.includes("<span>Users</span>"), "an app link keeps only its text");
     assert.ok(html.includes('href="https://example.org/x"'), "outside links stay");
     assert.ok(html.includes(`src="/support/api/help/files/${att.ok}"`), "images go through the Help Center's files");
     assert.ok(!html.includes("/api/attachments/"), "never the app's attachment route");

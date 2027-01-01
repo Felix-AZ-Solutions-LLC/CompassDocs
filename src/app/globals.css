@@ -765,6 +765,92 @@ mark {
   }
 }
 
+/* The same desk elsewhere (1.39.0): a handbook, and a document anybody reads.
+ *
+ * A handbook has its contents beside the sheet where the page has room for
+ * both (`rail:`): a large window, or a smaller one with the side panel closed.
+ * Not a container query: the text has pictures and video that open over the
+ * whole window (STYLEGUIDE §Scaling, Container queries). */
+@custom-variant rail {
+  @media (width >= 80rem) {
+    @slot;
+  }
+  @media (64rem <= width < 80rem) {
+    [data-app-sidebar]:not([data-panel]) ~ #main & {
+      @slot;
+    }
+  }
+}
+.handbook-page {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template: auto auto 1fr / minmax(0, 1fr);
+  width: 100%;
+  max-width: calc(var(--sheet-width) + 3rem);
+  margin-inline: auto;
+  padding: 0.875rem 0.75rem 0;
+}
+.handbook-rail {
+  margin-bottom: 0.875rem;
+}
+.handbook-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.handbook-text .doc-column {
+  max-width: none;
+  padding: 0 0 1.5rem;
+}
+@media (min-width: 640px) {
+  .handbook-page {
+    padding-inline: 1.5rem;
+  }
+}
+.handbook-page:has(> .handbook-rail) {
+  @variant rail {
+    grid-template: auto 1fr / 15rem minmax(0, 1fr);
+    column-gap: 1.5rem;
+    max-width: calc(var(--sheet-width) + 3rem + 16.5rem);
+  }
+}
+.handbook-row {
+  grid-column: 1 / -1;
+}
+@media print {
+  .handbook-page {
+    display: block;
+    max-width: none;
+    padding: 0;
+  }
+}
+/* Outside the app the window scrolls, and there is a header over the desk and
+ * a footer under it: the desk takes what they leave. */
+.standalone-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.standalone-page > main {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  /* A tooltip waiting near the edge never makes the page wider (in the app,
+   * #main cuts it). Clip, not hidden: the bar still sticks to the window. */
+  overflow-x: clip;
+}
+.standalone-page .doc-desk {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+@media print {
+  .standalone-page,
+  .standalone-page > main {
+    display: block;
+    min-height: 0;
+  }
+}
+
 /* Blocks that are wide by nature: tables, rendered diagrams, pictures and
  * video. Callouts, accordions, tabs and code have the width of the text
  * since 1.37.0: they are read as part of it. Each wide one

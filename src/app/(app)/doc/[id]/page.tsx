@@ -20,24 +20,16 @@ import { findScopeFor } from "@/lib/handbook-visibility";
 import { featureEnabled } from "@/lib/ee";
 import { docFacts } from "@/lib/doc-facts";
 import {
-  getCurrentAck,
-  getLatestAck,
-  getAckVersionInfo,
-  getAttestedVersion,
   ackSummary,
   lastAckDecision,
-  getUserByUsername,
-  getMyAssignment,
 } from "@/lib/db";
 import { getComplianceSettings } from "@/lib/compliance-settings";
-import { resolvePolicyDefaults } from "@/lib/compliance";
+import { ackView, confirmationAsked } from "@/lib/ack-view";
 import { askedClause } from "./acknowledgements/ack-sentence";
 import { recertStatusLine } from "@/lib/ack-recert";
-import { dueChip, dueStickyLabel, overdueConfirmCopy } from "@/lib/ack-due";
 import { DocNotices } from "@/components/DocNotices";
 import { StickyDocBar, StickyDocBarFrom } from "@/components/StickyDocBar";
 import { AckProvider } from "@/components/AckState";
-import type { AckReason, PriorConfirmation } from "@/components/AckState";
 import { AckCard } from "@/components/AckCard";
 import { AckStickyControl } from "@/components/AckStickyControl";
 import { getAppSettings } from "@/lib/settings-store";
@@ -90,24 +82,6 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   // behind it (1.19.0): the tab never names a draft or a private document.
   const title = await documentTabTitle(Number(id), await getCurrentUser().catch(() => null));
   return { title: title ?? "Not found" };
-}
-
-/** Whole calendar months from one moment to another, at least one ("It has been 12 months since…"). */
-function monthsBetween(fromIso: string, toIso: string): number {
-  const from = new Date(fromIso);
-  const to = new Date(toIso);
-  let months = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + (to.getUTCMonth() - from.getUTCMonth());
-  if (to.getUTCDate() < from.getUTCDate()) months -= 1;
-  return Math.max(1, months);
-}
-
-/** The reset that explains a lapse: a ledger row, or the per-person ask read off the reader's own row (D4). */
-interface LapseRow {
-  decided_at: string;
-  decided_by_name: string;
-  reason: string;
-  source: string;
-  scope?: "all" | "users";
 }
 
 /** Pictures and videos whose file was replaced, under an address a browser hasn't kept (`?v=`); nothing to do for a page without one. */
@@ -253,96 +227,14 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     // "All settings" link (D1, 1.13.0) shows on the same condition.
     userHolds(user, "compliance.program_manage", { legacyMin: "admin" }),
   ]);
-  // Read confirmation applies to a published, required, non-branch document
-  // when the feature is licensed, and never to a retired one (G3): retiring
-  // switches the requirement off in the same UPDATE, but a row re-required
-  // by a 1.11.2 binary while rolled back comes back as both, and the card
-  // must not sit under the "Retired …" notice. The reader's own record and
-  // the version they are asked to confirm (A1) seed the shared AckState.
-  const ackActive =
-    ackEnabled &&
-    doc.ack_required === 1 &&
-    doc.status === "published" &&
-    doc.branch_of === null &&
-    doc.ack_retired_at === null;
-  // The audience (D1, 1.13.0): the card, the sticky control and the notice
-  // row appear only for a person the policy asks (an open assignment row:
-  // not removed from the audience, not exempt). Everyone else reads the
-  // document as any other; POST /ack answers them 400 as well. The row
-  // also carries the reader's deadline (E1) and, when a per-person re-ask
-  // restarted its cycle, that ask (D4).
-  const [myAck, ackVersion, myRow] = ackActive
-    ? await Promise.all([getCurrentAck(doc.id, user.id), getAckVersionInfo(doc.id), getMyAssignment(doc.id, user.id)])
-    : [undefined, null, null];
-  const ackAssigned = myRow !== null;
-  const showAckCard = ackActive && canSubmitAck && ackAssigned;
-  // The re-confirmation view (B3): when no confirmation counts but the
-  // reader has one that lapsed, the page works out what they confirmed
-  // (getLatestAck, the version inferred for rows from before 1.10.0),
-  // which versions came since, the text they confirmed (getAttestedVersion,
-  // C5) and why they are asked again: the newest reset since they
-  // confirmed, from the ledger, or the newest version's note when the
-  // ledger has no row for it (a reset from before 1.10.0 left none). The
-  // texts travel to the card as props, so no endpoint serves them.
-  const priorAck = ackActive && !myAck ? await getLatestAck(doc.id, user.id) : undefined;
-  const confirmedVersionId = priorAck?.version_id ?? null;
-  const revOf = new Map(versions.map((v, i) => [v.id, versions.length - i]));
-  const changesSince = confirmedVersionId !== null ? versions.filter((v) => v.id > confirmedVersionId) : [];
-  // Which reset is this reader's (D4, 1.13.0): when their own row's cycle
-  // started after the document marker, a per-person ask restarted it, and
-  // the ledger row stamped at that instant (scope 'users') is the reason.
-  // A cycle restarted without one (a return to the audience) or a cycle no
-  // later than the marker reads the newest whole-audience reset (scope
-  // 'all'), so nobody is shown another person's per-person reason after a
-  // reset of everyone.
-  const rowCycleLater = Boolean(
-    myRow && new Date(myRow.cycle_started_at).getTime() > new Date(doc.ack_revision_at).getTime()
-  );
-  const personalAsk = rowCycleLater && myRow?.asked_again ? myRow.asked_again : null;
-  const [baselineVersion, lapseDecision] = priorAck
-    ? await Promise.all([
-        confirmedVersionId !== null ? getAttestedVersion(confirmedVersionId) : Promise.resolve(undefined),
-        personalAsk
-          ? Promise.resolve<LapseRow>({ ...personalAsk, source: "manual", scope: "users" })
-          : lastAckDecision(doc.id, { outcome: "reset", scope: "all" }),
-      ])
-    : [undefined, null];
-  const baseline =
-    baselineVersion && baselineVersion.document_id === doc.id
-      ? { title: baselineVersion.title, content: baselineVersion.content }
-      : null;
-  const newestSince = changesSince[0];
-  // Only a reset taken after the person confirmed can be why they are asked
-  // again; an older row belongs to a lapse they already dealt with.
-  const lapseRow =
-    priorAck && lapseDecision && new Date(lapseDecision.decided_at).getTime() >= new Date(priorAck.acknowledged_at).getTime()
-      ? lapseDecision
-      : null;
-  const ackReason: AckReason | null =
-    priorAck && lapseRow
-      ? lapseRow.source === "recurrence"
-        ? { kind: "recurrence", months: monthsBetween(priorAck.acknowledged_at, lapseRow.decided_at) }
-        : {
-            kind: lapseRow.scope === "users" ? "person" : lapseRow.source === "manual" ? "manual" : "edit",
-            at: lapseRow.decided_at,
-            by: lapseRow.decided_by_name || newestSince?.author || "",
-            note: lapseRow.reason,
-          }
-      : newestSince
-        ? { kind: "edit", at: newestSince.created_at, by: newestSince.author, note: newestSince.note }
-        : null;
-  const prior: PriorConfirmation | null = priorAck
-    ? {
-        ackedAt: priorAck.acknowledged_at,
-        versionId: confirmedVersionId,
-        rev: priorAck.rev,
-        inferred: priorAck.version_inferred,
-        changed: changesSince.length > 0,
-        reason: ackReason,
-      }
-    : null;
-  // The workspace defaults (E4): the statement readers agree to on the card,
-  // and the edit default the shield popover marks "(workspace default)".
+  // Read confirmation (lib/ack-view): when this document asks for it, where
+  // this reader stands and what the card after the text shows. The card, the
+  // sticky control and the notice row appear only for a person it asks.
+  const ackActive = confirmationAsked(ackEnabled, doc);
+  const ack = ackActive ? await ackView({ user, doc, versions, canSubmit: canSubmitAck, signature: doc.ack_signature === 1, fmt: fmtSettings }) : null;
+  const showAckCard = Boolean(ack?.card);
+  const prior = ack?.seed.prior ?? null;
+  // The workspace's edit default, which the shield popover marks "(workspace default)" (E4).
   const complianceSettings = ackEnabled ? await getComplianceSettings() : null;
   // The shield popover (A5) for holders of document.ack_require: the counts
   // (never names) for its question and status line, the per-document edit
@@ -368,7 +260,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
             ? "no notice sent yet"
             : askedClause({
                 asked: lastReset ? { ...lastReset, reason: "" } : null,
-                author: ackVersion?.author ?? "",
+                author: ack?.version.author ?? "",
                 resetAt: doc.ack_revision_at,
                 formatDate: (iso) => formatDate(iso, fmtSettings),
               })
@@ -399,57 +291,6 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           canOpenSettings: canRequireAck || canManageProgram,
         }
       : undefined;
-  // The reader confirms the text on screen, which is the newest version:
-  // POST /ack must cite it (409 otherwise). It is the marker's version too
-  // except after a kept edit (A2), when the marker stays behind.
-  const ackSeed = ackActive
-    ? {
-        ackedAt: myAck?.acknowledged_at ?? null,
-        ackedVersionId: myAck?.version_id ?? null,
-        ackedRev: myAck?.rev ?? null,
-        versionId: ackVersion?.latest_version_id ?? ackVersion?.version_id ?? doc.ack_version_id,
-        rev: ackVersion?.latest_rev ?? ackVersion?.rev ?? null,
-        canSubmit: canSubmitAck,
-        prior,
-      }
-    : null;
-  const ackPublishedLabel = ackActive
-    ? formatDate(ackVersion?.latest_created_at ?? ackVersion?.created_at ?? doc.updated_at, fmtSettings)
-    : null;
-  // The reader's deadline (E1, 1.13.0), from their own row and measured
-  // with the policy's grace (the cascade), formatted here in the reader's
-  // date format and the workspace zone so the card, the strip and the
-  // sticky bar name one day: the card's chip and its overdue sentence, the
-  // sticky bar's short chip, and the " by 29 Oct 2026" the strip's sentence
-  // gains. All of them leave with the pending state (dueChip answers null
-  // once a confirmation counts).
-  const dueDefaults = showAckCard && myRow?.due_at ? (await resolvePolicyDefaults(doc.id)).values : null;
-  const dueRow = { due_at: myRow?.due_at ?? null, acknowledged_at: myAck?.acknowledged_at ?? null };
-  // The deadline ends a day in the workspace's zone (lib/ack-due endOfDayIn): its day,
-  // and the days left to it, are counted there, the same for every reader (formatDue).
-  const dueFmt = (iso: string) => formatDue(iso, fmtSettings);
-  const dueNow = new Date();
-  const dueZone = fmtSettings.workspace_timezone || fmtSettings.timezone || "UTC";
-  const dueChipFor = dueDefaults ? dueChip(dueRow, dueDefaults, dueFmt, dueNow, dueZone) : null;
-  const dueCue =
-    dueChipFor && myRow?.due_at
-      ? {
-          tone: dueChipFor.tone,
-          label: dueChipFor.label,
-          overdueCopy: dueChipFor.tone === "error" ? overdueConfirmCopy(myRow.due_at, dueFmt) : null,
-        }
-      : null;
-  const dueStickyWords = dueDefaults ? dueStickyLabel(dueRow, dueDefaults, dueNow, dueZone) : null;
-  const dueSticky = dueChipFor && dueStickyWords ? { tone: dueChipFor.tone, label: dueStickyWords } : null;
-  const dueBy = dueChipFor && myRow?.due_at ? dueFmt(myRow.due_at) : null;
-  // The typed signature (C2): whether this document asks for one, and
-  // whether the reader's account has a password to re-enter (a local
-  // account); an SSO account signs with its name and is identified by its
-  // session. Read only when the card will ask, never echoed to the client
-  // beyond the yes/no.
-  const ackSignature = showAckCard && doc.ack_signature === 1;
-  const ackLocalAccount = ackSignature ? Boolean((await getUserByUsername(user.username))?.password_hash) : false;
-
   // Ctrl K's "Move to another space…": where they may edit, when a move of this document takes effect at once
   // (the rule of the bulk move it runs: live content needs publish rights).
   const movable = canEdit && doc.branch_of === null && ((doc.status !== "published" && !doc.publish_at) || (await canPublishDirectly(user, doc.space_id)));
@@ -526,7 +367,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         <DocNotices
           key={doc.id}
           docId={doc.id}
-          ack={ackActive && ackAssigned ? { canSubmit: canSubmitAck, dueBy } : undefined}
+          ack={ack?.assigned ? { canSubmit: canSubmitAck, dueBy: ack.dueBy } : undefined}
           isDraft={doc.status === "draft" && isStaff}
           branchCount={branchCount}
           pendingCount={pending.length}
@@ -586,56 +427,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
 
       {/* The reading comes first: the confirmation card sits after the
           text and before the feedback row (B1). */}
-      {showAckCard && (
-        <AckCard
-          docId={doc.id}
-          // The name a signature must match (lib/attestation compares
-          // against the same fallback) and the printed line's subject.
-          readerName={user.name || user.username}
-          // The policy's own confirmation statement (C2), else the
-          // workspace default (E4).
-          statement={doc.ack_statement ?? complianceSettings?.compliance_statement_default}
-          // The typed signature (C2): the Sign to confirm block, the
-          // password field for a local account, and the name on the
-          // reader's current confirmation for the done state.
-          signature={ackSignature}
-          localAccount={ackLocalAccount}
-          signedName={myAck?.signed_name ?? null}
-          // The policy's dates (G1): "Effective 1 Jan 2026 · re-confirm
-          // yearly" under the version line.
-          effectiveAt={doc.ack_effective_at}
-          recertMonths={doc.ack_recert_months}
-          // The deadline (E1): the chip under the title and, once
-          // overdue, the sentence above the button.
-          due={dueCue}
-          // The newest version's provenance (C6), the one the reader
-          // confirms: the stamped publisher over the byline, and the
-          // approver when a change request carried it. A document with
-          // no versions has every field blank, so the line still
-          // renders without the clause.
-          meta={{
-            rev: ackSeed?.rev ?? null,
-            publishedLabel: ackPublishedLabel,
-            author:
-              ackVersion?.latest_published_by_name ||
-              ackVersion?.latest_author ||
-              ackVersion?.author ||
-              doc.author,
-            approvedBy: ackVersion?.latest_approved_by_name || undefined,
-          }}
-          // The re-confirmation view (B3): the text on screen, the text
-          // the reader confirmed and the versions in between.
-          current={{ title: doc.title, content: doc.content }}
-          baseline={baseline}
-          changesSince={changesSince.map((v) => ({
-            id: v.id,
-            rev: revOf.get(v.id) ?? 0,
-            note: v.note,
-            author: v.author,
-            createdAt: v.created_at,
-          }))}
-        />
-      )}
+      {ack?.card && <AckCard docId={doc.id} {...ack.card} />}
 
       <DocFeedback docId={doc.id} />
       <div className="mt-4 flex flex-wrap items-start gap-2 print:hidden">
@@ -668,11 +460,11 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
 
       {/* Read-confirmation state shared by the quiet line, the notice strip,
           the slim bar and the card after the text. */}
-      <AckProvider seed={ackSeed}>
+      <AckProvider seed={ack?.seed ?? null}>
       <StickyDocBar>
         {/* The confirmation control comes first so it survives truncation;
             under sm the bar is the control, the title and the menu. */}
-        {showAckCard && <AckStickyControl due={dueSticky} />}
+        {showAckCard && <AckStickyControl due={ack?.dueSticky} />}
         {doc.status !== "published" && <StatusBadge status={doc.status} />}
         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">{doc.title}</span>
         <DocActions {...actions} compact />

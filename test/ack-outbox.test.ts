@@ -232,7 +232,7 @@ describe("the notice outbox", () => {
     // from their assignment row; this test is about who is told, not when.
     assert.deepEqual(
       (await inboxRows(readerB, `Reminder: confirm "${title}"`)).map((r) => [r.body.replace(/ by [^"]+\.$/, "."), r.link]),
-      [[`You still need to read and confirm "${title}".`, `/doc/${id}#confirm-reading`]]
+      [[`You still need to read and confirm "${title}".`, `/doc/${id}`]]
     );
   });
 
@@ -252,7 +252,7 @@ describe("the notice outbox", () => {
     assert.deepEqual(
       // Minus the "by {date}" the person's assignment row adds (E1, 1.13.0).
       (await inboxRows(readerA, `Changed. Please re-confirm "${title}"`)).map((r) => [r.body.replace(/ by [^"]+\.$/, "."), r.link]),
-      [[`Out Actor changed "${title}": Section 4 now covers contractors. Please read the changes and confirm again.`, `/doc/${id}#confirm-reading`]],
+      [[`Out Actor changed "${title}": Section 4 now covers contractors. Please read the changes and confirm again.`, `/doc/${id}`]],
       "the in-app copy names who changed what"
     );
 
@@ -750,8 +750,8 @@ describe("the sweep's deliveries (E2)", () => {
     assert.deepEqual(
       own.map((n) => [n.title, n.link]).sort(),
       [
-        [`Due in 2 days: confirm "${p1.title}"`, `/doc/${p1.id}#confirm-reading`],
-        [`Overdue: confirm "${p2.title}"`, `/doc/${p2.id}#confirm-reading`],
+        [`Due in 2 days: confirm "${p1.title}"`, `/doc/${p1.id}`],
+        [`Overdue: confirm "${p2.title}"`, `/doc/${p2.id}`],
       ].sort()
     );
     assert.match(own.find((n) => n.title.startsWith("Due in"))!.body, /^Due .+\.$/);
@@ -761,7 +761,7 @@ describe("the sweep's deliveries (E2)", () => {
       [`[CompassDocs] Due soon: confirm "${p1.title}"`, `[CompassDocs] Overdue: confirm "${p2.title}"`].sort().map((s) => s.replace(/^\[CompassDocs\]/, bMail[0].subject.split("]")[0] + "]"))
     );
     assert.ok(bMail.every((m) => /Please confirm by /.test(m.text)), "the due line is in the mail");
-    assert.ok(bMail.every((m) => m.text.includes("#confirm-reading")), "the link lands on the card");
+    assert.ok(bMail.every((m) => m.text.includes("/doc/") && !m.text.includes("#confirm")), "the link opens the text at its start");
     const bRows = (await listNoticesE2({ userId: readerB })).filter((n) => ids.includes(n.outbox_id ?? -1));
     assert.equal(bRows.length, 2);
     assert.ok(bRows.every((n) => n.kind === "due" && n.channels.includes("email")));

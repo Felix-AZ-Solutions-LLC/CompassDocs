@@ -226,7 +226,7 @@ test("the Settings tab: the three cards save through one Save row; a past next d
     // The document page: the card's meta line and the Read confirmation panel's
     // status line read the cycle.
     await page.goto(`/doc/${docId}`);
-    await expect(page.locator("#confirm-reading").getByText(/^Effective .+ · re-confirm yearly$/)).toBeVisible();
+    await expect(page.locator("#your_confirmation").getByText(/^Effective .+ · re-confirm yearly$/)).toBeVisible();
     await page.getByRole("button", { name: /^More actions for / }).first().click();
     await page.getByRole("menuitem", { name: /^Read confirmation settings/ }).click();
     const panel = page.getByRole("dialog", { name: "Read confirmation" });
@@ -300,7 +300,7 @@ test("the Settings tab: the three cards save through one Save row; a past next d
     await expect(page.getByText(/^Retired \S.* · replaced by /)).toBeVisible();
     // In the page: the sidebar lists the space's documents too.
     await expect(page.locator("#main").getByRole("link", { name: replacementTitle, exact: true })).toHaveAttribute("href", `/doc/${replacementId}`);
-    await expect(page.locator("#confirm-reading")).toHaveCount(0);
+    await expect(page.locator("#your_confirmation")).toHaveCount(0);
 
     // Un-retire: the question, then the toast with the standing; the card
     // offers Retire again; the requirement is back and the replacement is
@@ -332,7 +332,7 @@ test("the Settings tab: the three cards save through one Save row; a past next d
     expect((await api(page, `/api/documents/${docId}/ack-settings`)).body?.superseded_by).toBeNull();
     await page.goto(`/doc/${docId}`);
     await expect(page.getByText(/^Retired \S/)).toHaveCount(0);
-    await expect(page.locator("#confirm-reading")).toHaveCount(1);
+    await expect(page.locator("#your_confirmation")).toHaveCount(1);
   } finally {
     await restoreRecertDefault(page, recertDefaultBefore);
     if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });

@@ -13,7 +13,7 @@
 // override). Server-safe.
 //
 // Also here: the link a handbook row on My policies or the dashboard opens,
-// the policy's page in the reader with the confirm bar in view.
+// the policy's page in the reader.
 
 import { BookOpen } from "lucide-react";
 import { chipClass } from "@/components/Chip";
@@ -33,18 +33,9 @@ export function throughHandbookTip(title: string, opts: { self?: boolean } = {})
   return `Asked through ${title}: ${opts.self ? "you" : "they"} can't open this policy's space, so reminders link to the handbook.`;
 }
 
-/**
- * The reader's anchor for the confirm bar: CONFIRM_SECTION_ID in
- * lib/use-reached-end, the id PolicyConfirmBar's section carries (written
- * out here because that module is a client module and this one is also
- * read by server pages). The reader's contents rail scrolls to the hash
- * once the body has rendered.
- */
-const CONFIRM_ANCHOR = "confirm-reading";
-
-/** `/handbooks/{id}/{docId}#confirm-reading`: a policy's page in the handbook reader, at its confirm bar. */
-export function handbookConfirmHref(handbookId: number, docId: number): string {
-  return `/handbooks/${handbookId}/${docId}#${CONFIRM_ANCHOR}`;
+/** `/handbooks/{id}/{docId}`: a policy's page in the handbook reader. */
+export function handbookPolicyHref(handbookId: number, docId: number): string {
+  return `/handbooks/${handbookId}/${docId}`;
 }
 
 /**

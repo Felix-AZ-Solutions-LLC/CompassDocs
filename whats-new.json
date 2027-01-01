@@ -2,6 +2,43 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.39.0",
+      "date": "2026-12-31",
+      "title": "Handbooks and shared pages, the same easy read",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Handbooks read like any other page",
+          "text": "The same sheet, contents and text size. Confirming looks the same everywhere, with one button."
+        },
+        {
+          "for": "everyone",
+          "title": "Policies open at the start",
+          "text": "A link that asks you to read something opens at the top. The button to confirm is at the end."
+        },
+        {
+          "for": "everyone",
+          "title": "Hear about comments on what you wrote",
+          "text": "You get a notification when somebody comments on your document. Turn it off under Comments in your notification settings."
+        },
+        {
+          "for": "admins",
+          "title": "Shared and public pages look the part",
+          "text": "They have the new reading page with contents and text size. A link to a page that isn't public is now plain text, not a way to the sign-in page."
+        },
+        {
+          "for": "admins",
+          "title": "Facts boxes show on public policies",
+          "text": "Applies to, last reviewed and the key points are there for visitors too. The owner's name isn't."
+        },
+        {
+          "for": "admins",
+          "title": "No box to tick in handbooks",
+          "text": "Pressing the button is the confirmation, as it already was on a policy's own page. Your records are the same."
+        }
+      ]
+    },
+    {
       "version": "1.38.0",
       "date": "2026-12-31",
       "title": "Write on the page itself",
