@@ -4,6 +4,19 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.39.1] - 2027-01-01
+
+Two fixes for the helpdesk: reply times, and events in the calendar.
+
+### Fixed
+- **First reply times were wrong since 1.30.0.** An ordinary reply was recorded as sent the moment
+  its ticket was opened, so the first reply in reports read as instant and a late one counted as
+  on time. New replies are recorded when they are sent, and the update puts the stored times right
+  from each ticket's own messages. Reports for that period will change: they show the real times
+  now. Overdue warnings and alerts while a ticket waited were right all along.
+- **The desk's calendar** drew every event at midnight in the Day and Week views since 1.29.3.
+  Events stand at their hour again.
+
 ## [1.39.0] - 2026-12-31
 
 Handbooks, share links and public pages read like every other document, and authors hear about

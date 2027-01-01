@@ -190,6 +190,13 @@ describe("style drift guard", () => {
     assert.deepEqual(hits, [], `hand-written input — use <TextInput>/<Select>/<Textarea> or controlClass():\n${hits.join("\n")}`);
   });
 
+  test("the tooltip's own position gives way to a class that places the element (§Tooltips)", () => {
+    // Unlayered and stronger than one class, the rule put the desk calendar's events (a CSS module's .block) at midnight.
+    const css = readFileSync(join(ROOT, "app/globals.css"), "utf8");
+    assert.match(css, /^:where\(\[data-tt\]:not\(\.absolute, \.fixed, \.sticky\)\) \{\n  position: relative;/m);
+    assert.doesNotMatch(css, /^\[data-tt\][^{\n]*(?<!::after|::after,) \{\n  position: relative/m);
+  });
+
   test("controls use data-tt, never a native title (§Tooltips)", () => {
     // Native title= on a control shows slowly, unstyled and never on keyboard
     // focus. The tag is matched across lines (attributes are usually one per

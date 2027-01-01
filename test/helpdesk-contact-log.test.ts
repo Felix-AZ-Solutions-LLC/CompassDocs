@@ -68,6 +68,7 @@ const email = require("../src/lib/helpdesk/email") as typeof import("../src/lib/
 const undoSend = require("../src/lib/helpdesk/undo-send") as typeof import("../src/lib/helpdesk/undo-send");
 const settings = require("../src/lib/helpdesk/settings") as typeof import("../src/lib/helpdesk/settings");
 const messages = require("../src/lib/helpdesk/messages") as typeof import("../src/lib/helpdesk/messages");
+const firstReply = require("../src/lib/helpdesk/first-reply") as typeof import("../src/lib/helpdesk/first-reply");
 const contacts = require("../src/lib/helpdesk/contact-log") as typeof import("../src/lib/helpdesk/contact-log");
 const shared = require("../src/lib/helpdesk/contact-shared") as typeof import("../src/lib/helpdesk/contact-shared");
 const shutdown = require("../src/lib/shutdown") as typeof import("../src/lib/shutdown");
@@ -237,6 +238,67 @@ const entries = async (t: HdTicket) => (await messages.listMessages(t.id)).filte
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const age = (id: number, min: number) => pool().query("UPDATE hd_messages SET created_at = now() - make_interval(mins => $2) WHERE ticket_id = $1 AND contact IS NULL", [id, min]);
 
+describe("first reply times stored wrong by 1.30.0 to 1.39.0 (lib/helpdesk/first-reply)", () => {
+  /** A ticket opened `opened` minutes ago, stamped as those versions stamped it. */
+  const stamped = async (subject: string, opened = 180) => {
+    const t = await raise(A, subject);
+    await pool().query("UPDATE hd_messages SET created_at = now() - make_interval(mins => $2) WHERE ticket_id = $1", [t.id, opened]);
+    await pool().query("UPDATE hd_tickets SET created_at = (SELECT min(created_at) FROM hd_messages WHERE ticket_id = $1), first_replied_at = (SELECT min(created_at) FROM hd_messages WHERE ticket_id = $1) WHERE id = $1", [t.id]);
+    return t;
+  };
+  const say = async (id: number, minsAgo: number, m: Partial<{ author: number | null; email: string; kind: string; via: string; review: string; contact: string; at: string; from: number }> = {}) =>
+    (await pool().query(
+      `INSERT INTO hd_messages (ticket_id, author_id, author_name, author_email, kind, body, via, review_state, contact, contact_at, merged_from, created_at)
+       VALUES ($1, $2, 'x', $3, $4, 'x', $5, $6, $7, $8, $9, date_trunc('milliseconds', now() - make_interval(mins => $10))) RETURNING created_at`,
+      [id, m.author === undefined ? P.sam.id : m.author, m.email ?? "", m.kind ?? "public", m.via ?? "desk", m.review ?? null, m.contact ?? null, m.at ?? null, m.from ?? null, minsAgo]
+    )).rows[0].created_at as string;
+  const stored = async (id: number) => (await pool().query("SELECT first_replied_at AS at, first_replied_at = created_at AS opening FROM hd_tickets WHERE id = $1", [id])).rows[0] as { at: string; opening: boolean };
+
+  const same = (a: string, b: string) => {
+    assert.ok(Date.parse(a) > 0, `a time: ${a}`);
+    assert.equal(new Date(a).toISOString(), new Date(b).toISOString());
+  };
+
+  test("the first real answer's time is put back, and nothing else is touched", async () => {
+    const plain = await stamped("Plain");
+    await say(plain.id, 170, { author: P.req.id, via: "portal" });
+    await say(plain.id, 165, { author: null, email: "someone@example.test", via: "email" });
+    await say(plain.id, 160, { review: "returned" });
+    await say(plain.id, 155, { kind: "internal" });
+    const answer = await say(plain.id, 120);
+    await say(plain.id, 60);
+    const auto = await stamped("Automatic");
+    const macro = await say(auto.id, 179, { author: null, via: "system" });
+    const called = await stamped("Called before");
+    await say(called.id, 100, { kind: "internal", contact: "call", at: ago(240) });
+    await say(called.id, 50);
+    const rang = await stamped("Rang");
+    const at = ago(90);
+    await say(rang.id, 80, { kind: "internal", contact: "call", at });
+    const silent = await stamped("No answer left");
+    const kept = await raise(A, "Kept");
+    const merged = await stamped("Merged");
+    await pool().query("UPDATE hd_messages SET ticket_id = $2, merged_from = $3 WHERE ticket_id = $1", [merged.id, kept.id, merged.number]);
+    const moved = await say(kept.id, 130, { from: merged.number });
+    await pool().query("UPDATE hd_tickets SET merged_into = $2 WHERE id = $1", [merged.id, kept.id]);
+    const right = await raise(A, "Right already");
+    assert.equal((await post(P.sam, right.number, { kind: "internal", body: "Rang.", contact: { how: "call" } })).status, 201);
+    const before = (await stored(right.id)).at;
+
+    assert.ok((await firstReply.repairFirstReplies(pool())) >= 4);
+    same((await stored(plain.id)).at, answer);
+    same((await stored(auto.id)).at, macro);
+    same((await stored(rang.id)).at, at);
+    same((await stored(merged.id)).at, moved);
+    assert.equal((await stored(called.id)).opening, true, "called before it was opened");
+    assert.equal((await stored(silent.id)).opening, true, "nothing to read it from");
+    same((await stored(right.id)).at, before);
+    // Again: nothing left to do for these.
+    await firstReply.repairFirstReplies(pool());
+    same((await stored(plain.id)).at, answer);
+  });
+});
+
 describe("logging a call", () => {
   test("it answers the ticket, first reply and all, and the requester gets nothing", async () => {
     const t = await raise(A, "Called");
@@ -277,6 +339,15 @@ describe("logging a call", () => {
     assert.equal((await post(P.sam, t.number, { kind: "internal", body: "They rang first.", contact: { how: "call", at: ago(60) } })).status, 201);
     const now = (await pool().query("SELECT first_replied_at = created_at AS same FROM hd_tickets WHERE id = $1", [t.id])).rows[0];
     assert.equal(now.same, true);
+  });
+
+  test("an ordinary reply is the first reply when it is sent, not when the ticket was opened", async () => {
+    const t = await raise(A, "Slow answer");
+    await pool().query("UPDATE hd_tickets SET created_at = now() - interval '3 hours', first_reply_due = now() - interval '1 hour', first_reply_breached_at = now() - interval '1 hour' WHERE id = $1", [t.id]);
+    await age(t.id, 180);
+    assert.equal((await post(P.sam, t.number, { kind: "public", body: "Sorry for the wait." })).status, 201);
+    const now = (await pool().query("SELECT first_replied_at > now() - interval '1 minute' AS just_now, first_replied_at > first_reply_due AS late, first_reply_breached_at IS NOT NULL AS breached FROM hd_tickets WHERE id = $1", [t.id])).rows[0];
+    assert.deepEqual(now, { just_now: true, late: true, breached: true });
   });
 
   test("what it needs", async () => {

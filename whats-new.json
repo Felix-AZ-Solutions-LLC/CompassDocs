@@ -2,6 +2,23 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.39.1",
+      "date": "2027-01-01",
+      "title": "Helpdesk fixes: reply times and the calendar",
+      "items": [
+        {
+          "for": "agents",
+          "title": "Calendar events are at the right hour",
+          "text": "Day and Week drew them all at midnight. They stand where they belong again."
+        },
+        {
+          "for": "admins",
+          "title": "First reply times are right again",
+          "text": "Since 1.30.0 reports showed first replies as instant. This update corrects the stored times, so your figures for that period will change."
+        }
+      ]
+    },
+    {
       "version": "1.39.0",
       "date": "2026-12-31",
       "title": "Handbooks and shared pages, the same easy read",

@@ -579,6 +579,10 @@ focus):
 - Where nothing hovers a tooltip isn't drawn (1.37.0), so it can't make a
   phone's page wider than its screen. Never put anything in one that a
   touch screen has no other way to.
+- The bubble needs a positioned control, so `[data-tt]` makes one
+  `relative`, in a `:where()` that any class placing the control itself
+  beats (1.39.1). Keep it that way: stronger, it moved the desk calendar's
+  events to midnight.
 - A hidden bubble takes no room (1.38.0: `scale: 0` until it shows), so a
   long label near the right edge can't widen the page either. A new
   `[data-tt]` variant must not set `scale` or `transform-origin`.

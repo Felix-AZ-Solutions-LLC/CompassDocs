@@ -22,6 +22,7 @@ import { assertNotMergedTx, getTicketRow, HdTicketError, TICKET_LIMITS, updateTi
 import { isChecklistBlock, solvesForChecklists } from "./checklists-shared";
 import { SOLVE_BLOCK_CODE } from "./solve-requirements-shared";
 import type { HdContactWay } from "./contact-shared";
+import { FIRST_REPLY_SQL } from "./first-reply";
 import type { HdAttachment, HdMessage, HdMessageKind, HdMessageVia, HdReviewState, HdStatus, HdTicketRow } from "./types";
 
 export const MESSAGE_LIMITS = { body: TICKET_LIMITS.body, page: 1000 } as const;
@@ -235,7 +236,7 @@ export async function addMessage(ticketId: number, input: AddMessageInput, ctx: 
     // A call made before the ticket was opened, or before its reply was marked late, was in time.
     const contactFirst = firstReply && input.contact ? input.contact.at : null;
     await client.query(
-      `UPDATE hd_tickets SET updated_at = now()${firstReply ? ", first_replied_at = COALESCE(GREATEST(created_at, $2::timestamptz), now())" : ""}
+      `UPDATE hd_tickets SET updated_at = now()${firstReply ? `, first_replied_at = ${FIRST_REPLY_SQL("$2")}` : ""}
          ${contactFirst ? ", first_reply_breached_at = CASE WHEN first_reply_due >= $2::timestamptz THEN NULL ELSE first_reply_breached_at END" : ""}
          ${answers && t.status === "new" && !input.then_status ? ", status = 'open'" : ""}
         WHERE id = $1`,
