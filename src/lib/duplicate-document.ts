@@ -64,7 +64,7 @@ export async function duplicateDocument(
       missing.push(a.filename);
       continue;
     }
-    const made = await createAttachment({ document_id: copy.id, filename: a.filename, stored_name: stored, mime_type: a.mime_type, size: a.size, created_by: opts.actor.id });
+    const made = await createAttachment({ document_id: copy.id, filename: a.filename, stored_name: stored, mime_type: a.mime_type, size: a.size, created_by: opts.actor.id, on_page: a.on_page });
     copies.set(a.id, made.id);
   }
   const content = withCopiedFiles(source.content, copies);

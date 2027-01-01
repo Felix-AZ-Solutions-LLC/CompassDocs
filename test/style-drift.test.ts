@@ -241,7 +241,6 @@ describe("style drift guard", () => {
     const ALLOW = [
       "components/Brand.tsx",
       "components/Lightbox.tsx",
-      "components/DocBlocks.tsx",
       "components/DocBlocksStatic.tsx",
       "components/VideoPlayer.tsx",
       "components/directory/ProfileActions.tsx",

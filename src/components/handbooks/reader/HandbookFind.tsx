@@ -18,7 +18,8 @@ import { SectionEmpty, TextInput } from "@/components/form";
 import { LoadingRow, busyClass } from "@/components/Spinner";
 import { FIND_MAX, placeHref, termMatcher, wordsToMark, type FoundDocument } from "@/lib/handbook-find";
 import { kindNoun, type HandbookNounKind } from "@/lib/handbook-shared";
-import { paneTop } from "@/lib/pane";
+import { findWords, goToMatch, paintWords, unpaintWords } from "@/lib/found-words";
+import { openHeading, partOf } from "@/lib/open-heading";
 
 export function HandbookFind({ handbookId, noun, children }: { handbookId: number; noun: HandbookNounKind; /** The contents, while nothing is looked for. */ children: ReactNode }) {
   const asked = useSearchParams()?.get("q") ?? "";
@@ -148,14 +149,11 @@ export function HandbookFind({ handbookId, noun, children }: { handbookId: numbe
   );
 }
 
-const MARK = "handbook-find";
-
 /**
  * Marks what a result pointed at (?find=) in the document on screen and brings
- * the first of it into view, past the heading the address names. The CSS
- * Custom Highlight API paints it (::highlight in globals.css), so the
- * document's own elements stay as they were rendered; a browser without it
- * still lands on the place.
+ * the first of it into view, past the heading the address names, out of the
+ * tab or accordion it is in (lib/found-words, which the document page's search
+ * results use too).
  */
 export function useFoundWords(docId: number | null) {
   const raw = useSearchParams()?.get("find") ?? "";
@@ -163,39 +161,21 @@ export function useFoundWords(docId: number | null) {
     const article = document.querySelector("article.doc-read");
     const re = termMatcher(wordsToMark(raw));
     if (!article || !re || docId === null) return;
-    const found: Range[] = [];
-    const walk = document.createTreeWalker(article, 4 /* text */);
-    for (let node = walk.nextNode(); node && found.length < 500; node = walk.nextNode()) {
-      for (const m of (node.nodeValue ?? "").matchAll(new RegExp(re.source, re.flags))) {
-        const r = document.createRange();
-        r.setStart(node, m.index);
-        r.setEnd(node, m.index + m[0].length);
-        found.push(r);
-      }
-    }
+    const found = findWords(article, re);
     if (!found.length) return;
-    const painted = typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined";
-    if (painted) CSS.highlights.set(MARK, new Highlight(...found));
+    paintWords(found);
     // After the contents have given the headings their ids and gone to the one asked for.
     const frame = requestAnimationFrame(() => {
-      const id = window.location.hash.slice(1);
-      let heading: HTMLElement | null = null;
-      try {
-        heading = id ? document.getElementById(decodeURIComponent(id)) : null;
-      } catch {
-        /* not an id */
-      }
-      const after = heading && found.find((r) => heading.compareDocumentPosition(r.startContainer) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY));
+      const heading = partOf(window.location.hash);
+      const after = heading && found.find((m) => heading.compareDocumentPosition(m.startContainer) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY));
       // The heading at the top, so the contents and the kept place name the
       // part that was chosen; further only when its words would be off screen.
-      heading?.scrollIntoView({ behavior: "instant" });
-      const words = after ?? found[0];
-      const box = words.getBoundingClientRect?.();
-      if (!heading || !box || box.top < paneTop() + 80 || box.bottom > window.innerHeight - 80) words.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "instant" });
+      if (heading) openHeading(heading, "instant");
+      goToMatch(after || found[0], Boolean(heading));
     });
     return () => {
       cancelAnimationFrame(frame);
-      if (painted) CSS.highlights.delete(MARK);
+      unpaintWords();
     };
   }, [docId, raw]);
 }

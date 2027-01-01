@@ -122,6 +122,12 @@ async function firstBytes(storedName: string, bytes: number, size: number): Prom
   return Buffer.concat(parts);
 }
 
+/** Whether a stored file is a PDF by its first bytes: what a page may put in a frame (components/files/AttachedPdf). */
+export async function startsAsPdf(file: Pick<ServedFile, "stored_name" | "size">): Promise<boolean> {
+  const head = await firstBytes(file.stored_name, 16, Number(file.size));
+  return head !== null && sniffPreview(head).kind === "pdf";
+}
+
 // --- The answers ----------------------------------------------------------------------------
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");

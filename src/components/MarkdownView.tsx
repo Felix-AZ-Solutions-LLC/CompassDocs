@@ -8,6 +8,8 @@ import { MD_SANITIZE_SCHEMA, rehypeFilterStyles } from "@/lib/md-html";
 import { remarkDocBlocks } from "@/lib/doc-blocks";
 import { remarkDropTitle } from "@/lib/drop-title";
 import { rehypeChecklist } from "@/lib/checklist-steps";
+import { rehypeReadingMarks } from "@/lib/md-marks";
+import { rehypeWordMarks, type WordMarks } from "@/lib/md-words";
 import { modelOutputUrl, rehypeRewriteUrls, type UrlRewrite } from "@/lib/md-url-rewrite";
 import { CodeBlock } from "./CodeBlock";
 import { EmailTemplate } from "./EmailTemplate";
@@ -19,8 +21,11 @@ import {
   PlantUmlBlock,
   DocTabs,
   DecisionTreeBlock,
-  FilterTable,
 } from "./DocBlocks";
+import { DocTh, FilterTable } from "./DocTable";
+import { DocHeading, type HeadingTag } from "./DocHeading";
+import { ReadingAnchors } from "./ReadingAnchors";
+import { FoundWords } from "./FoundWords";
 import { ChecklistBox, ChecklistProgress } from "./Checklist";
 import { Callout, DocDetails, VideoBlock, SiteEmbed } from "./DocBlocksStatic";
 
@@ -90,6 +95,11 @@ function rehypeHeadingOffset(offset: number) {
   };
 }
 
+/** Whether a heading cell holds a link: its words can't be a button then (DocTh). */
+function holdsLink(node: any): boolean {
+  return (node?.children ?? []).some((c: any) => c?.tagName === "a" || holdsLink(c));
+}
+
 /** Tab titles for a md-tabs group, read from the hast children. */
 function tabTitles(node: any): string[] {
   const titles: string[] = [];
@@ -115,6 +125,8 @@ export function MarkdownView({
   rewriteUrl,
   modelOutput,
   checklistProgress = true,
+  reading = false,
+  wordMarks,
 }: {
   content: string;
   docKey?: string;
@@ -174,6 +186,16 @@ export function MarkdownView({
    * comparison, a training deck, a printed handbook.
    */
   checklistProgress?: boolean;
+  /**
+   * This is the text the page is for, in its `article` (1.36.0): each heading
+   * has a link to copy, a #heading in the address is gone to also where it is
+   * in a hidden tab or a closed accordion, and a search result opens at its
+   * words (components/FoundWords). Off everywhere a text is only shown: a
+   * preview, a comparison, an answer, a printed page.
+   */
+  reading?: boolean;
+  /** In a comparison: which words of this text are not in the other one (lib/md-words). */
+  wordMarks?: WordMarks;
 }) {
   // External links become favicon chips; internal links stay plain. Email
   // CTA buttons keep their own styling. The one component inline mode maps.
@@ -215,7 +237,13 @@ export function MarkdownView({
     );
   }
 
-  return (
+  // A heading with the link to it, in the page being read.
+  const heading = (as: HeadingTag) =>
+    reading
+      ? { [as]: ({ node: _, ...props }: any) => <DocHeading as={as} {...props} /> }
+      : {};
+
+  const body = (
     <div className="doc-prose">
       <ReactMarkdown
         remarkPlugins={[
@@ -232,6 +260,8 @@ export function MarkdownView({
           [rehypeSanitize, MD_SANITIZE_SCHEMA],
           rehypeFilterStyles,
           ...(urlRule ? [[rehypeRewriteUrls, urlRule] as [typeof rehypeRewriteUrls, UrlRewrite]] : []),
+          rehypeReadingMarks,
+          ...(wordMarks ? [[rehypeWordMarks, wordMarks] as [typeof rehypeWordMarks, WordMarks]] : []),
           // Last: nothing the author wrote can pass for the step marks it adds.
           ...(docKey ? [rehypeChecklist] : []),
           ...(headingOffset > 0 ? [[rehypeHeadingOffset, headingOffset] as [typeof rehypeHeadingOffset, number]] : []),
@@ -255,11 +285,17 @@ export function MarkdownView({
             }
             return <hr />;
           },
-          // Images zoom on click and honor the "w=NN%" title width token.
-          img({ src, alt, title }) {
-            return <DocImage src={String(src ?? "")} alt={alt} title={title ?? undefined} />;
+          // Images open in the viewer and honor the "w=NN%" title width token.
+          img({ node, src, alt, title }) {
+            return <DocImage src={String(src ?? "")} alt={alt} title={title ?? undefined} linked={Boolean(node?.properties?.dataLinked)} />;
           },
           a,
+          ...heading("h1"),
+          ...heading("h2"),
+          ...heading("h3"),
+          ...heading("h4"),
+          ...heading("h5"),
+          ...heading("h6"),
           // Rich document blocks arrive as md-* divs from the directive plugin.
           div(props: any) {
             const { node, className, children } = props;
@@ -303,7 +339,12 @@ export function MarkdownView({
               return <DocTabs titles={tabTitles(node)}>{children}</DocTabs>;
             }
             if (cls.includes("md-tab")) {
-              return <div className="md-tab">{children}</div>;
+              // The name is for paper, where the panels stand one under the other.
+              return (
+                <div className="md-tab" data-title={props["data-title"] || "Tab"}>
+                  {children}
+                </div>
+              );
             }
             if (cls.includes("md-video")) {
               return (
@@ -338,10 +379,15 @@ export function MarkdownView({
             }
             return <input type={props.type} disabled={props.disabled} defaultChecked={props.checked} />;
           },
-          // Markdown tables get client-side filtering + click-to-sort; one without borders is a layout, not a list.
-          table({ children, className }) {
-            if (className?.includes("nl-borderless")) return <table className="nl-borderless doc-wide">{children}</table>;
-            return <FilterTable>{children}</FilterTable>;
+          // Tables can be sorted, and filtered from ten rows; a borderless one is a layout, not a list.
+          table({ node, children }) {
+            const rows = node?.properties?.dataRows;
+            if (rows === undefined) return <table className="nl-borderless doc-wide">{children}</table>;
+            return <FilterTable rows={Number(rows)}>{children}</FilterTable>;
+          },
+          th({ node, ...props }) {
+            const col = node?.properties?.dataCol;
+            return <DocTh {...props} col={col === undefined ? undefined : Number(col)} linked={holdsLink(node)} />;
           },
           // Fenced blocks (```lang) route through CodeBlock for the header bar,
           // Copy button, and run-block styling; diagram and decision fences get
@@ -366,5 +412,13 @@ export function MarkdownView({
         {content}
       </ReactMarkdown>
     </div>
+  );
+  if (!reading) return body;
+  return (
+    <>
+      <ReadingAnchors content={content} />
+      <FoundWords content={content} />
+      {body}
+    </>
   );
 }

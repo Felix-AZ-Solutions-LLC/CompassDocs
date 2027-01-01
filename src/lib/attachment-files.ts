@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { canEditSpace, canPublishDirectly, scopeAllows, spaceScopeFor, userHolds } from "./access";
+import { isPdf } from "./attached-pdf";
 import { getAttachment, getDocument, pool } from "./db";
 import { getAppSettings } from "./settings-store";
 import { openUndo, sealUndo } from "./undo-token";
@@ -271,6 +272,18 @@ export async function renameAttachment(user: SessionUser, id: number, raw: unkno
   const r = await pool().query<Attachment>("UPDATE attachments SET filename = $2 WHERE id = $1 RETURNING *", [att.id, name]);
   if (!r.rows[0]) throw new FileChangeRefused("Not found.", 404);
   return { was: att.filename, now: r.rows[0], doc };
+}
+
+// --- On the page ------------------------------------------------------------------------------
+
+/** Show an attached PDF on the page, or don't. The rights to attach a file here. */
+export async function showOnPage(user: SessionUser, id: number, on: unknown): Promise<{ now: Attachment; doc: DocumentWithSpace }> {
+  const { att, doc } = await editableAttachment(user, id);
+  if (typeof on !== "boolean") throw new FileChangeRefused("Say whether to show it.");
+  if (!isPdf(att)) throw new FileChangeRefused("Only a PDF can be shown on the page.");
+  const r = await pool().query<Attachment>("UPDATE attachments SET on_page = $2 WHERE id = $1 RETURNING *", [att.id, on]);
+  if (!r.rows[0]) throw new FileChangeRefused("Not found.", 404);
+  return { now: r.rows[0], doc };
 }
 
 // --- Earlier files ------------------------------------------------------------------------------

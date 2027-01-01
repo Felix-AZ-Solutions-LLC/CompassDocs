@@ -10,6 +10,8 @@ import { getAppSettings } from "@/lib/settings-store";
 import { formatDate } from "@/lib/format";
 import { listAttachments, isTrainingDeckDoc } from "@/lib/db";
 import { StandaloneDoc } from "@/components/StandaloneDoc";
+import { AttachedPdf } from "@/components/files/AttachedPdf";
+import { pdfsOnPage } from "@/lib/attached-pdf";
 import { PrintButton } from "@/components/PrintButton";
 import { Brand } from "@/components/Brand";
 
@@ -65,6 +67,7 @@ export default async function SharedDocPage({ params }: { params: Promise<{ toke
             filename: a.filename,
             href: `/api/attachments/${a.id}?share=${token}`,
           }))}
+          afterText={<AttachedPdf files={pdfsOnPage(attachments, doc.content)} query={`share=${token}`} />}
           trailing={<PrintButton compact />}
         />
 

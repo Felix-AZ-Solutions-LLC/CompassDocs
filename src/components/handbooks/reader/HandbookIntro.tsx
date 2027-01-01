@@ -30,7 +30,7 @@ export function HandbookIntro({
       </h2>
       <div className="doc-read mt-4">
         {/* Under the h2 "Introduction": the text's own h1 is an h3. */}
-        <MarkdownView content={introduction} docKey={`handbook-intro-${handbookId}`} headingOffset={2} />
+        <MarkdownView content={introduction} docKey={`handbook-intro-${handbookId}`} headingOffset={2} reading />
       </div>
       {(start || resume) && (
         <div className="mt-6 flex flex-wrap gap-2 print:hidden">

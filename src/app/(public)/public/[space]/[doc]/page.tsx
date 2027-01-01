@@ -8,6 +8,8 @@ import {
   isTrainingDeckDoc,
 } from "@/lib/db";
 import { StandaloneDoc } from "@/components/StandaloneDoc";
+import { AttachedPdf } from "@/components/files/AttachedPdf";
+import { pdfsOnPage } from "@/lib/attached-pdf";
 import { ViewTracker } from "@/components/ViewTracker";
 import { PrintButton } from "@/components/PrintButton";
 import { getAppSettings } from "@/lib/settings-store";
@@ -61,6 +63,7 @@ export default async function PublicDocPage({
         docKey={`pub-${doc.id}`}
         slideBreaks={(await isTrainingDeckDoc(doc.id)) ? "hidden" : undefined}
         attachments={attachments.map((a) => ({ id: a.id, filename: a.filename, href: `/api/attachments/${a.id}` }))}
+        afterText={<AttachedPdf files={pdfsOnPage(attachments, doc.content)} />}
         trailing={<PrintButton compact />}
       />
     </div>

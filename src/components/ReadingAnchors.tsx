@@ -1,0 +1,47 @@
+"use client";
+
+// Links to a part of the page being read (1.36.0): the contents list's, one in
+// the text, and a #heading in the address. MarkdownView mounts it with
+// `reading`. The headings get their ids here when nothing else gave them any
+// (a shared or public page has no contents list), and a part that is in a
+// hidden tab or a closed accordion is opened before the browser goes to it.
+
+import { useEffect, useRef } from "react";
+import { assignHeadingIds, openHeading, partOf, reveal } from "@/lib/open-heading";
+
+export function ReadingAnchors({ content }: { content: string }) {
+  const here = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const text = here.current?.parentElement;
+    if (!text) return;
+    assignHeadingIds(text);
+    const mine = (hash: string) => {
+      const el = partOf(hash);
+      return el && text.contains(el) ? el : null;
+    };
+    // The address the page was opened with. A frame later: the tabs are listening, the contents list has been there.
+    const frame = requestAnimationFrame(() => {
+      const el = mine(window.location.hash);
+      if (el) openHeading(el);
+    });
+    // Before the browser, or the router, goes there.
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.("a[href*='#']") as HTMLAnchorElement | null;
+      if (!a || a.pathname !== window.location.pathname || a.host !== window.location.host) return;
+      const el = mine(a.hash);
+      if (el) reveal(el);
+    };
+    const onHash = () => {
+      const el = mine(window.location.hash);
+      if (el && reveal(el)) el.scrollIntoView();
+    };
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("hashchange", onHash);
+    };
+  }, [content]);
+  return <span ref={here} hidden />;
+}

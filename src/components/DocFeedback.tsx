@@ -70,7 +70,7 @@ export function DocFeedback({ docId }: { docId: number }) {
     }`;
 
   return (
-    <div className="mt-8 rounded-xl border border-slate-200 bg-surface p-4">
+    <div className="mt-8 rounded-xl border border-slate-200 bg-surface p-4 print:hidden">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-sm font-semibold text-slate-700">Was this helpful?</span>
         <button

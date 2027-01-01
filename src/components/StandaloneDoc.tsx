@@ -22,6 +22,7 @@ export function StandaloneDoc({
   docKey,
   slideBreaks,
   attachments,
+  afterText,
   trailing,
 }: {
   doc: { id: number; title: string; type: DocType; summary?: string | null; tags?: string[]; content: string };
@@ -30,6 +31,8 @@ export function StandaloneDoc({
   docKey: string;
   slideBreaks?: "indicator" | "hidden";
   attachments: { id: number; filename: string; href: string }[];
+  /** Under the text: an attached PDF the page shows (files/AttachedPdf). */
+  afterText?: React.ReactNode;
   /** Right of the masthead — the Print button. */
   trailing?: React.ReactNode;
 }) {
@@ -59,8 +62,9 @@ export function StandaloneDoc({
       {/* doc-read: reading measure on the document body (see globals.css).
           On paper the card chrome goes; the page box is the frame. */}
       <article className="doc-read rounded-xl border border-slate-200 bg-surface p-8 shadow-xs print:border-0 print:p-0 print:shadow-none">
-        <MarkdownView content={doc.content} docKey={docKey} slideBreaks={slideBreaks} dropTitle={doc.title} />
+        <MarkdownView content={doc.content} docKey={docKey} slideBreaks={slideBreaks} dropTitle={doc.title} reading />
       </article>
+      {afterText}
 
       {attachments.length > 0 && (
         <section className="mt-6 rounded-xl border border-slate-200 bg-surface p-5 shadow-xs print:hidden">

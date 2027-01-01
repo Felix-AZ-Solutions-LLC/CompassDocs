@@ -15,6 +15,7 @@ import Link from "next/link";
 import { Search, SearchX, X } from "lucide-react";
 import { TypeBadge } from "./Badges";
 import { EmptyState, TextInput } from "./form";
+import { foundHref } from "@/lib/find-in-doc";
 import { safeSnippet } from "@/lib/snippet";
 
 interface Hit {
@@ -48,6 +49,8 @@ export function SpaceSearch({
 }) {
   const [query, setQuery] = useListParam("q", text());
   const [hits, setHits] = useState<Hit[] | null>(null);
+  /** What the results on screen were found by. */
+  const [found, setFound] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -70,6 +73,7 @@ export function SpaceSearch({
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&space_id=${spaceId}&limit=25`, { signal: stop.signal });
         if (!res.ok) throw new Error();
         setHits((await res.json()).hits);
+        setFound(q);
       } catch {
         if (stop.signal.aborted) return;
         setHits(null);
@@ -136,7 +140,7 @@ export function SpaceSearch({
               {hits.map((h) => (
                 <li key={h.id}>
                   <Link
-                    href={`/doc/${h.id}`}
+                    href={foundHref(found, h)}
                     className="block rounded-xl border border-slate-200 bg-surface p-4 shadow-xs transition hover:border-compass-300"
                   >
                     <span className="flex items-center gap-2">

@@ -31,7 +31,7 @@ import { AskAboutPolicyTrigger } from "@/components/helpdesk/help/server-trigger
 
 export function PolicyPage({ view }: { view: PolicyView }) {
   return (
-    <div className={`${CARD_CLASS} min-w-0 overflow-hidden print:border-0 print:shadow-none`}>
+    <div className={`${CARD_CLASS} min-w-0 overflow-clip print:border-0 print:shadow-none`}>
       <ViewTracker docId={view.docId} />
       <header className="border-b border-slate-100 bg-linear-to-b from-compass-50 to-transparent px-5 pb-5 pt-5 sm:px-8 sm:pt-6 print:bg-none print:px-0">
         <div className="flex flex-wrap items-center gap-2">
@@ -69,6 +69,7 @@ export function PolicyPage({ view }: { view: PolicyView }) {
               docKey={`handbook-doc-${view.docId}`}
               dropTitle={view.title}
               headingOffset={2}
+              reading
             />
           </article>
 

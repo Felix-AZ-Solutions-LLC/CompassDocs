@@ -408,6 +408,8 @@ export interface Attachment {
    * so a page that already shows the old one asks for the new one.
    */
   replaced?: number | null;
+  /** 1.36.0: whether a PDF is shown on the page itself (lib/attached-pdf); null where nobody chose. */
+  on_page?: boolean | null;
 }
 
 export interface DocVersion {

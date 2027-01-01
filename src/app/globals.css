@@ -395,13 +395,25 @@ mark {
   color: #fef3c7;
 }
 
-/* The words a "Find in this handbook" result pointed at (components/handbooks/reader/HandbookFind). */
-::highlight(handbook-find) {
+/* The words a search was for, in the document it opened (lib/found-words), and the one being looked at. */
+::highlight(found-words) {
   background-color: rgb(253 224 71 / 0.55);
   color: inherit;
 }
-:root[data-theme="dark"] ::highlight(handbook-find) {
+::highlight(found-word-current) {
+  background-color: rgb(251 146 60);
+  color: rgb(15 23 42);
+}
+:root[data-theme="dark"] ::highlight(found-words) {
   background-color: rgb(202 138 4 / 0.45);
+}
+@media print {
+  ::highlight(found-words),
+  ::highlight(found-word-current),
+  :root[data-theme="dark"] ::highlight(found-words) {
+    background-color: transparent;
+    color: inherit;
+  }
 }
 
 /* Rendered markdown ("prose") styling — self-contained, no plugin needed. */
@@ -585,6 +597,272 @@ mark {
 @media print {
   .doc-read .doc-prose > * {
     max-width: none;
+  }
+}
+
+/* --- Inside a document (1.36.0) --------------------------------------------
+ * What a document's blocks need beyond utilities. Scoped by .doc-prose where a
+ * prose rule has to be answered. */
+
+/* The link beside a heading (components/DocHeading): there on hover, on focus,
+ * and always where nothing hovers. In the heading's own ink, so it reads on a
+ * highlighted heading too. It adds nothing to the line's height. */
+.doc-heading-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: -0.375rem 0 -0.375rem 0.25rem;
+  vertical-align: middle;
+  top: -0.1rem;
+  border-radius: 0.375rem;
+  color: inherit;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+:is(h1, h2, h3, h4, h5, h6):hover > .doc-heading-link {
+  opacity: 0.6;
+}
+.doc-heading-link:is(:hover, :focus-visible, [data-copied]) {
+  opacity: 1 !important;
+}
+.doc-heading-link:hover {
+  background: rgb(var(--slate-500) / 0.14);
+}
+@media (hover: none) {
+  .doc-heading-link {
+    opacity: 0.6;
+  }
+}
+@media (pointer: coarse) {
+  /* A finger's size around a small icon. */
+  .doc-heading-link::before {
+    content: "";
+    position: absolute;
+    inset: -0.5rem;
+  }
+}
+
+/* "3 matches" (components/FoundWords): at the top right of the text while it
+ * is read, taking no room in it, under the bar with the title. */
+.doc-found {
+  position: sticky;
+  top: 3.75rem;
+  z-index: 10;
+  display: flex;
+  justify-content: flex-end;
+  height: 0;
+}
+.doc-found-bar {
+  flex: none;
+  height: max-content;
+}
+
+/* Tabs: only the chosen panel, on a screen. Until the page has woken up, the first. */
+@media screen {
+  .md-tab-panels:not([data-ready]) > .md-tab ~ .md-tab,
+  .md-tab-panels[data-ready] > .md-tab:not([data-on]) {
+    display: none;
+  }
+}
+
+/* Tables (components/DocTable). The heading row stays in view: by position
+ * where the table fits, moved by the component where it scrolls sideways. */
+.md-table-box {
+  overflow-x: auto;
+}
+.md-table-box.md-table-fits {
+  overflow: visible;
+}
+.doc-prose .md-filter-table table {
+  @apply my-0;
+  overflow: visible;
+}
+.md-filter-table thead {
+  position: relative;
+  z-index: 2;
+}
+.md-table-fits thead th {
+  position: sticky;
+  top: var(--md-head-top, 0px);
+  z-index: 2;
+}
+/* A collapsed border stays behind when its cell moves: the line under the row is drawn here. */
+.md-filter-table thead th {
+  box-shadow: inset 0 -1px 0 rgb(var(--slate-300));
+}
+.md-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  border-radius: 0.25rem;
+}
+/* Over a column of numbers the words stay in line with them: the icon goes before. */
+th[style*="right"] .md-sort {
+  flex-direction: row-reverse;
+}
+/* The whole cell answers, not only its words. */
+.md-filter-table thead th:has(> .md-sort) {
+  position: relative;
+}
+.md-table-fits thead th:has(> .md-sort) {
+  position: sticky;
+}
+.md-filter-table thead th > .md-sort::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.md-sort-icon {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+:is(th:hover, .md-sort:focus-visible, th[aria-sort]) .md-sort-icon {
+  opacity: 1;
+}
+@media (hover: none) {
+  .md-sort-icon {
+    opacity: 0.5;
+  }
+}
+/* An edge with columns past it: a shadow rather than the fade of a settings table, which reads as an empty column on a grid of borders. */
+.edge-fade-frame.md-table-frame::before,
+.edge-fade-frame.md-table-frame::after {
+  width: 0.75rem;
+  z-index: 3;
+}
+.edge-fade-frame.md-table-frame::before {
+  background: linear-gradient(to right, rgb(var(--shadow-ink) / 0.22), rgb(var(--shadow-ink) / 0));
+}
+.edge-fade-frame.md-table-frame::after {
+  background: linear-gradient(to left, rgb(var(--shadow-ink) / 0.22), rgb(var(--shadow-ink) / 0));
+}
+:root[data-theme="dark"] .edge-fade-frame.md-table-frame::before {
+  background: linear-gradient(to right, rgb(var(--shadow-ink) / 0.75), rgb(var(--shadow-ink) / 0));
+}
+:root[data-theme="dark"] .edge-fade-frame.md-table-frame::after {
+  background: linear-gradient(to left, rgb(var(--shadow-ink) / 0.75), rgb(var(--shadow-ink) / 0));
+}
+
+/* The words that changed, in a comparison (lib/md-words): a line through what
+ * went, a line under what came, so the color only helps. */
+.doc-prose .word-del,
+.doc-prose .word-ins {
+  color: inherit;
+  border-radius: 0.1875rem;
+  padding: 0 0.125rem;
+  text-decoration-thickness: 2px;
+}
+.doc-prose .word-del {
+  text-decoration-line: line-through;
+  background: rgb(220 38 38 / 0.18);
+}
+.doc-prose .word-ins {
+  text-decoration-line: underline;
+  text-underline-offset: 3px;
+  background: rgb(5 150 105 / 0.2);
+}
+:root[data-theme="dark"] .doc-prose .word-del {
+  background: rgb(248 113 113 / 0.28);
+}
+:root[data-theme="dark"] .doc-prose .word-ins {
+  background: rgb(52 211 153 / 0.26);
+}
+
+/* Paper leaves nothing out and shows no controls (STYLEGUIDE §Print): every
+ * tab under its name, accordions open, code wrapped, dark drawings light. */
+@media print {
+  .md-sort-icon,
+  .doc-prose button:not(.md-sort) {
+    display: none;
+  }
+  .md-tabs-box {
+    overflow: visible;
+  }
+  .md-tab::before {
+    content: attr(data-title);
+    display: block;
+    margin: 0.75rem 0 0.25rem;
+    font-weight: 600;
+    break-after: avoid;
+    color: rgb(var(--slate-900));
+  }
+  .md-tab + .md-tab {
+    border-top: 1px solid rgb(var(--slate-200));
+  }
+  details.md-details-box:not([open])::details-content {
+    content-visibility: visible !important;
+    display: block !important;
+    height: auto !important;
+  }
+  .md-details-box > summary {
+    list-style: none;
+  }
+  .md-details-box > summary::-webkit-details-marker {
+    display: none;
+  }
+  .doc-prose .code-block {
+    overflow: visible;
+    box-shadow: none;
+    border: 1px solid rgb(var(--slate-300));
+  }
+  .doc-prose .code-block > div:first-child {
+    background: none;
+    border-bottom: 1px solid rgb(var(--slate-200));
+  }
+  .doc-prose .code-block > div:first-child > span {
+    color: rgb(var(--slate-600));
+  }
+  .doc-prose pre {
+    overflow: visible;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: none;
+    color: rgb(var(--slate-900));
+  }
+  :root .doc-prose pre code,
+  :root[data-theme="dark"] .doc-prose pre code {
+    color: inherit;
+  }
+  .md-table-box,
+  .md-table-box.md-table-fits {
+    overflow: visible;
+  }
+  .md-filter-table thead {
+    position: static;
+    transform: none !important;
+  }
+  .md-filter-table thead th,
+  .md-table-fits thead th:has(> .md-sort) {
+    position: static;
+  }
+  .doc-prose .md-filter-table table {
+    break-inside: auto;
+  }
+  .doc-prose .md-filter-table tr {
+    break-inside: avoid;
+  }
+  /* A button's words are left out of a heading row repeated on the next page: on paper they stand in the cell itself. */
+  .md-filter-table .md-sort {
+    display: contents;
+  }
+  .doc-prose :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+  .md-diagram {
+    print-color-adjust: exact;
+    break-inside: avoid;
+  }
+  .md-diagram > div {
+    overflow: visible;
+  }
+  /* Drawn for a dark page: turned over for white paper, its hues kept. */
+  .md-diagram[data-dark] :is(svg, img) {
+    filter: invert(1) hue-rotate(180deg);
   }
 }
 

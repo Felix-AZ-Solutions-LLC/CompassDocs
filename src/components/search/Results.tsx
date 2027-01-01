@@ -12,6 +12,7 @@ import { chipClass } from "@/components/Chip";
 import { DownloadFile, FileLink } from "@/components/files/FileLink";
 import { EmptyState } from "@/components/form";
 import { useAction } from "@/lib/use-action";
+import { foundHref } from "@/lib/find-in-doc";
 import { filtersOf, parseSearchQuery } from "@/lib/search-query";
 import { safeSnippet } from "@/lib/snippet";
 import { timeAgo } from "@/lib/ui";
@@ -25,14 +26,14 @@ export function countLine(hits: number, files: number): string {
   return hits ? `${count(hits, "matching document")} and ${count(files, "file")}` : count(files, "matching file");
 }
 
-export function ResultList({ hits, files }: { hits: SearchHit[]; files: FileHit[] }) {
+export function ResultList({ query, hits, files }: { /** What they were found by: a document opens at the words. */ query: string; hits: SearchHit[]; files: FileHit[] }) {
   if (!hits.length && !files.length) return null;
   const row = "flex items-start gap-3 px-3 py-3 sm:px-4";
   return (
     <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-surface shadow-xs">
       {hits.map((h) => (
         <li key={h.id}>
-          <Link href={`/doc/${h.id}`} className={`group ${row} transition hover:bg-slate-50`}>
+          <Link href={foundHref(query, h)} className={`group ${row} transition hover:bg-slate-50`}>
             <FileText className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
             <div className="min-w-0 flex-1">
               <h3 className="line-clamp-2 font-semibold text-slate-900 group-hover:text-compass-700">{h.title}</h3>

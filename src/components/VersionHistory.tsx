@@ -20,9 +20,9 @@ import {
 } from "lucide-react";
 import { fileLinkProps } from "@/lib/file-preview-shared";
 import { diffBlocks, diffLines, diffStats, withFolds } from "@/lib/diff";
-import type { BlockDiffRow, DiffRow, DiffSegment, DisplayRow } from "@/lib/diff";
+import type { DiffRow, DiffSegment, DisplayRow } from "@/lib/diff";
 import type { UrlRewrite } from "@/lib/md-url-rewrite";
-import { MarkdownView } from "./MarkdownView";
+import { RenderedDiff } from "./DocDiff";
 import {
   ReconfirmHost,
   assessChange,
@@ -570,7 +570,7 @@ export function VersionHistory({
             {mode === "rendered" && blockRows ? (
               <RenderedDiff
                 blocks={blockRows}
-                docId={docId}
+                docKey={`vh-${docId}`}
                 expanded={expanded}
                 onExpand={() => setExpanded(true)}
                 oldFiles={fileAt(oldV.id)}
@@ -719,111 +719,6 @@ export function VersionHistory({
         </ol>
       </section>
     </div>
-  );
-}
-
-/** Doc-layout compare: blocks render through the real markdown pipeline.
- * Removed blocks are tinted red (with a strike-through label), added blocks
- * green; long unchanged runs fold to keep the changes in view. */
-function RenderedDiff({
-  blocks,
-  docId,
-  expanded,
-  onExpand,
-  oldFiles,
-  newFiles,
-}: {
-  blocks: BlockDiffRow[];
-  docId: number;
-  expanded: boolean;
-  onExpand: () => void;
-  /** Where each side's files are, when some were replaced in between. */
-  oldFiles?: UrlRewrite;
-  newFiles?: UrlRewrite;
-}) {
-  // Zip each changed run pairwise (old block directly above its replacement)
-  // so a rewritten section reads Removed → Added, not all-removed-then-all-added.
-  const zipped: BlockDiffRow[] = [];
-  let i = 0;
-  while (i < blocks.length) {
-    if (blocks[i].type === "same") {
-      zipped.push(blocks[i++]);
-      continue;
-    }
-    const dels: BlockDiffRow[] = [];
-    const adds: BlockDiffRow[] = [];
-    while (i < blocks.length && blocks[i].type !== "same") {
-      (blocks[i].type === "del" ? dels : adds).push(blocks[i]);
-      i++;
-    }
-    for (let k = 0; k < Math.max(dels.length, adds.length); k++) {
-      if (dels[k]) zipped.push(dels[k]);
-      if (adds[k]) zipped.push(adds[k]);
-    }
-  }
-
-  // Fold unchanged runs (keep one block of context around each change).
-  type Chunk = { fold?: number; rows?: Array<BlockDiffRow & { key: number }> };
-  const keyed = zipped.map((b, i) => ({ ...b, key: i }));
-  const chunks: Chunk[] = [];
-  if (expanded) {
-    chunks.push({ rows: keyed });
-  } else {
-    const keep = new Array<boolean>(keyed.length).fill(false);
-    keyed.forEach((b, i) => {
-      if (b.type !== "same") {
-        for (let k = Math.max(0, i - 1); k <= Math.min(keyed.length - 1, i + 1); k++) keep[k] = true;
-      }
-    });
-    let hidden = 0;
-    let buf: Array<BlockDiffRow & { key: number }> = [];
-    const flush = () => {
-      if (buf.length) chunks.push({ rows: buf });
-      buf = [];
-    };
-    keyed.forEach((b, i) => {
-      if (keep[i]) {
-        if (hidden > 0) {
-          flush();
-          chunks.push({ fold: hidden });
-          hidden = 0;
-        }
-        buf.push(b);
-      } else hidden++;
-    });
-    flush();
-    if (hidden > 0) chunks.push({ fold: hidden });
-  }
-
-  const tint: Record<BlockDiffRow["type"], string> = {
-    same: "",
-    del: "rounded-lg border-l-2 border-red-300 bg-red-50/70 px-3 py-1 opacity-75 dark:border-red-800 dark:bg-red-950/30",
-    add: "rounded-lg border-l-2 border-emerald-300 bg-emerald-50/70 px-3 py-1 dark:border-emerald-800 dark:bg-emerald-950/30",
-  };
-
-  return (
-    <article className="space-y-3 px-5 py-4">
-      {chunks.map((c, ci) =>
-        c.fold !== undefined ? (
-          <div key={`f${ci}`} className="rounded-md bg-slate-50/80 py-1 text-center">
-            <Button variant="ghost" size="sm" icon={<UnfoldVertical />} onClick={onExpand}>
-              Show {c.fold} unchanged section{c.fold === 1 ? "" : "s"}
-            </Button>
-          </div>
-        ) : (
-          (c.rows ?? []).map((b) => (
-            <div key={b.key} className={tint[b.type]}>
-              {b.type === "del" && (
-                <div className="mb-1 text-3xs font-semibold uppercase tracking-wider text-red-500">
-                  Removed
-                </div>
-              )}
-              <MarkdownView content={b.text} docKey={`vh-${docId}-${b.key}`} checklistProgress={false} rewriteUrl={b.type === "del" ? oldFiles : newFiles} />
-            </div>
-          ))
-        )
-      )}
-    </article>
   );
 }
 

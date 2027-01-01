@@ -1637,6 +1637,19 @@ wherever sent or attached files are listed, never a hand-written `<a>`.
   **Open in a new tab** and **Download**. Esc closes it and focus goes back
   to the name that opened it. The name is still a link, so Ctrl, Shift or the
   middle button opens the tab.
+- **Pictures in a document** (1.36.0, `DocImage`) open in the same `Lightbox`,
+  which steps through every picture of that text in its order, hidden tabs
+  included: ← and →, the chevrons, or a swipe. The line at the top is the
+  picture's title, else its alt text, then "2 of 5". Two fingers zoom. A
+  picture that is a link stays a link.
+- **A PDF on the page** (1.36.0, `files/AttachedPdf`): a card after the text
+  with the name, the size, Download and **Open**, and the PDF under it in the
+  browser's own viewer. It shows by itself when the text is under 400
+  characters and there is exactly one PDF; **Show on the page** / **Don't show
+  on the page** in the attachment's menu decides otherwise
+  (`lib/attached-pdf` has the rule). On a phone, and where the browser can't
+  show a PDF in a page, the card alone. Never a viewer of our own, and never
+  a file whose bytes don't start as a PDF.
 
 ### The editor's tools
 
@@ -3263,6 +3276,16 @@ it is typed in; the AI answers when somebody asks.
   (`components/SettingsLink`): a link when the viewer can open the
   section, plain text otherwise. Never a hand-written "Settings → X".
 
+- **Tables in a document** (1.36.0, `DocTable`, from `MarkdownView`) are calm
+  until used. A heading is a button: ascending, descending, then the order
+  the author wrote, with `ArrowUpDown` on hover or focus and the arrow of the
+  direction while sorted, and `aria-sort` on the cell. The filter box comes
+  at ten rows (`FILTER_FROM`), not before. The heading row stays in view
+  under the document bar, also in a table that scrolls sideways, so nothing
+  around a document may use `overflow-hidden`: use `overflow-clip`. An edge
+  with columns past it has a shadow (`data-fade`), never a fade to white. A
+  table with joined cells, and a newsletter's borderless one, is left as it is.
+
 - The header row is `TABLE_HEAD_ROW` from `components/Table` (the eyebrow
   tier at an AA gray, semibold, with a bottom hairline) on `<thead>` or the
   header `<tr>`; cells use `TH` / `TD`, body rows `TR`. A bare
@@ -3802,6 +3825,10 @@ per-route variants:
   "(current)". The Popover opens on the checked row (a plain menu opens on
   its first item), and its arrows, Home and End walk `menuitem`,
   `menuitemradio` and `menuitemcheckbox` rows alike.
+- **The lightbox by touch** (1.36.0): pinch to zoom, drag to move while
+  zoomed, swipe for the next one, controls 44px on a coarse pointer, and the
+  hint names the gestures of the device in hand. What is enlarged stands on
+  `bg-surface`, never on white: a diagram drawn for a dark page is light ink.
 - **The waiting file tray** (1.29.1, `components/WaitingFileTray`): the one
   thing that may ask a person for something on a page they did not open for
   it, because they just asked for it themselves in a chat. A `section`
@@ -3978,6 +4005,36 @@ headings (a contents rail) queries h1-h6 and takes the shallowest levels
 present, never a fixed `h1, h2, h3`. The document page itself passes
 nothing: its title is the page's h1.
 
+**A host that is read** (1.36.0) passes `reading` to `MarkdownView`: the
+document page, the share and public pages, a handbook's policy and its
+introduction. A preview, a comparison, a comment and a printed handbook do
+not. It brings three things:
+
+- **The link to one section** (`DocHeading`): a `Link2` button beside each
+  heading, seen on hover and focus, and always where nothing hovers. It
+  copies the address with the heading's anchor, turns into a check and says
+  "Link copied". It is not part of the heading's name, of the contents list
+  or of paper.
+- **A link into a tab or an accordion opens it** (`ReadingAnchors`), from the
+  contents, from the text and from the address. Code that scrolls to a
+  place in a document calls `openHeading` or `reveal` (`lib/open-heading`)
+  and never `scrollIntoView` alone: a closed tab has no place to scroll to.
+- **Search opens at the words** (`FoundWords`). A result's link is
+  `foundHref(query, hit)` (`lib/find-in-doc`): the words go after the `#`
+  (`#find=`), so the server and its logs never get them. The matches are
+  marked with the CSS Custom Highlight API (`::highlight(found-words)`, the
+  current one `found-word-current`), never with elements of our own inside
+  rendered text. The control is at the top right of the text, under the
+  document bar: "1 of 3 matches", previous, next, close. Escape closes it.
+  Where nothing matches, the document opens at its top and there is no
+  control.
+
+**Comparing versions** (1.36.0, `DocDiff` `RenderedDiff`). In the readable
+view a changed passage stands twice, under "Removed" and "Added", and the
+words that changed are `<del class="word-del">` (a line through) and
+`<ins class="word-ins">` (a line under). The color only helps. Passages with
+little in common are not compared word by word.
+
 **Checklists** (1.29.3, `components/Checklist`). A `- [ ]` is a box the
 reader ticks. A tick belongs to the step's words (`lib/checklist-steps`), is
 kept in the browser and never in the document. Above the first list one
@@ -4036,7 +4093,7 @@ element:
 ```
 
 Carried today by every block that renders as a **panel or as media** rather
-than as running text: the table wrapper (`FilterTable`), fenced code
+than as running text: the table wrapper (`DocTable`'s `FilterTable`), fenced code
 (`CodeBlock`), rendered diagrams (`MermaidBlock`, `PlantUmlBlock`), callouts
 (`Callout`), the accordion (`DocDetails`), tabs (`DocTabs`), the decision tree
 (`DecisionTreeBlock`), video (`VideoPlayer`) and embeds (`SiteEmbed`). A
@@ -4281,9 +4338,8 @@ one (§Print) and, with read confirmation licensed, confirmed as one
   something is typed the results stand where the contents were (number and
   title, then up to three places: the heading over the words, the found ones
   in `<mark>`); emptied, or Escape, the contents are back. A place opens the
-  document at that heading with the words marked by the CSS Custom Highlight
-  API (`::highlight(handbook-find)`; never wrap a rendered document's text in
-  elements of our own); the heading is at the top, and the page goes on to
+  document at that heading with the words marked as in §Reading measure
+  ("Search opens at the words", `lib/found-words`); the heading is at the top, and the page goes on to
   the first of them only when it would be off screen. The words
   stay in the address (`?q=`). Under `lg` the results go once one is
   followed, and "Show what was found" brings them back.
@@ -4484,6 +4540,15 @@ always renders the **light** theme: the `@media print` block re-declares the
 light tokens and `color-scheme: light`, because a dark-mode page printed as-is
 is white text on white paper. The Graphite and Black dark styles (1.20.35)
 are `@media screen` blocks, so whatever style is on screen, paper is light.
+
+**Paper leaves nothing out of a document** (1.36.0). Every tab prints under
+its name, accordions print open, code wraps, a decision guide prints as its
+numbered questions, and a diagram drawn for a dark page prints light. What
+only works on a screen (the tab bar, filter boxes, sort icons, heading links,
+Copy, "Was this helpful?") does not print. A table that is filtered prints
+what is shown and says so: "3 of 12 rows, filtered by “x”." A new block that
+hides part of itself on a screen shows all of it in `@media print`; the rules
+are in globals.css under "Inside a document".
 
 **Exports are files, not print dialogs.** When something needs to leave the
 app as a document — the directory, a report — render it on the server

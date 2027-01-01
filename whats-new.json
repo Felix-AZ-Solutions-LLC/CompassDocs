@@ -2,6 +2,38 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.36.0",
+      "date": "2026-12-31",
+      "title": "Better reading inside a document",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Search opens at the words",
+          "text": "A result opens the document where your words are, marked. Use the arrows to go to the next place."
+        },
+        {
+          "for": "everyone",
+          "title": "Link to one section",
+          "text": "Point at a heading and choose the link icon to copy a link to that part. Links into a tab or a folded section open it for you."
+        },
+        {
+          "for": "everyone",
+          "title": "Tables, pictures and PDFs",
+          "text": "Table headings stay in view. Step through a document's pictures with the arrows, or swipe. A page that is mostly a PDF shows the PDF."
+        },
+        {
+          "for": "everyone",
+          "title": "Printing leaves nothing out",
+          "text": "Every tab, folded section and long line of code is on paper."
+        },
+        {
+          "for": "admins",
+          "title": "Choose which PDFs show on the page",
+          "text": "Under Attachments, a PDF's menu has Show on the page and Don't show on the page. Anyone who can attach files there can choose."
+        }
+      ]
+    },
+    {
       "version": "1.35.1",
       "date": "2026-12-31",
       "title": "Claude knows the whole editor",

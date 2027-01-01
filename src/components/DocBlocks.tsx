@@ -1,15 +1,15 @@
 "use client";
 
 // Interactive rich-document blocks rendered from Markdown by MarkdownView:
-// Mermaid + PlantUML diagrams, tab groups, decision trees, filterable tables,
-// and persistent checklists. Presentation-only siblings (callouts, accordions,
+// Mermaid + PlantUML diagrams, tab groups and decision trees. Tables are
+// DocTable.tsx. Presentation-only siblings (callouts, accordions,
 // video/site embeds) live in DocBlocksStatic.tsx so they stay server-rendered.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Spinner } from "@/components/Spinner";
-import { controlClass } from "@/components/form";
-import { RotateCcw, ArrowLeft, Search, ArrowUpDown } from "lucide-react";
+import { RotateCcw, ArrowLeft } from "lucide-react";
 import { parseDecisionTree } from "@/lib/doc-blocks";
+import { SHOW_TAB } from "@/lib/open-heading";
 import { Lightbox } from "./Lightbox";
 
 function isDarkTheme(): boolean {
@@ -87,7 +87,8 @@ export function MermaidBlock({ code }: { code: string }) {
         tabIndex={0}
         aria-label="Zoom diagram"
         data-tt="Click to zoom"
-        className="doc-wide my-4 cursor-zoom-in rounded-lg border border-slate-200 bg-surface p-4 transition hover:border-compass-300"
+        data-dark={dark || undefined}
+        className="md-diagram doc-wide my-4 cursor-zoom-in rounded-lg border border-slate-200 bg-surface p-4 transition hover:border-compass-300"
         onClick={() => setZoomed(true)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -103,9 +104,11 @@ export function MermaidBlock({ code }: { code: string }) {
       </div>
       <Lightbox open={zoomed} onClose={() => setZoomed(false)} label="Diagram">
         {/* Mermaid SVGs size as width:100% — give them a real width to fill,
-            or the shrink-wrapped flex child collapses to its padding. */}
+            or the shrink-wrapped flex child collapses to its padding. On the
+            page's own surface: the diagram is drawn in the colors of the
+            theme, and on white a dark one could not be read (1.36.0). */}
         <div
-          className="w-[85vw] max-w-5xl rounded-lg bg-white p-6 shadow-2xl [&_svg]:h-auto [&_svg]:!max-w-full [&_svg]:w-full"
+          className="w-[85vw] max-w-5xl rounded-lg bg-surface p-6 shadow-2xl [&_svg]:h-auto [&_svg]:!max-w-full [&_svg]:w-full"
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       </Lightbox>
@@ -171,7 +174,8 @@ export function PlantUmlBlock({ code }: { code: string }) {
         tabIndex={0}
         aria-label="Zoom PlantUML diagram"
         data-tt="Click to zoom"
-        className="doc-wide my-4 cursor-zoom-in rounded-lg border border-slate-200 bg-surface p-4 text-center transition hover:border-compass-300"
+        data-dark={dark || undefined}
+        className="md-diagram doc-wide my-4 cursor-zoom-in rounded-lg border border-slate-200 bg-surface p-4 text-center transition hover:border-compass-300"
         onClick={() => setZoomed(true)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -191,7 +195,7 @@ export function PlantUmlBlock({ code }: { code: string }) {
           src={src}
           alt="PlantUML diagram"
           draggable={false}
-          className="max-h-[90vh] max-w-[90vw] select-none rounded-lg bg-white p-4 shadow-2xl"
+          className="max-h-[90vh] max-w-[90vw] select-none rounded-lg bg-surface p-4 shadow-2xl"
         />
       </Lightbox>
     </>
@@ -203,21 +207,40 @@ export function PlantUmlBlock({ code }: { code: string }) {
 export function DocTabs({ titles, children }: { titles: string[]; children: React.ReactNode }) {
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+
+  // The panels are rendered by the server; which one shows is an attribute
+  // on them (globals.css, on screen only: on paper they all show, each under
+  // its name).
+  const panels = () => Array.from(ref.current?.querySelectorAll<HTMLElement>(":scope > .md-tab") ?? []);
+  const show = (at: number) => panels().forEach((p, i) => p.toggleAttribute("data-on", i === at));
+  useEffect(() => {
+    show(active);
+    ref.current?.setAttribute("data-ready", "");
+  }, [active, children]);
+
+  // Something in a hidden tab is being gone to (lib/open-heading): shown at once, not at the next render.
   useEffect(() => {
     const root = ref.current;
     if (!root) return;
-    const panels = Array.from(root.querySelectorAll<HTMLElement>(":scope > .md-tab"));
-    panels.forEach((p, i) => {
-      p.style.display = i === active ? "" : "none";
-    });
-  }, [active, children]);
+    const onShow = (e: Event) => {
+      const at = panels().indexOf(e.target as HTMLElement);
+      if (at < 0) return; // a tab group inside this one
+      show(at);
+      setActive(at);
+    };
+    root.addEventListener(SHOW_TAB, onShow);
+    return () => root.removeEventListener(SHOW_TAB, onShow);
+  }, []);
 
   return (
-    <div className="doc-wide my-4 overflow-hidden rounded-lg border border-slate-200">
-      <div className="flex flex-wrap gap-1 border-b border-slate-200 bg-slate-50 px-2 pt-2">
+    // Clipped, not hidden: a hidden overflow is a scroll box, and a table's heading row would stick to it.
+    <div className="md-tabs-box doc-wide my-4 overflow-clip rounded-lg border border-slate-200">
+      <div className="flex flex-wrap gap-1 border-b border-slate-200 bg-slate-50 px-2 pt-2 print:hidden">
         {titles.map((t, i) => (
           <button
             key={i}
+            type="button"
+            aria-pressed={i === active}
             onClick={() => setActive(i)}
             className={`rounded-t-md px-3 py-1.5 text-sm font-medium ${
               i === active
@@ -230,7 +253,7 @@ export function DocTabs({ titles, children }: { titles: string[]; children: Reac
           </button>
         ))}
       </div>
-      <div ref={ref} className="px-4 py-1 [&>.md-tab>*:first-child]:mt-3 [&>.md-tab>*:last-child]:mb-3">
+      <div ref={ref} className="md-tab-panels px-4 py-1 [&>.md-tab>*:first-child]:mt-3 [&>.md-tab>*:last-child]:mb-3">
         {children}
       </div>
     </div>
@@ -241,9 +264,26 @@ export function DocTabs({ titles, children }: { titles: string[]; children: Reac
 
 export function DecisionTreeBlock({ code }: { code: string }) {
   const tree = useMemo(() => parseDecisionTree(code), [code]);
+  if (tree.error) {
+    return (
+      <div className="notice-warn my-4 rounded-lg border px-4 py-3 text-sm">
+        <strong>Decision tree:</strong> {tree.error}
+      </div>
+    );
+  }
+  return (
+    <>
+      <DecisionGuide tree={tree} />
+      <PrintedTree tree={tree} />
+    </>
+  );
+}
+
+type Tree = ReturnType<typeof parseDecisionTree>;
+
+function DecisionGuide({ tree }: { tree: Tree }) {
   const [path, setPath] = useState<Array<{ node: string; choice: string }>>([]);
   const [outcome, setOutcome] = useState<string | null>(null);
-  const currentId = path.length ? undefined : tree.start;
   const nodeId = outcome !== null ? null : path.length === 0 ? tree.start : pathTarget();
 
   function pathTarget(): string {
@@ -253,13 +293,6 @@ export function DecisionTreeBlock({ code }: { code: string }) {
     return choice?.next ?? tree.start;
   }
 
-  if (tree.error) {
-    return (
-      <div className="notice-warn my-4 rounded-lg border px-4 py-3 text-sm">
-        <strong>Decision tree:</strong> {tree.error}
-      </div>
-    );
-  }
   const node = nodeId ? tree.nodes[nodeId] : null;
 
   function pick(choiceLabel: string) {
@@ -279,7 +312,7 @@ export function DecisionTreeBlock({ code }: { code: string }) {
   }
 
   return (
-    <div className="doc-wide my-4 rounded-lg border border-slate-200 bg-surface p-4 shadow-xs">
+    <div className="doc-wide my-4 rounded-lg border border-slate-200 bg-surface p-4 shadow-xs print:hidden">
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-xs font-semibold uppercase tracking-wider text-compass-600">
           Decision guide
@@ -344,82 +377,27 @@ export function DecisionTreeBlock({ code }: { code: string }) {
   );
 }
 
-// --- Filterable / sortable tables --------------------------------------------
-
-export function FilterTable({ children }: { children: React.ReactNode }) {
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const [query, setQuery] = useState("");
-  const [rowCount, setRowCount] = useState(0);
-  const [shown, setShown] = useState(0);
-  const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
-
-  // Filter + sort operate on the live DOM rows, so arbitrary cell content
-  // (links, code, chips) keeps working untouched.
-  useEffect(() => {
-    const tbody = wrapRef.current?.querySelector("tbody");
-    if (!tbody) return;
-    const rows = Array.from(tbody.querySelectorAll<HTMLTableRowElement>(":scope > tr"));
-    setRowCount(rows.length);
-
-    if (sort) {
-      const sorted = [...rows].sort((a, b) => {
-        const av = a.cells[sort.col]?.textContent?.trim() ?? "";
-        const bv = b.cells[sort.col]?.textContent?.trim() ?? "";
-        const an = parseFloat(av.replace(/[^0-9.-]/g, ""));
-        const bn = parseFloat(bv.replace(/[^0-9.-]/g, ""));
-        const numeric = !Number.isNaN(an) && !Number.isNaN(bn) && /\d/.test(av) && /\d/.test(bv);
-        return sort.dir * (numeric ? an - bn : av.localeCompare(bv, undefined, { sensitivity: "base" }));
-      });
-      sorted.forEach((r) => tbody.appendChild(r));
-    }
-
-    const q = query.trim().toLowerCase();
-    let visible = 0;
-    for (const r of rows) {
-      const match = !q || (r.textContent ?? "").toLowerCase().includes(q);
-      r.style.display = match ? "" : "none";
-      if (match) visible++;
-    }
-    setShown(visible);
-  }, [query, sort, children]);
-
-  // Click-to-sort on header cells.
-  useEffect(() => {
-    const ths = Array.from(wrapRef.current?.querySelectorAll<HTMLTableCellElement>("thead th") ?? []);
-    const handlers = ths.map((th, i) => {
-      const fn = () =>
-        setSort((s) => (s?.col === i ? { col: i, dir: s.dir === 1 ? -1 : 1 } : { col: i, dir: 1 }));
-      th.addEventListener("click", fn);
-      th.style.cursor = "pointer";
-      th.title = "Sort";
-      return { th, fn };
-    });
-    return () => handlers.forEach(({ th, fn }) => th.removeEventListener("click", fn));
-  }, [children]);
-
-  const searchable = rowCount >= 4;
+/** On paper nobody can answer: every question, with where each answer leads. */
+function PrintedTree({ tree }: { tree: Tree }) {
+  const all = Object.values(tree.nodes);
+  const number = new Map(all.map((n, i) => [n.id, i + 1]));
   return (
-    <div className="doc-wide md-filter-table">
-      {searchable && (
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="relative">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter rows…"
-              className={controlClass(false, "w-48 rounded-md py-1 pl-7 pr-2 text-xs")}
-            />
-          </span>
-          <span className="flex items-center gap-1 text-2xs text-slate-500">
-            <ArrowUpDown className="h-3 w-3" /> click a header to sort ·{" "}
-            {query ? `${shown}/${rowCount} rows` : `${rowCount} rows`}
-          </span>
+    <div className="hidden print:block" data-not-text>
+      <p className="font-semibold">Decision guide</p>
+      {all.map((n) => (
+        <div key={n.id} className="break-inside-avoid">
+          <p>
+            {number.get(n.id)}. {n.question}
+          </p>
+          <ul>
+            {n.choices.map((c) => (
+              <li key={c.label}>
+                {c.label}: {c.outcome ?? `go to question ${number.get(c.next ?? "") ?? 1}`}
+              </li>
+            ))}
+          </ul>
         </div>
-      )}
-      <div ref={wrapRef} className="overflow-x-auto">
-        <table>{children}</table>
-      </div>
+      ))}
     </div>
   );
 }
