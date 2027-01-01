@@ -1789,7 +1789,7 @@ export function DocEditor({
           {/* One over the other (1.39.2): side by side they pushed the buttons
               onto a second row, and the page down, at the first letter typed. */}
           <span className="mr-1 hidden flex-col items-end justify-center leading-tight sm:inline-flex">
-            <UnsavedHint dirty={dirty} saved={savedHere} />
+            <UnsavedHint dirty={dirty} saved={savedHere} className="-my-0.5" />
             <DraftKept draft={draft} />
           </span>
           {/* On a phone the sheet is the screen's width, and the row is the three buttons'. */}
