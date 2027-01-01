@@ -3,14 +3,10 @@
 // A ticket's checklists (1.19.2, agent W3; mock-up c1). Two views of one
 // store, so either refreshes the other:
 //
-//   TicketChecklists     the main column, above the conversation: one card
-//                        per checklist (the ListChecks eyebrow with its name,
-//                        "4 of 7 done", Add an item and Remove, a progress
-//                        bar, the items: a checkbox, the title struck through
-//                        once done, a warn Required chip while open, and on
-//                        the right who ticked it, or the owner team and due
-//                        date), then one note: ticking is on the timeline and
-//                        required items block solving.
+//   TicketChecklists     the main column, above the conversation: one short
+//                        card per checklist (1.43.0, ./ChecklistCard): what
+//                        is next, who has it and what is late; the rest
+//                        opens in place.
 //   ChecklistsSideCard   the side column: "Checklists", each one's name and
 //                        n/total (a link to its card), and Add a checklist
 //                        (a picker of the library's templates). At ten (a
@@ -22,21 +18,19 @@
 // item open and focuses that item: the desk calls it when a solve is refused
 // for it. Agents only: the requester's side never loads any of this.
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { ListChecks, Plus, Trash2 } from "lucide-react";
-import { buttonClass, iconButtonClass } from "@/components/Button";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { Plus } from "lucide-react";
+import { buttonClass } from "@/components/Button";
 import { CARD_CLASS } from "@/components/Card";
-import { chipClass } from "@/components/Chip";
 import { EYEBROW_TEXT } from "@/components/Heading";
 import { SectionEmpty } from "@/components/form";
-import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
 import { Tooltip } from "@/components/Tooltip";
-import { shortDate } from "@/lib/helpdesk/business-waits-shared";
-import { CHECKLIST_LIMITS, type HdTicketChecklist, type HdTicketChecklistItem, type HdTicketChecklists } from "@/lib/helpdesk/checklists-shared";
+import { CHECKLIST_LIMITS, CHECKLIST_SOURCE_LABEL, itemSettled, type HdTicketChecklists } from "@/lib/helpdesk/checklists-shared";
 import { getJson, sendJson } from "../api";
 import { useCan } from "../me";
 import { PickMenu } from "../PickMenu";
+import { ChecklistCard, shortRows } from "./ChecklistCard";
 
 type Templates = { id: number; name: string; items: number; required: number }[];
 type View = HdTicketChecklists & { templates: Templates; solve_block?: string | null };
@@ -53,6 +47,8 @@ interface Entry {
   /** 1.40.0: tell the ticket something changed (its conversation has a line for it), once the clicking pauses. */
   changed?: () => void;
   later?: ReturnType<typeof setTimeout>;
+  /** The item to bring into view: a new object each time it is asked for. */
+  reveal?: { list: number; item: number };
 }
 
 const stores = new Map<number, Entry>();
@@ -124,16 +120,24 @@ function useChecklists(n: number, refreshKey?: unknown) {
   return { view, error, send };
 }
 
-/** Scroll to the first checklist with a required item open and focus that item. */
+/** 1.43.0: the checklists of a macro whose reply was just sent (its other changes go as a ticket change). */
+export async function addMacroChecklists(n: number, macroId: number): Promise<void> {
+  try {
+    publish(n, await sendJson<View>(`/api/helpdesk/tickets/${n}/checklists`, "POST", { macro_id: macroId }, "Couldn't add the macro's checklist.", { keepalive: true }));
+  } catch (e) {
+    toast("error", (e as Error).message);
+  }
+}
+
+/** Scroll to the first checklist with a required item open and focus that item (opening the card when the item isn't one of the few it shows). */
 export function revealChecklists(n: number): void {
   void reload(n).then(() => {
-    const v = entry(n).view;
-    const c = v?.checklists.find((x) => x.required_open > 0);
-    if (!c) return;
-    const card = document.getElementById(`checklist-${c.id}`);
-    card?.scrollIntoView({ block: "center", behavior: "smooth" });
-    const item = c.items.find((i) => i.required && !i.done);
-    if (item) (document.getElementById(`checklist-item-${item.id}`) as HTMLInputElement | null)?.focus({ preventScroll: true });
+    const e = entry(n);
+    const c = e.view?.checklists.find((x) => x.required_open > 0);
+    const item = c?.items.find((i) => i.required && !itemSettled(i));
+    if (!c || !item) return;
+    e.reveal = { list: c.id, item: item.id };
+    for (const f of e.subs) f();
   });
 }
 
@@ -159,6 +163,11 @@ export async function checklistsHoldSolve(n: number): Promise<boolean> {
 
 export function TicketChecklists({ number, refreshKey, onChanged }: { number: number; refreshKey?: unknown; /** 1.40.0: something was ticked, added or removed, a moment ago: the conversation has a line for it. */ onChanged?: () => void }) {
   const { view, send } = useChecklists(number, refreshKey);
+  const reveal = useSyncExternalStore(
+    useCallback((f) => (entry(number).subs.add(f), () => entry(number).subs.delete(f)), [number]),
+    () => entry(number).reveal ?? null,
+    () => null
+  );
   useEffect(() => {
     const e = entry(number);
     e.changed = onChanged;
@@ -168,155 +177,23 @@ export function TicketChecklists({ number, refreshKey, onChanged }: { number: nu
   }, [number, onChanged]);
   const can$ = useCan();
   if (!view || view.checklists.length === 0) return null;
-  const base = `/api/helpdesk/tickets/${number}/checklists`;
-  const anyRequired = view.checklists.some((c) => c.items.some((i) => i.required));
+  const rows = shortRows(view.checklists);
   return (
     <div className="flex flex-col gap-3" data-testid="ticket-checklists">
-      {view.checklists.map((c, idx) => (
+      {view.checklists.map((c) => (
         <ChecklistCard
           key={c.id}
           c={c}
+          base={`/api/helpdesk/tickets/${number}/checklists`}
+          teamId={view.team_id}
+          short={rows.get(c.id) ?? 0}
           canEdit={view.can_edit}
           canRemove={view.can_remove && can$("tickets.change_status")}
-          note={idx === view.checklists.length - 1}
-          anyRequired={anyRequired}
-          onTick={(item, done) => send(`${base}/items/${item.id}`, "PATCH", { done }, "Couldn't save that.")}
-          onAddItem={async () => {
-            const title = await promptDialog({
-              title: `Add an item to ${c.name}`,
-              label: "Item",
-              help: "Just for this ticket. It isn't required.",
-              confirmLabel: "Add item",
-              validate: (v) => (v.trim().length > CHECKLIST_LIMITS.itemTitle ? `Keep it under ${CHECKLIST_LIMITS.itemTitle} characters.` : undefined),
-            });
-            if (title?.trim() && (await send(`${base}/${c.id}/items`, "POST", { title: title.trim() }, "Couldn't add the item."))) toast("ok", "Item added.");
-          }}
-          onRemove={async () => {
-            const ok = await confirmDialog({
-              title: `Remove ${c.name}?`,
-              body:
-                c.required_open > 0
-                  ? `It has ${c.required_open} required ${c.required_open === 1 ? "item" : "items"} not done yet. The timeline keeps a note that it was removed.`
-                  : "The timeline keeps a note that it was removed.",
-              confirmLabel: "Remove checklist",
-              danger: true,
-            });
-            if (ok === true && (await send(`${base}/${c.id}`, "DELETE", undefined, "Couldn't remove the checklist."))) toast("ok", "Checklist removed.");
-          }}
+          reveal={reveal?.list === c.id ? reveal : null}
+          send={send}
         />
       ))}
     </div>
-  );
-}
-
-function ChecklistCard({
-  c,
-  canEdit,
-  canRemove,
-  note,
-  anyRequired,
-  onTick,
-  onAddItem,
-  onRemove,
-}: {
-  c: HdTicketChecklist;
-  canEdit: boolean;
-  canRemove: boolean;
-  note: boolean;
-  anyRequired: boolean;
-  onTick: (item: HdTicketChecklistItem, done: boolean) => Promise<boolean>;
-  onAddItem: () => void;
-  onRemove: () => void;
-}) {
-  const pct = c.total ? Math.round((c.done / c.total) * 100) : 0;
-  const headingId = `checklist-${c.id}-h`;
-  return (
-    <section id={`checklist-${c.id}`} aria-labelledby={headingId} className={`${CARD_CLASS} scroll-mt-4 px-4 py-3.5 sm:px-5`}>
-      <div className="flex items-center gap-2">
-        <h3 id={headingId} className={`${EYEBROW_TEXT} inline-flex min-w-0 items-center gap-1.5`}>
-          <ListChecks className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="truncate">{c.name}</span>
-        </h3>
-        <span className="ml-1 shrink-0 text-sm text-slate-500">
-          {c.done} of {c.total} done
-        </span>
-        <span className="ml-auto flex shrink-0 items-center gap-0.5 print:hidden">
-          {canEdit && (
-            <button type="button" onClick={onAddItem} aria-label={`Add an item to ${c.name}`} data-tt="Add an item" className={iconButtonClass("quiet", "sm")}>
-              <Plus aria-hidden />
-            </button>
-          )}
-          {canRemove && (
-            <button type="button" onClick={onRemove} aria-label={`Remove ${c.name}`} data-tt="Remove checklist" className={iconButtonClass("quiet", "sm", "hover-danger")}>
-              <Trash2 aria-hidden />
-            </button>
-          )}
-        </span>
-      </div>
-      <div
-        role="progressbar"
-        aria-label={`${c.name} progress`}
-        aria-valuemin={0}
-        aria-valuemax={c.total}
-        aria-valuenow={c.done}
-        aria-valuetext={`${c.done} of ${c.total} done`}
-        className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100"
-      >
-        <div className="h-full rounded-full bg-compass-600 transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${pct}%` }} />
-      </div>
-      <ul className="mt-2" aria-label={`${c.name} items`}>
-        {c.items.map((it) => (
-          <ItemRow key={it.id} it={it} canEdit={canEdit} onTick={onTick} />
-        ))}
-      </ul>
-      {note && (
-        <p className="mt-2.5 text-xs text-slate-500">
-          Ticking an item is noted on the timeline.{anyRequired ? " Required items must be done before the ticket can be solved." : ""}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function ItemRow({ it, canEdit, onTick }: { it: HdTicketChecklistItem; canEdit: boolean; onTick: (item: HdTicketChecklistItem, done: boolean) => Promise<boolean> }) {
-  // Optimistic: the box shows the new state at once; a refusal puts it back.
-  const [pending, setPending] = useState<boolean | null>(null);
-  const busy = pending !== null;
-  const overdue = !it.done && !!it.due_at && Date.parse(it.due_at) < Date.now();
-  const meta = it.done
-    ? it.done_by_name
-    : [it.team_name, it.due_date ? `due ${shortDate(it.due_date)}` : ""].filter(Boolean).join(" · ");
-  const id = `checklist-item-${it.id}`;
-  return (
-    <li className="flex items-start gap-3 border-b border-slate-100 py-2 last:border-b-0">
-      <input
-        id={id}
-        type="checkbox"
-        checked={pending ?? it.done}
-        disabled={!canEdit}
-        aria-busy={busy || undefined}
-        onChange={async (e) => {
-          if (busy) return;
-          setPending(e.target.checked);
-          await onTick(it, e.target.checked);
-          setPending(null);
-        }}
-        className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-compass-600 disabled:cursor-default"
-      />
-      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <label htmlFor={id} className={`min-w-0 flex-1 basis-56 text-sm ${it.done ? "text-slate-500 line-through" : "text-slate-800"} ${canEdit ? "cursor-pointer" : ""}`}>
-          {it.title}
-          {it.required && !it.done && <span className={`${chipClass("warn", "sm")} ml-2 align-middle no-underline`}>Required</span>}
-          {it.done && <span className="sr-only"> (done)</span>}
-        </label>
-        {meta && (
-          <span className={`shrink-0 text-xs ${overdue ? "font-medium ink-warn" : "text-slate-500"}`}>
-            {meta}
-            {overdue && <span className="sr-only"> (overdue)</span>}
-          </span>
-        )}
-      </div>
-    </li>
   );
 }
 
@@ -345,11 +222,12 @@ export function ChecklistsSideCard({ number, canWork }: { number: number; canWor
         <ul className="mt-1.5">
           {view.checklists.map((c) => (
             <li key={c.id} className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 last:border-b-0">
-              <a href={`#checklist-${c.id}`} className="min-w-0 truncate text-sm text-slate-800 hover:underline">
+              <a href={`#checklist-${c.id}`} data-tt={CHECKLIST_SOURCE_LABEL[c.source]} data-tt-align="start" className="min-w-0 truncate text-sm text-slate-800 hover:underline">
                 {c.name}
               </a>
-              <span className={`shrink-0 text-sm font-bold tabular-nums ${c.required_open ? "ink-warn" : "text-slate-900"}`}>
-                {c.done}/{c.total}
+              <span className={`shrink-0 text-sm font-bold tabular-nums ${c.late ? "text-red-600" : c.required_open ? "ink-warn" : "text-slate-900"}`}>
+                {c.done + c.cant}/{c.total}
+                {c.late > 0 && <span className="sr-only"> ({c.late} late)</span>}
                 {c.required_open > 0 && <span className="sr-only"> ({c.required_open} required to do)</span>}
               </span>
             </li>
