@@ -183,7 +183,7 @@ test("the desk: a step's ticket, and solving the request with steps open", async
     // The request's number finds its card, and the step on it says which one it is.
     await page.goto(`/desk?view=open&q=${parentNo}`);
     const queue = page.locator(`li[data-number="${parentNo}"]`);
-    await queue.getByRole("button", { name: /open step/ }).click();
+    await queue.getByRole("button", { name: /^1 step for / }).click();
     await expect(queue.getByTestId("card-step")).toContainText(`#${parentNo}-1`);
 
     // Its page: a note to write on, who asked, and the way to ask them.
@@ -202,7 +202,7 @@ test("the desk: a step's ticket, and solving the request with steps open", async
     await page.getByRole("button", { name: "Solve", exact: true }).click();
     const ask = page.getByRole("dialog", { name: "Solve with 2 steps still open?" });
     await expect(ask).toContainText("Get a badge");
-    await expect(ask).toContainText("The open task is closed");
+    await expect(ask).toContainText("The step under way is closed");
     await ask.getByRole("button", { name: "Keep it open" }).click();
     expect((await api(page, `/api/helpdesk/tickets/${taskNo}`)).body.ticket.status).toBe("new");
 
