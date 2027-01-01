@@ -879,6 +879,10 @@ export interface HdTicketListRow {
   source: HdSource;
   parent_ticket_id: number | null;
   in_workflow: boolean;
+  /** 1.40.0: its workflow stopped at a step that can't be done and waits for the coordinating team. */
+  workflow_blocked?: boolean;
+  /** 1.40.0: a workflow task's place in its request (lib/helpdesk/workflow-steps-shared). */
+  step?: { n: number; of: number; parent: number } | null;
   sla_state: HdSlaState | null;
   due_label: string;
   /** 1.28.0: the state of the clock due_label names (lib/helpdesk/sla dueState); sla_state is the whole ticket's. */
@@ -1000,6 +1004,8 @@ export interface HdTicketDetail {
   children: HdTicketListRow[];
   /** `deleted` (1.19.4): the request is in the recycle bin: "a deleted ticket", without its number or subject. */
   parent: { number: number; subject: string; deleted?: boolean } | null;
+  /** 1.40.0: a workflow task's place in its request, whether its run still goes on, and who asked. */
+  step?: { n: number; of: number; parent: number; live: boolean; requester_name: string; can_work_request: boolean } | null;
   suggested_articles: HdSuggestedArticle[];
   /** What the caller may do. */
   can_work: boolean;
@@ -1224,8 +1230,12 @@ export interface HdStepExtrasB {
   when?: HdStepCondition;
 }
 
+/** 1.40.0: who does a task (lib/helpdesk/workflow-steps-shared). Absent: the team's usual way of sharing tickets out. */
+export type HdTaskAssign = { kind: "user"; user_id: number } | { kind: "request_owner" } | { kind: "step"; step_key: string };
+
 export type HdTaskStepDefB = HdTaskStepDef &
   HdStepExtrasB & {
+    assign?: HdTaskAssign;
     route?: HdTaskRoute;
     /** "Can't be done": stop the run for the coordinating team (default), or carry on. */
     on_cant_do?: "stop" | "continue";

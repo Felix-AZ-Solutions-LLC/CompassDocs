@@ -1278,7 +1278,8 @@ export async function runAutomations(
   event: HdAutomationEvent,
   ticketId: number,
   /** 1.20.33: `messageId`, the message that set off requester_message rules (lib/helpdesk/events). */
-  opts: { triggeredBy?: number | null; messageId?: number | null } = {}
+  /** 1.40.0: `onlySource`, only the rules that name this way in (a workflow step's ticket, lib/helpdesk/events afterTaskStarted). */
+  opts: { triggeredBy?: number | null; messageId?: number | null; onlySource?: HdSource } = {}
 ): Promise<RunResult> {
   const parent = chainStore.getStore();
   const chain: Chain = parent ? { depth: parent.depth + 1, fired: parent.fired } : { depth: 0, fired: new Set() };
@@ -1292,6 +1293,7 @@ export async function runAutomations(
     try {
       // 1.20.16: a draft from Claude never runs, even if it were somehow on (published = 1 too).
       rules = await hq<HdAutomation>(`SELECT ${COLS} FROM hd_automations WHERE event = $1 AND active = 1 AND published = 1 ORDER BY position, id`, [event]);
+      if (opts.onlySource) rules = rules.filter((r) => r.conditions?.sources?.includes(opts.onlySource!));
     } catch (e) {
       logEvent("error", "helpdesk.automation_failed", { event, error: String(e) });
       return result;

@@ -50,8 +50,10 @@ import type {
   HdTicketRow,
   HdTicketSort,
   HdView,
+  HdWorkflowRunState,
 } from "./types";
 import type { Role } from "../types";
+import { stepPlaces } from "./workflow-steps-shared";
 import { CATEGORY_LIST_SHARED_LOCK_SQL, categoriesReady, checkCategoryPick } from "./categories";
 
 export const TICKET_LIMITS = {
@@ -250,6 +252,7 @@ export function listRow(t: HdTicket): HdTicketListRow {
     source: t.source,
     parent_ticket_id: t.parent_ticket_id,
     in_workflow: t.in_workflow,
+    ...(t.workflow_state === "blocked" ? { workflow_blocked: true } : {}),
     sla_state: t.sla_state,
     due_label: t.due_label,
     due_state: t.due_state,
@@ -578,6 +581,11 @@ export async function updateTicket(
     const before = await getTicketRow(ticketId, client, true);
     if (!before) return undefined;
     if (patch.status !== undefined && patch.status !== before.status) await assertNotMergedTx(client, before);
+    // 1.40.0: a workflow step nobody owned is done by whoever finishes it, so it counts as theirs (lib/helpdesk/engine).
+    const finishes = (patch.status === "solved" || patch.status === "closed") && HD_OPEN_STATUSES.includes(before.status);
+    if (finishes && before.source === "workflow" && !before.assignee_id && patch.assignee_id === undefined && actor.id) {
+      if (await assignable(actor.id, patch.team_id ?? before.team_id, client)) patch = { ...patch, assignee_id: actor.id };
+    }
     const sets: string[] = [];
     const params: unknown[] = [ticketId];
     const set = (col: string, v: unknown) => {
@@ -1109,7 +1117,8 @@ export async function ticketListWhere(user: { id: number; role: Role }, f: Ticke
       OR EXISTS (SELECT 1 FROM hd_messages m WHERE m.ticket_id = t.id AND m.kind <> 'system' AND m.body ILIKE ${like})`;
     if (num) {
       params.push(num);
-      clause += ` OR t.number = $${params.length}`;
+      // 1.40.0: a request's number finds its steps too: an agent of another team has the step, not the request.
+      clause += ` OR t.number = $${params.length} OR (t.source = 'workflow' AND t.parent_ticket_id = (SELECT pn.id FROM hd_tickets pn WHERE pn.number = $${params.length}))`;
     }
     where.push(clause + ")");
   }
@@ -1152,6 +1161,37 @@ export async function listTickets(
 }
 
 /** The list's rows, with what each shows beside its ticket (VIP, parked event, incident). */
+export interface TaskPlace {
+  n: number;
+  of: number;
+  /** The request's number. */
+  parent: number;
+  run_state: HdWorkflowRunState;
+}
+
+/** 1.40.0: each workflow task's place in the run that made it ("Step 4 of 16 of #1003"). None for a request in the recycle bin. */
+export async function taskPlaces(ids: number[]): Promise<Map<number, TaskPlace>> {
+  if (!ids.length) return new Map();
+  const rows = await hq<{ id: number; step_key: string; parent: number; state: HdWorkflowRunState; steps: { key: string; kind: string; steps?: { key: string }[] }[] }>(
+    // Only the steps' keys and kinds leave the database: a definition can be long, and a queue page holds many of its tasks.
+    `SELECT t.id, t.source_ref ->> 'step_key' AS step_key, p.number AS parent, r.state,
+            (SELECT coalesce(jsonb_agg(jsonb_build_object('key', s ->> 'key', 'kind', s ->> 'kind',
+                      'steps', (SELECT jsonb_agg(jsonb_build_object('key', x ->> 'key')) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s -> 'steps') = 'array' THEN s -> 'steps' ELSE '[]'::jsonb END) x)) ORDER BY o), '[]'::jsonb)
+               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.current #> '{definition,steps}') = 'array' THEN r.current #> '{definition,steps}' ELSE '[]'::jsonb END) WITH ORDINALITY AS d(s, o)) AS steps
+       FROM hd_tickets t
+       JOIN hd_tickets p ON p.id = t.parent_ticket_id AND p.deleted_at IS NULL
+       JOIN hd_workflow_runs r ON r.id = (t.source_ref ->> 'run_id')::int
+      WHERE t.id = ANY($1::int[]) AND t.source = 'workflow'`,
+    [ids]
+  );
+  const out = new Map<number, TaskPlace>();
+  for (const r of rows) {
+    const p = stepPlaces(r.steps).get(r.step_key);
+    if (p) out.set(r.id, { ...p, parent: r.parent, run_state: r.state });
+  }
+  return out;
+}
+
 async function listRows(rows: JoinedRow[]): Promise<HdTicketListRow[]> {
   const now = Date.now();
   const tz = await teamTimezones(rows);
@@ -1159,6 +1199,16 @@ async function listRows(rows: JoinedRow[]): Promise<HdTicketListRow[]> {
     rows,
     rows.map((r) => listRow(decorateTicket(r, tz(r.team_id), now)))
   );
+  // 1.40.0: a workflow task says which step of which request it is, one batch read.
+  try {
+    const places = await taskPlaces(out.filter((r) => r.source === "workflow" && r.parent_ticket_id).map((r) => r.id));
+    for (const r of out) {
+      const p = places.get(r.id);
+      if (p) r.step = { n: p.n, of: p.of, parent: p.parent };
+    }
+  } catch (e) {
+    console.error("[helpdesk] task steps:", e);
+  }
   // VIP requesters (agent O), one batch call.
   try {
     const { vipMap } = await import("./contact-cards");

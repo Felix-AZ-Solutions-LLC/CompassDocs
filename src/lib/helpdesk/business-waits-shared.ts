@@ -169,6 +169,20 @@ export function countedTaskDue(due: HdDueDef | undefined, answers: HdFormAnswers
   return new Date(from.getTime() + due.after_hours * 3_600_000);
 }
 
+/**
+ * 1.40.0: when a task is due whose date has passed before it could start (a request sent the day before): the end of
+ * the working day it starts on, or of the next one when that day is over. A calendar with no open hours: a day later.
+ */
+export function lateStartDue(from: Date, hours: HdBusinessHours): Date {
+  const w = wallClock(from.getTime(), hours.timezone);
+  const today = iso(w.y, w.m, w.d);
+  for (const offset of [0, 1]) {
+    const r = shiftBusinessDays(today, offset, hours, "close");
+    if (r.at !== null && r.at > from.getTime()) return new Date(r.at);
+  }
+  return new Date(from.getTime() + 86_400_000);
+}
+
 /** When a wait ends, counting as the step says. A missing date ends it at once. */
 export function countedWaitUntil(until: HdWaitStepDef["until"], answers: HdFormAnswers, from: Date, mode: HdCountMode, hours: HdBusinessHours | null): Date {
   if ("field" in until) {

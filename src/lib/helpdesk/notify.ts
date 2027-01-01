@@ -756,6 +756,18 @@ export const notifyTaskAssigned = guarded("task_assigned", async (taskTicketId: 
   }
 });
 
+/** 1.40.0: a step's ticket was closed because its request was solved first: whoever had it hears, so they stop. */
+export const notifyTaskCalledOff = guarded("task_called_off", async (taskTicketId: number, ctx: NotifyContext = {}) => {
+  const t = await loadTicket(taskTicketId);
+  if (!t?.assignee_id) return;
+  await deliverToAgent(
+    t.assignee_id,
+    "task_assigned",
+    { ticketNumber: t.number, title: `Not needed any more: #${t.number}`, body: `Request #${t.parent_number ?? "?"} was solved first. ${t.subject}`, urgent: false, url: hdLinks.ticket(t.number) },
+    { ...ctx, origin: await helpdeskOrigin(ctx.origin) }
+  );
+});
+
 /**
  * 1.29.7 (lib/helpdesk/sorted): a requester said their own request is
  * sorted, or took that back. Its agent hears it on the desk's bell, as they

@@ -1,0 +1,80 @@
+// Helpdesk 1.40.0: what a workflow's steps are called, wherever they show.
+//
+//   who      who does a task: the team's usual way (nothing stored), a named
+//            person, the request's owner, or the person who did an earlier
+//            step. All but the first fall back to the team's usual way when
+//            that person can't take the team's tickets (lib/helpdesk/engine).
+//   place    "Step 4 of 16": every approval, task, wait, message and finish
+//            counts once, in the order they are written; a group ("At the
+//            same time") is not a step of its own, its tasks are.
+//
+// Pure: safe in client components.
+
+import type { HdTaskAssign, HdTaskStepDefB, HdWorkflowStepB } from "./types";
+
+export const HD_TASK_ASSIGN_KINDS = ["team", "user", "request_owner", "step"] as const;
+
+export const HD_TASK_ASSIGN_LABEL: Record<(typeof HD_TASK_ASSIGN_KINDS)[number], string> = {
+  team: "The team's usual way",
+  user: "A named person",
+  request_owner: "The request's owner",
+  step: "Same person as an earlier step",
+};
+
+type StepShape = { key?: string; kind?: string; steps?: { key?: string }[] };
+
+export interface StepPlace {
+  n: number;
+  of: number;
+}
+
+/** Each step's place by its key. Takes a whole definition's steps, or the same with only keys and kinds. */
+export function stepPlaces(steps: readonly StepShape[] | null | undefined): Map<string, StepPlace> {
+  const keys: string[] = [];
+  for (const s of Array.isArray(steps) ? steps : []) {
+    if (s.kind === "parallel") for (const t of Array.isArray(s.steps) ? s.steps : []) keys.push(String(t?.key ?? ""));
+    else keys.push(String(s?.key ?? ""));
+  }
+  return new Map(keys.map((k, i) => [k, { n: i + 1, of: keys.length }]));
+}
+
+/** "Step 4 of 16 of #1003". */
+export function stepPlaceLabel(p: { n: number; of: number; parent: number }): string {
+  return `Step ${p.n} of ${p.of} of #${p.parent}`;
+}
+
+/** The tasks written before `key` and not in its own group: who "an earlier step" can be. */
+export function earlierTasks(steps: readonly HdWorkflowStepB[], key: string): HdTaskStepDefB[] {
+  const out: HdTaskStepDefB[] = [];
+  for (const s of steps) {
+    if (s.key === key) break;
+    if (s.kind === "parallel") {
+      if (s.steps.some((t) => t.key === key)) break;
+      out.push(...s.steps);
+    } else if (s.kind === "task") out.push(s);
+  }
+  return out;
+}
+
+/** Who does it, in words; "" for the team's usual way. */
+export function assignText(a: HdTaskAssign | undefined, names: { user: (id: number) => string | undefined; step: (key: string) => string | undefined }): string {
+  if (!a) return "";
+  if (a.kind === "user") return names.user(a.user_id) ?? "a person who is no longer an active account";
+  if (a.kind === "request_owner") return "the request's owner";
+  return `whoever did “${names.step(a.step_key) ?? a.step_key}”`;
+}
+
+/** What is left of a run when its request is solved: steps under way (with a team working on them) and steps still to come. */
+export function openSteps(steps: readonly { kind: string; state: string; children?: readonly { kind: string; state: string }[] }[]): { open: number; underWay: number } {
+  let open = 0;
+  let underWay = 0;
+  for (const s of steps) {
+    for (const x of s.children ?? [s]) {
+      if (x.kind === "finish") continue;
+      if (x.state !== "pending" && x.state !== "active" && x.state !== "failed") continue;
+      open++;
+      if (x.state === "active" && x.kind === "task") underWay++;
+    }
+  }
+  return { open, underWay };
+}

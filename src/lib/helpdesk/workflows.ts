@@ -25,8 +25,9 @@ import type { HdQueryable } from "./db-core";
 import { answerText, isIsoDate } from "./request-types";
 import type { Checked } from "./request-types";
 import { HD_CONDITION_OPS, HD_REQUESTER_FIELDS } from "./types";
-import { checkCount, countedHoursLabel, countedReminderAt, countedTaskDue, countedWaitUntil, countMode, shiftBusinessDays, shortDate } from "./business-waits-shared";
+import { checkCount, lateStartDue, countedHoursLabel, countedReminderAt, countedTaskDue, countedWaitUntil, countMode, shiftBusinessDays, shortDate } from "./business-waits-shared";
 import { checkTaskChecklistIds } from "./checklists-shared";
+import { assignText, earlierTasks } from "./workflow-steps-shared";
 import type {
   HdApproverDefB,
   HdConditionOp,
@@ -34,6 +35,7 @@ import type {
   HdOutputValue,
   HdStepCondition,
   HdStepExtrasB,
+  HdTaskAssign,
   HdTaskOutputDef,
   HdTaskOutputType,
   HdTaskRoute,
@@ -125,16 +127,36 @@ function checkTitle(raw: unknown, where: string): Checked<string> {
   return { ok: true, value: t };
 }
 
+/** 1.40.0: who does it. The team's usual way is stored as nothing, so an older definition saved again stays the same. */
+function checkAssign(raw: unknown, where: string): Checked<HdTaskAssign | undefined> {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (!isObj(raw)) return { ok: false, error: `${where}: choose who does it.` };
+  if (raw.kind === "team") return { ok: true, value: undefined };
+  if (raw.kind === "request_owner") return { ok: true, value: { kind: "request_owner" } };
+  if (raw.kind === "user") {
+    const id = posInt(raw.user_id);
+    return id ? { ok: true, value: { kind: "user", user_id: id } } : { ok: false, error: `${where}: pick the person who does it.` };
+  }
+  if (raw.kind === "step") {
+    const key = str(raw.step_key);
+    return key && key.length <= WORKFLOW_LIMITS.key && KEY_RE.test(key) ? { ok: true, value: { kind: "step", step_key: key } } : { ok: false, error: `${where}: pick the earlier step whose person does it.` };
+  }
+  return { ok: false, error: `${where}: a task is done by the team's usual way, a named person, the request's owner or the person who did an earlier step.` };
+}
+
 function checkTask(raw: Record<string, unknown>, key: string, where: string): Checked<HdTaskStepDef> {
   const title = checkTitle(raw.title, where);
   if (!title.ok) return title;
   const team = posInt(raw.team_id);
   if (!team) return { ok: false, error: `${where}: pick the team that does it.` };
+  const assign = checkAssign(raw.assign, where);
+  if (!assign.ok) return assign;
   const due = checkDue(raw.due, where);
   if (!due.ok) return due;
   const description = str(raw.description);
   if (description.length > WORKFLOW_LIMITS.description) return { ok: false, error: `${where}: the description is longer than ${WORKFLOW_LIMITS.description} characters.` };
   const step: HdTaskStepDefB = { key, kind: "task", title: title.value, team_id: team };
+  if (assign.value) step.assign = assign.value;
   if (due.value) step.due = due.value;
   if (description) step.description = description;
   const when = checkWhen(raw.when, where);
@@ -442,6 +464,13 @@ export async function checkWorkflowRefs(def: HdWorkflowDefinition, form?: HdForm
   for (const t of definitionTasks(def) as HdTaskStepDefB[]) {
     teamIds.add(t.team_id);
     if (t.count_team_id) teamIds.add(t.count_team_id);
+    if (t.assign?.kind === "user") userIds.add(t.assign.user_id);
+    if (t.assign?.kind === "step") {
+      const from = t.assign.step_key;
+      if (!earlierTasks(def.steps as HdWorkflowStepB[], t.key).some((x) => x.key === from)) {
+        return { ok: false, error: `"${t.title}" goes to whoever did an earlier step, but that step isn't a task before it.` };
+      }
+    }
     if (t.due && "field" in t.due) fields.push({ field: t.due.field, title: t.title });
     if (t.route) {
       for (const m of t.route.map) teamIds.add(m.team_id);
@@ -1082,14 +1111,36 @@ export async function simulateWorkflow(
     const skipped = r.holidays.map((h) => `${shortDate(h.date)} (${h.name})`);
     return `Business days: counts ${whose}${skipped.length ? `; skips ${skipped.join(", ")}` : ""}.`;
   };
+  /** 1.40.0: ", done by Ann Lee", with a warning when that person couldn't take it. */
+  const whoDoes = async (t: HdTaskStepDefB, teamId: number, w: string[]): Promise<string> => {
+    const a = t.assign;
+    if (!a) return "";
+    if (a.kind === "user") {
+      const name = await nameOfUser(a.user_id);
+      const { assignable } = await import("./tickets");
+      if (!name || !(await assignable(a.user_id, teamId))) {
+        w.push(`${name ?? "The person chosen"} can't take ${team(teamId)}'s tickets, so the team's usual way would decide who does it.`);
+        return "";
+      }
+      return `, done by ${name}`;
+    }
+    const words = assignText(a, { user: () => undefined, step: (k) => definitionTasks(def).find((x) => x.key === k)?.title });
+    return `, done by ${words} (when they are in the team; else the team's usual way)`;
+  };
   const task = async (t: HdTaskStepDefB, depth: number): Promise<SimulatedStep> => {
     const cond = evaluateWhen(t.when, facts);
     if (!cond.pass) return skippedLine(t.key, "task", t.title, depth, cond.reason);
     const routed = pickRouteTeam(t.route, facts, t.team_id);
     const c = await counting(t, routed.team_id);
-    const due = countedTaskDue(t.due, answers, clock, c.mode, c.hours);
-    const tz = c.hours?.timezone ?? "UTC";
+    const planned = countedTaskDue(t.due, answers, clock, c.mode, c.hours);
+    // 1.40.0: never due before it starts (the engine's rule, lateStartDue).
+    const late = planned !== null && planned < clock;
+    const lateHours = late ? (c.hours ?? (await hoursForTeam(routed.team_id))) : null;
+    const due = lateHours ? lateStartDue(clock, lateHours) : planned;
+    const tz = lateHours?.timezone ?? c.hours?.timezone ?? "UTC";
     const w: string[] = [];
+    if (late) w.push(`It would start after it was due (${dayText(planned!, tz)}), so it would be due at the end of that working day and say "started late".`);
+    const person = await whoDoes(t, routed.team_id, w);
     if (t.due && "field" in t.due && !due) w.push(`No date in "${t.due.field}", so the task has no due date.`);
     const routeLine = t.route ? ` Routed to ${team(routed.team_id)} (${routed.reason}).` : "";
     const cantDo = t.on_cant_do === "continue" ? " If it can't be done, the workflow carries on." : " If it can't be done, the workflow stops for the coordinating team.";
@@ -1098,7 +1149,7 @@ export async function simulateWorkflow(
       kind: "task",
       title: t.title,
       depth,
-      outcome: `A task ticket for ${team(routed.team_id)}${due ? `, due ${dayText(due, tz)}` : ""}. The next step waits until it is solved.${routeLine}${cantDo}`,
+      outcome: `A task for ${team(routed.team_id)}${person}${due ? `, due ${dayText(due, tz)}` : ""}. The next step waits until it is solved.${routeLine}${cantDo}`,
       starts_at: fmt(clock),
       due_at: due ? fmt(due) : null,
       reason: t.route ? routed.reason : undefined,
@@ -1210,5 +1261,5 @@ export async function simulateWorkflow(
   if (ends === "open" && !def.steps.some((s) => s.kind === "finish")) {
     warnings.push("There is no Finish step: the request stays open for the team when the steps are done.");
   }
-  return { ok: true, value: { steps: out, ends, warnings: [...warnings, ...out.flatMap((s) => s.warnings)] } };
+  return { ok: true, value: { steps: out, ends, warnings: [...new Set([...warnings, ...out.flatMap((s) => s.warnings)])] } };
 }
