@@ -194,6 +194,8 @@ async function loadSnapshot(client?: HdQueryable): Promise<CalendarSnapshot> {
     client
   );
   const workspace = await hq<HdSlaPolicy>("SELECT id, name, priority, first_reply_minutes, resolve_minutes, business_hours FROM hd_sla_policies", [], client);
+  const clock = await cq<{ value: string }>("SELECT value FROM settings WHERE key = 'time_format'", [], client);
+  const hour12 = clock[0]?.value === "12h";
   const bySet = new Map<number, HolidayRow[]>();
   for (const h of holidays) {
     const l = bySet.get(h.set_id);
@@ -204,7 +206,7 @@ async function loadSnapshot(client?: HdQueryable): Promise<CalendarSnapshot> {
   for (const c of cals) {
     const setIds = links.filter((l) => l.calendar_id === c.id).map((l) => l.set_id);
     const hs = setIds.flatMap((s) => bySet.get(s) ?? []).map(holidayOut);
-    snap.calendars.set(c.id, { row: c, hours: hoursFromCalendar(c, hs), set_ids: setIds });
+    snap.calendars.set(c.id, { row: c, hours: { ...hoursFromCalendar(c, hs), ...(hour12 ? { hour12 } : {}) }, set_ids: setIds });
     if (c.is_default === 1) snap.defaultId = c.id;
   }
   for (const t of teams) snap.teams.set(t.id, { name: t.name, calendar_id: t.calendar_id });

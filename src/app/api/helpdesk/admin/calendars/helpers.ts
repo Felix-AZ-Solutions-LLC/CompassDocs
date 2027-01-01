@@ -6,12 +6,18 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { hdCapGate } from "@/lib/helpdesk/roles";
+import { getAppSettings } from "@/lib/settings-store";
 import { CalendarError } from "@/lib/helpdesk/calendars";
 import type { SessionUser } from "@/lib/types";
 
 /** Calendars, holidays and team targets: the desk capability "SLA and business hours". */
 export function calendarGate(): Promise<SessionUser | NextResponse> {
   return hdCapGate("sla.manage");
+}
+
+/** Whether the workspace writes times as "1:00 PM" (Settings, Workspace). */
+export async function hour12(): Promise<boolean> {
+  return (await getAppSettings()).time_format === "12h";
 }
 
 export function idOf(raw: string | undefined): number | null {

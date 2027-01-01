@@ -155,6 +155,17 @@ test.describe("calendar top bar (licensed)", () => {
     await page.waitForTimeout(1_500); // past the page's 400 ms prefs save, were there one
     expect((await api(page, "/api/helpdesk/calendar/prefs")).body.prefs).toEqual(prefsBefore);
   });
+
+  // 1.39.3: an account that has never told us its browser's zone. The pill used to say the time in UTC first.
+  test("the first page after signing in asks in the browser's own zone", async ({ browser }) => {
+    const ctx = await browser.newContext({ timezoneId: "America/Phoenix", viewport: { width: 1440, height: 900 } });
+    const page = await ctx.newPage();
+    await login(page, ADMIN);
+    const asked = page.waitForResponse((r) => r.url().includes("/api/helpdesk/calendar/upcoming"));
+    await page.goto("/desk");
+    expect(((await (await asked).json()) as HdUpcomingEvents).timezone).toBe("America/Phoenix");
+    await ctx.close();
+  });
 });
 
 function addDays(day: string, n: number): string {

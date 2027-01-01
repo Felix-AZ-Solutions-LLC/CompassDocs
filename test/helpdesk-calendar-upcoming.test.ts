@@ -334,6 +334,7 @@ before(async () => {
   await person("agent", "agent", "UTC");
   await person("tokyo", "agent", "Asia/Tokyo");
   await person("other", "agent", "UTC");
+  await person("newcomer", "agent");
   await person("admin", "manager", "UTC");
   await person("req", null, "UTC");
   await pool().query("INSERT INTO hd_team_members (team_id, user_id, role) VALUES ($1, $2, 'agent'), ($1, $3, 'agent'), ($4, $5, 'agent')", [T.A, P.agent.id, P.tokyo.id, T.B, P.other.id]);
@@ -474,6 +475,12 @@ describe("the route", () => {
   });
 
   test("refused without a session (401), without the licence (402), and to someone who isn't an agent (403)", async () => {
+    // 1.39.3: the first page after signing in: the account has no browser zone yet, but the browser says its own.
+    const first = async (browser: string) => (await call(upcomingRoute.GET, new Request(`http://localhost/api/helpdesk/calendar/upcoming?browser=${encodeURIComponent(browser)}`, { headers: { cookie: `compass_session=${P.newcomer.session}` } }))).body.timezone;
+    assert.equal(await first("America/Phoenix"), "America/Phoenix");
+    assert.notEqual(await first("Mars/Olympus"), "Mars/Olympus");
+    const fixed = await call(upcomingRoute.GET, new Request("http://localhost/api/helpdesk/calendar/upcoming?browser=America/Phoenix", { headers: { cookie: `compass_session=${P.tokyo.session}` } }));
+    assert.equal(fixed.body.timezone, "Asia/Tokyo", "a zone they chose stays");
     assert.equal((await get(null)).status, 401);
     assert.equal((await get(P.req.session)).status, 403);
     licensed = false;

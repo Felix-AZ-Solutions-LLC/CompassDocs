@@ -4,6 +4,25 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.39.3] - 2027-01-01
+
+Five small faults on the desk and in search.
+
+### Fixed
+- **The reply box stays where it is** when a held reply goes out. The reply on its way waited above
+  the box, so the box moved up as it left and a click could miss. It now waits where it will land:
+  under the box with the newest message first, above it with the oldest first.
+- **The 12-hour setting** reaches the rest of the helpdesk: the local time on contact cards, holidays,
+  office hours, the reply target tester, "resumes tomorrow 9:00 AM" on a ticket, and what people
+  asking for help read about when a team is open.
+- **The next event in the top bar** is in your own time zone from the first page after you sign in.
+  It was briefly in UTC.
+- **Ask lists fewer people who have nothing to do with the question.** "How do I book time off?"
+  found the Office Manager, because "off" is in "Office". Words now count as words, and job titles and
+  departments only when the question may be asking for someone. A name always counts.
+- **Previews in search read as text.** Checkboxes, list dashes, callout titles and links cut in half
+  by the preview still showed their marks.
+
 ## [1.39.2] - 2027-01-01
 
 Small faults, found while retaking the website's pictures.

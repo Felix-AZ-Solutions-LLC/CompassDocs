@@ -17,6 +17,7 @@
 // zone the event was entered in, found with the zone's own rules, so a day
 // with a clock change is 23 or 25 hours long, as it really is.
 
+import { clockLabel } from "../format";
 import { wallClock } from "./sla";
 import type { HdFormField } from "./types";
 
@@ -459,9 +460,7 @@ export function dayLabel(day: string, opts: { year?: boolean; long?: boolean } =
 export function timeLabel(t: number | string, tz: string, hour12 = false): string {
   const ms = typeof t === "number" ? t : new Date(t).getTime();
   const w = wallClock(ms, tz);
-  if (!hour12) return `${pad(w.h)}:${pad(w.min)}`;
-  const h = w.h % 12 === 0 ? 12 : w.h % 12;
-  return `${h}:${pad(w.min)} ${w.h < 12 ? "AM" : "PM"}`;
+  return clockLabel(`${pad(w.h)}:${pad(w.min)}`, hour12);
 }
 
 /** "London time" for "Europe/London"; "UTC" stays. */

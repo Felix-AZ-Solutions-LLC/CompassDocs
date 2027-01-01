@@ -22,13 +22,21 @@ export function plainSnippet(s: string): string {
   // 22 words at most, normally. Far more is not text, and could take these patterns long.
   if (s.length > 2000) return s;
   return s
-    .replace(/(^|\s):::\s?\w*/g, "$1")
+    // A box's opening line, with its title when it has one: ":::warning[Customer data at risk?]".
+    .replace(/(^|\s):::\s?\w*(?:\[([^[\]]{0,200})\])?/g, "$1$2")
     .replace(/(^|\s)::(?:<mark>)?page-break(?:<\/mark>)?(?:\[([^[\]]{0,200})\])?/gi, "$1$2")
     .replace(/(^|\s)#{1,6}\s/g, "$1")
+    // A quote's edge and "[!NOTE]", then a list item, ticked or not: a middle dot, as a cell's edge.
+    .replace(/(^|\n)[ \t]{0,8}(?:>[ \t]?){1,4}(?:\[!\w{1,20}\])?/g, "$1")
+    .replace(/(^|\n)[ \t]{0,20}[-*+][ \t]+(?:\[[ xX]\][ \t]+)?/g, "$1 | ")
     .replace(/\|?(?:\s*:?-{3,}:?\s*\|)+(?:\s*:?-{3,}:?)?/g, " | ")
     .replace(/!?\[([^[\]]{0,200})\]\([^()\s]{0,500}\)/g, "$1")
-    .replace(/\*{1,3}|~~|`{1,3}/g, "")
-    .replace(/(?:\s*\|)+\s*/g, " · ")
+    // The ends of a snippet can cut a link in two: "Rollback Procedure](/doc/11)." and "[Runbook](/doc/2".
+    .replace(/^([^[\]]{0,300})\](?:\([^()\s]{0,500}\))?/, "$1")
+    .replace(/!?\[([^[\]]{0,300})(?:\](?:\([^()\s]{0,500})?)?$/, "$1")
+    .replace(/(?<!\\)(?:\*{1,3}|~~|`{1,3})/g, "")
+    .replace(/(?:\s*(?<!\\)\|)+\s*/g, " · ")
+    .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, "$1")
     .replace(/\s+/g, " ")
     .replace(/^[\s·]+|[\s·]+$/g, "");
 }

@@ -315,7 +315,7 @@ class KeepPlace extends Component<{ list: RefObject<HTMLOListElement | null>; wa
   }
 }
 
-function scrollParent(el: HTMLElement): HTMLElement | null {
+export function scrollParent(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
     const oy = getComputedStyle(p).overflowY;
     if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) return p;

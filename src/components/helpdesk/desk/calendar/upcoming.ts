@@ -22,6 +22,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dayOf } from "@/lib/helpdesk/desk-calendar-shared";
 import { nextChangeAt, todayLeft, todayLeftMore, truncatedFrom, type HdUpcomingEvents } from "@/lib/helpdesk/desk-calendar-upcoming-shared";
+import { browserZone } from "@/lib/zone";
 import { getJson } from "../api";
 
 const MIN_GAP_MS = 15_000;
@@ -50,7 +51,7 @@ export function useUpcomingEvents(enabled: boolean, live = 0): UpcomingState {
     if (!enabled || inFlight.current) return;
     inFlight.current = true;
     lastLoad.current = Date.now();
-    getJson<HdUpcomingEvents>("/api/helpdesk/calendar/upcoming")
+    getJson<HdUpcomingEvents>(`/api/helpdesk/calendar/upcoming?browser=${encodeURIComponent(browserZone())}`)
       .then((d) => {
         setData(d);
         setNow(Date.now());
