@@ -5529,6 +5529,11 @@ open in its own tab beside CompassDocs. Components live in
   A note a person or an automation wrote (an automation's "Add an internal
   note") stays a note card; an automation's note is the compact card (`p-3`,
   `Bot` in the amber avatar, the rule's name).
+  A line a rule wrote ends with **Why?** (`WhyLine`, 1.44.0; `link`,
+  `aria-expanded`, not printed): a bordered `bg-slate-50` box under the line
+  says which rule ran, when it runs, what held on this ticket, what it did
+  and what it couldn't, in that day's words. The rule's name is a link only
+  for someone who may open it. The words are asked for when it is opened.
 - **Order and fold** (1.20.28, `ticket/ticket-order`): the ticket pane shows
   the conversation **newest first with the reply box on top** by default.
   Shown: the newest requester message and the newest agent reply, and
@@ -6908,9 +6913,9 @@ Settings → System → **Diagnostics** (`components/DiagnosticsPanel`,
 How tickets find an owner (1.19.0, agent N): Settings → Assignment in the
 desk (`/desk/settings/assignment`, lucide `Shuffle`), components in
 `components/helpdesk/desk/assignment`. One `PageHeader` and a `SubNav`
-(**Teams**, **Rules**, **On call**; each tab only for the capability its
-page needs: `agents.manage_team` for Teams and On call, `automations.manage`
-for Rules).
+(**Teams**, **On call**; each tab only for the capability its page needs,
+`agents.manage_team`). The rules that give out new tickets are on the Rules
+page (§Helpdesk: rules).
 
 - **One team at a time.** Teams and On call open with a labeled `Select`
   team switcher (`TeamPicker`); the choice lives in `?team=` so a link or a
@@ -6937,22 +6942,6 @@ for Rules).
   (`bg-slate-50`, `aria-live="polite"`): the person and why ("Next in turn",
   "Fewest open tickets (3)"), or, in `ink-warn`, why nobody can take a
   ticket right now.
-- **Rules** follow the Automations list (numbered rows, on/off, icon
-  actions) and add a `GripVertical` drag handle (pointer only; the Move up /
-  Move down buttons are the keyboard way and stay). Chips: **Off**
-  `neutral`, **Carries on** `info` (a rule that does not stop the run). Each
-  row's second line is the rule in one sentence, the same sentence the
-  editor shows under its fields.
-- **The rule editor** is a `Modal` with the workflow builder's "Only if…"
-  pattern (a `Segmented` All / Any once there are two conditions; each
-  condition a bordered box with what to check, how to compare and a value
-  control that fits the field: checkboxes for choices, a text box for
-  words, nothing for yes/no) and a **Then** fieldset (assign to, minimum
-  role, move to team, priority, tags, the Stop toggle).
-- **Test a ticket** is a card under the list: a `Segmented` (a made-up
-  ticket / a ticket number), the sample's fields, a `secondary` **Test**
-  button, then one result sentence and **Rule by rule** lines (a `Check` in
-  `ink-ok` or a slate `X`, plus an `sr-only` "matched" / "no match").
 - **On call**: an "On call now" band (a 36px accent tile with `PhoneCall`,
   the person, until when, a `warn` **Cover** chip for a stand-in), the rota
   card (ordered people with Move up / Move down / Remove, turn length,
@@ -8171,7 +8160,7 @@ live in `components/helpdesk/desk/checklists`.
   works only with it open. While a card's decision is in flight its
   Apply and Skip are `disabled`.
 - **Drafts from Claude beyond checklists** (1.20.16): Categories,
-  Automations and Recurring tickets use the same pieces as Checklists.
+  Rules and Recurring tickets use the same pieces as Checklists.
   The strip is the shared `ClaudeDraftStrip` (settings/ClaudeDraftStrip:
   dashed `compass-300` box, `Bot` avatar, "Draft from Claude" or
   "Changes from Claude", "asked by {person} · {RelativeTime} · not
@@ -8190,19 +8179,19 @@ live in `components/helpdesk/desk/checklists`.
   out"), then ghost **Discard changes**, secondary **Save draft**
   (enabled when edited), primary **Publish changes** (confirmed when it
   renames). `?id=` opens the rule or schedule, and scrolls to and tints a
-  category row. An automation's strip also holds **What this rule will
+  category row (a rule opens on its own page, `/desk/settings/rules/a12`).
+  An automation's strip also holds **What this rule will
   do** (a bordered `bg-surface` box, `text-xs`, the server's plain words:
   When, If, Then and each action, naming who is assigned or notified and
-  which macro reply is sent), read-only above the editable form; the form
-  shows every action a rule can carry (Assign to, Notify with each desk
-  agent by name, a shared macro by name even when the reviewer can't
+  which macro reply is sent), read-only above the sentence of chips; the
+  chips show every action a rule can carry (each desk agent by name, a shared macro by name even when the reviewer can't
   manage it). The strip's line adds "edited by {person}" once someone has
   edited the draft.
-- **A chosen entry that was deleted** (1.20.30, the Automations editor):
-  a checkbox row (If → Team, Request type) that still holds a deleted team
-  or request type ends with a `warn` `md` chip "A deleted team" (or "2
-  deleted") and a remove `X` (`aria-label` "Remove a deleted team",
-  `data-tt` "Remove"); a picker (Then → Move to team) lists it as "A
+- **A chosen entry that was deleted** (1.20.30, the rule editor):
+  a list to tick (If → Team, Request type) that still holds a deleted one
+  ends with a `warn` `md` chip "A deleted one" (or "2 deleted") and a
+  remove `X` (`aria-label` "Remove what was deleted", `data-tt` "Remove");
+  a picker (Then → Move to a team) lists it as "A
   deleted team" so it can be changed. Never hide such an entry: a save
   would send it back unseen. What the save drops by itself is appended to
   the save's toast in the server's words.
@@ -8212,7 +8201,7 @@ live in `components/helpdesk/desk/checklists`.
   then the draft in plain lines with no chips ("When a ticket is
   created", "If it mentions "vpn"", "Then move it to Network"). The
   primary button is **Save as draft**; the decided chip reads "Saved as
-  draft" with a "Review in Categories / Automations / Recurring tickets"
+  draft" with a "Review in Categories / Rules / Recurring tickets"
   link. Save as draft is claimed by the settings route (one card, one
   draft), and is `disabled` while its decision is in flight, as Apply is.
 - **A task's settings in the workflow builder** have a "Checklists" section like
@@ -8222,27 +8211,93 @@ live in `components/helpdesk/desk/checklists`.
 - Requesters, CCs and portal customers never see checklists: no
   requester route returns them and every timeline line is internal.
 
+## Helpdesk: rules
+
+Everything that acts on tickets by itself, on one page (1.44.0,
+`desk/rules`, `/desk/settings/rules`): the assignment rules and the
+automations. They stay two kinds underneath; the page never makes a person
+learn that.
+
+- **The list** has a part for each: **Who gets a new ticket**, then
+  **Everything else**, each an `h3` and a `text-xs text-slate-500` line on
+  when it runs, over an `ol` in run order. One numbering runs through both,
+  because that is the order they run in. A row is §Helpdesk: desk settings, "A rule
+  in the list", and its name is the link to the rule's page. Move up, Move
+  down, the grip (pointer only) and More → Move to… stay inside a part.
+- **Two rules that disagree** say so on both rows and while one is being
+  written (`DisagreeNotes`: amber `text-xs`, `TriangleAlert`): which sets
+  what, which comes after and changes it, and a link to the other. Only
+  rules that are on count, and only ones the reader may see are named.
+- **A rule that moves a new ticket whatever team it has** says so under its
+  sentence (`MovesPickedTeam`: `text-xs text-slate-600`, `Info`), with one
+  secondary `sm` button, **Only when no team is set**, that adds the
+  condition. Who may only look gets the line without the button.
+- **With no rules yet, ready-made ones come first** (`RecipeCards`: a grid
+  of bordered cards, an accent icon, a bold name and one line on what it
+  does), then a secondary **Start empty**. A new rule's page shows them too,
+  until something is written. A recipe never turns anything on, and opens the
+  first thing it leaves for the person to fill in.
+- **Someone who may only look** gets the same list and page with nothing to
+  press: no New rule, `Eye` **Look** in place of the row's buttons, the
+  sentence as plain bordered words (`RuleToRead`), and "You can look, not
+  change." in the subtitle. The server holds the line.
+
+### A sentence of chips
+
+A setting that reads as a sentence ("When … and … then …") is written as
+chips (`desk/rules/RuleSentence`), never as a form with every field open.
+
+- **A row per part** (When, If, Then): a bordered card, the word in
+  `text-sm font-semibold` on the left (`w-12`; above the chips on a phone),
+  the chips beside it, and **Add a condition** / **Add an action** under a
+  hairline, each a `PickMenu`.
+- **A chip is a button** with the whole phrase on it ("Give to HR, in
+  turn"), `min-h-9` (`min-h-11` on a phone), `rounded-lg`, accent tint.
+  Dashed slate with "…" while it has nothing set ("Move to a team…"); red
+  border once a save found it missing. `aria-expanded` and `aria-controls`
+  point at its panel.
+- **Its settings open under the row, in place**, one at a time (`bg-slate-50`,
+  a hairline above): never a modal, so the sentence stays in view and changes
+  as they do. Opening puts the cursor in the first field; Escape or **Done**
+  closes and puts it back on the chip; **Remove** (ghost, `hover-danger`)
+  takes the chip out.
+- **All of these / Any of these** is a chip of its own before the
+  conditions, from the second condition on.
+- **A save that can't go through** opens the first chip that stops it, with
+  the reason under its settings (`role="alert"`).
+- **No name is asked for**: left empty, the rule is called what the
+  placeholder says ("Move to HR: “payroll”").
+- **Beside it** (18rem from `lg`, else under): **Try it on recent tickets**
+  (`TryCard`: a button, and a ticket's number with **Check**, which answers
+  each condition with a `Check` or an `X`), then what it did lately
+  (`HistoryCard`, 30 days). Only the reader's own tickets, only reading, and
+  a line says so. Changing the rule takes the answer away.
+- **A new rule has two saves**: secondary **Save, keep off**, primary
+  **Save and turn on**. A saved one has **Turn off** / **Turn on** (at once)
+  and **Save**.
+
+### Who would get a new ticket?
+
+A card under the list, for who manages these rules (`TestTicket`): a
+`Segmented` (a made-up ticket / a ticket number), the sample's fields, a
+`secondary` **Test** button, then one result sentence and **Rule by rule**
+lines (a `Check` in `ink-ok` or a slate `X`, plus an `sr-only` "matched" /
+"no match").
+
 ## Helpdesk: automations, subject and body
 
 Rules that read the subject and the body and change the requester (1.20.33,
 `desk/settings/AutomationBodyFields`; the matching is
-`lib/helpdesk/automation-body-shared`, shared with the server). The rule
-dialog keeps its two fieldsets, If and Then; these parts go at the end of
-each.
+`lib/helpdesk/automation-body-shared`, shared with the server). Each part
+is what its chip opens in the rule editor (§Helpdesk: rules).
 
-- **"Subject and body"** is a nested `fieldset` (`rounded-lg border
-  border-slate-200 p-3`, legend in the label tier `text-xs font-medium
-  text-slate-500`) at the end of If: one `text-xs text-slate-500` sentence
-  (one phrase a line; any case, exact text, part of a word counts), then a
-  `sm:grid-cols-2` grid of four `Textarea`s (`h-16`, `spellCheck={false}`):
-  Subject contains any of, Subject doesn't contain, Body contains any of,
-  Body doesn't contain. The keyword field above stays whole words.
-- **Advanced: patterns** is a native `<details>` under the grid (summary
-  `cursor-pointer text-sm font-semibold text-slate-800`), closed unless a
-  pattern is set, with one `text-xs` sentence on the engine and the limits
-  (RE2, no lookarounds or backreferences, 200 characters, the first 100 KB)
-  and two pattern fields: a `font-mono` `TextInput` (`maxLength` 200), a
-  "Match case" checkbox under it, then the Try it box.
+- **Subject** and **Message** are conditions with "says any of", "doesn't
+  say any of" (a `Textarea`, one phrase a line; any case, exact text, part of
+  a word counts) and "matches a pattern". **Words in the subject or message**
+  stays whole words. Only two of the same kind at once are refused: one chip
+  holds them all.
+- **A pattern** (`PatternField`) is a `font-mono` `TextInput` (`maxLength`
+  200), a "Match case" checkbox under it, then the Try it box.
 - **The Try it box** (`PatternTester`) is a closed `<details>` whose summary
   reads "Try it" (`text-xs font-medium text-compass-700`). Open: a
   `rounded-lg border bg-canvas p-3` panel with a labeled `font-mono
@@ -8256,8 +8311,7 @@ each.
   and says that nothing is sent. Where a pattern must have one group (Copy
   a value), it also says in `ink-warn` when there is none, or more than
   one. Any later tester (a label, a template) follows this recipe.
-- **"Change the requester"** is a nested `fieldset` spanning Then's grid
-  (`sm:col-span-2`): a `sm` `Segmented` (Leave as it is / To a person /
+- **"Change the requester"** is a `fieldset` in its action's panel: a `sm` `Segmented` (Leave as it is / To a person /
   From the message, `flex-wrap`), then one `text-xs text-slate-500`
   sentence that it works only when a ticket is created or the requester
   writes, and that rules leave a requester an agent set by hand. With
@@ -9289,7 +9343,7 @@ addresses 1.20.5 (`lib/helpdesk/send-addresses`).
   section the person's role opens nothing in is not shown, in the rail,
   the overview or the search.
 - **A section with several pages shows them as tabs** (Agents and roles,
-  Assignment, Forms and fields, Reply targets, Automations, Macros and
+  Assignment, Forms and fields, Reply targets, Rules and schedules, Macros and
   replies, Customer portal): `DeskSettingsChrome` draws the section's
   `PageHeader` (the page's one `h1`) and the shared `SubNav` (`aria-label`
   "<Section> settings") with the tabs the role opens, over the tab's page
@@ -9378,11 +9432,7 @@ addresses 1.20.5 (`lib/helpdesk/send-addresses`).
   of its own. The copy is "Copy of {name}" (`lib/copy-name`), off or a
   draft, and opens for editing. Where the editor is a dialog nothing is saved
   until Save; someone's own macro stays their own.
-- **Try it on a rule** (`TryRule`, `FlaskConical`): "Would have matched 14 of
-  your last 200 tickets." and those tickets, in the rule's dialog under If and
-  as "Try it on recent tickets" in its More menu. Only the reader's own
-  tickets, only reading, and the line under it says so. Changing a condition
-  takes the answer away.
+- **Try it on a rule** (`FlaskConical`): §Helpdesk: rules.
 - **A form shows itself while it is edited** (`RequestTypePreview`): Get
   help's own card and fields, drawn from what is typed, with "Question 2" or
   "Option 1" standing in for a blank. Beside the questions from `@5xl`, else
@@ -9442,7 +9492,7 @@ request types and automations; recurring tickets are their team's.
   every editor: Macros (macros for every agent of the department only; a
   team's macro is its team's department and shows no field), Canned
   responses (with "Everyone in the desk department"), Checklists, Request
-  types (Routing), Automations, and under the workflow builder's header
+  types (Routing), Rules (under When), and under the workflow builder's header
   (saved at once, like Rename). It offers the departments the person
   manages, plus All departments for a desk Admin; a new item starts in
   `default_id`. Its help says who sees the item ("Agents of this desk

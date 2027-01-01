@@ -436,9 +436,33 @@ export interface HdMacro {
   updated_at: string;
 }
 
-export type HdAutomationEvent = "ticket_created" | "ticket_updated" | "requester_message" | "sla_nearing" | "sla_breached";
+/** 1.44.0: "ticket_quiet", nobody has written for a while (conditions.quiet; lib/helpdesk/quiet-rules finds them each minute). */
+export type HdAutomationEvent = "ticket_created" | "ticket_updated" | "requester_message" | "sla_nearing" | "sla_breached" | "ticket_quiet";
+
+/** 1.44.0: when a ticket counts as quiet, for a ticket_quiet rule. */
+export interface HdAutomationQuiet {
+  /** "us": the requester wrote and nobody has answered. "requester": the desk answered and they haven't. "anyone": neither side has written. */
+  waiting_for: "us" | "requester" | "anyone";
+  amount: number;
+  unit: "hours" | "days";
+  /** Count the team's office hours only (a day is one working day). Default true. */
+  working?: boolean;
+}
+
+/** 1.44.0: one more thing a rule checks: the assignment rules' conditions (lib/helpdesk/assignment/shared), plus "status" and "owner" (lib/helpdesk/rule-checks). */
+export interface HdRuleCheck {
+  field: string;
+  op: import("./assignment/shared").HdAssignOp;
+  value?: string | string[];
+}
 
 export interface HdAutomationConditions {
+  /** 1.44.0: "any": one of them is enough. Default "all". */
+  match?: "all" | "any";
+  /** 1.44.0: status, owner, tags, the requester's department and VIP mark, office hours, form answers … */
+  more?: HdRuleCheck[];
+  /** 1.44.0: with the event ticket_quiet (required there, refused elsewhere). Never one of the "any". */
+  quiet?: HdAutomationQuiet;
   team_ids?: number[];
   /** Whole categories, by name (from the admin's list, lib/helpdesk/categories). */
   categories?: string[];
@@ -516,9 +540,16 @@ export interface HdAutomationCopy {
   only_if_empty?: boolean;
 }
 
+/** 1.44.0: how a rule gives the ticket to someone in its team: the team's own way, the next in turn, the least busy, or who is on call. */
+export type HdAutomationGive = "team" | "round_robin" | "load_balanced" | "on_call";
+
 export interface HdAutomationActions {
   team_id?: number;
   assignee_id?: number;
+  /** 1.44.0: instead of a named person (lib/helpdesk/assignment/engine, trigger "by_rule"). */
+  give?: HdAutomationGive;
+  /** 1.44.0: the rules below this one are skipped for this ticket, this time. Alone, the rule is an exception: "leave these be". */
+  stop?: boolean;
   priority?: HdPriority;
   status?: HdStatus;
   category?: string;

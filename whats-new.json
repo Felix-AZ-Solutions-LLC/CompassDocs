@@ -2,6 +2,28 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.44.0",
+      "date": "2027-01-01",
+      "title": "Rules in plain sentences",
+      "items": [
+        {
+          "for": "agents",
+          "title": "Why did this ticket change?",
+          "text": "Press Why? on a ticket's line to see which rule changed it and what it matched."
+        },
+        {
+          "for": "admins",
+          "title": "All your rules on one page",
+          "text": "Write a rule as a sentence, try it on recent tickets, then turn it on. Each one shows what it did lately."
+        },
+        {
+          "for": "admins",
+          "title": "Chase quiet tickets",
+          "text": "A rule can now act when nobody has answered for a while, and give tickets out in turn."
+        }
+      ]
+    },
+    {
       "version": "1.43.0",
       "date": "2027-01-01",
       "title": "Everything that waits for you",

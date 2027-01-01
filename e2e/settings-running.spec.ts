@@ -185,11 +185,9 @@ test("the desk: a macro duplicated, deleted and put back; a rule tried; a form p
     await page.getByRole("button", { name: `Put back ${S} macro` }).click();
     await slow(more(`${S} macro`)).toBeVisible();
 
-    await page.goto("/desk/settings/automations");
-    await page.getByRole("button", { name: "New rule" }).first().click();
+    await page.goto("/desk/settings/rules/new");
     await page.getByRole("button", { name: "Try it" }).click();
     await slow(page.getByTestId("rule-try")).toContainText(/Would have matched|no tickets of yours/);
-    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 
     for (const n of ["a", "b"]) await api(page, "/api/helpdesk/admin/request-types", { method: "POST", body: { title: `${S} ${n}`, active: 0 } });
     await page.goto("/desk/settings/request-types");

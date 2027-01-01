@@ -33,6 +33,7 @@ import { fixtureQuery } from "./support/retry";
 import {
   activityIcon,
   automationRule,
+  ruleBehind,
   fileKind,
   foldLabel,
   foldPlan,
@@ -163,6 +164,12 @@ describe("activity lines (pure)", () => {
     assert.equal(isActivityLine(automationNote), false, "an automation's own note stays a note card");
     assert.equal(automationRule(automationNote.author_name), "VIP triage");
     assert.equal(automationRule("Sam Lee"), null);
+    // 1.44.0: the rule "Why?" asks about: an automation's own line, or the one named when the desk finds an owner.
+    const desk = (body: string, author = "Assignment") => ruleBehind({ ...automationNote, author_name: author, event: "change", kind: "internal", body });
+    assert.equal(desk("x", automationNote.author_name), "VIP triage");
+    assert.equal(desk("Assigned to Ali in turn (rule “VIP to seniors”)."), "VIP to seniors");
+    assert.equal(desk("Assigned to Ali in turn."), null);
+    assert.equal(desk("Assigned to Ali (rule “VIP to seniors”).", "Sam Lee"), null);
   });
 
   test("a change line splits into who and what; an automation's names its rule; the text is plain", () => {

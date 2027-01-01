@@ -124,7 +124,7 @@ export const HD_CAPABILITIES = {
   "agents.assign_roles": { section: "people", label: "Assign desk roles", hint: "Give people a desk role below their own" },
   "teams.manage": { section: "people", label: "Manage teams", hint: "Create, rename and delete teams and their members" },
   "sla.manage": { section: "configuration", label: "SLA and business hours", hint: "Targets per priority and working hours" },
-  "automations.manage": { section: "configuration", label: "Automations", hint: "When/if/then rules" },
+  "automations.manage": { section: "configuration", label: "Rules", hint: "What happens to tickets by itself: automations and assignment rules" },
   "request_types.manage": { section: "configuration", label: "Request types", hint: "The forms people use in Get help" },
   "workflows.manage": { section: "configuration", label: "Workflows", hint: "Approvals, tasks and waits behind request types" },
   // 1.20.23 (lib/helpdesk/desk-departments): create, edit and delete the macros, canned responses,

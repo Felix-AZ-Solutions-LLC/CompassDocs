@@ -9,6 +9,8 @@ export interface RuleTry {
   /** Tickets read: fewer than 200 when there aren't that many (or the time was up). */
   checked: number;
   matched: number;
-  /** The newest matches, RULE_TRY.shown at most. */
-  tickets: { number: number; step_ref: string; subject: string; status: HdStatus; created_at: string; requester: string }[];
+  /** The newest matches, RULE_TRY.shown at most. 1.44.0: `would`, what the rule would change on each ("IT Support → HR"), when its actions were sent. */
+  tickets: { number: number; step_ref: string; subject: string; status: HdStatus; created_at: string; requester: string; would?: string[] }[];
+  /** 1.44.0: one ticket, asked for by its number: whether it meets the rule, and each condition on its own. */
+  one?: { number: number; step_ref: string; subject: string; matches: boolean; conditions: { text: string; holds: boolean }[]; would: string[] };
 }

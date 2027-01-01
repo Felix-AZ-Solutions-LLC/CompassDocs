@@ -403,7 +403,19 @@ function automationInput(a: Record<string, any>): Record<string, unknown> {
     const p = c[k] as { pattern?: unknown; match_case?: unknown } | undefined;
     if (p && typeof p.pattern === "string" && p.pattern.trim()) conditions[k] = { pattern: p.pattern, match_case: p.match_case === true };
   }
+  // 1.44.0: any of them, more to check, and how quiet.
+  if (c.match === "any") conditions.match = "any";
+  if (list(c.more)) {
+    conditions.more = (c.more as Record<string, any>[]).map((m) => {
+      const vals = Array.isArray(m.values) ? m.values : [];
+      return { field: m.field, op: m.op, ...(vals.length ? { value: m.op === "equals" || m.op === "not_equals" ? vals[0] : vals } : {}) };
+    });
+  }
+  const q = (c.quiet ?? {}) as Record<string, any>;
+  if (a.event === "ticket_quiet" && Number.isInteger(q.amount) && q.amount > 0) conditions.quiet = { waiting_for: q.waiting_for, amount: q.amount, unit: q.unit, ...(q.working === false ? { working: false } : {}) };
   const actions: Record<string, unknown> = {};
+  if (typeof x.give === "string" && x.give) actions.give = x.give;
+  if (x.stop === true) actions.stop = true;
   for (const k of ["team_id", "assignee_id", "macro_id"]) if (Number.isInteger(x[k]) && x[k] > 0) actions[k] = x[k];
   for (const k of ["priority", "status", "category", "subcategory", "internal_note", "notify"]) if (typeof x[k] === "string" && x[k].trim()) actions[k] = x[k];
   if (list(x.tags_add)) actions.tags_add = x.tags_add;
@@ -462,7 +474,7 @@ async function draftAutomation(a: Record<string, any>, ctx: ToolCtx): Promise<To
     ? `The rule keeps running as it is until someone publishes these changes in Desk settings.`
     : "Saved switched off. It runs only once someone publishes it in Desk settings.";
   return done(
-    { drafted: true, saved: false, note: "The agent sees the rule on a card and clicks Save as draft. Nothing runs: someone who manages automations publishes it in Desk settings → Automations." },
+    { drafted: true, saved: false, note: "The agent sees the rule on a card and clicks Save as draft. Nothing runs: someone who manages automations publishes it in Desk settings → Rules." },
     {
       card: {
         kind: "change",

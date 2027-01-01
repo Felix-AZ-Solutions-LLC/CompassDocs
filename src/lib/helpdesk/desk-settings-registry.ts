@@ -20,7 +20,6 @@ import {
   Bell,
   BellRing,
   BookOpen,
-  Bot,
   BotMessageSquare,
   Building2,
   CalendarClock,
@@ -163,9 +162,8 @@ export const DESK_SETTINGS_GROUPS: DeskSettingsGroup[] = [
             ] },
           { href: `${S}/roles`, label: "Roles", icon: ShieldCheck, caps: ["roles.manage"], keywords: "roles permissions capabilities matrix access rights" },
         ] },
-      { key: "assignment", label: "Assignment", icon: Shuffle, tabs: true, description: "How new tickets find an owner: by hand, in turn, or to whoever is least busy. Rules run first.", keywords: "assignment round robin least busy auto assign routing owner", pages: [
+      { key: "assignment", label: "Assignment", icon: Shuffle, tabs: true, description: "How new tickets find an owner: by hand, in turn, or to whoever is least busy. Rules come first: they are on their own page.", keywords: "assignment round robin least busy auto assign routing owner", pages: [
           { href: `${S}/assignment`, label: "Teams", icon: Users, caps: ["agents.manage_team"], keywords: "round robin least busy capacity who takes tickets" },
-          { href: `${S}/assignment/rules`, label: "Rules", icon: ListOrdered, caps: ["automations.manage"], keywords: "assignment rules routing conditions order test" },
           { href: `${S}/assignment/on-call`, label: "On call", icon: PhoneCall, caps: ["agents.manage_team"], keywords: "on call rota rotation cover out of hours pager" },
         ] },
     ],
@@ -242,8 +240,11 @@ export const DESK_SETTINGS_GROUPS: DeskSettingsGroup[] = [
   {
     label: "Automation",
     sections: [
-      { key: "automations", label: "Automations", icon: Bot, tabs: true, description: "Rules that sort and answer tickets for you, and tickets that open on a schedule.", keywords: "automations rules triggers auto recurring scheduled", pages: [
-          { href: `${S}/automations`, label: "Automations", icon: Bot, caps: ["automations.manage", DEPT], keywords: "rules triggers when then conditions actions auto reply route drafts from claude" },
+      // 1.44.0: the automations and the assignment rules on one page, which a team lead may read.
+      { key: "automations", label: "Rules and schedules", icon: ListOrdered, tabs: true, description: "What happens to tickets by itself, and tickets that open on a schedule.", keywords: "automations rules triggers auto recurring scheduled", pages: [
+          { href: `${S}/rules`, label: "Rules", icon: ListOrdered, caps: ["automations.manage", DEPT, "agents.manage_team"], keywords: "automations assignment rules triggers when if then conditions actions auto reply route routing order quiet tickets drafts from claude", topics: [
+              { anchor: "test-ticket", label: "Who would get a new ticket?", keywords: "test a ticket assignment rules routing try sample" },
+            ] },
           { href: `${S}/recurring`, label: "Recurring tickets", icon: Repeat, caps: ["settings.manage", "agents.manage_team", DEPT], keywords: "recurring scheduled repeat every week month routine maintenance drafts from claude" },
         ] },
       { key: "macros", label: "Macros and replies", icon: Zap, tabs: true, description: "Macros and canned responses: one-click actions and saved replies, for you, your team or everyone.", keywords: "macros canned responses saved replies reply templates snippets quick replies", pages: [

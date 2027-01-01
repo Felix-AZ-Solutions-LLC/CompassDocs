@@ -1,7 +1,7 @@
 // Helpdesk 1.20.33: what an automation reads in a ticket's subject and body,
 // the pure half. No database and no server-only imports: the server's rules
 // (lib/helpdesk/automations) and the rule editor's "Try it" box
-// (components/helpdesk/desk/settings/AutomationsSettings) run these same
+// (components/helpdesk/desk/rules/RuleEditor) run these same
 // functions, so what the box says is what a rule does.
 //
 //   phrases    "Subject contains" / "Body contains" (any phrase in the list

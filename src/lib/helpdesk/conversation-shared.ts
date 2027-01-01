@@ -87,6 +87,17 @@ export function automationRule(authorName: string | null | undefined): string | 
 }
 
 /**
+ * 1.44.0: the rule behind a line, for "Why?": an automation by its author, or the one the desk names when it finds an
+ * owner ("Assigned to Dana (rule “VIP to seniors”)"). Null when a person did it, or the team's own setting.
+ */
+export function ruleBehind(m: Line): string | null {
+  const auto = automationRule(m.author_name);
+  if (auto) return auto;
+  if (m.author_name !== HD_ASSIGNMENT_AUTHOR || !isChangeLine(m)) return null;
+  return /\brule “(.+?)”/i.exec(plainChangeText(m.body))?.[1] ?? null;
+}
+
+/**
  * A change line as who and what: `actor` the person's or the rule's name as typed, `rest` the Markdown after the
  * author's escaped name ("changed the priority from Normal to Low"). Null when the body doesn't start with the author
  * (an older line, "Someone ..."): the caller shows the whole body.

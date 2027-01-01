@@ -322,8 +322,8 @@ export function SkillsSettings() {
           {!lists && (
             <p className="text-sm text-slate-500">
               You can tag the people in your teams below your own role. Someone who manages teams adds skills and languages. Rules that use them are under{" "}
-              <Link href="/desk/settings/assignment/rules" className="link">
-                Assignment
+              <Link href="/desk/settings/rules" className="link">
+                Rules
               </Link>
               .
             </p>

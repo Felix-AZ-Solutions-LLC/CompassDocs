@@ -477,7 +477,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     name: "hd_list_automations",
     side: "automations",
     description:
-      "Helpdesk admin: the automations (When / If / Then rules, Desk settings → Automations) in run order, each in plain words with whether it is on, off, a draft from Claude, or has changes waiting: every condition and action, the subject and body phrases and patterns, who a rule makes the requester (from the message: with the senders it is limited to) and the values it copies into fields included. Pass id for one rule in the shape hd_draft_automation takes, and any draft waiting on it.",
+      "Helpdesk admin: the automations (When / If / Then rules, Desk settings → Rules) in run order, each in plain words with whether it is on, off, a draft from Claude, or has changes waiting, when it last ran, what it couldn't do and the rules it disagrees with. For someone who manages rules, also the assignment rules, which say who gets a new ticket and run before these (to read: they are changed in Desk settings). In words: every condition and action, the subject and body phrases and patterns, who a rule makes the requester (from the message: with the senders it is limited to) and the values it copies into fields included. Pass id for one rule in the shape hd_draft_automation takes, and any draft waiting on it.",
     inputSchema: obj({ id: { type: "number", description: "One rule's id." } }),
   },
   {
@@ -485,11 +485,13 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     side: "automations",
     write: "notes",
     description:
-      "Helpdesk admin: draft an automation rule, or propose changes to an existing one with id. Nothing runs: a new rule is saved switched OFF and marked Draft from Claude; changes wait beside the rule, which keeps running unchanged, until a person reviews and publishes them in Desk settings → Automations (edit_url). Tell the person that; only a person can switch a rule on. event: ticket_created | ticket_updated | requester_message | sla_nearing | sla_breached. The body a rule reads is the triggering requester message for requester_message, otherwise the opening message, as agents see it. " +
-      "conditions (all optional, every one must match): {team_ids, categories (names from hd_list_categories), subcategories:[{category, subcategory}], priorities, request_type_ids, sources, keywords (whole words in subject or body), " +
+      "Helpdesk admin: draft an automation rule, or propose changes to an existing one with id. Nothing runs: a new rule is saved switched OFF and marked Draft from Claude; changes wait beside the rule, which keeps running unchanged, until a person reviews and publishes them in Desk settings → Rules (edit_url). Tell the person that; only a person can switch a rule on. event: ticket_created | ticket_updated | requester_message | sla_nearing | sla_breached | ticket_quiet (nobody has answered or written for a while: needs conditions.quiet). The body a rule reads is the triggering requester message for requester_message, otherwise the opening message, as agents see it. " +
+      "conditions (all optional; every one must match, or any one with match: \"any\"): {team_ids, categories (names from hd_list_categories), subcategories:[{category, subcategory}], priorities, request_type_ids, sources, keywords (whole words in subject or body), " +
       "subject_contains / subject_not_contains / body_contains / body_not_contains (lists of phrases: exact text, any case, not whole words; contains = any phrase appears, not_contains = none does), " +
-      "subject_pattern / body_pattern ({pattern, match_case}: a regular expression on a linear-time RE2 engine, up to 200 characters, matched on the first 100 KB, any case unless match_case; no lookarounds or backreferences)}. " +
-      "actions (at least one): {team_id, assignee_id, priority, status, category, subcategory, tags_add, internal_note, macro_id (a shared macro), checklist_ids (up to 5 published checklists to add, ids from hd_list_checklists), notify: \"assignee\"|\"team\"|{user_id}, " +
+      "subject_pattern / body_pattern ({pattern, match_case}: a regular expression on a linear-time RE2 engine, up to 200 characters, matched on the first 100 KB, any case unless match_case; no lookarounds or backreferences), " +
+      "more (up to 12 of {field, op, value}: field is status, owner (user ids), team (is_empty or not_empty only; which team is team_ids), tags, language, automated, integration (ids), requester_department, requester_office, requester_vip, hours (\"open\"|\"closed\"), or \"answer:<form key>\"; op is in, not_in, contains, not_contains, equals, not_equals, is_empty, not_empty, is_true or is_false, as the field allows), " +
+      "quiet (ticket_quiet only: {waiting_for: \"us\" (nobody has answered the requester) | \"requester\" | \"anyone\", amount, unit: \"hours\"|\"days\", working? (default true: the team's office hours)})}. " +
+      "actions (at least one): {team_id, assignee_id, give (instead of assignee_id: someone in the ticket's team: \"team\" the way it shares out, \"round_robin\" the next in turn, \"load_balanced\" the least busy, \"on_call\"), stop: true (the rules after it don't run on that ticket this time), priority, status, category, subcategory, tags_add, internal_note, macro_id (a shared macro), checklist_ids (up to 5 published checklists to add, ids from hd_list_checklists), notify: \"assignee\"|\"team\"|{user_id}, " +
       "requester_set: {user_id} or {email, name?}, keep_cc? (make that person the requester; keep_cc keeps the previous requester as a CC), " +
       "requester_from_message: {find: \"label\"|\"first\", labels (default [\"From:\", \"Email:\"]), senders (REQUIRED), domains?, keep_cc?, allow_agents?} (make the address found in the body the requester; creates them as an outside contact if nobody has it), " +
       "copy_values: up to 10 of {from: \"body\"|\"subject\", label (the rest of the line after it) or pattern (exactly one capture group), match_case?, field_key (a custom field of the rule's teams) or tag: true, only_if_empty? (default true)}}. " +
@@ -500,8 +502,9 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     inputSchema: obj({
       id: { type: "number", description: "An existing rule to propose changes to. Omit to draft a new one." },
       name: { type: "string", description: "Up to 120 characters. Needed for a new rule." },
-      event: { type: "string", enum: ["ticket_created", "ticket_updated", "requester_message", "sla_nearing", "sla_breached"] },
+      event: { type: "string", enum: ["ticket_created", "ticket_updated", "requester_message", "sla_nearing", "sla_breached", "ticket_quiet"] },
       conditions: obj({
+        match: { type: "string", enum: ["all", "any"], description: "Every condition (the default), or any one of them." },
         team_ids: { type: "array", items: { type: "number" } },
         categories: { type: "array", items: { type: "string" }, description: "Category names from hd_list_categories." },
         subcategories: { type: "array", items: obj({ category: { type: "string" }, subcategory: { type: "string" } }, ["category", "subcategory"]) },
@@ -515,10 +518,33 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
         body_not_contains: { type: "array", items: { type: "string" }, description: "None of these phrases in the body." },
         subject_pattern: obj({ pattern: { type: "string", description: "A regular expression (RE2), up to 200 characters." }, match_case: { type: "boolean" } }, ["pattern"]),
         body_pattern: obj({ pattern: { type: "string", description: "A regular expression (RE2), up to 200 characters, on the first 100 KB of the body." }, match_case: { type: "boolean" } }, ["pattern"]),
+        more: {
+          type: "array",
+          description: "More to check, up to 12.",
+          items: obj(
+            {
+              field: { type: "string", description: 'status, owner, team, tags, language, automated, integration, requester_department, requester_office, requester_vip, hours, or "answer:<form key>".' },
+              op: { type: "string", enum: ["in", "not_in", "contains", "not_contains", "equals", "not_equals", "is_empty", "not_empty", "is_true", "is_false"] },
+              value: { description: "A text or a list of them (ids as text); none with is_empty, not_empty, is_true and is_false." },
+            },
+            ["field", "op"]
+          ),
+        },
+        quiet: obj(
+          {
+            waiting_for: { type: "string", enum: ["us", "requester", "anyone"] },
+            amount: { type: "number", description: "1 to 240 hours or 1 to 90 days." },
+            unit: { type: "string", enum: ["hours", "days"] },
+            working: { type: "boolean", description: "Count the team's office hours only (default true)." },
+          },
+          ["waiting_for", "amount", "unit"]
+        ),
       }),
       actions: obj({
         team_id: { type: "number" },
         assignee_id: { type: "number" },
+        give: { type: "string", enum: ["team", "round_robin", "load_balanced", "on_call"], description: "Give it to someone in the ticket's team this way, instead of assignee_id." },
+        stop: { type: "boolean", description: "true: the rules after this one don't run on that ticket this time." },
         priority: { type: "string", enum: ["low", "normal", "high", "urgent"] },
         status: { type: "string", enum: ["open", "pending", "on_hold", "solved", "closed"] },
         category: { type: "string" },
@@ -1953,7 +1979,8 @@ async function applyMacroTool(user: User, a: Args, ctx: Ctx) {
 // model of 1.20.14's checklist drafts). Validation is Desk settings' own; nothing goes live, is
 // switched on, deleted or merged here.
 
-const settingsUrl = (ctx: Ctx, page: "categories" | "automations" | "recurring", id?: number) => `${ctx.origin}/desk/settings/${page}${id ? `?id=${id}` : ""}`;
+const settingsUrl = (ctx: Ctx, page: "categories" | "automations" | "recurring", id?: number) => 
+  page === "automations" ? `${ctx.origin}/desk/settings/rules${id ? `/a${id}` : ""}` : `${ctx.origin}/desk/settings/${page}${id ? `?id=${id}` : ""}`;
 
 function draftStatus(t: { published?: boolean; draft?: unknown }, live: string): string {
   return t.published === false ? "draft from Claude (not published)" : t.draft ? `${live}, with changes from Claude waiting for review` : live;
@@ -2036,6 +2063,14 @@ async function listAutomationsTool(user: User, a: Args, ctx: Ctx) {
   const rules = (await deptRowsFor(user, "automations", await au.listAutomations())).slice(0, AUTOMATION_LIST_MAX);
   // Review fix: one batch of name lookups for every rule (not a handful of queries per rule).
   const words = await au.automationsInWords(rules);
+  // 1.44.0: when each last ran and the rules it disagrees with, as the Rules page says it to this person.
+  const { rulesFor, rulesViewer } = await import("../helpdesk/rules-page");
+  const viewer = await rulesViewer(toSessionUser(user));
+  const page = viewer ? await rulesFor(viewer) : null;
+  const more = (key: string) => {
+    const x = page?.rules.find((p) => p.key === key);
+    return x ? { last_ran: x.runs.last_at, ran_this_week: x.runs.week, ...(x.runs.couldnt ? { could_not: x.runs.couldnt.reason } : {}), ...(x.disagree.length ? { disagrees_with: x.disagree.map((d) => d.text) } : {}) } : {};
+  };
   const out = rules.map((r, i) => ({
     id: r.id,
     order: i + 1,
@@ -2046,9 +2081,12 @@ async function listAutomationsTool(user: User, a: Args, ctx: Ctx) {
     when: words[i].when,
     if: words[i].if,
     then: words[i].then,
+    ...more(`a${r.id}`),
   }));
+  const assignment = (viewer?.all ? page!.rules : []).filter((x) => x.kind === "assignment").slice(0, AUTOMATION_LIST_MAX);
   return toolJson({
     automations: out,
+    ...(assignment.length ? { assignment_rules: assignment.map((x, i) => ({ order: i + 1, name: x.name, status: x.on ? "on" : "off", when: x.words.when, if: x.words.if, then: x.words.then, ...more(x.key) })) } : {}),
     note: "Rules run in this order, first to last, on each event. A rule runs on tickets of its desk department's teams (All departments: every ticket); a ticket with no team counts as the default desk department's.",
     edit_url: settingsUrl(ctx, "automations"),
   });
@@ -2097,8 +2135,8 @@ async function draftAutomationTool(user: User, a: Args, ctx: Ctx) {
     in_words: words,
     note:
       r.kind === "changes"
-        ? "The rule keeps running as it is. A person who manages automations reviews the changes and publishes or discards them in Desk settings → Automations."
-        : "It is off and never runs until a person who manages automations reviews it and publishes it in Desk settings → Automations, which switches it on.",
+        ? "The rule keeps running as it is. A person who manages automations reviews the changes and publishes or discards them in Desk settings → Rules."
+        : "It is off and never runs until a person who manages automations reviews it and publishes it in Desk settings → Rules, which switches it on.",
     edit_url: settingsUrl(ctx, "automations", rule.id),
   });
 }

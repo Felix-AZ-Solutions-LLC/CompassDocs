@@ -171,6 +171,8 @@ export const HELPDESK_SWEEPS: HelpdeskSweep[] = [
   { name: "hd_deleted_settings", run: async () => (await import("./helpdesk/deleted-settings")).purgeDeletedSettings() },
   // 1.40.0 rule runs: forget what rules did and couldn't do more than 30 days ago (at most hourly).
   { name: "hd_automation_runs", run: async () => (await import("./helpdesk/automations")).purgeAutomationRuns() },
+  // 1.44.0 rules about quiet tickets: run the ones that came due (every five minutes, under QUIET_SWEEP_LOCK).
+  { name: "hd_quiet_rules", run: async (now) => (await import("./helpdesk/quiet-rules")).quietSweep(now) },
   // 1.19.4 C2 webhooks: requeue stale claims (WEBHOOK_SWEEP_LOCK), then send the due deliveries and retries.
   { name: "hd_webhooks", run: async (now) => (await import("./helpdesk/webhooks")).webhookSweep(now) },
   // 1.20.0 Claude in the desk: chats with no ticket, idle for 90 days (those on tickets follow the ticket's retention).

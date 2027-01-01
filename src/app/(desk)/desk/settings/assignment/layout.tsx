@@ -1,7 +1,7 @@
 // /desk/settings/assignment/* (1.19.0, agent N): how tickets find an owner.
-// Teams (each team's mode, eligibility, capacity and people), Rules (the
-// ordered rules that run first, for automations.manage) and On call (the
-// rota), as pages under one header (STYLEGUIDE §Settings pages: a section
+// Teams (each team's mode, eligibility, capacity and people) and On call (the
+// rota), as pages under one header (the rules that run first are on the Rules
+// page since 1.44.0, and /assignment/rules sends people there) (STYLEGUIDE §Settings pages: a section
 // with several jobs gets pages). Team pages are for agents.manage_team (a
 // team's lead for their teams; teams.manage for every team); the (desk)
 // layout gates the licence first. 1.20.13: the header and the tab row are

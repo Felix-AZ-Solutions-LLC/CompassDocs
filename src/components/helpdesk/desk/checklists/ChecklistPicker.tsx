@@ -36,6 +36,9 @@ function library(): Promise<Option[]> {
   return cache;
 }
 
+/** The library by name, for what says a checklist without listing them (a rule's chip). */
+export const checklistNames = () => library().then((xs) => xs.map(({ id, name }) => ({ id, name })));
+
 const hintOf = (o: Option) => `${o.items} ${o.items === 1 ? "item" : "items"}${o.required ? ` · ${o.required} required` : ""}`;
 
 export function ChecklistPicker({

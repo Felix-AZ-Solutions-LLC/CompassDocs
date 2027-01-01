@@ -223,7 +223,7 @@ export const HD_ASSIGN_ACTION_HINT: Record<HdAssignActionKind, string> = {
   team_mode: "Round robin or load balanced, as the team is set up.",
   skills: "Among available agents of the team, in turn.",
   user: "Always the same person, if they can work the team's tickets.",
-  round_robin_in_team: "The next person in turn, whatever the team is set to.",
+  round_robin_in_team: "Each person takes one after the other, whatever the team is set to.",
   load_balanced_in_team: "Whoever has the fewest open tickets right now.",
   on_call: "The team's on-call person right now.",
   leave_unassigned: "Nobody is assigned; it waits for someone to take it.",
@@ -310,7 +310,7 @@ export interface HdAssignmentLogEntry {
   reason: string;
 }
 
-export type HdAssignTrigger = "created" | "team_changed" | "reopened" | "agent_away" | "unanswered" | "manual_request" | "retry";
+export type HdAssignTrigger = "created" | "team_changed" | "reopened" | "agent_away" | "unanswered" | "manual_request" | "retry" | "by_rule";
 
 // --- On call ----------------------------------------------------------------------------
 

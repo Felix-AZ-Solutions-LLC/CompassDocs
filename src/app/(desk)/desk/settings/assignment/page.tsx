@@ -11,7 +11,7 @@ export const metadata = { title: "Assignment" };
 export default async function AssignmentPage() {
   const user = await requireUser();
   const role = await deskRoleCaps(user);
-  if (!role.can("agents.manage_team")) redirect("/desk/settings/assignment/rules");
+  if (!role.can("agents.manage_team")) redirect("/desk/settings/rules");
   return (
     <Suspense>
       <TeamAssignment />

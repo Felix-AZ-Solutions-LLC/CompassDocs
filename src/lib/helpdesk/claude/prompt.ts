@@ -204,14 +204,16 @@ export const TOOL_SPECS: ToolSpec[] = [
     name: "draft_automation",
     cap: "drafts",
     description:
-      "Draft an automation rule (When an event, If the ticket matches, Then do things), or the whole rule as it should become for an existing one (id from list_desk_settings). Nothing runs: the agent sees a card and clicks Save as draft; a new rule is saved switched off, changes wait beside the running rule, until someone who manages automations publishes them in Desk settings → Automations. Empty lists, empty strings and 0 mean not used. At least one action. Only for agents who manage automations. " +
+      "Draft an automation rule (When an event, If the ticket matches, Then do things), or the whole rule as it should become for an existing one (id from list_desk_settings). Nothing runs: the agent sees a card and clicks Save as draft; a new rule is saved switched off, changes wait beside the running rule, until someone who manages automations publishes them in Desk settings → Rules. Empty lists, empty strings and 0 mean not used. At least one action. Only for agents who manage automations. " +
+      "ticket_quiet runs when nobody has answered or written for a while: say how long in conditions.quiet. " +
       "Phrases match exact text in any case; patterns are RE2 regular expressions (no lookarounds or backreferences), up to 200 characters. " +
       "The requester can change only on ticket_created or requester_message, and never on a ticket whose requester an agent set by hand. requester_from_message makes an address found in the message the requester: it needs senders, the forwarder or web-form mailbox addresses (or @domain) it may act on, or the draft is refused, because anyone could otherwise write \"From:\" with someone else's address. copy_values copies a value after a label, or a pattern's one capture group, into a custom field (by key) or a tag.",
     input_schema: obj({
       id: { type: "integer", description: "0 for a new rule, or the rule's id to propose changes to it." },
       name: { type: "string", description: "Up to 120 characters." },
-      event: { type: "string", enum: ["ticket_created", "ticket_updated", "requester_message", "sla_nearing", "sla_breached"] },
+      event: { type: "string", enum: ["ticket_created", "ticket_updated", "requester_message", "sla_nearing", "sla_breached", "ticket_quiet"] },
       conditions: obj({
+        match: { type: "string", enum: ["all", "any"], description: "all: every condition has to be true; any: one is enough." },
         team_ids: { type: "array", items: { type: "integer" } },
         categories: { type: "array", items: { type: "string" }, description: "Category names from the list." },
         subcategories: { type: "array", items: obj({ category: { type: "string" }, subcategory: { type: "string" } }) },
@@ -225,10 +227,27 @@ export const TOOL_SPECS: ToolSpec[] = [
         body_not_contains: { type: "array", items: { type: "string" }, description: "None of these phrases in the message." },
         subject_pattern: obj({ pattern: { type: "string", description: "A regular expression; empty for none." }, match_case: { type: "boolean" } }),
         body_pattern: obj({ pattern: { type: "string", description: "A regular expression; empty for none." }, match_case: { type: "boolean" } }),
+        more: {
+          type: "array",
+          description: "More to check, up to 12; empty for none.",
+          items: obj({
+            field: { type: "string", description: 'status, owner (user ids), team (is_empty or not_empty only; which team is team_ids), tags, language, automated, integration, requester_department, requester_office, requester_vip, hours (open or closed), or "answer:<form key>".' },
+            op: { type: "string", enum: ["in", "not_in", "contains", "not_contains", "equals", "not_equals", "is_empty", "not_empty", "is_true", "is_false"] },
+            values: { type: "array", items: { type: "string" }, description: "Empty with is_empty, not_empty, is_true and is_false." },
+          }),
+        },
+        quiet: obj({
+          waiting_for: { type: "string", enum: ["us", "requester", "anyone"], description: "us: nobody has answered the requester; requester: they haven't answered; anyone: nobody has written." },
+          amount: { type: "integer", description: "0 unless the event is ticket_quiet: 1 to 240 hours or 1 to 90 days." },
+          unit: { type: "string", enum: ["hours", "days"] },
+          working: { type: "boolean", description: "Count the team's office hours only (usually true)." },
+        }),
       }),
       actions: obj({
         team_id: { type: "integer" },
         assignee_id: { type: "integer" },
+        give: { type: "string", enum: ["", "team", "round_robin", "load_balanced", "on_call"], description: "Instead of a person: someone in the ticket's team, the way it shares out, the next in turn, the least busy, or who is on call." },
+        stop: { type: "boolean", description: "The rules after this one don't run on that ticket this time." },
         priority: { type: "string", enum: ["", "low", "normal", "high", "urgent"] },
         status: { type: "string", enum: ["", "open", "pending", "on_hold", "solved", "closed"] },
         category: { type: "string" },

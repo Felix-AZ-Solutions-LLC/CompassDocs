@@ -271,7 +271,7 @@ async function putTeamMove(url: string, body: unknown): Promise<{ ok: boolean; s
 /** Review M5: the move dialog's list, one group per kind, non-empty only. */
 function AffectedList({ affected, from, to }: { affected: TeamMoveAffected; from: string; to: string }) {
   const groups: [string, Ref[]][] = [
-    [`Automations of other desk departments that name the team stop running on its tickets`, affected.rules],
+    [`Rules of other desk departments that name the team stop running on its tickets`, affected.rules],
     [`Request types of other desk departments still route to it`, affected.request_types],
     [`Checklists of other desk departments still give it items`, affected.checklists],
     [`Workflows of other desk departments still route to it`, affected.workflows],

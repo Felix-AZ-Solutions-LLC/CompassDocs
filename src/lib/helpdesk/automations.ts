@@ -77,6 +77,20 @@
 // ticket with no team, so an unrouted ticket meets the rules it always did.
 // A team moved to another department takes its tickets to that department's
 // rules from then on; nothing already done is undone.
+//
+// 1.44.0, Desk settings → Rules (the page that holds these and the assignment
+// rules together):
+//   events      ticket_quiet: nobody has written for a while (conditions.quiet;
+//               lib/helpdesk/quiet-rules finds the tickets each minute)
+//   conditions  `match: "any"` (one of them is enough) and `more`: the
+//               assignment rules' conditions, the status and the owner
+//               (lib/helpdesk/rule-checks), read fresh for each rule
+//   actions     `give`: to someone in the ticket's team, in turn, the least
+//               busy or who is on call (lib/helpdesk/assignment/engine, trigger
+//               "by_rule"); `stop`: the rules below are skipped
+//   runs        each keeps why: the conditions that held and what the rule
+//               does, in the words of the day it ran (a later edit doesn't
+//               rewrite history)
 // Server-only.
 
 import "server-only";
@@ -96,6 +110,7 @@ import {
 } from "./claude-drafts-shared";
 import { logEvent } from "../log";
 import { cleanTags, validateMacroActions } from "./macros";
+import { checkHolds, checkWords, hasConditions, quietWords, validateQuiet, validateRuleChecks, type RuleFacts } from "./rule-checks";
 import { HD_PRIORITIES, HD_SOURCES, HD_STATUSES } from "./types";
 import type {
   HdAutomation,
@@ -104,6 +119,7 @@ import type {
   HdAutomationDraft,
   HdAutomationConditions,
   HdAutomationEvent,
+  HdAutomationGive,
   HdAutomationPattern,
   HdAutomationRequesterFromMessage,
   HdAutomationRequesterSet,
@@ -139,6 +155,7 @@ export const HD_AUTOMATION_EVENTS: readonly HdAutomationEvent[] = [
   "requester_message",
   "sla_nearing",
   "sla_breached",
+  "ticket_quiet",
 ];
 
 export const HD_AUTOMATION_EVENT_LABEL: Record<HdAutomationEvent, string> = {
@@ -147,6 +164,7 @@ export const HD_AUTOMATION_EVENT_LABEL: Record<HdAutomationEvent, string> = {
   requester_message: "The requester sends a message",
   sla_nearing: "An SLA target is close",
   sla_breached: "An SLA target is missed",
+  ticket_quiet: "A ticket goes quiet",
 };
 
 /** 1.20.33: with the subject and body limits (phrase, pattern, bodyBytes, label, labels, senders, copies; lib/helpdesk/automation-body-shared). */
@@ -176,6 +194,8 @@ export interface MatchTarget {
    * An imported message (`imported`) never counts as checked.
    */
   sender?: { email: string; verified: boolean | null; byEmail?: boolean; imported?: boolean };
+  /** 1.44.0: what `conditions.more` looks at; read only for a rule that has some. Without it, none of them holds. */
+  facts?: RuleFacts;
 }
 
 function escapeRe(s: string): string {
@@ -191,30 +211,40 @@ export function keywordHit(keywords: string[], text: string): boolean {
   });
 }
 
-export function automationMatches(c: HdAutomationConditions, t: MatchTarget): boolean {
+/** Each condition a rule has, by its key ("more:0" for the first of `more`), and whether the ticket meets it. Same order as the words. */
+export function conditionResults(c: HdAutomationConditions, t: MatchTarget): { key: string; holds: boolean }[] {
   const has = <T>(list: T[] | undefined): list is T[] => Array.isArray(list) && list.length > 0;
-  if (has(c.team_ids) && (t.team_id === null || !c.team_ids.includes(t.team_id))) return false;
+  const out: { key: string; holds: boolean }[] = [];
+  const add = (key: string, holds: boolean) => out.push({ key, holds });
+  if (has(c.team_ids)) add("team_ids", t.team_id !== null && c.team_ids.includes(t.team_id));
   // 1.20.6: "Category is any of" lists whole categories (`categories`) and single sub-categories (`subcategories`).
   if (has(c.categories) || has(c.subcategories)) {
     const cat = t.category.toLowerCase();
     const sub = (t.subcategory ?? "").toLowerCase();
     const whole = (c.categories ?? []).some((x) => x.toLowerCase() === cat);
     const one = (c.subcategories ?? []).some((x) => x.category.toLowerCase() === cat && x.subcategory.toLowerCase() === sub);
-    if (!whole && !one) return false;
+    add("categories", whole || one);
   }
-  if (has(c.priorities) && !c.priorities.includes(t.priority)) return false;
-  if (has(c.request_type_ids) && (t.request_type_id === null || !c.request_type_ids.includes(t.request_type_id))) return false;
-  if (has(c.sources) && !c.sources.includes(t.source)) return false;
-  if (has(c.keywords) && !keywordHit(c.keywords, `${t.subject}\n${t.body}`)) return false;
+  if (has(c.priorities)) add("priorities", c.priorities.includes(t.priority));
+  if (has(c.request_type_ids)) add("request_type_ids", t.request_type_id !== null && c.request_type_ids.includes(t.request_type_id));
+  if (has(c.sources)) add("sources", c.sources.includes(t.source));
+  if (has(c.keywords)) add("keywords", keywordHit(c.keywords, `${t.subject}\n${t.body}`));
   // 1.20.33: phrases (exact text, any case) and patterns (linear-time engine), on the body as agents read it.
   const text = t.text ?? t.body;
-  if (has(c.subject_contains) && !phraseHit(c.subject_contains, t.subject)) return false;
-  if (has(c.subject_not_contains) && phraseHit(c.subject_not_contains, t.subject)) return false;
-  if (has(c.body_contains) && !phraseHit(c.body_contains, text)) return false;
-  if (has(c.body_not_contains) && phraseHit(c.body_not_contains, text)) return false;
-  if (c.subject_pattern?.pattern && !patternHit(c.subject_pattern, t.subject)) return false;
-  if (c.body_pattern?.pattern && !patternHit(c.body_pattern, text)) return false;
-  return true;
+  if (has(c.subject_contains)) add("subject_contains", phraseHit(c.subject_contains, t.subject));
+  if (has(c.subject_not_contains)) add("subject_not_contains", !phraseHit(c.subject_not_contains, t.subject));
+  if (has(c.body_contains)) add("body_contains", phraseHit(c.body_contains, text));
+  if (has(c.body_not_contains)) add("body_not_contains", !phraseHit(c.body_not_contains, text));
+  if (c.subject_pattern?.pattern) add("subject_pattern", patternHit(c.subject_pattern, t.subject));
+  if (c.body_pattern?.pattern) add("body_pattern", patternHit(c.body_pattern, text));
+  (c.more ?? []).forEach((m, i) => add(`more:${i}`, !!t.facts && checkHolds(m, t.facts)));
+  return out;
+}
+
+/** All of them, or with `match: "any"` one of them. No conditions: every ticket. */
+export function automationMatches(c: HdAutomationConditions, t: MatchTarget): boolean {
+  const r = conditionResults(c, t);
+  return !r.length || (c.match === "any" ? r.some((x) => x.holds) : r.every((x) => x.holds));
 }
 
 /** 1.20.33: what a rule's body actions found on a ticket, for effectivePatch (lib/helpdesk/automations applyRule). */
@@ -465,7 +495,12 @@ export function validateConditions(raw: unknown): Checked<HdAutomationConditions
     "body_not_contains",
     "subject_pattern",
     "body_pattern",
+    // 1.44.0
+    "match",
+    "more",
+    "quiet",
   ];
+  if (c.match !== undefined && c.match !== null && c.match !== "all" && c.match !== "any") return { ok: false, error: 'Conditions: match is "all" or "any".' };
   for (const k of Object.keys(c)) if (!known.includes(k)) return { ok: false, error: `Unknown condition: ${k}.` };
   const out: HdAutomationConditions = {};
   const steps: [keyof HdAutomationConditions, Checked<unknown>][] = [
@@ -481,6 +516,8 @@ export function validateConditions(raw: unknown): Checked<HdAutomationConditions
     ["body_not_contains", strList(c.body_not_contains, AUTOMATION_LIMITS.phrase, "Body doesn't contain phrases", true)],
     ["subject_pattern", patternField(c.subject_pattern, "Subject matches pattern")],
     ["body_pattern", patternField(c.body_pattern, "Body matches pattern")],
+    ["more", validateRuleChecks(c.more)],
+    ["quiet", validateQuiet(c.quiet)],
   ];
   for (const [k, r] of steps) {
     if (!r.ok) return r;
@@ -504,13 +541,15 @@ export function validateConditions(raw: unknown): Checked<HdAutomationConditions
     }
     if (pairs.length) out.subcategories = pairs;
   }
+  // (With nothing to combine, "any" says nothing.)
+  if (c.match === "any" && hasConditions(out)) out.match = "any";
   return { ok: true, value: out };
 }
 
 export function validateActions(raw: unknown): Checked<HdAutomationActions> {
   if (raw === undefined || raw === null || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "Choose at least one action." };
   const a = raw as Record<string, unknown>;
-  const known = ["team_id", "assignee_id", "priority", "status", "category", "subcategory", "tags_add", "internal_note", "macro_id", "checklist_ids", "notify", "requester_set", "requester_from_message", "copy_values"];
+  const known = ["team_id", "assignee_id", "priority", "status", "category", "subcategory", "tags_add", "internal_note", "macro_id", "checklist_ids", "notify", "requester_set", "requester_from_message", "copy_values", "give", "stop"];
   for (const k of Object.keys(a)) if (!known.includes(k)) return { ok: false, error: `Unknown action: ${k}.` };
   const out: HdAutomationActions = {};
   const id = (v: unknown, what: string): Checked<number | undefined> => {
@@ -571,12 +610,35 @@ export function validateActions(raw: unknown): Checked<HdAutomationActions> {
   const cv = copyValuesField(a.copy_values);
   if (!cv.ok) return cv;
   if (cv.value) out.copy_values = cv.value;
+  // 1.44.0: to someone in the team, and "stop here".
+  if (a.give !== undefined && a.give !== null && a.give !== "") {
+    if (!(a.give as string in HD_AUTOMATION_GIVE_WORDS)) return { ok: false, error: 'Give it to someone in the team: "team", "round_robin", "load_balanced" or "on_call".' };
+    if (out.assignee_id) return { ok: false, error: "Give it to one person, or to someone in the team, not both." };
+    out.give = a.give as HdAutomationGive;
+  }
+  if (a.stop !== undefined && a.stop !== null && typeof a.stop !== "boolean") return { ok: false, error: "Stop here is true or false." };
+  if (a.stop === true) out.stop = true;
   if (!Object.keys(out).length) return { ok: false, error: "Choose at least one action." };
   // The field-change part has the same rules as a macro's.
   const m = validateMacroActions({ status: out.status, priority: out.priority, team_id: out.team_id, tags_add: out.tags_add });
   if (!m.ok) return m;
   return { ok: true, value: out };
 }
+
+/** 1.44.0: how `give` reads in a rule's sentence. */
+export const HD_AUTOMATION_GIVE_WORDS: Record<HdAutomationGive, string> = {
+  team: "give it to someone in the team, the way the team shares tickets out",
+  round_robin: "give it to the next person in the team, in turn",
+  load_balanced: "give it to the least busy person in the team",
+  on_call: "give it to who is on call",
+};
+
+/** 1.44.0: a rule about quiet tickets says how quiet, and no other rule does. */
+export const QUIET_REQUIRED = "Say how long a ticket has to be quiet, and who it waits for.";
+export const QUIET_ELSEWHERE = 'How long a ticket is quiet goes with "A ticket goes quiet" only.';
+
+const quietProblem = (event: HdAutomationEvent, c: HdAutomationConditions | null | undefined): string | null =>
+  event === "ticket_quiet" ? (c?.quiet ? null : QUIET_REQUIRED) : c?.quiet ? QUIET_ELSEWHERE : null;
 
 export interface AutomationInput {
   name: string;
@@ -784,6 +846,18 @@ export async function validateAutomationInput(raw: Record<string, unknown>, part
       else return { ok: false, error: `Change the requester: ${r.error}` };
     }
   }
+  // 1.44.0: with both here; a save that sends one is checked against the rest of the rule (updateAutomation).
+  if (out.event && out.conditions) {
+    const problem = quietProblem(out.event, out.conditions);
+    if (problem) return { ok: false, error: problem };
+  }
+  // 1.44.0: an owner the rule checks for is someone with an account; an integration is one that exists.
+  const more = out.conditions?.more ?? [];
+  const valuesOf = (field: string) => [...new Set(more.filter((m) => m.field === field).flatMap((m) => (Array.isArray(m.value) ? m.value : m.value ? [m.value] : [])))];
+  const owners = valuesOf("owner").map(Number);
+  if (owners.length && (await hq("SELECT id FROM users WHERE id = ANY($1::int[])", [owners])).length !== owners.length) {
+    return { ok: false, error: "The owner this rule checks for no longer has an account. Under If, pick another person." };
+  }
   // 1.20.33 review M3: the requester changes only on a new ticket or the requester's message.
   if (out.event && (out.actions?.requester_set || out.actions?.requester_from_message) && !REQUESTER_ACTION_EVENTS.includes(out.event)) {
     return { ok: false, error: REQUESTER_EVENT_REFUSED };
@@ -859,7 +933,7 @@ export async function createAutomation(input: AutomationInput, deskDepartmentId?
     if ((n?.n ?? 0) >= AUTOMATION_LIMITS.rules) throw new AutomationLimitError(`A workspace can keep up to ${AUTOMATION_LIMITS.rules} automations.`);
     const position = input.position ?? (n?.max ?? -1) + 1;
     return (await hqOne<HdAutomation>(
-      `INSERT INTO hd_automations (name, event, conditions, actions, active, position, desk_department_id) VALUES ($1, $2, $3, $4, $5, $6, ${deptInsertSql(7)}) RETURNING ${COLS}`,
+      `INSERT INTO hd_automations (name, event, conditions, actions, active, position, desk_department_id, quiet_from) VALUES ($1, $2, $3, $4, $5, $6, ${deptInsertSql(7)}, now()) RETURNING ${COLS}`,
       [input.name, input.event, JSON.stringify(input.conditions), JSON.stringify(input.actions), input.active, position, deptArg(deskDepartmentId)],
       client
     ))!;
@@ -874,7 +948,7 @@ const draftOf = (a: Pick<HdAutomation, "name" | "event" | "conditions" | "action
 });
 
 /**
- * Update a rule (Desk settings → Automations' PATCH, already checked with
+ * Update a rule (Desk settings → Rules' PATCH, already checked with
  * validateAutomationInput(…, true)). The row is locked while it is read and
  * written. 1.20.16, drafts from Claude (the 1.20.14 review's rules):
  *   - a plain save edits the live rule, or the unpublished draft, and keeps
@@ -916,6 +990,10 @@ export async function updateAutomation(
     if (touches && (next.actions?.requester_set || next.actions?.requester_from_message) && !REQUESTER_ACTION_EVENTS.includes(next.event)) {
       throw new AutomationDraftError(REQUESTER_EVENT_REFUSED, 400);
     }
+    if (patch.event !== undefined || patch.conditions !== undefined || publish || publishDraft) {
+      const problem = quietProblem(next.event, next.conditions);
+      if (problem) throw new AutomationDraftError(problem, 400);
+    }
     if (publish || publishDraft) {
       const full = await validateAutomationInput({ name: next.name, event: next.event, conditions: next.conditions, actions: next.actions }, false, automationStoredRefs(cur, cur.draft));
       if (!full.ok) throw new AutomationDraftError(full.error, 400);
@@ -929,8 +1007,13 @@ export async function updateAutomation(
       if (patch.active === 1) throw new AutomationDraftError("This rule is a draft from Claude. Publish it to switch it on.", 409);
       active = 0;
     } else if (publish) active = patch.active === 0 ? 0 : 1;
+    // 1.44.0: a rule about quiet tickets starts with the ones that go quiet from now on: switched on, or how quiet changed.
+    const quietNow = next.event === "ticket_quiet" && active === 1;
+    const quietChanged = JSON.stringify(cur.conditions?.quiet ?? null) !== JSON.stringify(next.conditions?.quiet ?? null);
+    const restart = quietNow && (cur.active !== 1 || !cur.published || cur.event !== "ticket_quiet" || quietChanged);
+    if (restart) await client.query("DELETE FROM hd_automation_quiet WHERE automation_id = $1", [id]);
     const after = await hqOne<HdAutomation>(
-      `UPDATE hd_automations SET name = $2, event = $3, conditions = $4, actions = $5, active = $6, position = $7, updated_at = now()${
+      `UPDATE hd_automations SET name = $2, event = $3, conditions = $4, actions = $5, active = $6, position = $7, updated_at = now()${restart ? ", quiet_from = now()" : ""}${
         publish ? ", published = 1" : ""
       }${publish || publishDraft ? `, ${CLEAR_DRAFT_SQL}, draft_base_at = NULL` : ""}${
         // Review fix: a person's edit of an unpublished draft is a new version: a publish must name it.
@@ -1089,15 +1172,26 @@ export interface AutomationWords {
  * rules (review fix: no queries per rule).
  */
 export async function automationsInWords(rules: Pick<HdAutomation, "event" | "conditions" | "actions">[]): Promise<AutomationWords[]> {
+  return (await rulesInWords(rules)).map(({ when, conds, any, then }) => ({ when, if: conds.length ? (any && conds.length > 1 ? [conds.map((c) => c.text).join(", or ")] : conds.map((c) => c.text)) : ["any ticket"], then }));
+}
+
+/** 1.44.0: the same words with each condition's key (conditionResults), so a run can keep which ones held. */
+async function rulesInWords(rules: Pick<HdAutomation, "event" | "conditions" | "actions">[]): Promise<{ when: string; conds: { key: string; text: string }[]; any: boolean; then: string[] }[]> {
   const teamIds = new Set<number>();
   const typeIds = new Set<number>();
   const people = new Set<number>();
   const macros = new Set<number>();
   const lists = new Set<number>();
   const fieldKeys = new Set<string>();
+  const sources = new Set<string>();
   for (const a of rules) {
     const c = a.conditions ?? {};
     const x = a.actions ?? {};
+    for (const m of c.more ?? []) {
+      const vals = Array.isArray(m.value) ? m.value : m.value ? [m.value] : [];
+      if (m.field === "owner") for (const v of vals) people.add(Number(v));
+      if (m.field === "integration") for (const v of vals) sources.add(v);
+    }
     for (const id of c.team_ids ?? []) teamIds.add(id);
     if (x.team_id) teamIds.add(x.team_id);
     for (const id of c.request_type_ids ?? []) typeIds.add(id);
@@ -1122,29 +1216,34 @@ export async function automationsInWords(rules: Pick<HdAutomation, "event" | "co
     (fieldKeys.size ? await hq<{ key: string; label: string }>("SELECT key, label FROM hd_custom_fields WHERE key = ANY($1::text[])", [[...fieldKeys]]).catch(() => []) : []).map((r) => [r.key, r.label])
   );
   const { HD_PRIORITY_LABEL, HD_SOURCE_LABEL, HD_STATUS_LABEL } = await import("./types");
+  const integrations = new Map((sources.size ? await hq<{ id: number; name: string }>("SELECT id, name FROM hd_integrations WHERE id::text = ANY($1::text[])", [[...sources]]).catch(() => []) : []).map((r) => [String(r.id), r.name]));
+  const { languageName } = await import("./skills/shared");
+  const nameOf = (field: string, v: string) => (field === "owner" ? (names.get(Number(v)) ?? `person ${v}`) : field === "integration" ? integrations.get(v) : field === "language" ? languageName(v) : undefined);
   const or = (xs: string[]) => xs.join(" or ");
   return rules.map((a) => {
     const c = a.conditions ?? {};
     const x = a.actions ?? {};
-    const ifs: string[] = [];
-    if (c.team_ids?.length) ifs.push(`the team is ${or(c.team_ids.map((id) => teams.get(id) ?? `team ${id}`))}`);
+    const conds: { key: string; text: string }[] = [];
+    if (c.team_ids?.length) conds.push({ key: "team_ids", text: `the team is ${or(c.team_ids.map((id) => teams.get(id) ?? `team ${id}`))}` });
     const cats = [...(c.categories ?? []), ...(c.subcategories ?? []).map((p) => `${p.category} › ${p.subcategory}`)];
-    if (cats.length) ifs.push(`the category is ${or(cats)}`);
-    if (c.priorities?.length) ifs.push(`the priority is ${or(c.priorities.map((p) => HD_PRIORITY_LABEL[p]))}`);
-    if (c.request_type_ids?.length) ifs.push(`the request type is ${or(c.request_type_ids.map((id) => types.get(id) ?? `request type ${id}`))}`);
-    if (c.sources?.length) ifs.push(`it came in through ${or(c.sources.map((s) => HD_SOURCE_LABEL[s]))}`);
-    if (c.keywords?.length) ifs.push(`it mentions ${or(c.keywords.map((k) => `"${k}"`))}`);
+    if (cats.length) conds.push({ key: "categories", text: `the category is ${or(cats)}` });
+    if (c.priorities?.length) conds.push({ key: "priorities", text: `the priority is ${or(c.priorities.map((p) => HD_PRIORITY_LABEL[p]))}` });
+    if (c.request_type_ids?.length) conds.push({ key: "request_type_ids", text: `the request type is ${or(c.request_type_ids.map((id) => types.get(id) ?? `request type ${id}`))}` });
+    if (c.sources?.length) conds.push({ key: "sources", text: `it came in through ${or(c.sources.map((s) => HD_SOURCE_LABEL[s]))}` });
+    if (c.keywords?.length) conds.push({ key: "keywords", text: `it mentions ${or(c.keywords.map((k) => `"${k}"`))}` });
     // 1.20.33: the subject and the body.
     const quoted = (xs: string[]) => xs.map((k) => `"${k}"`);
-    if (c.subject_contains?.length) ifs.push(`the subject contains ${or(quoted(c.subject_contains))}`);
-    if (c.subject_not_contains?.length) ifs.push(`the subject contains none of ${quoted(c.subject_not_contains).join(", ")}`);
-    if (c.body_contains?.length) ifs.push(`the message contains ${or(quoted(c.body_contains))}`);
-    if (c.body_not_contains?.length) ifs.push(`the message contains none of ${quoted(c.body_not_contains).join(", ")}`);
-    if (c.subject_pattern?.pattern) ifs.push(`the subject matches the pattern ${patternWords(c.subject_pattern)}`);
-    if (c.body_pattern?.pattern) ifs.push(`the message matches the pattern ${patternWords(c.body_pattern)}`);
+    if (c.subject_contains?.length) conds.push({ key: "subject_contains", text: `the subject contains ${or(quoted(c.subject_contains))}` });
+    if (c.subject_not_contains?.length) conds.push({ key: "subject_not_contains", text: `the subject contains none of ${quoted(c.subject_not_contains).join(", ")}` });
+    if (c.body_contains?.length) conds.push({ key: "body_contains", text: `the message contains ${or(quoted(c.body_contains))}` });
+    if (c.body_not_contains?.length) conds.push({ key: "body_not_contains", text: `the message contains none of ${quoted(c.body_not_contains).join(", ")}` });
+    if (c.subject_pattern?.pattern) conds.push({ key: "subject_pattern", text: `the subject matches the pattern ${patternWords(c.subject_pattern)}` });
+    if (c.body_pattern?.pattern) conds.push({ key: "body_pattern", text: `the message matches the pattern ${patternWords(c.body_pattern)}` });
+    (c.more ?? []).forEach((m, i) => conds.push({ key: `more:${i}`, text: checkWords(m, nameOf) }));
     const then: string[] = [];
     if (x.team_id) then.push(`move it to ${teams.get(x.team_id) ?? `team ${x.team_id}`}`);
     if (x.assignee_id) then.push(`assign it to ${names.get(x.assignee_id) ?? `person ${x.assignee_id}`}`);
+    if (x.give) then.push(HD_AUTOMATION_GIVE_WORDS[x.give]);
     if (x.priority) then.push(`set the priority to ${HD_PRIORITY_LABEL[x.priority]}`);
     if (x.status) then.push(`set the status to ${HD_STATUS_LABEL[x.status]}`);
     if (x.category) then.push(`set the category to ${x.subcategory ? `${x.category} › ${x.subcategory}` : x.category}`);
@@ -1163,7 +1262,8 @@ export async function automationsInWords(rules: Pick<HdAutomation, "event" | "co
     }
     if (x.requester_from_message) then.push(requesterFromMessageWords(x.requester_from_message));
     for (const cv of x.copy_values ?? []) then.push(copyWords(cv, cv.field_key ? (fieldLabels.get(cv.field_key) ?? `the field ${cv.field_key}`) : ""));
-    return { when: HD_AUTOMATION_EVENT_LABEL[a.event] ?? a.event, if: ifs.length ? ifs : ["any ticket"], then };
+    if (x.stop) then.push("stop here");
+    return { when: a.event === "ticket_quiet" ? quietWords(c.quiet) : (HD_AUTOMATION_EVENT_LABEL[a.event] ?? a.event), conds, any: c.match === "any", then };
   });
 }
 
@@ -1210,8 +1310,10 @@ const chainStore = new AsyncLocalStorage<Chain>();
 export interface RunResult {
   /** The automations that acted, in order. */
   ran: number[];
-  /** Why the run stopped early, when it did. */
-  stopped?: "depth";
+  /** 1.44.0: the ones whose conditions held, acted or not. */
+  matched?: number[];
+  /** Why the run stopped early, when it did ("rule": one of them says "stop here", 1.44.0). */
+  stopped?: "depth" | "rule";
 }
 
 type BodyRow = { body: string; author_email: string; account_email: string | null; via: string; sender_verified: boolean | null; imported: boolean };
@@ -1300,6 +1402,8 @@ export async function runAutomations(
     onlySource?: HdSource;
     /** 1.40.0: which targets an SLA rule runs for (lib/helpdesk/notify onSlaEvent). */
     slaTargets?: import("./notify").SlaTarget[];
+    /** 1.44.0: only these rules (the quiet ones due for this ticket, lib/helpdesk/quiet-rules). */
+    onlyRules?: number[];
   } = {}
 ): Promise<RunResult> {
   const { oneNoticeEach } = await import("./notify");
@@ -1314,11 +1418,12 @@ async function runRules(event: HdAutomationEvent, ticketId: number, opts: NonNul
     return { ran: [], stopped: "depth" };
   }
   return chainStore.run(chain, async () => {
-    const result: RunResult = { ran: [] };
+    const result: RunResult = { ran: [], matched: [] };
     let rules: HdAutomation[];
     try {
       // 1.20.16: a draft from Claude never runs, even if it were somehow on (published = 1 too).
       rules = await hq<HdAutomation>(`SELECT ${COLS} FROM hd_automations WHERE event = $1 AND active = 1 AND published = 1 ORDER BY position, id`, [event]);
+      if (opts.onlyRules) rules = rules.filter((r) => opts.onlyRules!.includes(r.id));
       if (opts.onlySource) rules = rules.filter((r) => r.conditions?.sources?.includes(opts.onlySource!));
     } catch (e) {
       logEvent("error", "helpdesk.automation_failed", { event, error: String(e) });
@@ -1330,6 +1435,8 @@ async function runRules(event: HdAutomationEvent, ticketId: number, opts: NonNul
     // 1.20.33: the message every rule of this run reads, read once (as the run starts).
     let message: TriggeringMessage | undefined;
     let teamBefore: number | null | undefined;
+    // 1.44.0: a rule already gave it to someone in the team (or has it waiting for one).
+    let given = false;
     for (const rule of rules) {
       const key = `${rule.id}:${ticketId}`;
       if (chain.fired.has(key)) continue;
@@ -1344,29 +1451,42 @@ async function runRules(event: HdAutomationEvent, ticketId: number, opts: NonNul
         }
         message ??= await triggeringMessage(event, t, opts.messageId);
         const target = await matchTarget(event, t, message);
+        if (rule.conditions?.more?.length) target.facts = await ruleFacts(ticketId);
         if (!automationMatches(rule.conditions ?? {}, target)) continue;
+        result.matched!.push(rule.id);
+        // 1.44.0: "stop here" holds from the moment the rule matches, whatever becomes of its own actions.
+        if (rule.actions?.stop) result.stopped = "rule";
         const couldnt: string[] = [];
         let acted = false;
         try {
-          acted = await applyRule(rule, t, opts.triggeredBy ?? null, target, { couldnt, slaTargets: opts.slaTargets });
+          const run = { couldnt, slaTargets: opts.slaTargets, given: false };
+          try {
+            acted = await applyRule(rule, t, opts.triggeredBy ?? null, target, run);
+          } finally {
+            given ||= run.given;
+          }
         } catch (e) {
           const { HdTicketError } = await import("./tickets");
           couldnt.push(e instanceof HdTicketError ? `couldn't finish: ${lowerFirst(e.message)}` : "couldn't finish: something went wrong");
           throw e;
         } finally {
-          await recordRun(rule.id, ticketId, acted, couldnt);
+          await recordRun(rule, ticketId, acted, couldnt, target);
         }
-        if (!acted) continue;
+        if (!acted) {
+          if (result.stopped === "rule") break;
+          continue;
+        }
         chain.fired.add(key);
         result.ran.push(rule.id);
         await hq("UPDATE hd_automations SET last_run_at = now() WHERE id = $1", [rule.id]);
       } catch (e) {
         logEvent("error", "helpdesk.automation_failed", { automation: rule.id, ticket_id: ticketId, error: e instanceof Error ? e.message : String(e) });
       }
+      if (result.stopped === "rule") break;
     }
     // 1.40.0: a rule that moved the ticket to a team that shares tickets out finds it an owner there, once every rule
     // has had its say (one of them may name the person). Moving it by hand always did (lib/helpdesk/events).
-    if (!parent && result.ran.length && teamBefore !== undefined) {
+    if (!parent && result.ran.length && teamBefore !== undefined && !given) {
       try {
         const after = await hqOne<{ team_id: number | null; assignee_id: number | null }>("SELECT team_id, assignee_id FROM hd_tickets WHERE id = $1", [ticketId]);
         if (after?.team_id && after.team_id !== teamBefore && !after.assignee_id) await (await import("./assignment/engine")).assignTicket(ticketId, { trigger: "team_changed" });
@@ -1380,22 +1500,50 @@ async function runRules(event: HdAutomationEvent, ticketId: number, opts: NonNul
 
 // --- Did it run? (1.40.0, lib/helpdesk/automation-runs-schema) ----------------------
 
+/** 1.44.0: why a rule ran: what held, and what it does, in the words of that day. */
+export interface RuleWhy {
+  /** Its name that day: what the ticket's line says. */
+  rule: string;
+  when: string;
+  if: string[];
+  then: string[];
+}
+
 /**
  * Keep that a rule ran on a ticket, or that it matched and couldn't do something. A rule that keeps matching and
- * keeps failing on one ticket for one reason is one row, its time moved on. Never in the way of the run.
+ * keeps failing on one ticket for one reason is one row, its time moved on; so is one that only says "stop here"
+ * (1.44.0). Never in the way of the run.
  */
-async function recordRun(ruleId: number, ticketId: number, acted: boolean, couldnt: string[]): Promise<void> {
+async function recordRun(rule: HdAutomation, ticketId: number, acted: boolean, couldnt: string[], target: MatchTarget): Promise<void> {
   const reason = [...new Set(couldnt)].join("; ").slice(0, 500);
-  if (!acted && !reason) return;
+  const stops = rule.actions?.stop === true;
+  if (!acted && !reason && !stops) return;
   try {
+    const row = acted || (stops && !reason) ? 1 : 0;
     if (!acted) {
-      const again = await hq("UPDATE hd_automation_runs SET ran_at = now() WHERE automation_id = $1 AND ticket_id = $2 AND acted = 0 AND reason = $3 RETURNING id", [ruleId, ticketId, reason]);
+      const again = await hq("UPDATE hd_automation_runs SET ran_at = now() WHERE automation_id = $1 AND ticket_id = $2 AND acted = $3 AND reason = $4 RETURNING id", [rule.id, ticketId, row, reason]);
       if (again.length) return;
     }
-    await hq("INSERT INTO hd_automation_runs (automation_id, ticket_id, acted, reason) VALUES ($1, $2, $3, $4)", [ruleId, ticketId, acted ? 1 : 0, reason]);
+    const w = (await rulesInWords([rule]))[0];
+    const held = new Set(conditionResults(rule.conditions ?? {}, target).filter((r) => r.holds).map((r) => r.key));
+    const why: RuleWhy = { rule: rule.name, when: w.when, if: w.conds.filter((c) => held.has(c.key)).map((c) => c.text.slice(0, 300)), then: w.then.map((x) => x.slice(0, 300)) };
+    await hq("INSERT INTO hd_automation_runs (automation_id, ticket_id, acted, reason, why) VALUES ($1, $2, $3, $4, $5)", [rule.id, ticketId, row, reason, JSON.stringify(why)]);
   } catch (e) {
-    logEvent("error", "helpdesk.automation_failed", { automation: ruleId, ticket_id: ticketId, error: e instanceof Error ? e.message : String(e) });
+    logEvent("error", "helpdesk.automation_failed", { automation: rule.id, ticket_id: ticketId, error: e instanceof Error ? e.message : String(e) });
   }
+}
+
+/** 1.44.0: each condition of a rule in words, and whether this ticket meets it ("Try it" on one ticket). */
+export async function conditionsInWords(rule: Pick<HdAutomation, "event" | "conditions" | "actions">, target: MatchTarget): Promise<{ text: string; holds: boolean }[]> {
+  const words = (await rulesInWords([rule]))[0].conds;
+  const held = new Map(conditionResults(rule.conditions ?? {}, target).map((r) => [r.key, r.holds]));
+  return words.map((w) => ({ text: w.text, holds: held.get(w.key) === true }));
+}
+
+/** 1.44.0: what `conditions.more` looks at on this ticket, as it is now. */
+export async function ruleFacts(ticketId: number, now = new Date()): Promise<RuleFacts | undefined> {
+  const { assignmentFacts } = await import("./assignment/engine");
+  return assignmentFacts(ticketId, now);
 }
 
 /** What the rule list says about each rule: how often it ran this week, where it last did, and what it last couldn't do. */
@@ -1442,6 +1590,7 @@ let lastRunsPurge = 0;
 export async function purgeAutomationRuns(opts: { force?: boolean } = {}): Promise<number> {
   if (!opts.force && Date.now() - lastRunsPurge < 3_600_000) return 0;
   lastRunsPurge = Date.now();
+  await hq("DELETE FROM hd_assignment_rule_runs WHERE ran_at < now() - interval '30 days'");
   const r = await hqOne<{ n: number }>("WITH gone AS (DELETE FROM hd_automation_runs WHERE ran_at < now() - interval '30 days' RETURNING 1) SELECT count(*)::int AS n FROM gone");
   return r?.n ?? 0;
 }
@@ -1461,7 +1610,7 @@ async function agentWhoSetItOff(userId: number | null, t: HdTicketRow): Promise<
  * Apply one rule's actions. Answers whether it did anything. Exported for tests (1.19.2, W3).
  * 1.20.33: `target`, what the rule read for its event (runAutomations passes it; read here when a body action needs it).
  */
-export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy: number | null = null, target?: MatchTarget, run: { couldnt?: string[]; slaTargets?: import("./notify").SlaTarget[] } = {}): Promise<boolean> {
+export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy: number | null = null, target?: MatchTarget, run: { couldnt?: string[]; slaTargets?: import("./notify").SlaTarget[]; given?: boolean } = {}): Promise<boolean> {
   const a = rule.actions ?? {};
   const actor = { id: null, name: `Automation: ${rule.name}` };
   const ctx = { fromAutomation: true, actorName: actor.name };
@@ -1574,7 +1723,18 @@ export async function applyRule(rule: HdAutomation, t: HdTicketRow, triggeredBy:
       }
     }
   }
-  // 1.43.0: after the move, so items are due by the calendar of the team the ticket is now with; once per ticket.
+  // 1.44.0: to someone in the team it is in now. An owner it already has is passed over only where a rule about a new,
+  // late or quiet ticket means it; on an update or a message the rule fills an empty place and then settles.
+  if (a.give) {
+    const { assignTicket } = await import("./assignment/engine");
+    const late = rule.event === "ticket_quiet" || rule.event === "sla_nearing" || rule.event === "sla_breached";
+    const r = await assignTicket(t.id, { trigger: "by_rule", by: { rule_name: rule.name, kind: a.give, over_owner: late || rule.event === "ticket_created", not_owner: late } });
+    if (r.outcome === "assigned" || r.outcome === "queued") {
+      acted ||= !r.unchanged;
+      run.given = true;
+    } else if (r.outcome === "left") skipped.push(`couldn't give it to someone: ${lowerFirst(r.reason)}`);
+  }
+  // 1.43.0: after the move and the new owner, so items are due by the calendar of the team the ticket is now with; once per ticket.
   if (a.checklist_ids?.length) {
     const r = await (await import("./checklist-auto")).addAutoChecklists(t.id, a.checklist_ids, { source: "rule", source_ref: String(rule.id), byLine: `The rule ${mdInline(rule.name)}`, once: true });
     if (r.added.length) acted = true;

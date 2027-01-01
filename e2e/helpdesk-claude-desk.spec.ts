@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { ADMIN, login, api } from "./helpers";
+import { ruleRow } from "./rule-page";
 import { startFakeAnthropic, type FakeAnthropic } from "../test/support/fake-anthropic";
 
 // Claude in the desk (1.20.0; mock-ups c1 to c3). Desk settings → Claude in
@@ -379,8 +380,8 @@ test.describe("claude in the desk (licensed, fake Messages API)", () => {
                 id: 0,
                 name: rule,
                 event: "ticket_created",
-                conditions: { team_ids: [], categories: [], subcategories: [], priorities: [], request_type_ids: [], sources: [], keywords: ["printer", "toner"], subject_contains: [], subject_not_contains: [], body_contains: [], body_not_contains: [], subject_pattern: { pattern: "", match_case: false }, body_pattern: { pattern: "", match_case: false } },
-                actions: { team_id: teamId, assignee_id: 0, priority: "high", status: "", category: "", subcategory: "", tags_add: ["printer"], internal_note: "", macro_id: 0, notify: "", requester_set: { user_id: 0, email: "", name: "", keep_cc: false }, requester_from_message: { find: "", labels: [], senders: [], domains: [], keep_cc: false, allow_agents: false }, copy_values: [] },
+                conditions: { team_ids: [], categories: [], subcategories: [], priorities: [], request_type_ids: [], sources: [], keywords: ["printer", "toner"], subject_contains: [], subject_not_contains: [], body_contains: [], body_not_contains: [], subject_pattern: { pattern: "", match_case: false }, body_pattern: { pattern: "", match_case: false }, match: "all", more: [], quiet: { waiting_for: "us", amount: 0, unit: "days", working: true } },
+                actions: { team_id: teamId, assignee_id: 0, priority: "high", status: "", category: "", subcategory: "", tags_add: ["printer"], internal_note: "", macro_id: 0, notify: "", requester_set: { user_id: 0, email: "", name: "", keep_cc: false }, requester_from_message: { find: "", labels: [], senders: [], domains: [], keep_cc: false, allow_agents: false }, copy_values: [], give: "", stop: false },
               },
             },
             {
@@ -447,7 +448,7 @@ test.describe("claude in the desk (licensed, fake Messages API)", () => {
 
       await ruleCard.getByRole("button", { name: "Save as draft" }).click();
       await slow(ruleCard.getByText("Saved as draft", { exact: true })).toBeVisible();
-      await expect(ruleCard.getByRole("link", { name: "Review in Automations" })).toBeVisible();
+      await expect(ruleCard.getByRole("link", { name: "Review in Rules" })).toBeVisible();
       const row = (await db.query("SELECT id, active, published, draft_via FROM hd_automations WHERE name = $1", [rule])).rows[0];
       expect({ active: row.active, published: row.published, draft_via: row.draft_via }).toEqual({ active: 0, published: 0, draft_via: "claude_desk" });
       await schedCard.getByRole("button", { name: "Skip" }).click();
@@ -456,12 +457,11 @@ test.describe("claude in the desk (licensed, fake Messages API)", () => {
       expect((await db.query("SELECT 1 FROM hd_recurring WHERE subject LIKE $1", [`${sched}%`])).rowCount).toBe(0);
 
       // The review in Desk settings: off, Draft from Claude, Publish switches it on.
-      await page.goto(`/desk/settings/automations?id=${row.id}`);
-      const dialog = page.getByRole("dialog");
-      await slow(dialog.getByRole("region", { name: "Draft from Claude" })).toBeVisible({ timeout: 60_000 });
-      await expect(dialog.getByRole("button", { name: "Publish rule" })).toBeVisible();
-      await dialog.getByRole("button", { name: "Close" }).click();
-      const listRow = page.getByRole("listitem").filter({ hasText: rule });
+      await page.goto(`/desk/settings/rules/a${row.id}`);
+      await slow(page.getByRole("region", { name: "Draft from Claude" })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("button", { name: "Publish rule" })).toBeVisible();
+      await page.goto("/desk/settings/rules");
+      const listRow = ruleRow(page, rule);
       await expect(listRow.getByText("Draft from Claude", { exact: true })).toBeVisible();
       await expect(listRow.getByRole("button", { name: /^Turn on/ })).toHaveCount(0);
     } finally {

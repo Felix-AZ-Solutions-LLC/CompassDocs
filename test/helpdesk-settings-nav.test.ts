@@ -223,7 +223,6 @@ describe("the registry agrees with the page guards", () => {
     "/desk/settings/agents": ["agents.assign_roles", "agents.manage_team"],
     "/desk/settings/roles": ["roles.manage"],
     "/desk/settings/assignment": ["agents.manage_team"],
-    "/desk/settings/assignment/rules": ["automations.manage"],
     "/desk/settings/assignment/on-call": ["agents.manage_team"],
     "/desk/settings/calendars": ["sla.manage"],
     "/desk/settings/calendars/holidays": ["sla.manage"],
