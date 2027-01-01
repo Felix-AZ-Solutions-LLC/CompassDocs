@@ -75,7 +75,8 @@ test.describe("the short card and My steps (licensed)", () => {
     await card.getByRole("button", { name: "More actions for Order the laptop" }).click();
     await page.getByRole("menuitem", { name: /^Who, when and a note/ }).click();
     const dialog = page.getByRole("dialog", { name: "Order the laptop" });
-    await expect(dialog.getByLabel("Who does it").locator("option")).not.toHaveCount(2);
+    // Its people load with the dialog.
+    await slow(dialog.getByLabel("Who does it").locator(`option[value="${me}"]`)).toBeAttached();
     await dialog.getByLabel("Who does it").selectOption(String(me));
     await dialog.getByLabel("Due").fill("2099-01-15");
     await dialog.getByLabel("Note").fill("The larger screen");
@@ -97,7 +98,7 @@ test.describe("the short card and My steps (licensed)", () => {
     await slow(card).toContainText("2 of 10");
 
     // The queue's card.
-    await page.goto("/desk");
+    await page.goto(`/desk?team=${teamId}`);
     await slow(page.locator("li, article, tr, a").filter({ hasText: `Noor Patel starts ${stamp}` }).getByTestId("card-checklist").first()).toContainText("2/10", { timeout: 60_000 });
 
     // My steps: late first, ticked from there, and back.
@@ -129,6 +130,9 @@ test.describe("the short card and My steps (licensed)", () => {
     await page.goto(`/desk/settings/checklists?id=${made.body.template.id}`);
     const editor = page.locator("#checklist-editor");
     await slow(editor.getByTestId("checklist-section")).toHaveCount(3, { timeout: 60_000 });
+    await editor.getByRole("button", { name: "Who does Set up the mailbox: anyone" }).click();
+    await page.getByRole("option", { name: /^Ticket's owner/ }).click();
+    await expect(editor.getByRole("button", { name: "Who does Set up the mailbox: Ticket's owner" })).toBeFocused();
     await editor.getByRole("button", { name: "More actions for Desk", exact: true }).click();
     await page.getByRole("menuitem", { name: "Move the section up" }).click();
     await expect(editor.getByRole("textbox", { name: "Item 4", exact: true })).toHaveValue("Pick a desk");

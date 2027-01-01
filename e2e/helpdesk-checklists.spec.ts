@@ -145,6 +145,10 @@ test.describe("checklists (licensed)", () => {
     // Tick it: progress, the timeline, then Solve works.
     await card.getByRole("checkbox", { name: /Disable sign-in on the leaving date/ }).check();
     await slow(card).toContainText("1 of 3");
+    // 1.43.0: the short card shows what is next; the ticked item is among all of them, folded.
+    await expect(card.getByRole("checkbox", { name: /Disable sign-in on the leaving date/ })).toHaveCount(0);
+    await card.getByRole("button", { name: "Show all 3" }).click();
+    await card.getByRole("button", { name: "Show 1 finished" }).click();
     await expect(card.getByRole("checkbox", { name: /Disable sign-in on the leaving date/ })).toBeChecked();
     await expect(side).toContainText("1/3");
     await slow(page.getByText(/ticked "Disable sign-in on the leaving date"/).first()).toBeVisible();
