@@ -4,6 +4,29 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.42.0] - 2027-01-01
+
+Build a workflow the way you would write a list.
+
+### The workflow builder
+- **An outline.** A line for each step, with its name, who does it and when it is due changed in place.
+  The other settings open under the line. Group steps in stages that fold.
+- **Type it or paste it.** Write a whole workflow from the keyboard, or paste a list and get a step for
+  each line.
+- **Change it quickly.** Drag steps or move them with the keyboard, duplicate a step, a stage or a whole
+  workflow, change several steps at once, and undo any of it.
+- **Steps without tickets.** A new step is done in the request itself. Switch on its own ticket when
+  another team should work it from their queue. Rules and the assignment rules only see steps with
+  tickets.
+- **Ready-made workflows:** New starter, Leaver, Access request, Purchase, and Room or event setup, each
+  with its steps, people, dates and request form. You choose the teams and publish it when it's right.
+- **Existing workflows are unchanged.** "Put these in stages" groups one by due date when you ask it to.
+- **Picture** shows the workflow as a drawing, to look at and print.
+- The Claude connector can draft stages, and steps done in the request.
+
+### For the person who asked
+- Their request shows each stage with how much of it is done: "Before day one, 3 of 4 done".
+
 ## [1.41.0] - 2027-01-01
 
 A request with a workflow, followed in one place, and workflows started from the desk.
