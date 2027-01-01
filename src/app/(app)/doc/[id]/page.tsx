@@ -1,6 +1,4 @@
-import Link from "next/link";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { PageWidth } from "@/components/PageWidth";
 import { notFound } from "next/navigation";
 import {
   getDocument,
@@ -36,22 +34,26 @@ import { askedClause } from "./acknowledgements/ack-sentence";
 import { recertStatusLine } from "@/lib/ack-recert";
 import { dueChip, dueStickyLabel, overdueConfirmCopy } from "@/lib/ack-due";
 import { DocNotices } from "@/components/DocNotices";
-import { StickyDocBar } from "@/components/StickyDocBar";
+import { StickyDocBar, StickyDocBarFrom } from "@/components/StickyDocBar";
 import { AckProvider } from "@/components/AckState";
 import type { AckReason, PriorConfirmation } from "@/components/AckState";
 import { AckCard } from "@/components/AckCard";
 import { AckStickyControl } from "@/components/AckStickyControl";
-import { RelativeTime } from "@/components/RelativeTime";
 import { getAppSettings } from "@/lib/settings-store";
 import { formatDate, formatDay, formatDue, settingsForUser } from "@/lib/format";
 import { MarkdownView } from "@/components/MarkdownView";
-import { DocToc } from "@/components/DocToc";
-import { DocLayout } from "@/components/DocLayout";
-import { TypeBadge, StatusBadge, Tag } from "@/components/Badges";
+import { StatusBadge } from "@/components/Badges";
+import { DocAbout, DocTitle, type Byline } from "@/components/doc/DocTitle";
+import { DocEnd, LinkedFrom, PreviousNext } from "@/components/doc/DocEnd";
+import { ReadingBar } from "@/components/doc/ReadingBar";
+import { ReadingColumn, ReadingDesk } from "@/components/doc/ReadingDesk";
+import { ReadingProgress } from "@/components/doc/ReadingProgress";
+import { Sheet } from "@/components/doc/Sheet";
 import { DocActions } from "@/components/DocActions";
 import { canManageFront, isPinned } from "@/lib/space-front";
 import { DocPageCommands } from "@/components/nav/DocPageCommands";
 import { NavPlace } from "@/components/nav/NavPlace";
+import { OpenBeside } from "@/components/doc/OpenBeside";
 import { SuggestBox } from "@/components/SuggestBox";
 import { DocComments } from "@/components/DocComments";
 import { DocFeedback } from "@/components/DocFeedback";
@@ -67,15 +69,14 @@ import { ancestorsOf, childrenOf, depthOf, MAX_DEPTH } from "@/lib/doc-tree";
 import { backlinksFor } from "@/lib/backlinks";
 import type { UrlRewrite } from "@/lib/md-url-rewrite";
 import { changedSinceRead } from "@/lib/since-read";
-import { ChangedSinceRead } from "@/components/ChangedSinceRead";
-import { tagSearchHref } from "@/lib/search-query";
+import { readMinutes } from "@/lib/helpdesk/help-front-shared";
+import { readingNeighbors } from "@/lib/reading-order";
 import { replaceRefusal } from "@/lib/attachment-files";
 import { ReviewSchedule } from "@/components/ReviewSchedule";
 import { REVIEW_INTERVALS } from "@/lib/reviews";
 import { ShareCard } from "@/components/ShareCard";
 import { shareLinksEnabled, getActiveShare } from "@/lib/shares";
 import { claudeAddedOn, type ClaudeAdded } from "@/lib/file-intake";
-import { Link2 } from "lucide-react";
 
 import type { Metadata } from "next";
 import { cachedDocument, documentTabTitle } from "@/lib/page-data";
@@ -136,7 +137,6 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   if (doc.status === "draft" && !isStaff) notFound();
 
   const versions = await listVersions(doc.id);
-  const versionCount = versions.length;
   // Handbooks 1.18.0 (H6): related documents, sub-pages and "Linked from"
   // leave handbook-only documents out for a reader, as the space page does.
   const find = await findScopeFor(user);
@@ -148,22 +148,30 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   }))
     ? await listPendingForDocument(doc.id)
     : [];
-  const [settings, attachments, dmsLinks, authorPerson, ackEnabled, hasEditRights] =
+  const [settings, attachments, dmsLinks, ackEnabled, hasEditRights] =
     await Promise.all([
       getAppSettings(),
       listAttachments(doc.id),
       listDmsLinks(doc.id),
-      resolveAuthorPerson(doc.author),
       featureEnabled("policy_ack"),
       canEditSpace(user, doc.space_id),
     ]);
   const fmtSettings = settingsForUser(settings, user);
+  // Who is named under the title: whoever made the newest version. Who wrote
+  // it first is after the text, when that is somebody else.
+  const byline = async (name: string): Promise<Byline> => {
+    const person = await resolveAuthorPerson(name);
+    return { name, href: person ? `/directory/${person.id}` : null, about: person ? [person.title, person.department].filter(Boolean).join(" · ") : undefined };
+  };
+  const updatedBy = versions[0]?.author || doc.author;
+  const [by, writtenBy] = await Promise.all([byline(updatedBy), doc.author && doc.author !== updatedBy ? byline(doc.author) : null]);
   // 1.29.1: which files the Claude connector added, for whom, and whether Undo still shows.
   const claudeAdded: Record<number, ClaudeAdded> = attachments.some((a) => a.added_via === "claude") ? await claudeAddedOn(doc.id) : {};
   // "Report a problem with this page" (Helpdesk 1.19.0): the request type it
   // starts, or null when the helpdesk is off or the person may not use it.
   const helpdeskDoc = await helpTrigger(user, "doc");
-  // Content review state (staff-facing; readers never see review chrome).
+  // Content review state. The date of the last review is on the quiet line for
+  // every reader (1.37.0); who did it, when it is due and "overdue" stay with staff.
   const reviewDueAt = doc.review_due_at ?? null;
   const reviewOverdue =
     reviewDueAt !== null && new Date(reviewDueAt).getTime() <= Date.now() && doc.status === "published";
@@ -181,7 +189,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
 
   // Nested pages + backlinks (both admin-gated, and never on draft branches).
   const nestedOn = settings.nested_pages_enabled && doc.branch_of === null;
-  const [ancestors, depth, children, backlinks] = await Promise.all([
+  const [ancestors, depth, children, backlinks, around] = await Promise.all([
     // As far up as this reader can see: a draft parent's title isn't theirs to read.
     nestedOn ? ancestorsOf(doc.id, { includeDrafts: isStaff, find }) : Promise.resolve([]),
     nestedOn && hasEditRights ? depthOf(doc.id) : Promise.resolve(MAX_DEPTH),
@@ -189,6 +197,10 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     settings.backlinks_enabled && doc.branch_of === null
       ? backlinksFor(doc.id, scope, seeDraftsAnywhere, find)
       : Promise.resolve([]),
+    // The way on, in the order of the side panel's tree. A draft branch has no place in it.
+    doc.branch_of === null
+      ? readingNeighbors(doc, { includeDrafts: isStaff, find, nested: settings.nested_pages_enabled })
+      : Promise.resolve({ previous: null, next: null }),
   ]);
   // Draft-branch context: the source doc for the banner, live branches for the note.
   const branchSource = doc.branch_of !== null ? await getDocument(doc.branch_of) : undefined;
@@ -468,6 +480,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     canSaveAsTemplate,
     canDownload: canEdit || !isDeck,
     duplicate,
+    subPage: nestedOn && isStaff && canEdit && depth < MAX_DEPTH,
     moveTargets: moveTargets.map((s) => ({ id: s.id, name: s.name })),
     pin:
       doc.branch_of === null && (await canManageFront(user, doc.space_id)) ? { spaceId: doc.space_id, pinned: await isPinned(doc.space_id, doc.id) } : null,
@@ -475,10 +488,14 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     isBranch: doc.branch_of !== null,
   };
 
+  // A document related by hand is already a card of its own: "Linked from" has the others.
+  const linkedFrom = backlinks.filter((b) => !relations.some((r) => r.id === b.id));
+
   return (
-    <PageWidth>
+    <ReadingDesk>
       <ViewTracker docId={doc.id} />
       <NavPlace user={user} doc={doc} />
+      <OpenBeside key={`beside-${doc.id}`} docId={doc.id} />
       <DocPageCommands
         id={doc.id}
         title={doc.title}
@@ -488,192 +505,128 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         moveTargets={actions.moveTargets}
         pinned={actions.pin?.pinned ?? null}
       />
-      <Breadcrumbs
-        items={[
-          { href: "/", label: "Home" },
-          { href: `/spaces/${doc.space_slug}`, label: `${doc.space_icon} ${doc.space_name}` },
-          // Ancestor pages, outermost first (nested pages).
-          ...[...ancestors].reverse().map((a) => ({ href: `/doc/${a.id}`, label: a.title, title: a.title })),
-        ]}
-      />
+      <ReadingProgress />
 
-      {/* Masthead: pure typography — badges, title, one meta line, summary as
-          a plain lede. Workflow state lives in the single notice strip below. */}
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="mb-2 flex items-center gap-2">
-            <TypeBadge type={doc.type} />
-            <StatusBadge status={doc.status} />
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900">{doc.title}</h1>
-        </div>
-        <DocActions
-          {...actions}
-          ack={ackSettings}
-          sharePanel={
-            sharesOn ? (
-              <ShareCard
-                docId={doc.id}
-                initial={
-                  activeShare
-                    ? {
-                        token: activeShare.token,
-                        url: `/share/${activeShare.token}`,
-                        expires_at: activeShare.expires_at,
-                        view_count: activeShare.view_count,
-                      }
-                    : null
-                }
-                isPublished={doc.status === "published"}
-              />
-            ) : undefined
-          }
-          reviewPanel={
-            isStaff && hasEditRights && doc.branch_of === null ? (
-              <ReviewSchedule
-                docId={doc.id}
-                intervals={REVIEW_INTERVALS}
-                interval={doc.review_interval_days ?? null}
-                overdue={reviewOverdue}
-                dueDateLabel={reviewDueLabel}
-                lastReviewedLabel={lastReviewedLabel}
-                isPublished={doc.status === "published"}
-              />
-            ) : undefined
-          }
-          reviewOverdue={reviewOverdue}
-        />
-      </div>
-
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
-        <span>
-          By{" "}
-          {authorPerson ? (
-            <Link
-              href={`/directory/${authorPerson.id}`}
-              className="font-medium text-slate-700 hover:text-compass-700 hover:underline"
-              data-tt={[authorPerson.title, authorPerson.department].filter(Boolean).join(" · ") || undefined} aria-label={[authorPerson.title, authorPerson.department].filter(Boolean).join(" · ") || undefined}
-            >
-              {doc.author}
-            </Link>
-          ) : (
-            <span className="font-medium text-slate-700">{doc.author}</span>
-          )}
-        </span>
-        <span>·</span>
-        <span>
-          Updated <RelativeTime value={doc.updated_at} />
-        </span>
-        <span>·</span>
-        <Link href={`/doc/${doc.id}/history`} className="hover:text-compass-600">
-          {versionCount} version{versionCount === 1 ? "" : "s"}
-        </Link>
-        {doc.tags.length > 0 && (
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span>·</span>
-            {doc.tags.map((t) => (
-              <Tag key={t} label={t} href={tagSearchHref(t)} />
-            ))}
-          </span>
-        )}
-      </div>
-
-      {doc.summary && (
-        <p className="mb-5 max-w-3xl text-lg leading-relaxed text-slate-600">{doc.summary}</p>
-      )}
-
-      <hr className="mb-6 border-slate-100 print:hidden" />
-
-      {/* Read-confirmation state shared by the notice strip, the sticky bar
-          and the card after the article (siblings below this point). */}
+      {/* Read-confirmation state shared by the quiet line, the notice strip,
+          the slim bar and the card after the text. */}
       <AckProvider seed={ackSeed}>
       <StickyDocBar>
         {/* The confirmation control comes first so it survives truncation;
-            under sm the bar is the control and the title only. */}
+            under sm the bar is the control, the title and the menu. */}
         {showAckCard && <AckStickyControl due={dueSticky} />}
-        <span className={showAckCard ? "hidden sm:contents" : "contents"}>
-          <StatusBadge status={doc.status} />
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">
-          {doc.title}
-        </span>
-        <div className="hidden min-w-0 sm:flex">
-          <DocActions {...actions} compact />
-        </div>
+        {doc.status !== "published" && <StatusBadge status={doc.status} />}
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">{doc.title}</span>
+        <DocActions {...actions} compact />
       </StickyDocBar>
 
-      {doc.branch_of !== null && branchSource ? (
-        <BranchBanner
-          branchId={doc.id}
-          sourceId={branchSource.id}
-          sourceTitle={branchSource.title}
-          sourceUpdatedAt={branchSource.updated_at}
-          sourceAckRequired={ackEnabled && branchSource.ack_required === 1}
-          branchTitle={doc.title}
-          branchContent={doc.content}
-          canEdit={isStaff && hasEditRights}
-          needsReview={Boolean(mergeNeedsReview)}
-        />
-      ) : (
-        <DocNotices
-          docId={doc.id}
-          ack={ackActive && ackAssigned ? { canSubmit: canSubmitAck, dueBy } : undefined}
-          isDraft={doc.status === "draft" && isStaff}
-          branchCount={branchCount}
-          pendingCount={pending.length}
-          retired={retired}
-          reviewOverdue={
-            reviewOverdue && isStaff
-              ? { dueDateLabel: reviewDueLabel, canEdit: hasEditRights }
-              : undefined
+      <ReadingColumn>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 print:hidden">
+          <Breadcrumbs
+            className="min-w-0"
+            items={[
+              { href: `/spaces/${doc.space_slug}`, label: `${doc.space_icon} ${doc.space_name}` },
+              // Ancestor pages, outermost first (nested pages).
+              ...[...ancestors].reverse().map((a) => ({ href: `/doc/${a.id}`, label: a.title, title: a.title })),
+            ]}
+          />
+          <DocActions
+            {...actions}
+            ack={ackSettings}
+            sharePanel={
+              sharesOn ? (
+                <ShareCard
+                  docId={doc.id}
+                  initial={
+                    activeShare
+                      ? {
+                          token: activeShare.token,
+                          url: `/share/${activeShare.token}`,
+                          expires_at: activeShare.expires_at,
+                          view_count: activeShare.view_count,
+                        }
+                      : null
+                  }
+                  isPublished={doc.status === "published"}
+                />
+              ) : undefined
+            }
+            reviewPanel={
+              isStaff && hasEditRights && doc.branch_of === null ? (
+                <ReviewSchedule
+                  docId={doc.id}
+                  intervals={REVIEW_INTERVALS}
+                  interval={doc.review_interval_days ?? null}
+                  overdue={reviewOverdue}
+                  dueDateLabel={reviewDueLabel}
+                  lastReviewedLabel={lastReviewedLabel}
+                  isPublished={doc.status === "published"}
+                />
+              ) : undefined
+            }
+            reviewOverdue={reviewOverdue}
+          />
+        </div>
+        <StickyDocBarFrom />
+
+        <Sheet
+          title={
+            <DocTitle
+              title={doc.title}
+              type={doc.type}
+              status={doc.status}
+              updatedAt={doc.updated_at}
+              by={by}
+              minutes={readMinutes(doc.content)}
+              lastReviewed={doc.last_reviewed_at ? formatDate(doc.last_reviewed_at, fmtSettings) : null}
+            />
           }
-        />
-      )}
-
-      <ChangedSinceRead key={doc.id} docId={doc.id} since={since} />
-
-      {/* Rail beside the article at Wide/Full, under it at Normal; the table
-          of contents rides in the rail when there is one. */}
-      <DocLayout
-        toc={<DocToc title={doc.title} />}
-        aside={
-          <>
-            {nestedOn && (
-              <SubPages
-                parentId={doc.id}
-                spaceSlug={doc.space_slug}
-                initial={children.map((c) => ({ id: c.id, title: c.title, status: c.status }))}
+          between={
+            doc.branch_of !== null && branchSource ? (
+              <BranchBanner
+                branchId={doc.id}
+                sourceId={branchSource.id}
+                sourceTitle={branchSource.title}
+                sourceUpdatedAt={branchSource.updated_at}
+                sourceAckRequired={ackEnabled && branchSource.ack_required === 1}
+                branchTitle={doc.title}
+                branchContent={doc.content}
                 canEdit={isStaff && hasEditRights}
-                canAddChild={depth < MAX_DEPTH}
+                needsReview={Boolean(mergeNeedsReview)}
               />
-            )}
-            {doc.branch_of === null && (
-              <RelatedDocs docId={doc.id} initial={relations} canEdit={isStaff && hasEditRights} />
-            )}
-            {settings.backlinks_enabled && doc.branch_of === null && backlinks.length > 0 && (
-              <section>
-                <h2 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <Link2 className="h-3.5 w-3.5" aria-hidden /> Linked from
-                </h2>
-                <ul className="space-y-1">
-                  {backlinks.map((b) => (
-                    <li key={b.id} className="min-w-0">
-                      <Link
-                        href={`/doc/${b.id}`}
-                        className="block truncate text-sm font-medium text-slate-700 hover:text-compass-600"
-                        data-tt={b.title} aria-label={b.title}
-                      >
-                        {b.title}
-                      </Link>
-                      <span className="block truncate text-xs text-slate-500">
-                        {b.space_icon} {b.space_name}
-                        {b.status === "draft" ? " · draft" : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+            ) : (
+              <DocNotices
+                key={doc.id}
+                docId={doc.id}
+                ack={ackActive && ackAssigned ? { canSubmit: canSubmitAck, dueBy } : undefined}
+                isDraft={doc.status === "draft" && isStaff}
+                branchCount={branchCount}
+                pendingCount={pending.length}
+                retired={retired}
+                reviewOverdue={reviewOverdue && isStaff ? { dueDateLabel: reviewDueLabel, canEdit: hasEditRights } : undefined}
+                since={since}
+              />
+            )
+          }
+        >
+          {/* doc-read scopes the reading measure and the text size to the
+              document's own text. */}
+          <article className="doc-read">
+            <MarkdownView
+              content={doc.content}
+              docKey={`doc-${doc.id}`}
+              dropTitle={doc.title}
+              // Training decks use --- as slide breaks: invisible when the doc
+              // is read as a page, meaningful only in the deck player.
+              slideBreaks={isDeck ? "hidden" : undefined}
+              rewriteUrl={replacedPictures(attachments)}
+              reading
+            />
+          </article>
+          <AttachedPdf files={shownPdfs} />
+
+          <DocAbout id={doc.id} tags={doc.tags} versions={versions.length} writtenBy={writtenBy} />
+
+          <DocEnd>
             <Attachments
               documentId={doc.id}
               attachments={attachments.map((a) => ({
@@ -699,32 +652,22 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
               noReplace={noReplace}
               maxMb={settings.max_attachment_mb}
             />
-            <SuggestBox documentId={doc.id} />
-            {/* Helpdesk 1.19.0: only when the person may raise a request. */}
-            {helpdeskDoc && <ReportPageProblem docId={doc.id} title={doc.title} type={helpdeskDoc.type} />}
-          </>
-        }
-      >
-        <>
-          {/* doc-read scopes the reading measure to the document body only —
-              the masthead, rail, notices and sticky bar above keep the full
-              width preference. */}
-          <article className="doc-read">
-            <MarkdownView
-              content={doc.content}
-              docKey={`doc-${doc.id}`}
-              dropTitle={doc.title}
-              // Training decks use --- as slide breaks: invisible when the doc
-              // is read as a page, meaningful only in the deck player.
-              slideBreaks={isDeck ? "hidden" : undefined}
-              rewriteUrl={replacedPictures(attachments)}
-              reading
-            />
-          </article>
-          <AttachedPdf files={shownPdfs} />
+            {doc.branch_of === null && <RelatedDocs docId={doc.id} initial={relations} canEdit={isStaff && hasEditRights} />}
+            <LinkedFrom docs={linkedFrom} />
+            {nestedOn && (
+              <SubPages
+                parentId={doc.id}
+                spaceSlug={doc.space_slug}
+                initial={children.map((c) => ({ id: c.id, title: c.title, status: c.status }))}
+                canEdit={isStaff && hasEditRights}
+                canAddChild={depth < MAX_DEPTH}
+              />
+            )}
+            <PreviousNext {...around} />
+          </DocEnd>
 
           {/* The reading comes first: the confirmation card sits after the
-              article and before the feedback row (B1). */}
+              text and before the feedback row (B1). */}
           {showAckCard && (
             <AckCard
               docId={doc.id}
@@ -777,13 +720,19 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           )}
 
           <DocFeedback docId={doc.id} />
+          <div className="mt-4 flex flex-wrap items-start gap-2 print:hidden">
+            <SuggestBox documentId={doc.id} />
+            {/* Helpdesk 1.19.0: only when the person may raise a request. */}
+            {helpdeskDoc && <ReportPageProblem docId={doc.id} title={doc.title} type={helpdeskDoc.type} />}
+          </div>
 
           {settings.comments_enabled && (
             <DocComments docId={doc.id} currentUserId={user.id} isAdmin={user.role === "admin"} />
           )}
-        </>
-      </DocLayout>
+        </Sheet>
+      </ReadingColumn>
+      <ReadingBar title={doc.title} />
       </AckProvider>
-    </PageWidth>
+    </ReadingDesk>
   );
 }

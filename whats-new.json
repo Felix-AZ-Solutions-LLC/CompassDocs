@@ -2,6 +2,58 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.37.0",
+      "date": "2026-12-31",
+      "title": "A calmer way to read",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Spaces open with a front page",
+          "text": "Search, where to start, everything in the space and what changed this month. The View menu has the other layouts."
+        },
+        {
+          "for": "everyone",
+          "title": "Links open beside what you're reading",
+          "text": "Click a link to another document and it slides in from the side. Close it and you're where you were."
+        },
+        {
+          "for": "everyone",
+          "title": "Documents on a sheet of paper",
+          "text": "The text is in the middle with nothing beside it. Files and related documents are at the end, with Previous and Next."
+        },
+        {
+          "for": "everyone",
+          "title": "Contents and text size in a small bar",
+          "text": "The bar at the bottom opens the contents and shows where you are. Aa changes the text size and the width, and your account remembers it."
+        },
+        {
+          "for": "everyone",
+          "title": "The full width on a phone",
+          "text": "The strip on the left is now behind the menu button at the top."
+        },
+        {
+          "for": "everyone",
+          "title": "See when a page was last reviewed",
+          "text": "The line under the title says when somebody last checked the document."
+        },
+        {
+          "for": "agents",
+          "title": "More room for the desk on a phone",
+          "text": "The menu button at the top opens the navigation."
+        },
+        {
+          "for": "admins",
+          "title": "Four looks for a space's front page",
+          "text": "Blue card, Open and white, Soft blue band or Two halves. Choose one under More on the space's page, or in its settings."
+        },
+        {
+          "for": "admins",
+          "title": "Readers see Last reviewed",
+          "text": "Documents that have been reviewed show the date to everyone who can read them. The others say nothing."
+        }
+      ]
+    },
+    {
       "version": "1.36.0",
       "date": "2026-12-31",
       "title": "Better reading inside a document",

@@ -440,21 +440,44 @@ export async function hybridSearchDocuments(
   /** Handbooks 1.18.0 (H6): hide handbook-only documents outside these spaces; omit for none hidden. */
   find?: FindScope,
   /** 1.29.6: words only, for a search that runs while somebody types: the semantic side is a paid call per search. */
-  { wordsOnly = false }: { wordsOnly?: boolean } = {}
+  how: { wordsOnly?: boolean } = {}
 ): Promise<SearchHit[]> {
-  const { searchDocuments, searchCardsByIds } = await import("./db");
+  return (await hybridSearch(raw, limit, includeDrafts, scope, spaceId, find, how)).hits;
+}
+
+/** How many of the nearest by meaning a counted search looks at, however much of it is listed: asking for more rows must not change the total. */
+const COUNTED_BY_MEANING = 25;
+
+/** 1.37.0: the same search, with how many documents it finds in all when `count` asks for it. */
+export async function hybridSearch(
+  raw: string,
+  limit: number,
+  includeDrafts: DraftScope,
+  scope: SpaceScope,
+  spaceId?: number,
+  find?: FindScope,
+  { wordsOnly = false, count = false }: { wordsOnly?: boolean; count?: boolean } = {}
+): Promise<{ hits: SearchHit[]; total?: number }> {
+  const { searchDocuments, searchCardsByIds, countSearchDocuments } = await import("./db");
   const { parseSearchQuery } = await import("./search-query");
   const { ownWords } = await import("./search-words");
   const { text, filters, hasFilters } = parseSearchQuery(raw);
+  const words = ownWords();
   const [keyword, semanticRaw] = await Promise.all([
-    ownWords().then((own) => searchDocuments(text, limit, includeDrafts, scope, spaceId, filters, find, own)),
+    words.then((own) => searchDocuments(text, limit, includeDrafts, scope, spaceId, filters, find, own)),
     // Semantic side embeds only the free text; operator filters are applied
     // to its hits below via the card fields (author isn't on cards, so
     // author-filtered queries stay keyword-only).
-    text.trim() && !wordsOnly ? semanticSearch(text, limit, includeDrafts, scope, spaceId, find) : Promise.resolve([]),
+    text.trim() && !wordsOnly ? semanticSearch(text, count ? COUNTED_BY_MEANING : limit, includeDrafts, scope, spaceId, find) : Promise.resolve([]),
   ]);
   const semantic = hasFilters ? await keepMatching(semanticRaw, filters) : semanticRaw;
-  if (semantic.length === 0) return keyword;
+  // Fewer by their words than were asked for: all of them are here to count.
+  const total = !count
+    ? undefined
+    : keyword.length < limit
+      ? new Set([...keyword, ...semantic].map((h) => h.id)).size
+      : await countSearchDocuments(text, includeDrafts, scope, spaceId, filters, find, await words, semantic.map((h) => h.id));
+  if (semantic.length === 0) return { hits: keyword, total };
 
   const K = 60; // standard RRF constant
   const score = new Map<number, number>();
@@ -479,7 +502,7 @@ export async function hybridSearchDocuments(
     }
     if (merged.length >= limit) break;
   }
-  return merged;
+  return { hits: merged, total };
 }
 
 /**

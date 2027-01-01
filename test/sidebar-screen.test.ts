@@ -22,6 +22,7 @@ import { toggleSidePanel } from "../src/components/nav/panel-toggle";
 import { readNavPrefs } from "../src/lib/nav-sections";
 import { readTreeOpen } from "../src/lib/nav-tree";
 import type { Favorite } from "../src/lib/favorites-shared";
+import type { PanelStart } from "../src/lib/space-panel";
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.IS_REACT_ACT_ENVIRONMENT = true;
@@ -57,7 +58,7 @@ let root: Root | null = null;
 const box = () => document.body.firstElementChild as HTMLElement;
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
 
-async function arrive(url: string, opts: { cookie?: string; tree?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode; recents?: { id: number; title: string; draft: boolean }[]; unread?: number; canWrite?: boolean; problems?: number } = {}) {
+async function arrive(url: string, opts: { cookie?: string; tree?: string; favorites?: Favorite[]; allowed?: string[]; extra?: React.ReactNode; recents?: { id: number; title: string; draft: boolean }[]; unread?: number; canWrite?: boolean; problems?: number; start?: PanelStart } = {}) {
   leave();
   act(() => visit(url));
   const sidebar = React.createElement(SidebarClient, {
@@ -67,6 +68,7 @@ async function arrive(url: string, opts: { cookie?: string; tree?: string; favor
     companyName: "CompassDocs of the Northern Territories",
     prefs: readNavPrefs(opts.cookie),
     kept: readTreeOpen(opts.tree),
+    start: opts.start,
     allowed: opts.allowed ?? ALL,
     badges: { "/todo": { count: 2, label: "to do" }, "/help": { count: 1, label: "waiting on you" } },
     isAdmin: true,
@@ -106,6 +108,8 @@ const out = () => box().querySelector(".nav-slide")!.hasAttribute(phone ? "data-
 /** Longer than the panel takes to slide away. */
 const slid = () => act(async () => void (await new Promise((r) => setTimeout(r, 340))));
 const OPEN = "Open the side panel";
+/** The phone's button in the bar. */
+const MENU = "Open the menu";
 const CLOSE = "Close the side panel";
 const landmarks = () => [...(panel()?.querySelectorAll("nav") ?? [])].map((n) => n.getAttribute("aria-label"));
 
@@ -209,7 +213,8 @@ describe("the panel", () => {
       ["/todo", ["Favorites", "My work", "Manage"]],
       ["/trash", ["Favorites", "My work", "Manage"]],
       ["/notifications", ["Favorites", "Recently opened"]],
-      ["/spaces/ops", ["Favorites", "Spaces"]],
+      ["/spaces", ["Favorites", "Spaces"]],
+      ["/spaces/ops", ["Pages in Operations"]],
       ["/handbooks", ["Favorites", "Handbooks"]],
       ["/help", ["Favorites", "Get help"]],
     ] as const) {
@@ -314,6 +319,7 @@ describe("a space's pages", () => {
   test("nothing is read until a space is open; then one level", async () => {
     await arrive("/spaces/hr", { cookie: "p1m0" });
     assert.deepEqual(calls.filter((c) => c.url.includes("/tree")).map((c) => c.url), ["/api/spaces/2/tree?"], "the space being read opens by itself");
+    await click(one("#nav-panel button", "All spaces"));
     calls = [];
     await click(one("#nav-panel button", "Pages in Operations"));
     assert.deepEqual(calls.map((c) => c.url), ["/api/spaces/1/tree?"]);
@@ -343,24 +349,101 @@ describe("a space's pages", () => {
   });
 });
 
+describe("the space's own panel (1.37.0)", () => {
+  const at = (docId: number, title: string, trail: number[] = [], stamp = "1") => React.createElement(PlaceSetter, { spaceId: 1, docId, title, status: "published", trail, stamp });
+  const article = (html: string) => React.createElement("main", { id: "main" }, React.createElement("article", { className: "doc-read", dangerouslySetInnerHTML: { __html: html } }));
+  const level = (...pages: [id: number, title: string, children?: boolean][]) => ({ pages: pages.map(([id, title, children = false]) => ({ id, title, status: "published", children })), more: false });
+  const links = () => all("#nav-panel a", /./).map(nameOf);
+  const reads = () => calls.filter((c) => c.url.includes("/tree")).map((c) => c.url);
+
+  test("shows this space only; All spaces brings the list back without leaving the page, and the space brings its panel back", async () => {
+    await arrive("/spaces/ops", { favorites: [FAV(1, "One")] });
+    assert.deepEqual(landmarks(), ["Pages in Operations"]);
+    assert.deepEqual(links(), ["📦Operations", "Runbooks", "Notes"]);
+    assert.equal(one("#nav-panel a", /Operations/).getAttribute("aria-current"), "page");
+    assert.match(panel()!.textContent!, /The rest are on this page\./, "no link to where you are");
+    await click(one("button", "All spaces"));
+    assert.deepEqual(landmarks(), ["Favorites", "Spaces"]);
+    assert.equal(window.location.pathname, "/spaces/ops");
+    assert.ok(document.activeElement === one('nav[aria-label="Spaces"] a', /Operations/), "the keyboard goes on from the space");
+    await click(one('nav[aria-label="Spaces"] a', /Operations/));
+    assert.deepEqual(landmarks(), ["Pages in Operations"]);
+    assert.ok(document.activeElement === one("button", "All spaces"));
+    await click(one("button", "All spaces"));
+    await act(async () => visit("/spaces/hr"));
+    assert.deepEqual(landmarks(), ["Pages in People"], "another page: that space's own again");
+  });
+
+  test("what the server sent is drawn at once, the open document marked and its way open, and nothing is asked for again", async () => {
+    const start: PanelStart = {
+      spaceId: 1,
+      place: { spaceId: 1, docId: 21, title: "Restore a backup", status: "published", trail: [11] },
+      levels: { "": level([11, "Runbooks", true], [12, "Notes"]), "11": level([21, "Restore a backup", true]), "21": level([22, "From tape"]) },
+      sections: [],
+    };
+    await arrive("/doc/21", { start, extra: at(21, "Restore a backup", [11]) });
+    assert.deepEqual(links(), ["📦Operations", "Runbooks", "Restore a backup", "From tape", "Notes"]);
+    assert.equal(one("#nav-panel a", "Restore a backup").getAttribute("aria-current"), "page");
+    assert.deepEqual(reads(), []);
+  });
+
+  test("the open document's top-level headings are under its row, without the title or a smaller one, and go to them", async () => {
+    await arrive("/doc/12", { extra: React.createElement(React.Fragment, null, article("<h2>Before you start</h2><h3>Tools</h3><h2>Do it</h2>"), at(12, "Notes")) });
+    const list = box().querySelector('#nav-panel ul[aria-label="Sections of Notes"]')!;
+    assert.deepEqual([...list.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]), [["Before you start", "#before-you-start"], ["Do it", "#do-it"]]);
+    assert.equal(box().querySelector("article h2")!.id, "before-you-start", "the same ids the page's contents give");
+    assert.equal(list.querySelectorAll('[aria-current="location"]').length, 1);
+    await arrive("/doc/12", { extra: React.createElement(React.Fragment, null, article("<h2>Only one</h2>"), at(12, "Notes")) });
+    assert.equal(box().querySelector('#nav-panel ul[aria-label^="Sections"]'), null, "one section is no list");
+  });
+
+  test("going on to another document keeps the panel and the branches that were open", async () => {
+    answers = { "GET /api/spaces/1/tree?parent=11": level([21, "Restore a backup"]), ...answers };
+    function Reader() {
+      const path = React.useSyncExternalStore((f) => (window.addEventListener("moved", f), () => window.removeEventListener("moved", f)), () => window.location.pathname, () => window.location.pathname);
+      return path === "/doc/21" ? at(21, "Restore a backup", [11]) : path === "/doc/12" ? at(12, "Notes") : null;
+    }
+    await arrive("/doc/21", { extra: React.createElement(Reader) });
+    assert.ok(one("#nav-panel a", "Restore a backup"));
+    // The address changes before the next page says where it is: nothing may fold meanwhile.
+    await act(async () => visit("/doc/12"));
+    assert.deepEqual(landmarks(), ["Pages in Operations"]);
+    assert.ok(one("#nav-panel a", "Restore a backup"));
+    await act(async () => void window.dispatchEvent(new (dom.window as any).Event("moved")));
+    await settle();
+    assert.equal(one("#nav-panel a", "Notes").getAttribute("aria-current"), "page");
+    assert.ok(one("#nav-panel a", "Restore a backup"), "its branch is still open");
+  });
+
+  test("nested pages switched off: a flat list, and nothing to unfold", async () => {
+    answers = { "GET /api/spaces/1/tree": level([11, "Runbooks"], [12, "Notes"]) };
+    await arrive("/doc/12", { extra: at(12, "Notes") });
+    assert.deepEqual(links(), ["📦Operations", "Runbooks", "Notes"]);
+    assert.deepEqual(all("#nav-panel button", /^Pages under/), []);
+  });
+});
+
 describe("where you are (1.29.5)", () => {
   const reading = (docId: number, trail: number[] = []) => React.createElement(PlaceSetter, { spaceId: 1, docId, title: "Notes", status: "draft", trail });
 
   test("branches opened by hand are open again after a reload, and shut ones aren't", async () => {
     answers = { "GET /api/spaces/1/tree?parent=11": { pages: [{ id: 21, title: "Restore a backup", status: "published", children: false }], more: false }, ...answers };
     await arrive("/spaces/hr", { cookie: "p1m0" });
+    await click(one("#nav-panel button", "All spaces"));
     await click(one("#nav-panel button", "Pages in Operations"));
     await click(one("#nav-panel button", "Pages under Runbooks"));
     assert.match(document.cookie, /compass-tree=s1p11/);
     await arrive("/spaces/hr", { cookie: "p1m0", tree: "s1p11" });
+    await click(one("#nav-panel button", "All spaces"));
     assert.equal(one("#nav-panel button", "Pages in Operations").getAttribute("aria-expanded"), "true");
     assert.equal(one("#nav-panel button", "Pages under Runbooks").getAttribute("aria-expanded"), "true");
     await click(one("#nav-panel button", "Pages in Operations"));
     assert.match(document.cookie, /compass-tree=sp11/);
   });
 
-  test("the space of the document being read says so; folded away, it is the one that's lit", async () => {
+  test("in the list, the space of the document being read says so; folded away, it is the one that's lit", async () => {
     await arrive("/doc/12", { extra: reading(12) });
+    await click(one("#nav-panel button", "All spaces"));
     const space = () => one("#nav-panel a", /Operations/);
     assert.equal(space().getAttribute("aria-current"), "true");
     assert.equal(one("#nav-panel a", "Notes").getAttribute("aria-current"), "page");
@@ -381,20 +464,24 @@ describe("where you are (1.29.5)", () => {
 });
 
 describe("on a phone", () => {
-  test("the rail stays; the panel is a drawer that Escape or a link closes", async () => {
+  test("the menu in the bar brings in the rail and its panel, one drawer that Escape or a link closes", async () => {
     phone = true;
     await arrive("/");
     const aside = box().querySelector("aside")!;
     assert.equal(out(), false, "drawn for wider screens only (globals.css .nav-slide)");
     assert.equal(aside.getAttribute("role"), null);
-    await click(one("button", OPEN));
+    assert.equal(aside.hasAttribute("data-drawer"), false, "off screen until then (globals.css .nav-side)");
+    await click(one("button", MENU));
     assert.equal(aside.getAttribute("role"), "dialog");
+    assert.ok(aside.hasAttribute("data-drawer"));
+    assert.equal(nameOf(document.activeElement!), "Dashboard", "the keyboard goes in, to the section they are in");
     assert.equal(aside.getAttribute("aria-label"), "Main navigation");
     assert.equal(out(), true);
     assert.equal(document.cookie.includes("compass-nav"), false, "a drawer isn't a choice to remember");
     await act(async () => void document.dispatchEvent(new (dom.window as any).KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await settle();
     assert.equal(aside.getAttribute("role"), null);
+    await click(one("button", MENU));
     await click(one("button", "Spaces"));
     assert.deepEqual(landmarks(), ["Favorites", "Spaces"]);
     await act(async () => visit("/spaces/ops"));
@@ -404,7 +491,7 @@ describe("on a phone", () => {
   test("the way out of the panel is the handle, and a section without one has no handle", async () => {
     phone = true;
     await arrive("/");
-    await click(one("button", OPEN));
+    await click(one("button", MENU));
     await click(one("button", CLOSE));
     assert.equal(out(), false);
     await act(async () => visit("/search"));
@@ -412,14 +499,25 @@ describe("on a phone", () => {
   });
 });
 
+describe("what the page can ask the sidebar", () => {
+  test("which panel is out, and whether something waits in it", async () => {
+    await arrive("/spaces/ops");
+    const aside = box().querySelector("aside")!;
+    assert.equal(aside.getAttribute("data-panel"), "spaces");
+    await click(one("button", CLOSE));
+    assert.equal(aside.hasAttribute("data-panel"), false);
+    assert.ok(aside.hasAttribute("data-waiting"), "the dot on a phone's menu button");
+  });
+});
+
 describe("the bar's buttons", () => {
   test("the four Essentials, New, the bell and the picture, in this order after Search; New only for who may write", async () => {
     const bar = () => [...box().querySelectorAll("[data-app-bar] :is(a, button)")].map(nameOf);
     await arrive("/");
-    assert.deepEqual(bar(), ["Acme", "Search", "Directory", "Links", "News", "Status", "New document", "Notifications", "Sam, account menu"]);
+    assert.deepEqual(bar(), [MENU, "Acme", "Search", "Directory", "Links", "News", "Status", "New document", "Notifications", "Sam, account menu"]);
     assert.equal(box().querySelectorAll('aside :is(a, button):is([aria-label="New document"], [aria-label^="Notifications"], [aria-label$="account menu"])').length, 0, "and nowhere else");
     await arrive("/", { canWrite: false });
-    assert.deepEqual(bar(), ["Acme", "Search", "Directory", "Links", "News", "Status", "Notifications", "Sam, account menu"]);
+    assert.deepEqual(bar(), [MENU, "Acme", "Search", "Directory", "Links", "News", "Status", "Notifications", "Sam, account menu"]);
   });
 
   test("New starts in the space you are in", async () => {

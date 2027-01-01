@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { ADMIN, api, login, withPerson } from "./helpers";
+import { ADMIN, api, layout, login, withPerson } from "./helpers";
 
 // "Back brings you where you were" (1.29.0, STYLEGUIDE §Lists keep their place) in a real browser:
 //   filters     what is typed reaches the address after a pause without losing the box; a link away and Back keeps
@@ -73,7 +73,7 @@ test("a space's layout and sort are in the address, for Back and for a shared li
   const titles = (p: Page) => p.locator("#main tbody tr").allInnerTexts().then((rows) => rows.map((r) => /(Apple|Banana|Cherry)/.exec(r)?.[1]).filter(Boolean));
 
   await page.goto(`/spaces/${space.slug}`);
-  await page.getByRole("radiogroup", { name: "Space layout" }).getByRole("radio", { name: "Table" }).click();
+  await layout(page, "Table");
   await page.locator("#main thead").getByRole("button", { name: "Title" }).click();
   await expect.poll(() => new URL(page.url()).search).toBe("?view=table&sort=title");
   expect(await titles(page)).toEqual(["Apple", "Banana", "Cherry"]);
@@ -84,13 +84,13 @@ test("a space's layout and sort are in the address, for Back and for a shared li
   await expect.poll(() => titles(page), { timeout: 30_000 }).toEqual(["Apple", "Banana", "Cherry"]);
   expect(new URL(page.url()).search).toBe("?view=table&sort=title");
 
-  // Someone else's browser, whose usual layout is Cards.
+  // Someone else's browser, who has chosen no layout here.
   const other = await (await browser.newContext()).newPage();
   await login(other, ADMIN);
   await other.goto(page.url());
   await expect.poll(() => titles(other), { timeout: 30_000 }).toEqual(["Apple", "Banana", "Cherry"]);
   await other.goto(`/spaces/${space.slug}?view=sideways&sort=colour`);
-  await see(other.getByRole("radio", { name: "Cards" })).toHaveAttribute("aria-checked", "true");
+  await see(other.getByRole("button", { name: "View: Front page" })).toBeVisible();
   await other.context().close();
 });
 
@@ -108,13 +108,19 @@ test("Back and a reload return to the same place on the page; a new page starts 
   const was = await top(main(page));
   expect(was).toBeGreaterThan(500);
 
-  await follow(page, link);
+  // It opens beside (1.37.0); the page itself is one more click.
+  await link.click();
+  await follow(page, page.getByRole("link", { name: "Open in full" }));
   await see(page.locator("h1", { hasText: `Second ${stamp}` })).toBeVisible();
   await expect.poll(() => top(main(page))).toBeLessThan(100);
 
   await page.goBack();
   await see(page.locator("h1", { hasText: `First ${stamp}` })).toBeAttached();
   await expect.poll(async () => Math.abs((await top(main(page))) - was), { timeout: 15_000 }).toBeLessThan(60);
+  // With the second still beside it, as it was left.
+  await see(page.locator("[data-beside]")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-beside]")).toHaveCount(0);
 
   // The person's own scroll is never fought.
   await main(page).hover();

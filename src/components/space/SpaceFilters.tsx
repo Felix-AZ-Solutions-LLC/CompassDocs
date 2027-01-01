@@ -5,8 +5,8 @@
 // what it would leave; one that would leave nothing isn't there. Pressing the
 // chosen one again takes it off.
 
-import { filterCounts, SHOW, TYPES, type Show, type TypeFilter } from "@/lib/space-filter";
-import type { DocumentWithSpace } from "@/lib/types";
+import { SHOW, TYPES, type Show, type TypeFilter } from "@/lib/space-filter";
+import { censusCounts, countOf, type CensusRow } from "@/lib/space-list-shared";
 
 const SHOW_LABEL: Record<Show, string> = { "": "All", drafts: "Drafts", mine: "Mine", overdue: "Review overdue" };
 export const TYPE_PLURAL: Record<(typeof TYPES)[number], string> = { sop: "SOPs", technical: "Technical", policy: "Policies", knowledge: "Knowledge" };
@@ -23,36 +23,35 @@ function FilterChip({ on, count, onClick, children }: { on: boolean; count: numb
           : "border-slate-200 bg-surface text-slate-600 hover:border-slate-300 hover:text-slate-800"
       }`}
     >
-      {children} <span className="tabular-nums">{count}</span>
+      {children} <span className="tabular-nums">{count.toLocaleString("en-US")}</span>
     </button>
   );
 }
 
 export function SpaceFilters({
-  docs,
-  me,
+  census,
   show,
   type,
   onShow,
   onType,
 }: {
-  docs: DocumentWithSpace[];
-  me: string[];
+  /** The whole space, counted. */
+  census: CensusRow[];
   show: Show;
   type: TypeFilter;
   onShow: (v: Show) => void;
   onType: (v: TypeFilter) => void;
 }) {
-  const n = filterCounts(docs, show, type, me);
+  const n = censusCounts(census, show, type);
   // Which types there are at all: one kind of document needs no choice of type.
-  const kinds = TYPES.filter((t) => t === type || docs.some((d) => d.type === t));
+  const kinds = TYPES.filter((t) => t === type || census.some((r) => r.type === t));
   const shows = SHOW.filter((s) => s !== "" && (s === show || n.show[s] > 0));
   if (shows.length === 0 && kinds.length < 2 && !type) return null;
   return (
     <div role="group" aria-label="Filter documents" className="mb-6 flex flex-wrap items-center gap-1.5 print:hidden">
       <FilterChip
         on={!show && !type}
-        count={docs.length}
+        count={countOf(census)}
         onClick={() => {
           onShow("");
           onType("");

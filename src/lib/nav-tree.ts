@@ -2,6 +2,26 @@
 // pages, kept in a cookie the server reads, so a reload draws them open from
 // the start. The branch being read opens by itself and isn't kept. Pure.
 
+import type { PageRow } from "./doc-tree";
+
+/** Where the document being read is in its space's tree. */
+export interface Place {
+  spaceId: number;
+  docId: number;
+  title: string;
+  status: string;
+  /** The pages it is under, outermost first. */
+  trail: number[];
+  /** When it was last saved: a new one means its sections may have changed. */
+  stamp?: string;
+}
+
+/** One level of a space's pages, as GET /api/spaces/[id]/tree answers it. */
+export interface PageLevel {
+  pages: PageRow[];
+  more: boolean;
+}
+
 export const TREE_COOKIE = "compass-tree";
 /** Of each kind, the newest: a cookie travels with every request. */
 const MAX_KEPT = 30;

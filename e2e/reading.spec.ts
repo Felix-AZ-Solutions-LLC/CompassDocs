@@ -42,7 +42,7 @@ test.describe.serial("reading a document", () => {
     await context.close();
   });
 
-  test("Edit and Copy link in words, the rest named in More, at any width", async () => {
+  test("Edit in words, Copy link by its name, the rest named in More, at any width", async () => {
     const title = `Header ${s}`;
     const id = await newDoc(title, "Text.");
     await page.goto(`/doc/${id}`);

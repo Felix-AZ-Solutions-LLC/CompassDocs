@@ -15,6 +15,7 @@ import { apiGuard } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { diffLayers, mergeLayer, parsePolicyDefaultsPatch, sanitizeLayer } from "@/lib/ack-due";
 import type { PolicyDefaultsLayer } from "@/lib/ack-due";
+import { isFrontStyle } from "@/lib/space-front-shared";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     visibility?: string;
     default_template_id?: number | null;
     default_view?: string;
+    front_style?: string;
     policy_defaults?: PolicyDefaultsLayer;
   } = {};
   if (body?.name !== undefined) {
@@ -87,6 +89,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return NextResponse.json({ error: "Unknown view." }, { status: 400 });
     }
     patch.default_view = body.default_view;
+  }
+  if (body?.front_style !== undefined) {
+    if (!isFrontStyle(body.front_style)) return NextResponse.json({ error: "Unknown front page style." }, { status: 400 });
+    patch.front_style = body.front_style;
   }
 
   // Policy defaults (E1): the space layer of the deadline cascade. The body

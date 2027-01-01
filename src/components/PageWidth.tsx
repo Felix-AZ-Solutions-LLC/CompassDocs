@@ -7,6 +7,7 @@
 // persisting it to the account via the preferences API.
 
 import { createContext, useContext, useState } from "react";
+import { DEFAULT_READING, type ReadingPrefs } from "@/lib/reading-prefs";
 import { Segmented } from "./Segmented";
 import { useSettingsSubPage } from "./SettingsSubPage";
 
@@ -27,37 +28,62 @@ const OPTIONS: { value: Width; label: string }[] = [
   { value: "full", label: "Full" },
 ];
 
-const WidthContext = createContext<{ width: Width; setWidth: (w: Width) => void }>({
+const WidthContext = createContext<{
+  width: Width;
+  setWidth: (w: Width) => void;
+  reading: ReadingPrefs;
+  setReading: (next: Partial<ReadingPrefs>) => void;
+}>({
   width: "wide",
   setWidth: () => {},
+  reading: DEFAULT_READING,
+  setReading: () => {},
 });
+
+// Persist to the account (fire-and-forget; the UI already updated).
+// keepalive: a reload or a click away right after choosing still saves it.
+function save(body: Record<string, string>) {
+  void fetch("/api/account/preferences", {
+    method: "PATCH",
+    keepalive: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch(() => {});
+}
 
 export function WidthProvider({
   initial,
+  reading: readingAtFirst = DEFAULT_READING,
   children,
 }: {
   initial: Width;
+  /** How they read documents: a width and a text size of their own (1.37.0). */
+  reading?: ReadingPrefs;
   children: React.ReactNode;
 }) {
   const [width, setWidthState] = useState<Width>(initial);
+  const [reading, setReadingState] = useState<ReadingPrefs>(readingAtFirst);
 
   function setWidth(w: Width) {
     setWidthState(w);
-    // Persist to the account (fire-and-forget; the UI already updated).
-    // keepalive: a reload or a click away right after choosing still saves it.
-    void fetch("/api/account/preferences", {
-      method: "PATCH",
-      keepalive: true,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ page_width: w }),
-    }).catch(() => {});
+    save({ page_width: w });
+  }
+  function setReading(next: Partial<ReadingPrefs>) {
+    setReadingState((r) => ({ ...r, ...next }));
+    save({ ...(next.width && { read_width: next.width }), ...(next.size && { read_size: next.size }) });
   }
 
-  return <WidthContext.Provider value={{ width, setWidth }}>{children}</WidthContext.Provider>;
+  return <WidthContext.Provider value={{ width, setWidth, reading, setReading }}>{children}</WidthContext.Provider>;
 }
 
 export function usePageWidth() {
   return useContext(WidthContext);
+}
+
+/** The width and text size this person reads documents with ("Aa" on a document). */
+export function useReading() {
+  const { reading, setReading } = useContext(WidthContext);
+  return { ...reading, setReading };
 }
 
 /** The standard page wrapper: consistent padding, user-preferred width. */
@@ -90,8 +116,9 @@ export function PageContainer({
   );
 }
 
-/** Compact Normal/Wide/Full switch on document pages; changes apply
- *  app-wide and persist. */
+/** Compact Normal/Wide/Full switch above the document editor; changes apply
+ *  app-wide and persist. A document being read has "Aa" instead
+ *  (components/doc/ReadingOptions). */
 export function WidthToggle() {
   const { width, setWidth } = usePageWidth();
   return (
@@ -113,14 +140,17 @@ export function WidthPreference() {
   return <Segmented label="Page width preference" options={OPTIONS} value={width} onChange={setWidth} />;
 }
 
-/** Back-compat wrapper for the document page: container + top-right toggle. */
+/** The document editor's page: the container, the width switch top right, and
+ *  the measure this person reads with (data-read-width), so a line wraps in
+ *  the editor where it will wrap on the page. */
 export function PageWidth({ children }: { children: React.ReactNode }) {
+  const { width } = useReading();
   return (
     <PageContainer>
       <div className="mb-2 flex justify-end print:hidden">
         <WidthToggle />
       </div>
-      {children}
+      <div data-read-width={width}>{children}</div>
     </PageContainer>
   );
 }

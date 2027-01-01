@@ -1,22 +1,24 @@
 "use client";
 
 // The panel that slides out beside the rail (STYLEGUIDE §The sidebar): what belongs
-// to the section you're in, with your favorites on top.
+// to the section you're in, with your favorites on top. Inside a space it is
+// that space's own (1.37.0, SpacePanel): its name and its pages, and "All
+// spaces" for the list, without leaving the page.
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, ChevronRight, FileText, Inbox, LifeBuoy, Plus, Send, ShieldCheck, UserRound, X } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronRight, FileText, Inbox, LifeBuoy, Plus, Send, ShieldCheck, UserRound, X } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
 import { SectionEmpty } from "@/components/form";
 import { LinkPending } from "@/components/PendingLink";
 import { RAIL_GROUP_TEXT, railIconClass, railRowClass } from "@/components/RailLink";
-import { SidebarSpaceTree, type TreeTurns } from "@/components/SidebarSpaceTree";
+import { SidebarSpaceTree, type TreeTurns, type WithinSpace } from "@/components/SidebarSpaceTree";
 import { NAV_ITEMS } from "@/lib/nav-items";
 import { NAV_GROUPS, currentNavHref, isActivePath, type NavGroup, type PanelKey } from "@/lib/nav-sections";
+import type { Place } from "@/lib/nav-tree";
 import { useFavorites } from "./Favorites";
-import { usePlace } from "./nav-place";
 
 export interface SpaceLite {
   id: number;
@@ -47,6 +49,9 @@ export function SidebarPanel({
   manageOpen,
   onManage,
   tree,
+  place,
+  current,
+  within,
 }: {
   show: PanelKey;
   /** The addresses this person's sidebar has (lib/nav-capabilities). */
@@ -62,13 +67,55 @@ export function SidebarPanel({
   onManage: (open: boolean) => void;
   /** Which branches of the spaces' tree are open. */
   tree: TreeTurns;
+  /** Where the document being read is. */
+  place: Place | null;
+  /** The space the page is in, when it is in one. */
+  current: number | null;
+  within: WithinSpace;
 }) {
+  const pathname = usePathname();
+  // "All spaces" was pressed: the list is there until the next page.
+  const [listing, setListing] = useState(false);
+  const [at, setAt] = useState(pathname);
+  if (at !== pathname) {
+    setAt(pathname);
+    setListing(false);
+  }
+  const box = useRef<HTMLDivElement>(null);
+  const turned = useRef(false);
+  function list(on: boolean) {
+    turned.current = true;
+    setListing(on);
+  }
+  // The button pressed is gone: the keyboard goes on from its counterpart.
+  useEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    box.current?.querySelector<HTMLElement>(listing ? "[data-current-space] a" : "[data-all-spaces]")?.focus({ preventScroll: !listing });
+  }, [listing]);
+
+  const space = show === "spaces" ? spaces.find((s) => s.id === current) : undefined;
+  if (space && !listing) {
+    return (
+      <div ref={box} className={turned.current ? "nav-swap" : undefined}>
+        <SpacePanel key={space.id} {...{ space, tree, within }} place={place?.spaceId === space.id ? place : null} onAll={() => list(true)} />
+      </div>
+    );
+  }
   return (
-    <>
+    <div
+      ref={box}
+      className={space && turned.current ? "nav-swap" : undefined}
+      // A link to the page that is already on screen goes nowhere, so it gives the space's own panel back.
+      onClick={(e: MouseEvent) => {
+        const to = (e.target as HTMLElement).closest("a")?.getAttribute("href");
+        if (space && to === pathname) list(false);
+      }}
+    >
       <FavoritesList />
       {show === "home" && <Recent recents={recents} most={recentShown} />}
       {NAV_GROUPS.filter((g) => g.panel === show).map((g) => <Group key={g.id} group={g} {...{ allowed, badges, manageOpen, onManage }} />)}
-      {show === "spaces" && <Spaces {...{ spaces, isAdmin, tree }} />}
+      {show === "spaces" && <Spaces {...{ spaces, isAdmin, tree, place }} />}
       {show === "handbooks" && <Handbooks handbooks={handbooks} />}
       {show === "help" && (
         <PanelNav label="Get help" title="Get help">
@@ -78,7 +125,31 @@ export function SidebarPanel({
           <PanelRow href="/help/approvals" icon={<ShieldCheck />} label="Approvals" />
         </PanelNav>
       )}
-    </>
+    </div>
+  );
+}
+
+/** The space being read, and nothing else: back to them all, its name, its pages. */
+function SpacePanel({ space, place, tree, within, onAll }: { space: SpaceLite; place: Place | null; tree: TreeTurns; within: WithinSpace; onAll: () => void }) {
+  const here = usePathname() === `/spaces/${space.slug}`;
+  return (
+    <nav aria-label={`Pages in ${space.name}`} className="px-2 pb-3">
+      <button type="button" data-all-spaces onClick={onAll} className={`${railRowClass(false, { dense: true })} w-full pointer-coarse:min-h-11`}>
+        <ArrowLeft className={`h-4 w-4 ${railIconClass(false)}`} aria-hidden />
+        All spaces
+      </button>
+      <hr className="mx-3 my-2 border-slate-200" />
+      <Link
+        href={`/spaces/${space.slug}`}
+        aria-current={here ? "page" : "true"}
+        className={`mb-1 flex items-start gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold pointer-coarse:min-h-11 pointer-coarse:items-center ${here ? "bg-compass-50 text-compass-700" : "text-slate-900 hover:bg-slate-100"}`}
+      >
+        <span aria-hidden>{space.icon}</span>
+        <span className="min-w-0 flex-1 break-words leading-snug">{space.name}</span>
+        <LinkPending />
+      </Link>
+      <SidebarSpaceTree space={space} place={place} tree={tree} within={within} />
+    </nav>
   );
 }
 
@@ -253,13 +324,14 @@ function Spaces({
   spaces,
   isAdmin,
   tree,
+  place,
 }: {
   spaces: SpaceLite[];
   isAdmin: boolean;
   tree: TreeTurns;
+  place: Place | null;
 }) {
   const pathname = usePathname();
-  const place = usePlace();
   // A document's address doesn't name its space: the page says it (nav-place).
   const inDoc = /^\/doc\/\d/.test(pathname) ? place : null;
   return (
@@ -283,7 +355,7 @@ function Spaces({
           // Reading a document in it: its own row is lit while the pages show, the space's when they're folded away.
           const lit = active || (holds && !open);
           return (
-            <li key={s.id}>
+            <li key={s.id} data-current-space={active || holds ? "" : undefined}>
               <span className={`flex items-center rounded-lg ${lit ? "bg-compass-50 text-compass-700" : holds ? "text-compass-700 hover:bg-slate-100" : "text-slate-600 hover:bg-slate-100"}`}>
                 <button
                   type="button"

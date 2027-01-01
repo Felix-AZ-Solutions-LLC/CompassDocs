@@ -16,7 +16,7 @@ export function DocCard({
   inSpace = false,
   handbookOnly,
 }: {
-  doc: DocumentWithSpace;
+  doc: Pick<DocumentWithSpace, "id" | "title" | "type" | "status" | "summary" | "author" | "updated_at" | "review_due_at"> & Partial<Pick<DocumentWithSpace, "space_icon" | "space_name">>;
   inSpace?: boolean;
   /**
    * Handbooks 1.18.0: the handbooks a handbook-only document is read in,

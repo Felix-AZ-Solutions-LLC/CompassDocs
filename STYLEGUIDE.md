@@ -44,9 +44,10 @@ mapping as they move from Dashboard to Space to Document to Settings:
 
 Documented exceptions: the dashboard greeting (an `h1` with no icon,
 because it is a greeting), the editor's sticky bar (the document title is
-the editable field), and the two mastheads — a space (its 48px icon tile)
-and a person (their photo) — where the tile or photo stands in for the
-24px lucide icon. Standalone surfaces outside the shell (setup, OAuth
+the editable field), and the two mastheads — a space (its 48px icon tile;
+on its front page `text-3xl` in one of four looks, §A space's page) and a
+person (their photo) — where the tile or photo stands in for the 24px lucide
+icon. Standalone surfaces outside the shell (setup, OAuth
 consent, error pages, the public site, [What's new](#whats-new-the-page-after-an-update))
 keep their own titles. Sign-in, its
 admin preview and the forced password change (1.16.0) title themselves
@@ -59,29 +60,11 @@ none of those pages writes an `<h1>` of its own.
   are `56rem` / `72rem` / `112rem` (Full is bounded, so on an ultrawide it is a
   wide centered page rather than edge-to-edge) and grow with the interface
   scale.
-- On the document page the right rail sits beside the article at Wide and
-  Full and stacks under it at Normal (`components/DocLayout`): a 56rem column
-  cannot share with an 18rem rail without squeezing prose to 45 characters.
-  The table of contents goes where the rail goes (1.9.0): pass it to
-  `DocLayout` as `toc`, which renders it first in the rail when the rail is
-  beside the article ("On this page", capped at half the viewport) and as a
-  collapsible card above the body when it is not. `DocToc` reads the placement
-  from context; both mark the heading being read with `aria-current="location"`.
-- **The sticky document bar has a phone budget** (1.10.0). `StickyDocBar`
-  takes arbitrary children; on the document page they are the
-  read-confirmation control (`AckStickyControl`, rendered **before the
-  title** so it survives truncation), the `StatusBadge`, the truncated title
-  and a copy of `DocActions` without the `ack` prop (the Read confirmation item
-  keeps its state locally, so two copies would disagree after a click; A5
-  moves it into a popover). Under `sm` the bar shows the **control and the
-  title only**, plus, from 1.13.0, the `sm` `error` chip **Overdue** from
-  the reader's deadline (the neutral and warn due chips are `hidden
-  sm:contents`): the `DocActions` wrapper is `hidden sm:flex`, the control
-  collapses to its icon plus "Pending" / "Confirmed" (`text-2xs`), and the
-  bar itself never scrolls sideways (`e2e/acknowledgements.spec.ts` asserts
-  it at 375px). Its buttons do not fit beside a title on a phone,
-  and the bar is exactly where a reader halfway down a policy looks.
-- The document editor follows the same rule (1.9.1): at Wide and Full its
+- **A document being read has a shell of its own** (1.37.0): it lies on
+  `ReadingDesk` instead of in `PageContainer`, with a width and a text size
+  that are only for documents. See
+  [A document being read](#a-document-being-read).
+- The document editor has a side column (1.9.1): at Wide and Full its
   properties sit in a sticky 18rem column beside the editor card, placed by a
   CSS grid (`lg:grid-cols-[minmax(0,1fr)_18rem]`) so each field is rendered
   once, and above it otherwise. The column is a `div`, not an `aside` — the
@@ -97,9 +80,7 @@ none of those pages writes an `<h1>` of its own.
   `.doc-prose` is shared with the tiptap editor and every other `MarkdownView`
   (editor preview, newsletter, training player, version history, review queue,
   AI answers), and those must stay uncapped, so the cap lives on the scoping
-  class, never on `.doc-prose` itself. Everything outside the prose column —
-  masthead, right rail, notice strip, sticky bar — keeps the full
-  Normal/Wide/Full width.
+  class, never on `.doc-prose` itself.
 - **Document title.** Every page exports `metadata` (or `generateMetadata`)
   with a page-specific title; the root layout's template appends the
   workspace name, so the tab reads "Users — Acme". Admin pages use
@@ -573,6 +554,9 @@ focus):
 </button>
 ```
 
+- Where nothing hovers a tooltip isn't drawn (1.37.0), so it can't make a
+  phone's page wider than its screen. Never put anything in one that a
+  touch screen has no other way to.
 - `data-tt="Label"` on the element itself; `data-tt-pos="bottom"` when the
   element sits near the top of the viewport or under a sticky bar (the
   sidebar panel's header, the editor toolbar); `data-tt-pos="right"` on the
@@ -1749,13 +1733,14 @@ tag."
 
 ## Segmented controls
 
-The space layout switcher (Cards / Table / Tree / Board / Timeline / By tag)
-is a `Segmented` (1.9.3) — a radiogroup, so specs find it with
-`getByRole("radiogroup", { name: "Space layout" })` and its options with
-`getByRole("radio")`. Never a hand-rolled `role="tablist"`.
+A `Segmented` (1.9.3) is a radiogroup, so specs find it with
+`getByRole("radiogroup", { name })` and its options with
+`getByRole("radio")`. Never a hand-rolled `role="tablist"`. More choices
+than five are a menu: a space's layouts (§A space's page) are one
+**View: Cards** button (`PickMenu`, 1.37.0).
 
 - A choice of two to five options where exactly one is on (theme, page
-  width, interface scale, the document width switch) is
+  width, interface scale, the text size and width in a document's Aa) is
   `<Segmented options value onChange label size>` from
   `components/Segmented`: a `radiogroup` with a roving tabindex, arrows
   move the choice, the current option is `bg-compass-50 text-compass-700`.
@@ -2203,7 +2188,8 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
   **Directory, Links, News and Status** (1.34.0, `EssentialsLinks`), a
   hairline, **New**, the bell and the person's picture (1.33.0), always
   these and in this order. A page's own actions never go in it. It isn't printed. On a
-  phone Search is its icon, New its plus, and the four are the rail's
+  phone the **menu button** comes first (`MenuButton`, `md:hidden`, "Open the
+  menu"), Search is its icon, New its plus, and the four are the rail's
   Essentials instead; under `lg` Search is shorter, without its key cap.
 - **The four in the bar** are the `essentials` group of `lib/nav-sections`,
   a `nav` "Essentials" of `BAR_BUTTON` links. The one you're on is the
@@ -2259,7 +2245,8 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
   six, no favorite twice), and the same on an Essentials page; **My work**
   (it starts with My to-dos) with **Manage** (Analytics, Trash) folded under
   it (1.34.0); on a phone **Essentials** (Directory, Links, News, Status);
-  the spaces, each opening its page tree; the handbooks; or Get help's
+  the spaces, each opening its page tree (inside one, that space alone, see
+  below); the handbooks; or Get help's
   pages. Every list is a named `nav` with a `RAIL_GROUP_TEXT` heading. Ask
   is one box, and Settings and Account have a list of their own on the page,
   so they have no panel and no handle.
@@ -2277,12 +2264,41 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
   read it in an effect. Only the handle, "[" and the section you're in change
   it. A panel opened from another section's button is there until the next
   page.
-- **On a phone** (under `md`) the rail stays, and the panel is a drawer beside
-  it over the scrim (`role="dialog"`, "Main navigation", `useModalOverlay`):
-  it closes on the handle, on Escape, on the scrim and on arriving somewhere.
-  Which of the two is drawn is CSS (`.nav-slide`), never a script.
+- **On a phone** (under `md`) the page has the whole width (1.37.0, the
+  owner's choice; the rail was always there before): the rail is off screen,
+  and the bar's menu button brings it in over the scrim with its panel
+  beside it, one drawer (`role="dialog"`, "Main navigation",
+  `useModalOverlay`). The keyboard goes in with it, to the section the
+  person is in, and back to the menu button when it closes: on the panel's
+  handle, on Escape, on the scrim and on arriving somewhere. An amber dot on
+  the button while work waits in the drawer, where the rail's own numbers
+  can't be seen. Which of the two is drawn is CSS (`.nav-side`,
+  `.nav-slide`), never a script, and off screen it is `visibility: hidden`,
+  so nothing in it is reached.
+- **The aside says what it shows** (`data-panel`, the open panel's key), so a
+  page can leave out what is already beside it (a document's sub-pages,
+  `[data-without-tree]`).
+- **Inside a space the panel is that space's own** (1.37.0, `SpacePanel`):
+  on its page and on any of its documents it holds **All spaces** (a button
+  with `ArrowLeft`), a hairline, the space's icon and name (the lit row on
+  its own page), then its page tree and nothing else. All spaces gives the
+  panel's list back, Favorites included, without leaving the page, until the
+  next page; the space's own row there brings this back. The focus moves with
+  it, to the space's row and back to the button.
+  - The tree is open along the way to the document being read, its sub-pages
+    included, and stays as it was when they go on to the next one: nothing
+    folds because somebody read on.
+  - Under the document's row are its **sections** (`nav/DocSections`): its
+    top-level headings (the shallowest level with two or more), a line at
+    their left, the one on screen in `compass-700` with
+    `aria-current="location"`. Each is a link to the heading, with the ids of
+    `lib/heading-slug`.
+  - The first paint has all of it (`lib/space-panel`, the same checks as the
+    page); a level read before is drawn at once and read again behind it. No
+    spinner where there was a list a moment ago.
 - **The page tree** reads one level when it is opened, at most 100 rows, with
-  "See all in {space}" under a longer one (`GET /api/spaces/[id]/tree`).
+  "See all in {space}" under a longer one (`GET /api/spaces/[id]/tree`); on
+  that page itself, "The rest are on this page.".
   Never load a whole space for the sidebar. A document's pages render
   `<NavPlace>`, which opens its parents and marks its row; call
   `pagesChanged()` after moving, trashing or reordering pages.
@@ -3120,24 +3136,76 @@ with a `useState`, a hand-written `replaceState` or `localStorage` alone.
 
 ## A space's page
 
-`components/SpaceViews` and `components/space/*` (1.29.5), from the top: the
-filter chips, the front page, then the list ("All documents") in one of the
-six layouts. The rights are the server's (`lib/space-front`, `lib/doc-tree`).
+`components/space/SpaceScreen` (1.37.0) is the page: its **front page**, or
+its list (`components/SpaceViews`) in the layout picked in the View menu. The
+actions are one row, the same everywhere: Favorite, Subscribe, View, New,
+More. The rights are the server's (`lib/space-front`, `lib/doc-tree`).
 
+- **The front page** (`SpaceFront`) is what a space opens with: the top, the
+  starting places, then "Everything in this space" beside "Changed this
+  month" and "Who to ask". A search takes the place of all of it under the top.
+- **The top has four looks, the space's own setting** (`FrontFrame`,
+  `lib/space-front-shared` `FRONT_STYLES`; anything unknown is the first):
+  **Blue card** (every space's until somebody chooses), **Open and white**,
+  **Soft blue band**, **Two halves** (the starting places are its right half;
+  with none the left one has the width). A look only places the same things:
+  the name, what the space is for, the actions, the search. Everything under
+  it is one component. Never put something in one look alone.
+- **The blue card never touches the blue around it**: it is inset in the
+  page's own padding on every side, panel open or closed, and on a phone. Its
+  blue is the bar's (`bg-compass-800`, white ink on any accent, the same in
+  light and dark); its buttons are `.on-accent` and New is `.nav-new`. The
+  band (`.front-band`) runs to the page's edges but keeps a surface-colored
+  edge beside the blue strip when there is no panel between them, and on a
+  phone always.
+- **On a phone** the actions are two rows: Favorite, Subscribe and More, then
+  the View menu (without the word "View:", still its name) and New
+  (`.space-actions`: 44px under a finger).
+- **Choosing the look** (`FrontStylePicker`): radio cards, each a small
+  drawing in the theme's own colors, two by two or four in a row, in the space's settings and behind
+  "Front page style…" in the More menu and Ctrl K, for who may change the
+  space's settings.
+- **Everything in this space** (`SpaceIndex`): every title under its document,
+  the ones without pages under "More", by category where the space uses them;
+  two columns, one on a phone; eight pages of a document, then "Show all 12";
+  a hundred lines, then Show more by hand, so what comes after it can be
+  reached. A space of six documents or fewer shows them as tiles
+  (`DocTiles`), so it doesn't look unfinished.
+- **One View menu** (`SpaceViewMenu`, 1.37.0): a `secondary` button that
+  says what is on ("View: Cards") and a menu of every layout with its icon,
+  Front page first. What
+  is picked is in the address (`view`) and is this browser's layout for that
+  space from then on, in a cookie (`lib/space-view-pref`), so the server
+  draws the right one at once. Never a row of six buttons.
+- **A large space comes a page at a time** (`lib/space-list`, `SpaceList`,
+  `useSpaceList`, 1.37.0): a hundred documents or fewer are sent whole. Of
+  more, the server sends the first hundred rows of the layout it draws, in
+  that layout's own order, and the rest as the end is scrolled to, with **Show
+  more** (`MoreRows`) doing the same by hand. **Counts, filters, sorting and
+  groups are the database's, never worked out from the rows that happen to be
+  loaded.** The board's columns have their own rows (30) and their own Show
+  more; the tree has every page's title and place and draws a hundred rows,
+  branches folded. How far a list had grown is in the address (`rows`), so
+  Back finds the same place.
+- **Search in a space** (`SpaceSearch`): the search page's own rows
+  (`ResultList`), "25 results" only when there are 25. With more:
+  "Showing 25 of 60 results in Ops" and Show more.
 - **One-click filters** (`SpaceFilters`, `lib/space-filter`): a `group` named
   "Filter documents" of toggle chips (`aria-pressed`, the filter-chip recipe)
   with their counts: All, Drafts, Mine, Review overdue, a hairline, the
   types. A chip that would leave nothing isn't there unless it is on; with
   nothing to choose between there is no group. One show filter and one type
-  at a time, both `useListParam` (`show`, `type`), for every layout. Pressing
+  at a time, both `useListParam` (`show`, `type`), for every layout and, on
+  the front page, for what is under "Everything in this space". Pressing
   the one that is on turns it off.
-- **The front page keeps itself** (`SpaceFront`, region "Front page"): Start
-  here (the pinned documents, 8 at most) or, with nothing pinned, Most read;
-  Changed this month; Who to ask (4 at most). **A part with nothing in it
-  isn't drawn**, never an empty box asking for upkeep; a space of six
-  documents or fewer doesn't repeat them as read or changed; and while a
-  filter is on the page is the list alone. "Who to ask" is automatic until
-  someone chooses people or "Don't show".
+- **The front page keeps itself** (region "Front page"): Start here (the
+  pinned documents, 8 at most, all shown) or, with nothing pinned, Most read
+  (only once two documents have been read); Changed this month; Who to ask (4
+  at most). **A part with nothing in it isn't drawn**, never an empty box
+  asking for upkeep: only who can choose the starting places sees where they
+  would be, with the button that chooses them. A space of six documents or
+  fewer doesn't repeat them as read or changed. "Who to ask" is automatic
+  until someone chooses people or "Don't show".
 - **Looking after it**: whoever may edit and publish in the space, or manage
   spaces. A `Pin` icon button ("Pin {title}") on what is read most, a
   MoreMenu on what is pinned (Move earlier, Move later, Unpin), "Pin a
@@ -3431,15 +3499,15 @@ on a private copy.
 - **What stays out of the menu**: a state the row shows and toggles in
   place (a link's Dashboard and Sign-in page chips), and halves of one job
   (a backup's Download and Attachments: a copy is both files).
-- **A document's header** (1.29.3, `DocActions`) has two buttons with their
-  words, **Edit** (primary, for people who may) and **Copy link**, then the
-  menu with its word: `<MoreMenu labeled>` shows "More" and `ChevronDown`
-  instead of ⋯, for a header whose other buttons are labeled too. Then the
-  star. Everything else is an item: Print or save as PDF, Version history,
-  Download as Markdown; Duplicate, Move to…, New draft branch, Save as
-  template…; Share link…, Review schedule…, Read confirmation settings…;
-  Move to Trash, last. The sticky bar has the same row, `compact`, without
-  the panels. A new document action is a new item, never a new icon.
+- **A document's actions** (1.37.0, `DocActions`, in the row above the
+  sheet): **Edit** in words (primary, for people who may), then four icons
+  with a name and a tooltip: copy link, **Aa** (`ReadingOptions`), the star,
+  and the menu. Everything else is an item of it: Print or save as PDF,
+  Version history, Download as Markdown; New sub-page, Duplicate, Move to…,
+  New draft branch, Save as template…; Share link…, Review schedule…, Read
+  confirmation settings…; Move to Trash, last. The slim bar has Edit, copy
+  link and the menu (`compact`), without the panels; on a phone the menu
+  alone. A new document action is a new item, never a new icon.
 - **An item that opens a panel** (Share link…) opens it where the menu was:
   a `Popover role="dialog"` beside the menu in one `relative` box, with the
   menu's `triggerRef`. Opening the menu again (`onOpen`) closes it.
@@ -3962,6 +4030,81 @@ per-route variants:
   is open. Gate every binding on capability too: a shortcut for something
   the user can't reach must not be bound at all.
 
+## A document being read
+
+A sheet of paper on a desk (1.37.0), and nothing beside the text. The pieces
+are in `components/doc/`, each its own, so another page can use one:
+
+- **`ReadingDesk`** fills the page under the bar and carries how this person
+  reads: `data-read-width` and `data-read-size` (`lib/reading-prefs`, kept on
+  the account by **Aa**, apart from the app's own page width). Everything
+  else is `globals.css`, from those two and from the width of the **page
+  area**, never the window's: beside an open side panel the sheet's margins
+  give way (`clamp(…, 7.5%, …)`), not the text. Don't write a `lg:` for a
+  layout inside the page; the side panel takes 18rem of it.
+- **`ReadingColumn`** is the middle of the desk and the reading area
+  (`data-reading-area`). What follows the reader (Contents, "3 of 9", the
+  line at the top, "the end was on screen") asks `lib/reading-area`, which
+  takes every `article.doc-read` in there in order, so a page may have
+  several sheets.
+- **The row above the sheet**: the breadcrumb left, without "Home"; the
+  actions right (§One main action, "A document's actions"). On a phone it is
+  two lines when it has to be, never a row that scrolls.
+- **`Sheet`** is the surface, its margins and its width, and knows nothing
+  about documents: `above` (edge to edge over the title), `title`,
+  `between` (after the title, before the text) and the text.
+- **`DocTitle`**: the title and **one quiet line** under it: what it is,
+  "Updated 2 days ago by Maya Lindt", "4 min read", and **Last reviewed 3 Mar
+  2026** for every reader when somebody has reviewed it (1.37.0; before, only
+  staff saw it). Never "never reviewed", never who reviewed it or that it is
+  overdue: those stay with the people who look after it. A status chip comes
+  first only when the page isn't simply published. A reader's own
+  confirmation ends the line ("You confirmed it on 3 Mar", `AckByline`).
+  Tags, the versions and who wrote it first come after the text
+  (`DocAbout`). Don't add to the line; it is one line.
+- **Notices are one box or nothing** (`DocNotices`, a compact row each):
+  please confirm, retired, changed since you last read it, a draft, branches,
+  a review that is due, changes waiting. An ordinary page has none, and
+  what is done (a confirmation) is never one.
+- **After the text**, always in this order (`DocEnd`): files, related
+  documents, "Linked from", sub-pages, **Previous and Next**, then the
+  confirmation card, feedback and comments. Other documents are
+  `DocLinkCard`s (title, two lines of summary, how they belong together) in
+  a `card-grid`, with `data-doc-link` naming the document. Nothing is listed
+  twice: a page related by hand isn't under "Linked from" too, and the
+  sub-pages show only where the side panel's tree doesn't
+  (`data-without-tree`).
+- **Previous and Next** follow the side panel's tree from top to bottom
+  (`lib/reading-order`, a page before the pages under it), with only what
+  this reader may open.
+- **Two bars, both light.** The slim one (`StickyDocBar`) comes in at the top
+  once the row above the sheet has scrolled away: the title and the compact
+  actions, 2.75rem, hidden for the keyboard too while it is out. While a
+  confirmation is asked for, `AckStickyControl` comes **first**, so it
+  survives truncation, and on a phone the bar is that control, the title and
+  the menu; it never scrolls sideways (`e2e/acknowledgements.spec.ts`). The
+  one at the bottom (`ReadingBar`, the dark panel's color in both themes)
+  has **Contents**, **Aa** and "3 of 9". It is in the flow and sticks, so at
+  the end it rests in its own place under the sheet and covers nothing.
+  Under two headings there is no bar. Neither is printed.
+- **Contents** is a dialog over that bar: the headings of levels 1 to 3, the
+  one being read marked (`aria-current="location"`) and focused. A choice
+  closes it and the keyboard goes to the heading; Escape and the cross
+  return to the button.
+- **Aa** has the text size (Small, Normal, Large) and the width (Normal,
+  Wide, Full); on a phone the size alone, since the sheet is as wide as the
+  screen. The size redefines Tailwind's `--text-*` inside `.doc-read`, so a
+  callout, a table and the text change together: write text in a block with
+  those utilities, never with a size of its own.
+- **The text is in the middle of its sheet** at every width, with the title,
+  the notices and what comes after it (`.doc-sheet-page > *`). Only what is
+  wide by nature goes past it, to both sides alike; a picture on its own
+  starts where the text does and grows past it when it is larger. At Full on
+  a large screen, text against the left edge leaves half a sheet of nothing.
+- **Headings inside a document** have a look at all six levels. 4 to 6 are
+  the text's own size, so weight, ink and the room above make them headings:
+  bold `slate-900`, semibold `slate-800`, and `text-sm` semibold `slate-600`.
+
 ## Reading measure (rendered documents)
 
 Document-reading surfaces — the document page, the share page, the public
@@ -3969,12 +4112,23 @@ document page — set `.doc-read`. Inside it, **direct children of `.doc-prose`
 are capped at `var(--doc-measure)`** — the measure for body text, deliberately
 narrower than the page.
 
-The measure **scales with the page-width setting**, via `data-page-width` on
-`PageContainer`:
+The measure **scales with the width this person reads at**. A document being
+read, and the one being written, have `data-read-width` (1.37.0,
+[A document being read](#a-document-being-read)):
+
+| Aa, Width | text | sheet |
+| --- | --- | --- |
+| Normal | `40rem`, about 650px | fits the text |
+| Wide | `48rem`, about 780px | `62rem` |
+| Full | `48rem` | the page, at most `112rem` |
+
+Text size multiplies it (`--read-scale`, 0.9375 / 1 / 1.125), so a line keeps
+its length in words. A document's text on any other page takes the app's own
+width, via `data-page-width` on `PageContainer`:
 
 | setting | cap | ≈ characters |
 | --- | --- | --- |
-| Normal | `65ch` (the rail stacks below the article, so the full 56rem column is text) | ~82 |
+| Normal | `65ch` | ~82 |
 | Wide | `75ch` | ~98 |
 | Full | `90ch` | ~117 |
 
@@ -4045,11 +4199,10 @@ comparison, a training deck, a printed handbook) passes
 `checklistProgress={false}`. A host outside the app's shell mounts
 `<ToastHost />` for the Undo.
 
-**What changed since the last visit** (1.29.3, `ChangedSinceRead`). One
-quiet line above the text, `GitCompare` and a link, no box and no color of
-its own: "2 versions since you last read it. See what changed". Only when
+**What changed since the last visit** (1.29.3; a row of `DocNotices` since
+1.37.0). "2 versions since you last read it. See what changed". Only when
 somebody else changed the page, and never beside a card that already offers
-the comparison (Re-confirm).
+the comparison (Re-confirm). It stays for as long as the page is open.
 
 **Tags** on a document are links to the search for that tag
 (`<Tag href={tagSearchHref(tag)}>`). Where the reader has no search (the
@@ -4092,27 +4245,24 @@ element:
 <div className="doc-wide md-filter-table">…</div>
 ```
 
-Carried today by every block that renders as a **panel or as media** rather
-than as running text: the table wrapper (`DocTable`'s `FilterTable`), fenced code
-(`CodeBlock`), rendered diagrams (`MermaidBlock`, `PlantUmlBlock`), callouts
-(`Callout`), the accordion (`DocDetails`), tabs (`DocTabs`), the decision tree
-(`DecisionTreeBlock`), video (`VideoPlayer`) and embeds (`SiteEmbed`). A
-paragraph whose only child is an image gets the same treatment via `:has()` —
-markdown has nowhere else to put a figure.
+Carried by what has a **shape of its own**: the table wrapper
+(`DocTable`'s
+`FilterTable`), rendered diagrams (`MermaidBlock`, `PlantUmlBlock`), the
+decision tree (`DecisionTreeBlock`), video (`VideoPlayer`) and embeds
+(`SiteEmbed`). A paragraph whose only child is an image gets the same
+treatment via `:has()` — markdown has nowhere else to put a figure.
 
-The test is **what the block is**, not what's inside it. A callout holds prose
-but it is a bordered, tinted panel that interrupts the text; leaving it at the
-measure while the table above it spans the column is the raggedness this rule
-exists to prevent. Containers are the clearest case: a table inside a tab or an
-accordion is capped by its ancestor, so a narrow container silently halves
-every table in it.
+**Callouts, accordions, tabs and code have the width of the text** (1.37.0;
+they spanned the column before). They are read as part of it, and on a wide
+sheet a tinted box twice as long as the line above it was the loudest thing
+on the page. A wide table belongs beside them, not in them.
 
 Rules:
 
 - Opt out at the **call site**, not by matching shape in CSS. A new block type
   has to ask for the width deliberately.
 - `doc-wide` removes the measure, not the column: a wide block still can't
-  exceed whatever Normal/Wide/Full resolved to. Keep the block's own
+  exceed the sheet or the column. Keep the block's own
   `overflow-x-auto` for the case where even that isn't enough.
 - Never put `doc-wide` on the document's **running text** — paragraphs, lists,
   headings, blockquotes. Those are what the measure is for, and a full-width
@@ -4128,6 +4278,39 @@ Rules:
 - A panel carrying long-form prose is a smell. Callouts are one to three
   sentences by convention; if one grows into an essay, the fix is to promote it
   out of the callout, not to re-narrow the panel.
+
+## A linked document opens beside
+
+`components/doc/OpenBeside` (1.37.0), mounted once on a document's page. A
+plain click on a link to another document, in the article's text or on
+anything marked `data-doc-link="<id>"`, slides that document in from the
+right; on a phone it is a sheet from the bottom with a scrim.
+
+- **The link stays a link**: a real `href`, so Ctrl, Cmd, Shift, the middle
+  button, "Copy link" and a browser without JavaScript do what they always
+  do. Only links in the reading page take part: not handbooks, public or
+  shared pages, the editor, or a place on the page that is open.
+- **What is in it**: the type chip, **Open in full**, **Close**; the title
+  (`h2`), the type, when and by whom it was updated and how long it takes;
+  then the whole text drawn by `MarkdownView` with its headings one level
+  down. Never a second look for a document.
+- **Two documents on one page**: the text in the panel gets its own page's
+  address as `reading`, not `true`. Its headings carry no id (both texts may
+  have a "Scope"), their link button copies the address of the document they
+  are in, and the contents list, the page's `#part` and "1 of 3 matches" stay
+  with the page under it. What sticks inside it (a table's heading row) sticks
+  under the panel's own bar.
+- **Beside, not over**: a `dialog` without `aria-modal` on a wide screen, the
+  page under it reads and scrolls, its floating bar in the middle of what shows
+  (hidden from 48 to 64rem) and "1 of 3 matches" at the left; modal (`useModalOverlay`) on a phone. Width
+  and motion are `.beside` in `globals.css`; reduced motion has none.
+- **Getting out**: Close, Escape and Back, all the same. Opening adds one
+  entry to Back, going on from link to link inside adds none (an arrow goes
+  back). The focus and the page are where they were.
+- **The same rights as the page** (`GET /api/documents/[id]/beside`): what the
+  page would answer "not found" is not found here, in the page's words.
+  Looking isn't reading: only Open in full counts a view, and a document that
+  asks for a confirmation says to open it in full.
 
 ## Links and Status
 

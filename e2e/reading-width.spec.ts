@@ -14,9 +14,10 @@ import { ADMIN, login, api } from "./helpers";
 // text must stay BOUNDED (uncapped, this column is ~190 characters at 2000px)
 // and panels must NOT be (or the width control is decorative again).
 //
-// Since 1.0.3 the bound scales with the setting — Normal fills the column,
-// Wide ~98 characters, Full ~117 — so the assertions are about ordering and
-// boundedness rather than one fixed number.
+// Since 1.37.0 a document lies on a sheet of its own width ("Aa" on the page,
+// `read_width` on the account): about 650px of text at Normal, 780px at Wide
+// and Full, and a sheet that grows around it. The assertions are about
+// ordering and boundedness, with the two widths the owner chose beside them.
 
 const WIDE_TABLE = `Body text long enough to reach the measure. ${"Lorem ipsum dolor sit amet consectetur. ".repeat(10)}
 
@@ -56,7 +57,7 @@ test("the reading measure caps prose, and wide blocks use the full column", asyn
     const measure = async (width: "normal" | "wide" | "full") => {
       await api(page, "/api/account/preferences", {
         method: "PATCH",
-        body: { page_width: width },
+        body: { read_width: width, read_size: "normal" },
       });
       await page.goto(`/doc/${docId}`);
       await page.waitForLoadState("networkidle");
@@ -64,7 +65,12 @@ test("the reading measure caps prose, and wide blocks use the full column", asyn
         const para = document.querySelector(".doc-read .doc-prose > p");
         const table = document.querySelector(".doc-read .doc-prose > .md-filter-table");
         const scroller = document.querySelector(".doc-read .md-filter-table .md-table-box");
+        const sheet = document.querySelector(".doc-sheet")!.getBoundingClientRect();
+        const text = para!.getBoundingClientRect();
         return {
+          // How far the text is from the middle of its sheet, and its title from its left edge.
+          aside: Math.abs(text.left - sheet.left - (sheet.right - text.right)),
+          title: Math.abs(document.querySelector(".doc-sheet h1")!.getBoundingClientRect().left - text.left),
           para: Math.round(para!.getBoundingClientRect().width),
           table: Math.round(table!.getBoundingClientRect().width),
           // How much of the table is parked behind a horizontal scroll.
@@ -77,12 +83,16 @@ test("the reading measure caps prose, and wide blocks use the full column", asyn
     const wide = await measure("wide");
     const full = await measure("full");
 
-    // The measure scales with the setting (1.0.3): a wider page is a request
-    // for density, so text widens with it. Pinned at one number, Full left
-    // text using 41% of the column and the width control did nothing visible
-    // to what the reader was actually reading.
+    for (const [name, at] of Object.entries({ normal, wide, full })) {
+      expect(at.aside, `${name}: the text is in the middle of the sheet`).toBeLessThanOrEqual(2);
+      expect(at.title, `${name}: the title starts where the text does`).toBeLessThanOrEqual(1);
+    }
     expect(wide.para, "text widens from Normal to Wide").toBeGreaterThan(normal.para);
-    expect(full.para, "text widens from Wide to Full").toBeGreaterThan(wide.para);
+    expect(Math.abs(full.para - wide.para), "Full is the same text on a wider sheet").toBeLessThanOrEqual(1);
+    // In units of the interface's own scale: 40rem and 48rem.
+    const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    expect(normal.para / rem).toBeCloseTo(40, 0);
+    expect(wide.para / rem).toBeCloseTo(48, 0);
 
     // But it stays BOUNDED. Uncapped, this column is ~190 characters at this
     // viewport — the failure the measure exists to prevent, and the reason
@@ -103,14 +113,11 @@ test("the reading measure caps prose, and wide blocks use the full column", asyn
   }
 });
 
-// 1.0.1 tagged four block types and missed five (1.0.2). Every panel and every
-// piece of media has to be in the set, or the page renders ragged: a callout at
-// the measure directly above a table at the column, an accordion at half the
-// width of the code block above it. Containers are the worst of it — a table
-// inside a narrow tab is capped twice.
-//
+// Which blocks have the text's width and which the sheet's (1.37.0): a callout,
+// an accordion, tabs and code are read as part of the text; a table has a
+// shape of its own. Before that every one of them spanned the column.
 // Asserting on the whole set rather than a sample, because "some fixed, others
-// not" is exactly the failure this replaces.
+// not" is how the page gets ragged.
 
 const ALL_BLOCKS = `Prose that must stay at the reading measure.
 
@@ -144,7 +151,7 @@ Second panel.
 ::::
 `;
 
-test("every panel and media block follows the column, not the measure", async ({ browser }) => {
+test("callouts, accordions, tabs and code have the text's width, and tables the sheet's", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1680, height: 1200 } });
   const page = await ctx.newPage();
   await login(page, ADMIN);
@@ -167,7 +174,7 @@ test("every panel and media block follows the column, not the measure", async ({
 
     await api(page, "/api/account/preferences", {
       method: "PATCH",
-      body: { page_width: "full" },
+      body: { read_width: "full" },
     });
     await page.goto(`/doc/${docId}`);
     await page.waitForLoadState("networkidle");
@@ -186,33 +193,95 @@ test("every panel and media block follows the column, not the measure", async ({
         table: width(":scope > .md-filter-table"),
         code: width(".code-block"),
         accordion: width("details"),
-        tabs: width(":scope > div.doc-wide:has(.md-tab)"),
-        // A table nested inside a tab: capped by its ancestor, so this is the
-        // number that exposes a narrow container.
-        tableInTab: width(".md-tab table"),
+        tabs: width(":scope > div:has(.md-tab)"),
       };
     });
 
-    // Text stays bounded below the column; the panels below fill it exactly.
-    expect(m.para, "text does not fill the column").toBeLessThan(m.column!);
+    expect(m.para, "text does not fill the sheet").toBeLessThan(m.column!);
+    expect(m.table, "the table has the sheet's width").toBe(m.column);
     for (const [name, w] of [
       ["callout", m.callout],
-      ["table", m.table],
       ["code block", m.code],
       ["accordion", m.accordion],
       ["tabs", m.tabs],
     ] as const) {
-      expect(w, `${name} follows the content column`).toBe(m.column);
+      expect(w, `${name} has the text's width`).toBe(m.para);
     }
-    // Not exact — the tab has its own padding — but it must be within a hair of
-    // the column. Anchored to the column rather than to the text width, because
-    // the text width now moves with the setting and a proxy tied to it silently
-    // stops testing anything.
-    expect(
-      m.tableInTab,
-      "a table inside a tab gets the column, not the measure"
-    ).toBeGreaterThan(m.column * 0.9);
   } finally {
+    if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
+    await ctx.close();
+  }
+});
+
+test("Aa: the text size and the width are for documents, kept on the account", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1680, height: 1000 } });
+  const page = await ctx.newPage();
+  await login(page, ADMIN);
+  let docId: number | undefined;
+  try {
+    await api(page, "/api/account/preferences", { method: "PATCH", body: { read_width: "normal", read_size: "normal", page_width: "wide" } });
+    const made = await api(page, "/api/documents", {
+      method: "POST",
+      body: { space_id: 1, title: `E2E Aa ${Date.now()}`, type: "technical", status: "published", content: ALL_BLOCKS, tags: [] },
+    });
+    docId = made.body?.doc?.id;
+    await page.goto(`/doc/${docId}`);
+    const look = () =>
+      page.evaluate(() => {
+        const at = (sel: string) => document.querySelector<HTMLElement>(sel)!;
+        const size = (sel: string) => parseFloat(getComputedStyle(at(sel)).fontSize);
+        return { text: size(".doc-read .doc-prose > p"), callout: size(".doc-read .md-callout-box p"), title: size("h1"), sheet: at(".doc-sheet").getBoundingClientRect().width };
+      });
+    const before = await look();
+    await page.getByRole("button", { name: "Text size and width" }).first().click();
+    const box = page.getByRole("dialog", { name: "Text size and width" });
+    const saved = () => page.waitForResponse((r) => r.url().includes("/api/account/preferences") && r.ok());
+    await Promise.all([saved(), box.getByRole("radio", { name: "Large" }).click()]);
+    await Promise.all([saved(), box.getByRole("radio", { name: "Wide" }).click()]);
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Text size and width" }).first()).toBeFocused();
+    const after = await look();
+    expect(after.text / before.text, "the text grows").toBeCloseTo(1.125, 2);
+    expect(after.callout / before.callout, "and a callout's with it").toBeCloseTo(1.125, 2);
+    expect(after.title, "the page's own words keep their size").toBe(before.title);
+    expect(after.sheet).toBeGreaterThan(before.sheet);
+
+    await page.reload();
+    expect(await look(), "the same after a reload").toEqual(after);
+    const me = await page.evaluate(() => document.querySelector(".doc-desk")!.getAttribute("data-read-width"));
+    expect(me).toBe("wide");
+    // A list isn't any wider for it.
+    await page.goto("/links");
+    expect(await page.locator("[data-page-width]").first().getAttribute("data-page-width")).toBe("wide");
+  } finally {
+    await api(page, "/api/account/preferences", { method: "PATCH", body: { read_width: "normal", read_size: "normal" } });
+    if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
+    await ctx.close();
+  }
+});
+
+test("beside the side panel on a tablet the text keeps a readable width", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+  const page = await ctx.newPage();
+  await login(page, ADMIN);
+  let docId: number | undefined;
+  try {
+    const made = await api(page, "/api/documents", {
+      method: "POST",
+      body: { space_id: 1, title: `E2E tablet ${Date.now()}`, type: "technical", status: "published", content: WIDE_TABLE, tags: [] },
+    });
+    docId = made.body?.doc?.id;
+    for (const width of ["normal", "wide", "full"]) {
+      await api(page, "/api/account/preferences", { method: "PATCH", body: { read_width: width } });
+      await page.goto(`/doc/${docId}`);
+      await expect(page.locator("aside[data-app-sidebar][data-panel='spaces']")).toBeVisible();
+      const para = (await page.locator(".doc-read .doc-prose > p").first().boundingBox())!.width;
+      expect(para, `${width}: it was 320px beside the old rail`).toBeGreaterThan(520);
+      expect(await page.locator("#main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    }
+  } finally {
+    await api(page, "/api/account/preferences", { method: "PATCH", body: { read_width: "normal" } });
     if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
     await ctx.close();
   }

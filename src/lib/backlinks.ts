@@ -49,6 +49,8 @@ export async function syncDocLinks(docId: number): Promise<void> {
 export interface Backlink {
   id: number;
   title: string;
+  /** What its card says under the title; "" without one. */
+  summary: string;
   slug: string;
   status: string;
   space_id: number;
@@ -72,7 +74,7 @@ export async function backlinksFor(
   const params: unknown[] = scope === "all" ? [docId] : [docId, scope];
   const hidden = handbookFilterSql("d", find, params); // Handbooks 1.18.0 (H6)
   return q<Backlink>(
-    `SELECT d.id, d.title, d.slug, d.status, d.space_id, s.name AS space_name, s.icon AS space_icon
+    `SELECT d.id, d.title, COALESCE(d.summary, '') AS summary, d.slug, d.status, d.space_id, s.name AS space_name, s.icon AS space_icon
      FROM doc_links l
      JOIN documents d ON d.id = l.from_id
      JOIN spaces s ON s.id = d.space_id

@@ -17,6 +17,7 @@
 // not keep the latch open.
 
 import { useEffect, useState } from "react";
+import { readingEnd } from "./reading-area";
 
 /** The id of the end-of-document confirmation section (AckCard). */
 export const CONFIRM_SECTION_ID = "confirm-reading";
@@ -24,10 +25,6 @@ export const CONFIRM_SECTION_ID = "confirm-reading";
 /** Pixels of slack below the viewport that still count as "on screen". */
 export const REACHED_END_SLACK_PX = 8;
 
-/** The article to measure: the document body, never a nested article. */
-function readingArticle(): Element | null {
-  return document.querySelector("article.doc-read") ?? document.querySelector("article");
-}
 
 function viewportHeight(): number {
   return window.visualViewport?.height ?? window.innerHeight;
@@ -46,9 +43,9 @@ export function useReachedEnd(enabled = true): boolean {
     let frame = 0;
     const check = () => {
       frame = 0;
-      const article = readingArticle();
-      if (!article) return;
-      if (article.getBoundingClientRect().bottom <= viewportHeight() + REACHED_END_SLACK_PX) {
+      const end = readingEnd();
+      if (end === null) return;
+      if (end <= viewportHeight() + REACHED_END_SLACK_PX) {
         setReached(true);
       }
     };

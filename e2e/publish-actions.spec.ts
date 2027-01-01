@@ -40,7 +40,9 @@ test("publish, unpublish (confirmed) and schedule from the editor's actions", as
     await page.waitForURL(/\/doc\/\d+$/);
     docId = Number(page.url().match(/\/doc\/(\d+)$/)?.[1]);
     await expect(page.locator("h1")).toContainText(title);
-    await expect(page.locator("main").getByText("Published", { exact: true }).first()).toBeVisible();
+    // A published page says no status (1.37.0): only a draft does.
+    await expect(page.locator("[data-doc-byline]")).toBeVisible();
+    await expect(page.locator("main").getByText(/^(Draft|Published)$/)).toHaveCount(0);
 
     // Published: the chip says so, Save changes is primary, Unpublish asks.
     await page.goto(`/doc/${docId}/edit`);
@@ -58,7 +60,7 @@ test("publish, unpublish (confirmed) and schedule from the editor's actions", as
     await page.getByRole("button", { name: "Unpublish" }).click();
     await page.getByRole("dialog", { name: /unpublish this document/i }).getByRole("button", { name: "Unpublish" }).click();
     await page.waitForURL(`**/doc/${docId}`);
-    await expect(page.locator("main").getByText("Draft", { exact: true }).first()).toBeVisible();
+    await expect(page.locator("[data-doc-byline]").getByText("Draft", { exact: true })).toBeVisible();
 
     // Draft: Publish is back, and a draft can be scheduled.
     await page.goto(`/doc/${docId}/edit`);

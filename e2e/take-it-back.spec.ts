@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ADMIN, login, api } from "./helpers";
+import { ADMIN, login, api, layout } from "./helpers";
 
 // 1.29.0, two shared habits. "Take it back": Undo on the notice itself, on
 // the pointer and on the keyboard (F8), for bulk changes, an unpublish, a
@@ -137,7 +137,7 @@ test.describe("documents", () => {
     const draft = await createDoc(page, spaceId, `Tib draft ${s}`, "draft");
     try {
       await page.goto(`/spaces/${slug}`);
-      await page.getByRole("radiogroup", { name: "Space layout" }).getByRole("radio", { name: "Table" }).click();
+      await layout(page, "Table");
       const pick = async () => {
         await page.getByLabel(`Select Tib live ${s}`).check();
         await page.getByLabel(`Select Tib draft ${s}`).check();

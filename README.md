@@ -38,7 +38,7 @@ pricing on the core product, ever.
 - **Rich blocks** — Mermaid & PlantUML diagrams, tabs, accordions, callouts, video & website embeds, interactive checklists, guided decision trees, and auto-filterable tables — all from plain Markdown.
 - **Full version history** — side-by-side or inline diffs between any two versions with word-level highlights, one-click restore (approval-aware), and change notes on every save.
 - **Draft branches** — edit a private working copy of a live document, then merge it back through the approval workflow. Branches stay out of search and listings.
-- **Drafts, tags, attachments,** and one-click **Print / Save as PDF**. Readers pick their page width.
+- **Drafts, tags, attachments,** and one-click **Print / Save as PDF**. Readers pick the width and the text size.
 
 **Organize**
 - **Spaces** with three visibility tiers — internal, **private** (granted groups only), or **public** (a branded, read-only site for the open internet, off by default).

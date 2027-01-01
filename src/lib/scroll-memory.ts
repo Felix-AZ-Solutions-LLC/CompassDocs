@@ -30,6 +30,10 @@ let places: Map<string, number> | null = null;
 /** The entry Back, Forward or a reload arrived at, until the person does something. */
 let returned: string | null = null;
 const onReturn = new Set<() => void>();
+const onPushed = new Set<() => void>();
+
+/** A new entry of the same page (something opened over it, 1.37.0): nothing scrolled, so its place is the one on screen now. */
+export const entryPushed = () => onPushed.forEach((f) => f());
 
 function memory(): Map<string, number> {
   if (places) return places;
@@ -133,10 +137,12 @@ export function useScrollMemory(ref: RefObject<HTMLElement | null>, name: string
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     onReturn.add(back);
+    onPushed.add(onScroll);
     return () => {
       cancelAnimationFrame(frame);
       el.removeEventListener("scroll", onScroll);
       onReturn.delete(back);
+      onPushed.delete(onScroll);
     };
   }, [path, search, ref, name, list]);
 }

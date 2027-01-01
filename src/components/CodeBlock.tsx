@@ -53,7 +53,7 @@ export function CodeBlock({ language, code }: { language: string; code: string }
   const label = LANG_LABEL[lang] || language || "code";
 
   return (
-    <div className="doc-wide code-block group my-4 overflow-hidden rounded-lg ring-1 ring-dark-panel-raised/60">
+    <div className="code-block group my-4 overflow-hidden rounded-lg ring-1 ring-dark-panel-raised/60">
       <div className="flex items-center justify-between bg-dark-panel-raised px-3 py-1.5">
         <span className="flex items-center gap-2 text-xs font-medium text-dark-panel-muted">
           {isRun ? (

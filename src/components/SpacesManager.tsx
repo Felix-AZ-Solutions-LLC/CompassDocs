@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { text, useListParam } from "@/lib/use-list-state";
 import { chipClass } from "@/components/Chip";
 import { buttonClass, iconButtonClass } from "@/components/Button";
@@ -14,6 +14,8 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { toast } from "@/components/Toasts";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { SpaceIconPicker } from "./SpaceIconPicker";
+import { FrontStylePicker } from "./space/FrontStylePicker";
+import { frontStyle, type FrontStyle } from "@/lib/space-front-shared";
 import { useAction } from "@/lib/use-action";
 import { DUE_FIELDS, DUE_NUMBER_KEYS, DUE_RANGES, sanitizeLayer } from "@/lib/ack-due";
 import type { DueNumberKey, PolicyDefaults } from "@/lib/ack-due";
@@ -338,7 +340,9 @@ function SpaceForm({
   const [defaultTemplateId, setDefaultTemplateId] = useState<number | null>(
     space?.default_template_id ?? null
   );
-  const [defaultView, setDefaultView] = useState<string>(space?.default_view ?? "cards");
+  const [defaultView, setDefaultView] = useState<string>(space?.default_view ?? "front");
+  const [style, setStyle] = useState<FrontStyle>(frontStyle(space?.front_style));
+  const styleLabel = useId();
   // Policy defaults (E1, 1.13.0): the space layer of the deadline cascade,
   // seven numbers as typed ('' = inherit from the workspace) and the owner.
   // Saved through PATCH policy_defaults on an existing space only (POST
@@ -398,6 +402,7 @@ function SpaceForm({
         editorGroupIds: restrictEditing ? edGroupIds : [],
         default_template_id: defaultTemplateId,
         default_view: defaultView,
+        front_style: style,
         // Blank = null = inherit; the route refuses anything out of range.
         ...(space
           ? {
@@ -460,6 +465,15 @@ function SpaceForm({
             className="h-9 w-16 cursor-pointer rounded-md border border-slate-200"
           />
         </Field>
+      </div>
+
+      <div className="mt-4">
+        <span id={styleLabel} className="mb-1 block text-xs font-medium text-slate-500">
+          Front page style
+        </span>
+        <div className="max-w-3xl">
+          <FrontStylePicker value={style} onChange={setStyle} labelledBy={styleLabel} />
+        </div>
       </div>
 
       <div className="mt-4">
@@ -686,7 +700,8 @@ function SpaceForm({
         >
           <div className="w-64">
             <Select value={defaultView} onChange={(e) => setDefaultView(e.target.value)}>
-              <option value="cards">Cards (default)</option>
+              <option value="front">Front page (default)</option>
+              <option value="cards">Cards</option>
               <option value="table">Table</option>
               <option value="tree">Tree &mdash; needs nested pages enabled</option>
               <option value="board">Board</option>

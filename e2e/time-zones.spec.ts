@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN, api, ensureUser, login } from "./helpers";
+import { ADMIN, api, ensureUser, login, layout } from "./helpers";
 
 // Times show in the viewer's own zone (lib/zone). Someone who never chose
 // one follows their browser (Browser (automatic), the default): the page
@@ -42,7 +42,7 @@ test.describe("viewer time zones", () => {
 
     // The server renders this person's times in Phoenix, named.
     await page.goto(`/spaces/${slug}`);
-    await page.getByText("Table", { exact: true }).first().click();
+    await layout(page, "Table");
     const when = page.locator("time[datetime][data-tt]").first();
     await expect(when).toHaveAttribute("data-tt", / MST$/);
 
@@ -53,7 +53,7 @@ test.describe("viewer time zones", () => {
     await page.reload();
     await expect(page.getByLabel("Time zone")).toHaveValue("workspace");
     await page.goto(`/spaces/${slug}`);
-    await page.getByText("Table", { exact: true }).first().click();
+    await layout(page, "Table");
     await expect(page.locator("time[datetime][data-tt]").first()).toHaveAttribute("data-tt", / UTC$/);
 
     // Back to the default.

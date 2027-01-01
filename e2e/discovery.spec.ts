@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN, login, api } from "./helpers";
+import { ADMIN, login, api, layout } from "./helpers";
 
 // 1.9.3 (items D8–D11): the dashboard's compact Spaces grid and
 // de-duplicated Latest list, the Ask page's first-run state, the search
@@ -86,7 +86,7 @@ test("Ask has a first-run state; a menu writes its filter in the box; a query in
   }
 });
 
-test("space cards show the author, not the space, under one segmented layout control", async ({ page }) => {
+test("space cards show the author, not the space, under one View menu", async ({ page }) => {
   await login(page, ADMIN);
   const s = stamp();
   let docId: number | undefined;
@@ -98,17 +98,14 @@ test("space cards show the author, not the space, under one segmented layout con
     docId = made.body?.doc?.id;
     const doc = (await api(page, `/api/documents/${docId}`)).body?.doc;
     await page.goto(`/spaces/${doc.space_slug}`);
-    const layout = page.getByRole("radiogroup", { name: "Space layout" });
-    await expect(layout).toBeVisible();
-    await layout.getByRole("radio", { name: "Cards" }).click();
-    await expect(layout.getByRole("radio", { name: "Cards" })).toHaveAttribute("aria-checked", "true");
+    await layout(page, "Cards");
     // In the list: the sidebar has the space's pages too, and its front page what changed.
     const card = page.getByRole("region", { name: "Documents", exact: true }).getByRole("link", { name: new RegExp(`E2E space card ${s}`) });
     await expect(card).toBeVisible();
     await expect(card).toContainText(doc.author);
     await expect(card).not.toContainText(doc.space_name);
-    await layout.getByRole("radio", { name: "Table" }).click();
-    await expect(layout.getByRole("radio", { name: "Table" })).toHaveAttribute("aria-checked", "true");
+    await layout(page, "Table");
+    await expect(card).toHaveCount(1);
   } finally {
     if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
   }

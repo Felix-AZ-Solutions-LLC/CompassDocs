@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN, login, api } from "./helpers";
+import { ADMIN, login, api, layout } from "./helpers";
 
 // 1.7.3: single-key shortcuts can be turned off, one password minimum,
 // relative times carry the exact time, named swatches, a visitor 404.
@@ -58,7 +58,7 @@ test("relative times are <time> elements with the exact time behind them", async
   const slug = spaces.body?.spaces?.[0]?.slug ?? spaces.body?.[0]?.slug;
   await page.goto(`/spaces/${slug}`);
   // The table view carries the Updated column.
-  await page.getByText("Table", { exact: true }).first().click();
+  await layout(page, "Table");
   const t = page.locator("time[datetime][data-tt]").first();
   await expect(t).toBeVisible();
   expect(await t.getAttribute("datetime")).toMatch(/^\d{4}-\d{2}-\d{2}T/);

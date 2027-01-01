@@ -1,4 +1,5 @@
 import type { DueHistoryEntry, PolicyDefaultsLayer } from "./ack-due";
+import type { ReadingPrefs } from "./reading-prefs";
 
 export type DocType = "sop" | "technical" | "policy" | "knowledge";
 export type DocStatus = "draft" | "published";
@@ -51,6 +52,9 @@ export interface User {
   notify_webhook_url: string;
   /** App-wide page width preference: normal | wide | full. */
   page_width: string;
+  /** How they read documents (lib/reading-prefs); "" and absent mean not chosen. */
+  read_width?: string;
+  read_size?: string;
   /** Interface scale: compact | default | large | larger. */
   ui_scale: string;
   /** Bare-key shortcuts (/ @ > # ? c and the g-chords) on or off (WCAG 2.1.4). */
@@ -85,6 +89,8 @@ export interface SessionUser {
   must_change_password: boolean;
   /** App-wide page width preference: normal | wide | full. */
   page_width: "normal" | "wide" | "full";
+  /** The width and text size they read documents with (lib/reading-prefs). */
+  reading?: ReadingPrefs;
   /** Interface scale, a multiplier on the fluid root size. */
   ui_scale: "compact" | "default" | "large" | "larger";
   /** Bare-key shortcuts on or off; Ctrl/⌘+K always works. */
@@ -210,6 +216,8 @@ export interface Space {
   default_template_id: number | null;
   /** Layout the space page opens with; visitors can switch and are remembered. */
   default_view: SpaceView;
+  /** How the top of its front page looks (1.37.0). Read it through lib/space-front-shared frontStyle: anything unknown is the blue card. */
+  front_style: string;
   /**
    * The space layer of the policy deadline cascade (E1, 1.13.0): any subset
    * of the seven numbers and owner_user_id; a key absent means inherit from
@@ -219,8 +227,9 @@ export interface Space {
   policy_defaults: PolicyDefaultsLayer;
 }
 
-export type SpaceView = "cards" | "table" | "tree" | "board" | "timeline" | "tags";
-export const SPACE_VIEWS: SpaceView[] = ["cards", "table", "tree", "board", "timeline", "tags"];
+/** "front" is the space's front page (1.37.0); the rest lay out its list. */
+export type SpaceView = "front" | "cards" | "table" | "tree" | "board" | "timeline" | "tags";
+export const SPACE_VIEWS: SpaceView[] = ["front", "cards", "table", "tree", "board", "timeline", "tags"];
 
 export interface Document {
   id: number;

@@ -4,6 +4,51 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.37.0] - 2026-12-31
+
+Spaces open with a front page, and documents are a sheet of paper with nothing beside the text.
+
+### Added
+- **A front page for every space**: a big search box, where to start, everything in the space,
+  what changed this month and who to ask. It is the view a space opens with, unless an admin had
+  chosen another one or you picked your own. The **View** menu has the other layouts.
+- **Four front page styles**, chosen per space: Blue card (the default), Open and white, Soft
+  blue band, Two halves. In the space's settings, or **More → Front page style…** on its page.
+- **Linked documents open beside** the one you're reading. Back or Close returns you to where you
+  were; **Open in full** goes there. Ctrl-click and the middle button open a new tab as before.
+- **The side panel shows the space you're in**: its pages, opened to where you are, and the
+  sections of the document you're reading. **All spaces** brings the whole list back.
+- **A sheet of paper.** One row above the sheet has Edit, Copy link, Aa, the star and More. On
+  the sheet are the title, one quiet line, and the text.
+- **A small bar at the bottom** with Contents, Aa and where you are ("3 of 9"), and a thin line
+  at the top that fills as you read.
+- **Aa**: text size and document width, kept on your account.
+- **Previous and Next** at the end of a document, in the order of the side panel. They never
+  lead to a page you can't open.
+- **Last reviewed** in the quiet line, for every reader, on documents that have been reviewed.
+- Linked documents at the end are cards with their summary.
+
+### Changed
+- One **View** menu replaces the row of layout buttons on a space's page.
+- Large spaces open much faster: the first 100 documents, then more as you ask.
+- **On a phone the left strip is a drawer** behind a menu button, on every page, so the page has
+  the full width.
+- Attachments, related documents and "Linked from" moved from the right-hand side to the end of
+  the text. Sub-pages are listed there only when the side panel isn't on screen.
+- Notices above a document are compact rows, and a published page no longer says so.
+- Document width is now separate from the app's page width. If you had the app at Full, your
+  documents stay at Full.
+- Callouts, accordions, tabs and code are as wide as the text; tables, diagrams and pictures may
+  be wider.
+
+### Fixed
+- The rich editor turned level 4 to 6 headings into plain text on save.
+- Small headings looked like body text.
+- Text was squeezed on a tablet with the side panel open.
+- Searching in a space gave the number of results listed, not the number found.
+- Pages could slide sideways on a phone.
+- The create-space API ignored `default_view`.
+
 ## [1.36.0] - 2026-12-31
 
 Better reading inside a document: search opens at the words, tables and pictures are easier

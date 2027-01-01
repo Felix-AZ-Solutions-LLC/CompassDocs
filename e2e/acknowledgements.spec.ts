@@ -188,14 +188,24 @@ test("admin requires confirmation; the reader is pointed to the card, confirms t
 
     // Jump: the section lands clear of the sticky bar and takes focus.
     await jump.click();
-    await page.waitForTimeout(700);
     await expect(card).toBeFocused();
+    // The scroll is smooth, about a second on a long page: look once it has stopped.
+    let last = NaN;
+    await expect
+      .poll(async () => {
+        const top = await card.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+        const still = top === last;
+        last = top;
+        return still;
+      }, { intervals: [200] })
+      .toBe(true);
     // Near the top of the viewport, unless the card sits so close to the end
     // of a short page that the page cannot scroll any further: then it must
     // be fully on screen with the page scrolled to its end.
     const geo = await card.evaluate((el) => {
       const r = el.getBoundingClientRect();
-      const se = document.scrollingElement ?? document.documentElement;
+      // The app scrolls #main, not the window.
+      const se = document.getElementById("main") ?? document.documentElement;
       return { top: r.top, bottom: r.bottom, vh: window.innerHeight, atEnd: Math.ceil(se.scrollTop + se.clientHeight) >= se.scrollHeight - 2 };
     });
     expect(geo.top, "the card is below the sticky bar, not under it").toBeGreaterThanOrEqual(0);
@@ -282,9 +292,7 @@ for (const width of [375, 390]) {
       await expect(page.locator("h1")).toContainText(title);
 
       // The pointer's action is full width under sm: it spans the row's
-      // content box. (An absolute width cannot say this: at 375px the app
-      // shell keeps the 64px rail and the page gutters, so the row itself is
-      // only about 205px wide.)
+      // content box, whatever the sheet's margins leave it.
       const jump = page.getByRole("link", { name: "Jump to confirmation" });
       await expect(jump).toBeVisible();
       const jumpFill = await jump.evaluate((el) => {
@@ -307,10 +315,7 @@ for (const width of [375, 390]) {
       await expect(bar.getByText(title)).toBeVisible();
       await expect(bar.getByRole("link", { name: "Edit", exact: true })).toBeHidden();
       await expect(bar.getByText("Published", { exact: true })).toBeHidden();
-      // The bar never scrolls sideways. (This belongs on #main too, but at
-      // 375px the masthead's DocActions row and the Attachments header
-      // overflow the page on their own, before any read-confirmation work:
-      // widen the check to #main once those two rows wrap.)
+      // The bar never scrolls sideways (the page itself: e2e/doc-reading).
       const overflow = await bar.evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(overflow, "the bar does not scroll sideways").toBeLessThanOrEqual(0);
 

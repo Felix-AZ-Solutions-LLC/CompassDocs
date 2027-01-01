@@ -13,8 +13,7 @@ import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { DialogHost } from "../src/components/Dialog";
-import { SpaceSearch } from "../src/components/SpaceSearch";
-import { SpaceViews } from "../src/components/SpaceViews";
+import { SpaceScreen } from "../src/components/space/SpaceScreen";
 import { ToastHost } from "../src/components/Toasts";
 import { TrashClient } from "../src/components/TrashClient";
 import { newDocumentHref } from "../src/components/nav/new-document";
@@ -94,9 +93,20 @@ const DOCS = [
   doc(3, "Cherry", { type: "policy", author: "Sam Smith" }),
   doc(4, "Date", { type: "policy", review_due_at: "2026-01-01T00:00:00Z" }),
 ];
-const FRONT = { pins: [], popular: [], changed: [], people: [], contacts: "auto", canManage: false };
-const space = (props: Record<string, unknown> = {}) =>
-  React.createElement(SpaceViews as never, { docs: DOCS, categories: [], spaceId: 5, defaultView: "table", nestedPages: true, me: ["Sam Smith", "sam"], ...props } as never);
+const FRONT = { pins: [], popular: [], changed: [], people: [], contacts: "auto", canManage: false, canStyle: false };
+const space = ({ bulk = false, canMove = false, canPublish = false, moveTargets = [], ...props }: Record<string, unknown> = {}) =>
+  React.createElement(SpaceScreen as never, {
+    space: { id: 5, slug: "x", name: "Ops", description: "How we work", icon: "📦", color: "#2e75bd" },
+    docs: DOCS,
+    categories: [],
+    defaultView: "table",
+    nestedPages: true,
+    me: ["Sam Smith", "sam"],
+    front: FRONT,
+    style: "blue",
+    rights: { bulk, canMove, canPublish, moveTargets },
+    ...props,
+  } as never);
 const chips = () => [...document.querySelectorAll('[aria-label="Filter documents"] button')].map((b) => `${nameOf(b)}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
 
 describe("filters", () => {
@@ -137,28 +147,78 @@ describe("filters", () => {
 });
 
 describe("the front page", () => {
+  const MANY = [...DOCS, ...[5, 6, 7, 8, 9].map((i) => doc(i, `Page ${i}`, { summary: `About ${i}` })), doc(10, "Under page 5", { parent_id: 5 }), doc(11, "Deeper", { parent_id: 10 })];
   const front = { ...FRONT, popular: [3, 1], changed: [4], people: [{ kind: "person", id: 9, name: "Aisha Rahman", title: "Head of People", href: "/directory/9", photo: "" }] };
-  const heads = () => [...document.querySelectorAll('section[aria-label="Front page"] h2')].map((h) => h.textContent);
+  const page = (props = {}) => space({ defaultView: "front", docs: MANY, front, ...props });
+  const heads = (sel = "h1, h2, h3") => [...document.querySelectorAll(sel)].map((h) => h.textContent);
+  const inside = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+  const STYLES = ["blue", "open", "soft", "halves"];
 
-  test("shows the parts that have something, and none of it while a filter is on", async () => {
-    await arrive("/spaces/x", space({ front }));
-    assert.deepEqual(heads(), ["Most read", "Changed this month", "Who to ask"]);
-    assert.deepEqual([...document.querySelectorAll('section[aria-label="Front page"] a')].map((a) => a.getAttribute("href")), ["/doc/3", "/doc/1", "/doc/4", "/directory/9"]);
-    assert.equal(find("button", /^Pin /), undefined, "a reader has nothing to manage");
-    await button("Mine 2");
-    assert.equal(document.querySelector('section[aria-label="Front page"]'), null);
-    await arrive("/spaces/x", space({ front: FRONT }));
-    assert.equal(document.querySelector('section[aria-label="Front page"]'), null, "empty: the list is the page");
+  test("the same things in all four styles; only where they are differs", async () => {
+    for (const style of STYLES) {
+      await arrive("/spaces/x", page({ style, canCreate: true }));
+      assert.deepEqual(heads(), ["Ops", "Most read", "Everything in this space", "Page 5", "More", "Changed this month", "Who to ask"], style);
+      const text = document.body.textContent!;
+      assert.match(text, /How we work/);
+      assert.ok(one("button", "Favorite") && one("button", "Subscribe") && one("button", "View: Front page") && one("a", "New in Ops"), style);
+      assert.equal(document.querySelectorAll('input[aria-label="Search documents in Ops"]').length, 1);
+      assert.deepEqual(links('[aria-label="Most read"] a'), ["Cherry", "Apple"]);
+      assert.equal(find("button", /^Pin /), undefined, "a reader has nothing to manage");
+    }
+  });
+
+  test("with pins they start the page, in every style, however many there are; with none and too little read, nothing is there", async () => {
+    for (const style of STYLES) {
+      await arrive("/spaces/x", page({ style, front: { ...FRONT, pins: [6, 5, 7, 8, 9] } }));
+      assert.deepEqual(links('[aria-label="Start here"] a'), ["Page 6", "Page 5", "Page 7", "Page 8", "Page 9"]);
+      assert.match(inside("Start here")!.textContent!, /About 6/);
+      await arrive("/spaces/x", page({ style, front: FRONT }));
+      assert.equal(inside("Start here") ?? inside("Most read"), null);
+      assert.equal(find("button", "Choose them"), undefined);
+      await arrive("/spaces/x", page({ style, front: { ...FRONT, canManage: true } }));
+      await button("Choose them");
+      assert.match(document.querySelector('[role="dialog"]')!.textContent!, /Pin a document/, "one click from the page to choosing");
+    }
+  });
+
+  test("an empty space says so, and a small one shows what its few documents are about", async () => {
+    for (const style of STYLES) {
+      await arrive("/spaces/x", page({ style, docs: [], front: { ...FRONT, canManage: true }, canCreate: true }));
+      assert.match(document.body.textContent!, /No documents in this space yet/);
+      assert.equal(find("button", /^View:/), undefined, "nothing to lay out");
+      assert.equal(find("button", "Choose them"), undefined);
+      await arrive("/spaces/x", page({ style, docs: [doc(1, "Apple", { summary: "All about apples" })], front: FRONT }));
+      assert.match(inside("Everything in this space")!.textContent!, /AppleAll about apples/);
+    }
+  });
+
+  test("everything in the space: pages under their document, the rest under More, and by category where there are any", async () => {
+    await arrive("/spaces/x", page({ front: FRONT }));
+    assert.deepEqual(links('[aria-label="Everything in this space"] a').slice(0, 3), ["Page 5", "Under page 5", "Deeper"]);
+    const filed = MANY.map((d) => (d.id === 5 || d.id === 1 ? { ...d, category_id: 8 } : d));
+    await arrive("/spaces/x", page({ front: FRONT, docs: filed, categories: [{ id: 8, name: "Guides" }, { id: 9, name: "Unused" }] }));
+    assert.deepEqual(heads('[aria-label="Everything in this space"] :is(h3, h4)'), ["Guides", "Page 5", "More", "General"]);
+    await button("Policies 2");
+    assert.deepEqual(links('[aria-label="Everything in this space"] a'), ["Cherry", "Date"], "a filter keeps the page and narrows the index");
+    assert.equal(address(), "/spaces/x?type=policy");
+  });
+
+  test("searching takes the place of everything under the top", async () => {
+    answer = () => ({ body: { total: 0, hits: [] } });
+    await arrive("/spaces/x?q=zebra", page());
+    await settle(300);
+    assert.deepEqual(heads("h1, h2").slice(0, 1), ["Ops"]);
+    assert.match(document.body.textContent!, /Nothing in Ops matches/);
+    assert.equal(inside("Everything in this space"), null);
   });
 
   test("one click pins what is read most; a pinned one has its menu, and unpinning offers Undo with its place", async () => {
-    await arrive("/spaces/x", space({ front: { ...front, canManage: true } }));
+    await arrive("/spaces/x", page({ front: { ...front, canManage: true } }));
     await button("Pin Cherry");
     assert.deepEqual(calls.map((c) => [c.url, c.body]), [["/api/spaces/5/front", { action: "pin", document_id: 3 }]]);
     assert.equal(refreshed, 1);
 
-    await arrive("/spaces/x", space({ front: { ...front, popular: [], pins: [1, 3], canManage: true } }));
-    assert.equal(heads()[0], "Start here");
+    await arrive("/spaces/x", page({ style: "halves", front: { ...front, popular: [], pins: [1, 3], canManage: true } }));
     calls = [];
     answer = (c) => ({ body: c.body.action === "unpin" ? { ok: true, position: 7 } : { ok: true } });
     await button("More actions for Apple");
@@ -166,6 +226,22 @@ describe("the front page", () => {
     await click(one('[role="menuitem"]', "Unpin"));
     await button("Undo");
     assert.deepEqual(calls.map((c) => c.body), [{ action: "unpin", document_id: 1 }, { action: "pin", document_id: 1, position: 7 }]);
+  });
+
+  test("its style is changed from its own menu, by who may change the space's settings", async () => {
+    await arrive("/spaces/x", page({ front: { ...front, canManage: true } }));
+    await button("More actions for Ops");
+    assert.equal(find('[role="menuitem"]', "Front page style…"), undefined);
+    await arrive("/spaces/x", page({ style: "soft", front: { ...front, canManage: true, canStyle: true } }));
+    await button("More actions for Ops");
+    await click(one('[role="menuitem"]', "Front page style…"));
+    const radios = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] [role="radiogroup"] input')];
+    assert.deepEqual(radios.map((r) => [r.labels![0].textContent, r.checked]), [["Blue card", false], ["Open and white", false], ["Soft blue band", true], ["Two halves", false]]);
+    await click(radios[3]);
+    await click(one('[role="dialog"] button', "Save"));
+    assert.deepEqual(calls.at(-1), { method: "PATCH", url: "/api/admin/spaces/5", body: { front_style: "halves" } });
+    assert.equal(refreshed, 1, "and shows at once");
+    assert.equal(document.querySelector('[role="dialog"]'), null);
   });
 });
 
@@ -292,21 +368,92 @@ describe("where pages go, without a browser", () => {
 });
 
 test("arriving with a search shows the results, not the list first; a failed one says so and keeps the list", async () => {
-  const el = React.createElement(SpaceSearch, { spaceId: 5, spaceName: "Ops" } as never, React.createElement("p", null, "THE LIST"));
-  answer = () => ({ body: { hits: [{ id: 3, title: "Cherry", type: "sop", status: "published", snippet: "" }] } });
+  const el = space();
+  answer = () => ({ body: { total: 1, hits: [{ id: 3, title: "Cherry", type: "sop", status: "published", snippet: "", space_name: "Ops", space_icon: "📦", updated_at: "2026-12-01T10:00:00Z" }] } });
   await arrive("/spaces/x?q=che", el);
   assert.match(document.body.textContent!, /Searching…/);
-  assert.doesNotMatch(document.body.textContent!, /THE LIST/);
+  assert.doesNotMatch(document.body.textContent!, /Banana/);
   await settle(300);
   assert.match(document.body.textContent!, /1 result in Ops/);
   answer = () => ({ status: 500, body: {} });
   await arrive("/spaces/x?q=che", el);
   await settle(300);
-  assert.match(document.body.textContent!, /Couldn’t search Ops[\s\S]*THE LIST/);
+  assert.match(document.body.textContent!, /Couldn’t search Ops[\s\S]*Banana/);
   answer = () => ({ body: { hits: [] } });
   await button("Try again");
   await settle(300);
   assert.match(document.body.textContent!, /Nothing in Ops matches/);
+});
+
+test("a search says how many there are in all, and the rest come with Show more", async () => {
+  const hit = (id: number) => ({ id, title: `Found ${id}`, type: "sop", status: "published", snippet: "", space_name: "Ops", space_icon: "📦", updated_at: "2026-12-01T10:00:00Z" });
+  answer = (c) => ({ body: { total: 60, hits: Array.from({ length: Number(new URL(c.url, "http://x").searchParams.get("limit")) }, (_, i) => hit(i + 1)).slice(0, 60) } });
+  await arrive("/spaces/x?q=found", space());
+  await settle(300);
+  assert.match(document.body.textContent!, /Showing 25 of 60 results in Ops/);
+  await button("Show more");
+  await settle(50);
+  assert.match(document.body.textContent!, /60 results in Ops/);
+  assert.equal(document.querySelectorAll("ul li a").length, 60);
+  assert.equal(find("button", "Show more"), undefined);
+  assert.match(window.location.search, /found=75/, "Back finds them all again");
+});
+
+describe("a large space", () => {
+  const row = (id: number, extra = {}) => ({ id, title: `Doc ${id}`, type: "sop", status: "published", author: "Ada", summary: "", tags: [], category_id: null, parent_id: null, position: id, updated_at: "2026-12-01T10:00:00Z", review_due_at: null, ...extra });
+  const pages = (from: number, to: number, next: number | null) => ({ docs: Array.from({ length: to - from + 1 }, (_, i) => row(from + i)), rows: to - from + 1, next, handbooks: {} });
+  const census = [{ type: "sop", draft: false, overdue: false, mine: false, n: 250 }, { type: "policy", draft: true, overdue: false, mine: true, n: 7 }];
+  const views = (first: unknown, extra = {}) => space({ docs: [], large: { census, first }, ...extra });
+  const rows = () => document.querySelectorAll("#x, tbody tr").length;
+
+  test("starts with what the server sent, counts the whole, and goes on with Show more", async () => {
+    answer = (c) => {
+      const sp = new URL(c.url, "http://x").searchParams;
+      return { body: sp.get("show") ? { docs: [row(900, { title: "My draft", status: "draft" })], rows: 1, next: null, handbooks: {} } : pages(Number(sp.get("offset")) + 1, Number(sp.get("offset")) + 100, 200) };
+    };
+    await arrive("/spaces/x", views({ "list=table": pages(1, 100, 100) }));
+    assert.equal(calls.length, 0, "nothing is asked for that is here already");
+    assert.match(document.body.textContent!, /All 257/);
+    assert.match(document.body.textContent!, /Showing 100 of 257/);
+    await button("Show more");
+    await settle();
+    assert.equal(calls.at(-1)!.url, "/api/spaces/5/documents?list=table&offset=100&limit=100");
+    assert.equal(rows(), 200);
+    assert.match(window.location.search, /rows=200/);
+    // A filter is the database's answer, not what of the loaded rows is left.
+    await button(/^Mine/);
+    await settle();
+    assert.match(calls.at(-1)!.url, /list=table&show=mine&offset=0/);
+    assert.match(document.body.textContent!, /My draft/);
+    assert.equal(rows(), 1);
+  });
+
+  test("more that doesn't come says so, and can be asked for again", async () => {
+    answer = () => ({ status: 500, body: {} });
+    await arrive("/spaces/x", views({ "list=table": pages(1, 100, 100) }));
+    await button("Show more");
+    await settle();
+    assert.match(document.body.textContent!, /Couldn’t load more\./);
+    assert.equal(rows(), 100, "what is here stays");
+    answer = () => ({ body: pages(101, 200, null) });
+    await button("Try again");
+    await settle();
+    assert.equal(rows(), 200);
+    assert.equal(find("button", "Show more"), undefined);
+  });
+
+  test("the tree knows every page and draws a hundred; a branch opens by hand", async () => {
+    const docs = [...Array.from({ length: 150 }, (_, i) => row(i + 1)), row(500, { title: "Under one", parent_id: 1 })];
+    await arrive("/spaces/x?view=tree", views({ "list=index": { docs, rows: docs.length, next: null, handbooks: {} } }));
+    const drawn = () => document.querySelectorAll('section[aria-label="Documents"] li').length;
+    assert.equal(drawn(), 100);
+    assert.doesNotMatch(document.body.textContent!, /Under one/);
+    await button("Expand Doc 1");
+    assert.match(document.body.textContent!, /Under one/);
+    assert.match(window.location.search, /open=1/);
+    await button("Show more");
+    assert.equal(drawn(), 151);
+  });
 });
 
 describe("the Trash", () => {

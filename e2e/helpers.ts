@@ -39,6 +39,13 @@ export async function login(page: Page, user: { username: string; password: stri
   }
 }
 
+/** Lay a space's documents out another way, from its View menu (1.37.0). */
+export async function layout(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name: /^View: / }).click();
+  await page.getByRole("menuitemradio", { name }).click();
+  await expect(page.getByRole("button", { name: `View: ${name}` })).toBeVisible();
+}
+
 /** Create a user via the admin API if it doesn't exist yet (idempotent). */
 export async function ensureUser(
   adminPage: Page,

@@ -135,6 +135,7 @@ export async function buildExportZip(): Promise<Buffer> {
       description: s.description,
       icon: s.icon,
       color: s.color,
+      front_style: s.front_style,
     })),
     documents: index,
   };
@@ -243,6 +244,7 @@ export async function importFromZip(
         description: meta.description,
         icon: meta.icon,
         color: meta.color,
+        front_style: meta.front_style,
       });
       res.spacesCreated++;
     }

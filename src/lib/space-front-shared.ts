@@ -3,6 +3,15 @@
 
 export const MAX_PINS = 8;
 export const MAX_CONTACTS = 4;
+/** A space this small is read at a glance: "most read" and "changed" would only say the list again. */
+export const SMALL_SPACE = 6;
+
+/** The four looks of a front page's top (1.37.0), the space's own setting. The first is every space's until somebody chooses. */
+export const FRONT_STYLES = ["blue", "open", "soft", "halves"] as const;
+export type FrontStyle = (typeof FRONT_STYLES)[number];
+export const FRONT_STYLE_LABEL: Record<FrontStyle, string> = { blue: "Blue card", open: "Open and white", soft: "Soft blue band", halves: "Two halves" };
+export const isFrontStyle = (v: unknown): v is FrontStyle => (FRONT_STYLES as readonly unknown[]).includes(v);
+export const frontStyle = (v: unknown): FrontStyle => (isFrontStyle(v) ? v : "blue");
 
 /** Who to ask: worked out, chosen by hand, or not shown. */
 export type ContactsMode = "auto" | "chosen" | "none";
@@ -33,4 +42,6 @@ export interface SpaceFrontData {
   contacts: ContactsMode;
   /** May pin, unpin and choose who to ask. */
   canManage: boolean;
+  /** May change the space's settings, its front page's style among them. */
+  canStyle: boolean;
 }

@@ -27,7 +27,8 @@ export function ReadingAnchors({ content }: { content: string }) {
     // Before the browser, or the router, goes there.
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.("a[href*='#']") as HTMLAnchorElement | null;
-      if (!a || a.pathname !== window.location.pathname || a.host !== window.location.host) return;
+      // A document beside the page has sections of its own (components/doc/OpenBeside).
+      if (!a || a.closest("[data-beside]") || a.pathname !== window.location.pathname || a.host !== window.location.host) return;
       const el = mine(a.hash);
       if (el) reveal(el);
     };

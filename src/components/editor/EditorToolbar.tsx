@@ -259,11 +259,11 @@ export function EditorToolbar({
     editor.getAttributes("heading").textAlign ||
     "left") as string;
 
-  const level = [1, 2, 3].find((l) => editor.isActive("heading", { level: l })) ?? 0;
+  const level = [1, 2, 3, 4, 5, 6].find((l) => editor.isActive("heading", { level: l })) ?? 0;
   const setLevel = (l: number) => {
     const chain = editor.chain().focus();
     if (l === 0) chain.setParagraph().run();
-    else chain.setHeading({ level: l as 1 | 2 | 3 }).run();
+    else chain.setHeading({ level: l as 1 | 2 | 3 | 4 | 5 | 6 }).run();
   };
 
   return (
@@ -299,6 +299,7 @@ export function EditorToolbar({
             <option value={1}>Heading 1</option>
             <option value={2}>Heading 2</option>
             <option value={3}>Heading 3</option>
+            {level > 3 && <option value={level}>Heading {level}</option>}
           </Select>
         )}
         <Btn onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive("bold")} label="Bold">

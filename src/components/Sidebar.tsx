@@ -12,11 +12,13 @@ import {
 } from "@/lib/db";
 import { countMyPendingApprovals } from "@/lib/helpdesk/approvals";
 import { draftScopeFor, spaceScopeFor } from "@/lib/access";
+import { currentPagePath } from "@/lib/auth";
 import { findScopeFor } from "@/lib/handbook-visibility";
 import { getAppSettings } from "@/lib/settings-store";
 import { allowedNavHrefs, type NavCapabilities } from "@/lib/nav-capabilities";
 import { NAV_COOKIE, readNavPrefs } from "@/lib/nav-sections";
 import { readTreeOpen, TREE_COOKIE } from "@/lib/nav-tree";
+import { panelStart } from "@/lib/space-panel";
 import type { SessionUser } from "@/lib/types";
 import { SidebarClient } from "./SidebarClient";
 import { helpBadgeCount } from "./helpdesk/help/badge";
@@ -39,7 +41,7 @@ export async function Sidebar({
   serviceProblems: number;
 }) {
   const scope = await spaceScopeFor(user);
-  const [spaces, settings, announcements, freshNewsletters, helpCount, trainingCount, pendingAckCount, approvalCount, recents, jar] =
+  const [spaces, settings, announcements, freshNewsletters, helpCount, trainingCount, pendingAckCount, approvalCount, recents, jar, start] =
     await Promise.all([
       listSpaces(scope),
       getAppSettings(),
@@ -56,6 +58,10 @@ export async function Sidebar({
       // The Dashboard's panel: a favorite among them is left out, so a few more than it shows.
       Promise.all([draftScopeFor(user), findScopeFor(user)]).then(([drafts, find]) => listRecentlyViewedBy(user.id, scope, drafts, 8, find)),
       cookies(),
+      // Inside a space the panel is that space's: its pages come with the first paint. Never what keeps a page from loading.
+      Promise.all([currentPagePath(), getAppSettings()])
+        .then(([path, s]) => panelStart(user, scope, path, s.nested_pages_enabled))
+        .catch(() => null),
     ]);
 
   return (
@@ -66,6 +72,7 @@ export async function Sidebar({
       recents={recents.map((d) => ({ id: d.id, title: d.title, draft: d.status === "draft" }))}
       prefs={readNavPrefs(jar.get(NAV_COOKIE)?.value)}
       kept={readTreeOpen(jar.get(TREE_COOKIE)?.value)}
+      start={start}
       allowed={allowedNavHrefs(caps)}
       badges={{
         "/": { count: announcements.length + freshNewsletters.length, label: "new announcements" },

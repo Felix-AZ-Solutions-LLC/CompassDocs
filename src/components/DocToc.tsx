@@ -1,16 +1,18 @@
 "use client";
 
-// Table of contents for a document page, built from the rendered H1–H3
-// headings. Ids are assigned here (the markdown pipeline doesn't emit them),
-// so a deep link to a heading is also landed here, once the ids exist.
-// Hidden entirely for docs with fewer than two listed headings.
+// The headings of a text being read, and a table of contents made of them,
+// from the rendered H1–H3. Ids are assigned here (the markdown pipeline
+// doesn't emit them), so a deep link to a heading is also landed here, once
+// the ids exist.
 //
-// Two placements (1.9.0), chosen by DocLayout through context:
+// A document's own page has its contents in the bar at the bottom
+// (components/doc/ReadingBar, 1.37.0), which uses `useHeadings`. The list
+// drawn here is the help center's article, hidden for fewer than two
+// headings, in two placements chosen through context:
 //   "card" — a collapsible card above the body, open by default and
-//            remembered per browser like the other doc panels. Narrow
-//            screens and the Normal width, where there is no rail.
-//   "rail" — rail furniture at Wide and Full: a section like Related
-//            documents, capped at half the viewport with its own scroll.
+//            remembered per browser. Narrow screens, where there is no rail.
+//   "rail" — rail furniture beside the article, capped at half the viewport
+//            with its own scroll.
 // Both mark the heading you are reading as you scroll (aria-current).
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -18,9 +20,11 @@ import { chipClass } from "@/components/Chip";
 import { ChevronRight, TableOfContents } from "lucide-react";
 import { headingIds } from "@/lib/heading-slug";
 import { usePanelCollapse } from "@/lib/use-panel-collapse";
+import { openHeading } from "@/lib/open-heading";
 import { paneTop } from "@/lib/pane";
+import { readingEnd, readingParts } from "@/lib/reading-area";
 
-interface Item {
+export interface TocItem {
   id: string;
   text: string;
   level: 1 | 2 | 3;
@@ -38,18 +42,18 @@ function sameHeading(a: string, b: string): boolean {
 /** Clear of the sticky doc bar; the same offset the headings scroll to. */
 const TOP_OFFSET_PX = 96;
 
-/** The headings of the page's article, with ids, plus the one in view. */
-function useHeadings(title?: string): { items: Item[]; active: string } {
-  const [items, setItems] = useState<Item[]>([]);
+/** The headings of the text being read (lib/reading-area), with ids, plus the one in view. */
+export function useHeadings(title?: string): { items: TocItem[]; active: string } {
+  const [items, setItems] = useState<TocItem[]>([]);
   const [active, setActive] = useState("");
   const landed = useRef(false);
 
   useEffect(() => {
-    const article = document.querySelector("article");
-    if (!article) return;
+    const parts = readingParts();
+    if (parts.length === 0) return;
     const idFor = headingIds();
-    const found: Item[] = [];
-    article.querySelectorAll<HTMLElement>("h1, h2, h3").forEach((h) => {
+    const found: TocItem[] = [];
+    parts.flatMap((part) => [...part.querySelectorAll<HTMLElement>("h1, h2, h3")]).forEach((h) => {
       const text = (h.textContent || "").trim();
       if (!text) return;
       if (!h.id) h.id = idFor(text);
@@ -77,7 +81,7 @@ function useHeadings(title?: string): { items: Item[]; active: string } {
         id = window.location.hash.slice(1);
       }
       const target = found.find((f) => f.id === id);
-      if (target) document.getElementById(target.id)?.scrollIntoView();
+      if (target) openHeading(target.id);
     }
   }, [title]);
 
@@ -94,15 +98,16 @@ function useHeadings(title?: string): { items: Item[]; active: string } {
       const top = paneTop() + TOP_OFFSET_PX;
       for (const it of items) {
         const el = document.getElementById(it.id);
-        if (!el) continue;
+        // In a tab that isn't the one shown, or a closed accordion: nowhere on the page.
+        if (!el || el.getClientRects().length === 0) continue;
         if (el.getBoundingClientRect().top <= top) current = it.id;
         else break;
       }
       // When the end of the article is on screen the last heading may never
       // reach the bar (a short closing section cannot scroll that far), but
       // it is what the person is reading.
-      const article = document.querySelector("article");
-      if (article && article.getBoundingClientRect().bottom <= window.innerHeight) {
+      const end = readingEnd();
+      if (end !== null && end <= window.innerHeight) {
         current = items[items.length - 1].id;
       }
       setActive((prev) => (prev === current ? prev : current));

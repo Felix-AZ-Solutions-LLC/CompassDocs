@@ -19,7 +19,7 @@ import "server-only";
 import { pool } from "./db";
 import { canEditSpace, canPublishDirectly, scopeAllows, spaceScopeFor, userHolds } from "./access";
 import { searchPeopleTypeahead } from "./directory";
-import { MAX_CONTACTS, MAX_PINS, type AskPerson, type ContactRef, type ContactsMode, type SpaceFrontData } from "./space-front-shared";
+import { MAX_CONTACTS, MAX_PINS, SMALL_SPACE, type AskPerson, type ContactRef, type ContactsMode, type SpaceFrontData } from "./space-front-shared";
 import type { SessionUser } from "./types";
 
 /** Reading counted this far back, so one busy week doesn't decide it. */
@@ -27,8 +27,6 @@ const READ_DAYS = 90;
 const CHANGED_DAYS = 30;
 const POPULAR = 4;
 const CHANGED = 5;
-/** A space this small is read at a glance: "most read" and "changed" would only say the list again. */
-export const SMALL_SPACE = 6;
 /** People worked out, at most. */
 const AUTO_PEOPLE = 3;
 
@@ -36,9 +34,12 @@ async function q<T>(sql: string, params: unknown[]): Promise<T[]> {
   return (await pool().query(sql, params)).rows as T[];
 }
 
+/** As PATCH /api/admin/spaces/[id] asks it. */
+const canStyleFront = (user: SessionUser): Promise<boolean> => userHolds(user, "space.update", { legacyMin: "admin" });
+
 export async function canManageFront(user: SessionUser, spaceId: number): Promise<boolean> {
   if (!scopeAllows(await spaceScopeFor(user), spaceId)) return false;
-  if (await userHolds(user, "space.update", { legacyMin: "admin" })) return true;
+  if (await canStyleFront(user)) return true;
   return (await canEditSpace(user, spaceId)) && (await canPublishDirectly(user, spaceId));
 }
 
@@ -51,10 +52,11 @@ interface Listed {
 /** `docs`: what the space's page lists for this viewer. */
 export async function spaceFront(user: SessionUser, spaceId: number, docs: Listed[]): Promise<SpaceFrontData> {
   const here = new Set(docs.map((d) => d.id));
-  const [pinned, space, canManage] = await Promise.all([
+  const [pinned, space, canManage, canStyle] = await Promise.all([
     q<{ document_id: number }>("SELECT document_id FROM space_pins WHERE space_id = $1 ORDER BY position, created_at, document_id", [spaceId]),
     q<{ contacts_mode: ContactsMode }>("SELECT contacts_mode FROM spaces WHERE id = $1", [spaceId]),
     canManageFront(user, spaceId),
+    canStyleFront(user),
   ]);
   const pins = pinned.map((p) => p.document_id).filter((id) => here.has(id));
   const live = docs.filter((d) => d.status === "published");
@@ -69,7 +71,7 @@ export async function spaceFront(user: SessionUser, spaceId: number, docs: Liste
         .slice(0, CHANGED)
         .map((d) => d.id);
   const contacts = space[0]?.contacts_mode ?? "auto";
-  return { pins, popular, changed, people: await whoToAsk(user, spaceId, contacts), contacts, canManage };
+  return { pins, popular, changed, people: await whoToAsk(user, spaceId, contacts), contacts, canManage, canStyle };
 }
 
 /** By how many people read it, then how often: one person's twenty visits don't make it popular. */
@@ -81,7 +83,8 @@ async function mostRead(ids: number[]): Promise<number[]> {
       GROUP BY document_id ORDER BY COUNT(DISTINCT user_id) DESC, COUNT(*) DESC, document_id LIMIT $3`,
     [ids, READ_DAYS, POPULAR]
   );
-  return rows.map((r) => r.document_id);
+  // One document somebody opened says nothing about where to start.
+  return rows.length < 2 ? [] : rows.map((r) => r.document_id);
 }
 
 // --- Who to ask --------------------------------------------------------------------

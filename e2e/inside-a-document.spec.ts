@@ -95,7 +95,8 @@ test.describe.serial("inside a document", () => {
     await page.goto(`/doc/${doc}`);
     await see(page.getByRole("heading", { name: "Office setup" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Classroom setup" })).toBeHidden();
-    await page.locator("a[href='#classroom-setup']:visible").first().click();
+    await page.getByRole("button", { name: "Contents", exact: true }).click();
+    await page.getByRole("dialog", { name: "Contents" }).locator("a[href='#classroom-setup']").click();
     await expect(page.getByRole("heading", { name: "Classroom setup" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Office setup" })).toBeHidden();
     await inView(page, "classroom-setup");
@@ -120,7 +121,8 @@ test.describe.serial("inside a document", () => {
     await page.getByRole("heading", { name: "The end", exact: true }).getByRole("button").focus();
     await page.keyboard.press("Enter");
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/#the-end$/);
-    await expect(page.locator("a[href='#the-end']:visible").first()).toHaveText("The end");
+    await page.getByRole("button", { name: "Contents", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Contents" }).locator("a[href='#the-end']")).toHaveText("The end");
   });
 
   test("a result opens at the words, from the search page, a space and Ctrl K", async () => {
@@ -292,6 +294,9 @@ test.describe.serial("inside a document", () => {
       await expect(reader.getByRole("menuitem", { name: "Don't show on the page" })).toHaveCount(0);
       expect((await api(reader, `/api/attachments/${pdf}`, { method: "PATCH", body: { on_page: false } })).status).toBe(403);
       expect((await other.request.get(`/api/attachments/${secret}?preview=pdf`)).status()).toBe(404);
+      // Opened beside another document (1.37.0) it is named too, for who may read its page.
+      expect((await api(reader, `/api/documents/${id}/beside`)).body.doc.pdfs).toEqual([{ id: pdf, filename: "leave-form.pdf" }]);
+      expect((await api(reader, `/api/documents/${draft}/beside`)).status).toBe(404);
       await reader.goto(`/doc/${draft}`);
       await expect(reader.getByRole("region", { name: "secret.pdf" })).toHaveCount(0);
     } finally {

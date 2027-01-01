@@ -256,7 +256,7 @@ export function Attachments({
   }
 
   return (
-    <section className="relative mt-8 border-t border-slate-100 pt-6" aria-label="Attachments" {...intake.zone}>
+    <section className="relative" aria-label="Attachments" {...intake.zone}>
       <DropVeil over={intake.over} />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2>
@@ -371,12 +371,12 @@ export function Attachments({
         </SectionEmpty>
       )}
 
-      {/* Compact single-column rows — this list lives in the narrow side
-          panel, so actions are icon buttons and everything stays on one line.
+      {/* Compact rows, side by side where the sheet has the room (1.37.0):
+          the actions are icon buttons and everything stays on one line.
           DMS links render first: same chrome as files, branded system badge,
           nothing stored locally. An in-progress add keeps the list visible
           even when the section is collapsed. */}
-      <ul className={`space-y-1.5 ${open || linkFormOpen || uploading ? "" : "hidden"}`}>
+      <ul className={open || linkFormOpen || uploading ? "card-grid gap-2 [--card-min:17rem]" : "hidden"}>
         {dmsLinks.map((l) => {
           const badge = DMS_BADGE[l.system];
           return (

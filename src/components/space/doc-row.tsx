@@ -9,7 +9,7 @@ import { CornerDownRight } from "lucide-react";
 import { StatusBadge, TypeBadge } from "@/components/Badges";
 import { HandbookOnlyChip } from "@/components/handbooks/HandbookOnlyChip";
 import { RelativeTime } from "@/components/RelativeTime";
-import type { DocumentWithSpace } from "@/lib/types";
+import type { IndexDoc } from "@/lib/space-list-shared";
 
 // Handbooks 1.18.0 (H6): document id → the published handbooks its readers
 // find it in, for the handbook-only documents this viewer still sees here
@@ -24,7 +24,7 @@ export function DocRowLink({
   indent = 0,
   stacked = false,
 }: {
-  d: DocumentWithSpace;
+  d: Pick<IndexDoc, "id" | "title" | "type" | "status" | "updated_at">;
   indent?: number;
   stacked?: boolean;
 }) {

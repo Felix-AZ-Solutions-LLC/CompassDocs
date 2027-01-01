@@ -69,13 +69,15 @@ describe("style drift guard", () => {
     const ALLOW = [
       "components/PageHeader.tsx",
       // Document titles (text-3xl): the document is the thing itself.
-      "app/(app)/doc/[id]/page.tsx",
+      "components/doc/DocTitle.tsx",
       // The share and public document pages render this one masthead (1.9.2).
       "components/StandaloneDoc.tsx",
       "components/NewsletterWorkspace.tsx", // the newsletter's subject in preview
       // Mastheads whose 48px icon tile or photo replaces the 24px lucide icon.
       "app/(app)/directory/[id]/page.tsx",
-      "app/(app)/spaces/[slug]/page.tsx",
+      // A space's page (1.37.0): the masthead of its lists, and the four looks of its front page (§A space's page).
+      "components/space/SpaceScreen.tsx",
+      "components/space/SpaceFront.tsx",
       // An asset's page in the desk (1.19.3, §Helpdesk: assets): the 48px device tile.
       "components/helpdesk/desk/assets/AssetPage.tsx",
       // Documented exceptions and standalone surfaces outside the shell.

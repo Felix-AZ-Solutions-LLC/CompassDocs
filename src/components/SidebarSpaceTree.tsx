@@ -5,6 +5,13 @@
 // with thousands of documents costs one short list. The document being read
 // is always in it: its parents open, its row is marked and brought into view.
 // What else was opened is kept (lib/nav-tree) and open again after a reload.
+//
+// A level read before is drawn at once and read again behind it (`known`), so
+// putting the list away and back, or coming back to a space, never blinks;
+// what the server sent with the page (`start`) isn't asked for again.
+//
+// `within` (1.37.0): the panel is this space's own (nav/SpacePanel). The open
+// document's sub-pages show, and under its row its sections.
 
 import { useEffect, useRef, useState } from "react";
 import { LoadingRow } from "@/components/Spinner";
@@ -14,15 +21,28 @@ import { SectionEmpty } from "@/components/form";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
-import type { PageRow } from "@/lib/doc-tree";
-import type { TreeOpen } from "@/lib/nav-tree";
-import { usePagesVersion, type Place } from "./nav/nav-place";
+import type { DocHeading } from "@/lib/doc-headings";
+import type { PageLevel, Place, TreeOpen } from "@/lib/nav-tree";
+import { DocSections } from "./nav/DocSections";
+import { usePagesVersion } from "./nav/nav-place";
 
 /** Which branches are open: turned by hand, being read (`here`), or kept from before. SidebarClient holds it. */
 export interface TreeTurns {
   isOpen: (kind: keyof TreeOpen, id: number, here: boolean) => boolean;
   turn: (kind: keyof TreeOpen, id: number, open: boolean) => void;
 }
+
+/** What is under the space's row in its own panel. */
+export interface WithinSpace {
+  /** The levels the server sent with this page; null once they have been drawn. */
+  start: Record<string, PageLevel> | null;
+  /** The open document's sections, as the server read them. */
+  sections: DocHeading[];
+}
+
+/** Every level read in this tab, newest answer. */
+const known = new Map<string, PageLevel>();
+const levelKey = (space: number, parent: number | null) => `${space}:${parent ?? ""}`;
 
 const indent = (depth: number) => ({ paddingLeft: `${depth * 0.875}rem` });
 
@@ -36,6 +56,7 @@ export function SidebarSpaceTree({
   space,
   place,
   tree,
+  within,
   parent = null,
   depth = 0,
 }: {
@@ -43,12 +64,14 @@ export function SidebarSpaceTree({
   /** Where the document being read is, when it is in this space. */
   place: Place | null;
   tree: TreeTurns;
+  within?: WithinSpace;
   parent?: number | null;
   depth?: number;
 }) {
   const path = usePathname();
   const version = usePagesVersion();
-  const [level, setLevel] = useState<{ pages: PageRow[]; more: boolean } | null>(null);
+  const sent = within?.start?.[parent ?? ""];
+  const [level, setLevel] = useState<PageLevel | null>(() => sent ?? known.get(levelKey(space.id, parent)) ?? null);
   const [failed, setFailed] = useState(false);
 
   // The row of this level the page being read is, or is under.
@@ -60,7 +83,7 @@ export function SidebarSpaceTree({
   const itself = also !== undefined && also === place?.docId;
   const stale = level !== null && also !== undefined && (!row || (itself && (row.title !== place!.title || row.status !== place!.status)));
   const key = stale ? `${also}:${itself ? `${place!.title}:${place!.status}` : ""}` : "";
-  const read = useRef(-1);
+  const read = useRef(sent ? version : -1);
 
   useEffect(() => {
     if (level !== null && !stale && read.current === version) return; // what is listed already answers it
@@ -73,7 +96,9 @@ export function SidebarSpaceTree({
       .then((d) => {
         if (cancelled) return;
         read.current = version;
-        setLevel({ pages: d.pages, more: d.more });
+        const now = { pages: d.pages, more: d.more };
+        known.set(levelKey(space.id, parent), now);
+        setLevel(now);
         setFailed(false);
       })
       .catch(() => {
@@ -99,7 +124,7 @@ export function SidebarSpaceTree({
     <ul className={depth === 0 ? "mb-1" : ""}>
       {level.pages.map((p) => {
         const active = docInPath(path) === p.id;
-        const open = p.children && tree.isOpen("pages", p.id, place?.trail.includes(p.id) || false);
+        const open = p.children && tree.isOpen("pages", p.id, place?.trail.includes(p.id) || (!!within && p.id === place?.docId));
         return (
           <li key={p.id}>
             <span
@@ -131,16 +156,23 @@ export function SidebarSpaceTree({
               </Link>
               {p.status === "draft" && <span className={chipClass("neutral", "sm", "shrink-0")}>Draft</span>}
             </span>
-            {open && <SidebarSpaceTree space={space} place={place} tree={tree} parent={p.id} depth={depth + 1} />}
+            {within && active && place?.docId === p.id && path === `/doc/${p.id}` && (
+              <DocSections key={`${p.id} ${place.stamp ?? ""}`} title={p.title} first={within.sections} indent={`${depth * 0.875 + 0.875}rem`} />
+            )}
+            {open && <SidebarSpaceTree space={space} place={place} tree={tree} within={within} parent={p.id} depth={depth + 1} />}
           </li>
         );
       })}
       {level.more && (
         <li className="flex py-1 pr-2" style={indent(depth)}>
           <span className="w-8 shrink-0 pointer-coarse:w-10" aria-hidden />
-          <Link href={`/spaces/${space.slug}`} className="text-xs font-medium text-compass-600 hover:text-compass-700">
-            See all in {space.name}
-          </Link>
+          {path === `/spaces/${space.slug}` && within ? (
+            <span className="text-xs text-slate-500">The rest are on this page.</span>
+          ) : (
+            <Link href={`/spaces/${space.slug}`} className="text-xs font-medium text-compass-600 hover:text-compass-700">
+              See all in {space.name}
+            </Link>
+          )}
         </li>
       )}
     </ul>

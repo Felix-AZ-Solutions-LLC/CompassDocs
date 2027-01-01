@@ -5,6 +5,7 @@ import type { SessionUser } from "@/lib/types";
 import { secureCookie, setDarkStyleCookie } from "@/lib/auth";
 import { sanitizeDarkStylePref } from "@/lib/dark-style";
 import { normalizeZonePref } from "@/lib/zone";
+import { READ_SIZES, READ_WIDTHS } from "@/lib/reading-prefs";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ const THEMES = ["light", "dark", "system"] as const;
 const SCALES = ["compact", "default", "large", "larger"] as const;
 const DATE_FORMATS = ["auto", "medium", "long", "iso", "us", "eu"] as const;
 
-// Personal UI preferences: page width, interface scale, theme, dark style, time zone, date format.
+// Personal UI preferences: page width, how documents read, interface scale, theme, dark style, time zone, date format.
 export async function PATCH(req: Request) {
   const gate = await apiGuard("viewer", "account.preferences_manage");
   if (gate instanceof NextResponse) return gate;
@@ -34,6 +35,15 @@ export async function PATCH(req: Request) {
   if (body?.page_width !== undefined) {
     if (!WIDTHS.includes(body.page_width)) return bad("page_width must be normal, wide, or full.");
     pageWidth = body.page_width;
+  }
+  // "Aa" on a document (lib/reading-prefs).
+  if (body?.read_width !== undefined) {
+    if (!READ_WIDTHS.includes(body.read_width)) return bad("read_width must be normal, wide, or full.");
+    prefs.read_width = body.read_width;
+  }
+  if (body?.read_size !== undefined) {
+    if (!READ_SIZES.includes(body.read_size)) return bad("read_size must be small, normal, or large.");
+    prefs.read_size = body.read_size;
   }
   if (body?.ui_scale !== undefined) {
     if (!SCALES.includes(body.ui_scale)) return bad("ui_scale must be compact, default, large, or larger.");
