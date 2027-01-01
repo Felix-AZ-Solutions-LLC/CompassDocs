@@ -188,10 +188,6 @@ export function OutlineLine({
         {!b.readOnly && <span className="mt-1 flex w-7 shrink-0 justify-center">{!finish && grip}</span>}
         {/* The number; pointing at the line, or selecting, turns it into its box. */}
         <label className="relative mt-1 grid h-7 w-7 shrink-0 cursor-pointer place-items-center text-sm tabular-nums text-slate-500">
-          <span className={b.readOnly || finish ? "" : picking ? "invisible" : "group-focus-within/line:has-[+:focus-visible]:invisible pointer-fine:group-hover/line:invisible"}>
-            <span className="sr-only">Step </span>
-            {n}
-          </span>
           {!b.readOnly && !finish && (
             <input
               type="checkbox"
@@ -199,9 +195,13 @@ export function OutlineLine({
               aria-label={`Select ${name}`}
               onChange={() => {}}
               onClick={(e) => onSelect(!selected, e.shiftKey)}
-              className={`absolute inset-0 m-auto h-4 w-4 ${picking ? "" : "opacity-0 focus-visible:opacity-100 pointer-fine:group-hover/line:opacity-100 pointer-coarse:pointer-events-none"}`}
+              className={`peer absolute inset-0 m-auto h-4 w-4 ${picking ? "" : "opacity-0 focus-visible:opacity-100 pointer-fine:group-hover/line:opacity-100 pointer-coarse:pointer-events-none"}`}
             />
           )}
+          <span className={b.readOnly || finish ? "" : picking ? "invisible" : "peer-focus-visible:invisible pointer-fine:group-hover/line:invisible"}>
+            <span className="sr-only">Step </span>
+            {n}
+          </span>
         </label>
         <div className="grid min-w-0 flex-1 gap-x-2 @2xl:grid-cols-[minmax(0,1fr)_13rem_11rem]">
           <div className={`min-w-0 ${line.group ? "border-l-2 border-compass-300 pl-1.5 dark:border-compass-500/40" : ""}`}>

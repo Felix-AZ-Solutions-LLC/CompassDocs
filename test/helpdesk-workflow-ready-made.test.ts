@@ -75,7 +75,8 @@ describe("every ready-made workflow", () => {
       const answers: HdFormAnswers = {};
       for (const f of made.type!.form) answers[f.key] = f.type === "date" ? "2027-03-01" : f.type === "checkbox" ? true : f.type === "number" ? 3 : "x";
       const run = value(await simulateWorkflow(def, { answers, requester_id: null, now: new Date("2027-01-04T09:00:00Z") } as never, tester as never));
-      assert.deepEqual(run.warnings.filter((w) => !/manager|requester/i.test(w)), []);
+      // New teams share nothing out, which the test run says; the workflow itself is complete.
+      assert.deepEqual(run.warnings.filter((w) => !/manager|requester|doesn't share its tickets out/i.test(w)), []);
 
       const pub = await publishWorkflow(made.workflow.id);
       assert.ok(pub.ok, pub.ok ? "" : pub.error);
