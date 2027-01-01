@@ -194,7 +194,7 @@ function Together({ step }: { step: HdTaskStepDefB }) {
         <Field label="What they are called together (optional)">
           <TextInput value={info.title ?? ""} maxLength={200} placeholder={KIND_LABEL.parallel} onChange={(e) => b.change(changeGroup(b.def, step.key, { title: e.target.value }), `${group}:title`)} />
         </Field>
-        <OnlyIfEditor value={info.when} fields={conditionFields(b.form, b.def, group)} stepLabel="these steps" onChange={(when) => b.change(changeGroup(b.def, step.key, { when }))} />
+        <OnlyIfEditor value={info.when} fields={conditionFields(b.form, b.def, group)} heading="All of them, only if…" stepLabel="these steps" onChange={(when) => b.change(changeGroup(b.def, step.key, { when }))} />
         <Button variant="secondary" size="sm" onClick={() => b.run(leaveGroup(b.def, step.key), { focus: step.key })}>
           Start this one on its own
         </Button>

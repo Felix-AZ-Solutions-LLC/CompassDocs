@@ -33,12 +33,15 @@ export function OnlyIfEditor({
   fields,
   onChange,
   stepLabel,
+  heading = "Only if…",
 }: {
   value: HdStepCondition | undefined;
   fields: FieldChoice[];
   onChange: (next: HdStepCondition | undefined) => void;
   /** "this step", "this task", "these tasks". */
   stepLabel?: string;
+  /** When one page has two of them: "All of them, only if…". */
+  heading?: string;
 }) {
   const headId = useId();
   const rules = value?.rules ?? [];
@@ -57,7 +60,7 @@ export function OnlyIfEditor({
     <section aria-labelledby={headId} className="border-t border-slate-100 pt-4">
       <h3 id={headId} className={`${SUB_HEADING_TEXT} flex items-center gap-1.5`}>
         <Filter className="h-3.5 w-3.5 text-slate-400" aria-hidden />
-        Only if…
+        {heading}
       </h3>
       <p className="mt-0.5 text-xs text-slate-500">
         {rules.length ? `Skip ${stepLabel ?? "this step"} unless these are true.` : `${capital(stepLabel ?? "this step")} runs on every request. Add a rule to run it only sometimes.`}

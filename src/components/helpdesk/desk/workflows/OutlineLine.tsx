@@ -236,7 +236,7 @@ export function OutlineLine({
             </div>
           </div>
           {/* Who and when share the second row of a narrow pane. */}
-          <div className={`flex min-w-0 items-center gap-1 pb-1 @2xl:contents ${finish || s.kind === "notify" ? "@max-2xl:[&>*]:flex-1" : "@max-2xl:[&>*]:flex-1 @max-2xl:[&>*]:basis-0"}`}>
+          <div className={`flex min-w-0 items-start gap-1 pb-1 @2xl:contents ${finish || s.kind === "notify" ? "@max-2xl:[&>*]:flex-1" : "@max-2xl:[&>*]:flex-1 @max-2xl:[&>*]:basis-0"}`}>
             <div className="min-w-0 @2xl:pt-0.5">
               <WhoCell
                 step={s}
@@ -271,7 +271,7 @@ export function OutlineLine({
                 { key: "above", label: "Add a step above", icon: <ArrowUpToLine />, onClick: () => { const r = addLines(b.def, { before: s.key }, [{}]); b.run(r, { focus: r.ok ? r.keys[0] : undefined }); } },
                 !finish && { key: "stage", label: "Start a new stage here", icon: <ListEnd />, onClick: () => { const r = stageFrom(b.def, s.key); b.run(r, { focus: r.stage, all: true }); } },
                 !finish && { key: "copy", label: "Duplicate", icon: <CopyPlus />, separated: true, onClick: () => { const r = duplicateLines(b.def, [s.key]); b.run(r, { focus: r.ok ? r.keys[0] : undefined }); } },
-                s.kind === "task" && above?.step.kind === "task" && above.stage === line.stage && !joined && { key: "join", label: "Start at the same time as the step above", icon: <Split />, onClick: () => b.run(joinAbove(b.def, s.key), { said: "Starts at the same time as the step above." }) },
+                s.kind === "task" && above?.step.kind === "task" && above.stage === line.stage && !joined && { key: "join", label: "Start with the step above", icon: <Split />, onClick: () => b.run(joinAbove(b.def, s.key), { said: "Starts at the same time as the step above." }) },
                 joined && { key: "split", label: "Start after the step above", icon: <Unlink />, onClick: () => b.run(splitAbove(b.def, s.key), { said: "Starts after the step above." }) },
                 s.kind === "task" && (s.where === "line"
                   ? { key: "where", label: "Give it its own ticket", icon: <Ticket />, onClick: () => b.edit([s.key], (x) => (x.kind === "task" ? { ...x, where: "ticket" } : x)) }

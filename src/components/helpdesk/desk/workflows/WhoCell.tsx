@@ -141,8 +141,8 @@ export function WhoCell({ step, name, bad, onDone }: { step: LineStep; /** The s
   const titleOf = (k: string) => b.outline.lines.find((l) => l.step.key === k)?.step.title;
   const text = whoText(step, b, titleOf);
   const waits = nobodyGets(step, b.teams);
-  if (!asks) return <p className="px-2 text-sm text-slate-500">{step.kind === "wait" ? "Wait" : "Finish"}</p>;
-  if (b.readOnly) return <p className="px-2 text-sm text-slate-700">{text}</p>;
+  if (!asks) return <p className="flex min-h-9 items-center px-2 text-sm text-slate-500">{step.kind === "wait" ? "Wait" : "Finish"}</p>;
+  if (b.readOnly) return <p className="flex min-h-9 items-center px-2 text-sm text-slate-700">{text}</p>;
   const label = text || asks;
   return (
     <div className="relative min-w-0">
@@ -168,10 +168,10 @@ export function WhoCell({ step, name, bad, onDone }: { step: LineStep; /** The s
         className={`${CELL} ${bad ? "border-red-300! text-red-600!" : !text ? "text-slate-500!" : ""}`}
       >
         <span className="min-w-0 flex-1">
-          <span className="block truncate">{label}</span>
-          {waits && <span className="block truncate text-xs ink-warn">Waits until someone takes it</span>}
+          <span className="block @2xl:truncate">{label}</span>
+          {waits && <span className="block text-xs ink-warn @2xl:truncate">Waits until someone takes it</span>}
         </span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400 @max-2xl:hidden" aria-hidden />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} triggerRef={ref} label={`${asks}: ${name}`} width="w-72" padding="p-2">
         <WhoList

@@ -6110,7 +6110,7 @@ order the server refuses.
 - **A line** is one row, in this order: grip, number, name with its marks
   under it, who, when, settings, menu. From `@2xl` of the card's own width
   who and when are columns (`13rem`, `11rem`); under it they share a second
-  row. Nothing is only in the menu that changes what the line says.
+  row, without their icons, and wrap rather than being cut off. Nothing is only in the menu that changes what the line says.
 - **Names are edited where they stand** (`NameBox`): no box until the
   pointer or the cursor is on it. The name wraps; it never ends in an
   ellipsis. It is the whole keyboard: **Enter** adds the next step (at the

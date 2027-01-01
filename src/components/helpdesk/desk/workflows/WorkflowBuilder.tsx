@@ -500,12 +500,14 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
                         Select
                       </Button>
                     )}
-                    <button type="button" aria-label="Undo" data-tt="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => takeBack(true)} className={iconButtonClass("quiet", "sm")}>
-                      <Undo2 aria-hidden />
-                    </button>
-                    <button type="button" aria-label="Redo" data-tt="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => takeBack(false)} className={iconButtonClass("quiet", "sm")}>
-                      <Redo2 aria-hidden />
-                    </button>
+                    <span className="flex shrink-0">
+                      <button type="button" aria-label="Undo" data-tt="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => takeBack(true)} className={iconButtonClass("quiet", "sm")}>
+                        <Undo2 aria-hidden />
+                      </button>
+                      <button type="button" aria-label="Redo" data-tt="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => takeBack(false)} className={iconButtonClass("quiet", "sm")}>
+                        <Redo2 aria-hidden />
+                      </button>
+                    </span>
                   </>
                 )
               )}
