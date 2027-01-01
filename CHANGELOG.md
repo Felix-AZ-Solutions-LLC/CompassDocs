@@ -4,6 +4,30 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.43.0] - 2027-01-01
+
+Checklists with people and dates, and one page for everything that waits for you.
+
+### Checklists
+- **A short card on the ticket** shows what is next, who has it and what is late. "Show all" opens the
+  rest.
+- **Each item can have** a person or a team, a due date and a note. Say an item can't be done, and why:
+  it stops holding up the ticket, and the ticket's owner is told.
+- **Sections** group a long checklist, on the ticket and in the editor. Paste a list and each line
+  becomes an item.
+- **Reminders.** Whoever has an item hears the working day before it is due and when it is late, in
+  office hours only.
+- **Another team can tick its own items,** add a note and take one, without seeing the rest of the
+  ticket. They see its number and subject.
+- **Progress on the queue's cards,** "12/40", in red when something is late.
+- **Rules, macros and recurring tickets can add checklists.** A rule adds each once to a ticket. A
+  checklist one of them uses can't be deleted until you take it off.
+- The Claude connector's checklist tools take people, due dates, notes and sections.
+
+### My steps
+- **A new page on the desk** lists your workflow steps and checklist items from every ticket, late first,
+  with the ones nobody has taken beside them. Its badge counts what is late or due today.
+
 ## [1.42.0] - 2027-01-01
 
 Build a workflow the way you would write a list.
