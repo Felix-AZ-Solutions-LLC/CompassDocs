@@ -4,6 +4,34 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.35.1] - 2026-12-31
+
+Claude knows everything the document editor can do, the email layout included.
+
+### Added
+- **The Claude connector can use every block and format of the editor.** An email ready to
+  copy, run blocks, color panels, side-by-side columns, sized pictures, alignment and the rest
+  are in the writing guide, each with an example written the way the editor saves it. The
+  blocks are also named where assistants look first, for those that never open the guide. A
+  new editor block can't ship without its place there.
+- **`create_doc` and `update_doc` set what the editor sets beside the text**: the category,
+  when a document publishes and unpublishes by itself, and a policy's In short and Applies to.
+  The same rights apply as in the editor.
+- **`link_docs`** links two documents (related, procedure for, supersedes) or takes a link away.
+- `list_spaces` shows each space's categories. `read_doc` shows the category, linked
+  documents, files, In short, Applies to and, to people who can edit, the schedule.
+
+### Changed
+- Write with AI knows the blocks, and rewriting and Proofread are told to keep them as they are.
+
+### Fixed
+- **A callout inside an accordion or a tab came apart when the page was saved in the editor**,
+  leaving a stray ":::" on the page, and one more with every save. A page already damaged
+  keeps its ":::" until you delete it, and gets no new ones.
+- Color panels had no color on the page, and tables without borders showed borders and sorting.
+- A video's still picture was lost when the page was edited again.
+- The email block's copy buttons were cut off on a phone.
+
 ## [1.35.0] - 2026-12-31
 
 Claude can read the text files attached to a ticket.

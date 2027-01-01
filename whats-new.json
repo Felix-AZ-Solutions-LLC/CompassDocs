@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.35.1",
+      "date": "2026-12-31",
+      "title": "Claude knows the whole editor",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Ask Claude for an email layout",
+          "text": "With the Claude connector on, ask for a page with an email to copy, commands, tabs or a color panel. It uses the same blocks you do, and you can edit them afterwards."
+        },
+        {
+          "for": "everyone",
+          "title": "Claude can file, schedule and link pages",
+          "text": "Ask it to put a document in a category, publish it on a date, or link a procedure to its policy. Your own rights still apply."
+        },
+        {
+          "for": "everyone",
+          "title": "Blocks inside blocks stay whole",
+          "text": "A callout inside an accordion or a tab no longer comes apart when you save, and color panels show their color on the page."
+        },
+        {
+          "for": "admins",
+          "title": "Same rights as in the editor",
+          "text": "Claude can schedule a page only for someone who may publish it. What it changes is in the audit log."
+        }
+      ]
+    },
+    {
       "version": "1.35.0",
       "date": "2026-12-31",
       "title": "Claude reads the files on a ticket",

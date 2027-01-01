@@ -406,7 +406,7 @@ ${sections.join("\n\n")}
 ## Rules
 
 - Leave a blank line before and after every block.
-- Lists, tables, pictures and \`\`\` blocks may go inside a callout, an accordion or a tab. Another ::: block may not: it comes apart when the page is edited.
+- Lists, tables, pictures and \`\`\` blocks may go inside a callout, an accordion or a tab. So may another ::: block, if the one around it has more colons: ::::details[Title] around :::note, and :::::tabs around ::::tab around :::note.
 - Any other ::: name is not a block, and scripts, styles and classes other than these are removed.
 - Category, tags, publish dates, In short and Applies to are fields of create_doc and update_doc, not text. To link two whole documents (related, procedure for, supersedes) use link_docs.
 `;

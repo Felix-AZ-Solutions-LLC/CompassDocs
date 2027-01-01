@@ -45,6 +45,10 @@ const md = (...lines: string[]) => lines.join("\n");
 
 const CORPUS: Record<string, string> = {
   empty: "",
+  "blocks inside blocks": md(
+    "::::details[More]", "Before.", "", ":::note[Inside]", "A note.", ":::", "", "After.", "::::", "",
+    ":::::tabs", "::::tab[One]", ":::warning", "Careful.", ":::", "::::", "::::tab[Two]", "Text.", "::::", ":::::", "", "Below."
+  ),
   "whitespace only": "   \n\n  ",
   headings: md("# One", "", "## Two", "", "### Three", "", "#### Four is not offered", "", "Body text."),
   "inline marks": md(

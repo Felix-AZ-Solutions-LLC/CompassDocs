@@ -5,6 +5,12 @@
     "viaSetContent": "",
     "twice": ""
   },
+  "blocks inside blocks": {
+    "input": "::::details[More]\nBefore.\n\n:::note[Inside]\nA note.\n:::\n\nAfter.\n::::\n\n:::::tabs\n::::tab[One]\n:::warning\nCareful.\n:::\n::::\n::::tab[Two]\nText.\n::::\n:::::\n\nBelow.",
+    "once": "::::details[More]\nBefore.\n\n:::note[Inside]\nA note.\n\n:::\n\nAfter.\n\n::::\n\n:::::tabs\n::::tab[One]\n:::warning\nCareful.\n\n:::\n\n::::\n\n:::tab[Two]\nText.\n\n:::\n\n:::::\n\nBelow.",
+    "viaSetContent": "::::details[More]\nBefore.\n\n:::note[Inside]\nA note.\n\n:::\n\nAfter.\n\n::::\n\n:::::tabs\n::::tab[One]\n:::warning\nCareful.\n\n:::\n\n::::\n\n:::tab[Two]\nText.\n\n:::\n\n:::::\n\nBelow.",
+    "twice": "::::details[More]\nBefore.\n\n:::note[Inside]\nA note.\n\n:::\n\nAfter.\n\n::::\n\n:::::tabs\n::::tab[One]\n:::warning\nCareful.\n\n:::\n\n::::\n\n:::tab[Two]\nText.\n\n:::\n\n:::::\n\nBelow."
+  },
   "whitespace only": {
     "input": "   \n\n  ",
     "once": "",
@@ -115,9 +121,9 @@
   },
   "callouts and containers": {
     "input": ":::note\nA note.\n:::\n\n:::info[Heads up]\nInfo with a **title**.\n:::\n\n:::tip\n- tip list\n- second\n:::\n\n:::warning[Careful]\nWarning text.\n:::\n\n:::danger\nDanger text.\n:::\n\n:::details[More information]\nHidden until expanded.\n\n:::note\nNested callout inside an accordion.\n:::\n:::\n\n::::tabs\n:::tab[First]\nFirst tab content.\n:::\n:::tab[Second]\nSecond tab with `code`.\n:::\n::::",
-    "once": ":::note\nA note.\n\n:::\n\n:::info[Heads up]\nInfo with a **title**.\n\n:::\n\n:::tip\n- tip list\n- second\n\n:::\n\n:::warning[Careful]\nWarning text.\n\n:::\n\n:::danger\nDanger text.\n\n:::\n\n:::details[More information]\nHidden until expanded.\n\n:::note\nNested callout inside an accordion.\n\n:::\n\n:::\n\n:::\n\n::::tabs\n:::tab[First]\nFirst tab content.\n\n:::\n\n:::tab[Second]\nSecond tab with `code`.\n\n:::\n\n::::",
-    "viaSetContent": ":::note\nA note.\n\n:::\n\n:::info[Heads up]\nInfo with a **title**.\n\n:::\n\n:::tip\n- tip list\n- second\n\n:::\n\n:::warning[Careful]\nWarning text.\n\n:::\n\n:::danger\nDanger text.\n\n:::\n\n:::details[More information]\nHidden until expanded.\n\n:::note\nNested callout inside an accordion.\n\n:::\n\n:::\n\n:::\n\n::::tabs\n:::tab[First]\nFirst tab content.\n\n:::\n\n:::tab[Second]\nSecond tab with `code`.\n\n:::\n\n::::",
-    "twice": ":::note\nA note.\n\n:::\n\n:::info[Heads up]\nInfo with a **title**.\n\n:::\n\n:::tip\n- tip list\n- second\n\n:::\n\n:::warning[Careful]\nWarning text.\n\n:::\n\n:::danger\nDanger text.\n\n:::\n\n:::details[More information]\nHidden until expanded.\n\n:::note\nNested callout inside an accordion.\n\n:::\n\n:::\n\n:::\n\n:::\n\n::::tabs\n:::tab[First]\nFirst tab content.\n\n:::\n\n:::tab[Second]\nSecond tab with `code`.\n\n:::\n\n::::"
+    "once": ":::note\nA note.\n\n:::\n\n:::info[Heads up]\nInfo with a **title**.\n\n:::\n\n:::tip\n- tip list\n- second\n\n:::\n\n:::warning[Careful]\nWarning text.\n\n:::\n\n:::danger\nDanger text.\n\n:::\n\n::::details[More information]\nHidden until expanded.\n\n:::note\nNested callout inside an accordion.\n\n:::\n\n::::\n\n:::\n\n::::tabs\n:::tab[First]\nFirst tab content.\n\n:::\n\n:::tab[Second]\nSecond tab with `code`.\n\n:::\n\n::::",
+    "viaSetContent": ":::note\nA note.\n\n:::\n\n:::info[Heads up]\nInfo with a **title**.\n\n:::\n\n:::tip\n- tip list\n- second\n\n:::\n\n:::warning[Careful]\nWarning text.\n\n:::\n\n:::danger\nDanger text.\n\n:::\n\n::::details[More information]\nHidden until expanded.\n\n:::note\nNested callout inside an accordion.\n\n:::\n\n::::\n\n:::\n\n::::tabs\n:::tab[First]\nFirst tab content.\n\n:::\n\n:::tab[Second]\nSecond tab with `code`.\n\n:::\n\n::::",
+    "twice": ":::note\nA note.\n\n:::\n\n:::info[Heads up]\nInfo with a **title**.\n\n:::\n\n:::tip\n- tip list\n- second\n\n:::\n\n:::warning[Careful]\nWarning text.\n\n:::\n\n:::danger\nDanger text.\n\n:::\n\n::::details[More information]\nHidden until expanded.\n\n:::note\nNested callout inside an accordion.\n\n:::\n\n::::\n\n:::\n\n::::tabs\n:::tab[First]\nFirst tab content.\n\n:::\n\n:::tab[Second]\nSecond tab with `code`.\n\n:::\n\n::::"
   },
   "leaf directives": {
     "input": "::video{src=\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\"}\n\n::video[Onboarding walkthrough]{src=\"https://vimeo.com/123456\" poster=\"/api/attachments/9/poster.jpg\"}\n\n::embed{src=\"https://example.com/dashboard\" height=\"600\"}\n\n::embed{src=\"https://example.com/no-height\"}",

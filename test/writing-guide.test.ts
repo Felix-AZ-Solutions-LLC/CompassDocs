@@ -203,6 +203,22 @@ describe("each example is the real thing", () => {
     const html = page(inside);
     for (const re of [/<table/, />Run</, /<li>one/, /width:40%/]) assert.match(html, re);
   });
+  test("a block inside another stays whole, however deep, on the page and through the editor", () => {
+    for (const nested of [
+      "::::details[More]\nFirst.\n\n:::note[Inside]\nA note.\n\n:::\n\nLast.\n\n::::",
+      ":::::tabs\n::::tab[One]\n:::warning\nCareful.\n\n:::\n\n::::\n\n::::tab[Two]\nText.\n\n::::\n\n:::::",
+      "::::::details[All]\n:::::tabs\n::::tab[One]\n:::tip\nDeep.\n\n:::\n\n::::\n\n:::::\n\n::::::",
+    ]) {
+      const once = asEditorWrites(nested);
+      assert.equal(asEditorWrites(once), once, "a second save changes nothing");
+      const html = page(once);
+      assert.doesNotMatch(words(html), /:::/, once);
+      assert.match(html, /md-callout-box/);
+    }
+    // Two levels, exactly as the guide writes them.
+    const two = "::::details[More]\n:::note\nA note.\n\n:::\n\n::::";
+    assert.equal(asEditorWrites(two), two);
+  });
   test("the decision example works to the end", () => {
     const tree = parseDecisionTree(section("decision").example.replace(/```\w*/g, ""));
     assert.equal(tree.error, undefined);
