@@ -96,8 +96,8 @@ test.describe.serial("rules (licensed)", () => {
     await expect(says).toBeFocused();
     await chip(page, "Move to a team…").focus();
     await page.keyboard.press("Enter");
-    await expect(panel(page).getByLabel("Team")).toBeFocused();
-    await panel(page).getByLabel("Team").selectOption({ label: HR });
+    await expect(panel(page).getByRole("combobox", { name: "Team" })).toBeFocused();
+    await panel(page).getByRole("combobox", { name: "Team" }).selectOption({ label: HR });
     await expect(chip(page, `Give to ${HR}, in turn`)).toBeVisible();
     await page.getByRole("textbox", { name: "Name", exact: true }).fill(FIRST);
 
@@ -140,7 +140,7 @@ test.describe.serial("rules (licensed)", () => {
     test.setTimeout(240_000);
     await newRule(page, SECOND);
     await (await add(page, "condition", "Subject")).getByLabel("Words or phrases").fill(WORD);
-    await (await add(page, "action", "Move to a team")).getByLabel("Team").selectOption({ label: IT });
+    await (await add(page, "action", "Move to a team")).getByRole("combobox", { name: "Team" }).selectOption({ label: IT });
     // Said while it is written: the first rule moves the same tickets somewhere else.
     await slow(page.getByTestId("rule-disagrees")).toContainText(`“${FIRST}” sets`);
     // It would move a ticket somebody already gave a team, and says so; one press and it only takes those with none,
@@ -155,7 +155,7 @@ test.describe.serial("rules (licensed)", () => {
 
     await newRule(page, OWNER);
     await chip(page, "A ticket is created").click();
-    await panel(page).getByLabel("When").selectOption({ label: "A ticket is created, and needs an owner" });
+    await panel(page).getByRole("combobox", { name: "When" }).selectOption({ label: "A ticket is created, and needs an owner" });
     await (await add(page, "condition", "Subject")).getByLabel("Words or phrases").fill(WORD);
     await page.getByRole("button", { name: "Save, keep off" }).click();
     await slow(page).toHaveURL(/\/desk\/settings\/rules\/r\d+$/);

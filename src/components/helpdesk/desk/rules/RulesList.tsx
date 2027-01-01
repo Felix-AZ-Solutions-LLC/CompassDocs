@@ -127,7 +127,7 @@ export function RulesList() {
       <PageHeader
         icon={<ListOrdered />}
         title="Rules"
-        subtitle={data && !mayWrite ? "What happens to your teams' tickets by itself, in this order, first to last. You can look, not change." : "What happens to tickets by itself. They run in this order, first to last; turn one off to pause it."}
+        subtitle={data && !mayWrite ? "What happens to your teams' tickets by itself, in this order, first to last. You can look, not change." : "Rules run in this order, first to last; turn one off to pause it."}
         actions={mayWrite ? newRule : undefined}
       />
       {error && <p className="notice-error mb-4 rounded-lg border px-3 py-2 text-sm">{error}</p>}

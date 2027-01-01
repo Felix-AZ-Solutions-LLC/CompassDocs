@@ -295,7 +295,7 @@ export function RuleSentence(props: Props) {
               )}
             />
           )}
-          {d.conds.length === 0 && <span className="text-sm text-slate-500">Any ticket</span>}
+          {d.conds.length === 0 && <span className="py-2 text-sm text-slate-500">Any ticket</span>}
           {d.conds.map((c) => (
             <SentenceChip key={c.id} id={`c${c.id}`} text={condText(c, fields)} missing={!!condProblem(c, fields)} wrong={!!wrong(`c${c.id}`)} open={open === `c${c.id}`} onOpen={onOpen} />
           ))}
@@ -315,7 +315,7 @@ export function RuleSentence(props: Props) {
           }
           add={d.acts.length < ACTS[d.kind].length && <AddRow label="Add an action" options={ACTS[d.kind].filter((t) => !d.acts.includes(t)).map((t) => ({ value: t, label: ACT_LABEL[t] }))} onPick={(t) => addAct(t as ActType)} />}
         >
-          {d.acts.length === 0 && <SectionEmpty>Nothing yet</SectionEmpty>}
+          {d.acts.length === 0 && <SectionEmpty className="py-2">Nothing yet</SectionEmpty>}
           {d.acts.map((t) => (
             <SentenceChip key={t} id={t} text={actText(t, d, names)} missing={!!actProblem(t, d)} wrong={!!wrong(t)} open={open === t} onOpen={onOpen} />
           ))}

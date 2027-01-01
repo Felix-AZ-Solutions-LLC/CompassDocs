@@ -132,7 +132,7 @@ test.describe.serial("skills and languages (licensed)", () => {
     await expect(page).toHaveURL(/\/desk\/settings\/rules$/, { timeout: 60_000 });
     await newRule(page, ruleName);
     await chip(page, "A ticket is created").click();
-    await panel(page).getByLabel("When").selectOption({ label: "A ticket is created, and needs an owner" });
+    await panel(page).getByRole("combobox", { name: "When" }).selectOption({ label: "A ticket is created, and needs an owner" });
     await panel(page).getByLabel("Applies to").selectOption({ label: `Only ${teamName}'s tickets` });
     const lang = await add(page, "condition", "Ticket language");
     await expect(lang.getByLabel("How to compare")).toHaveValue("equals");
