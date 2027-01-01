@@ -8032,21 +8032,46 @@ composer's picker), `desk/settings/CannedSettings.tsx` and
 Checklists on tickets (1.19.2, agent W3; mock-ups c1 and c2). Components
 live in `components/helpdesk/desk/checklists`.
 
-- **On a ticket** each checklist is its own `CARD_CLASS` section in the
-  main column, between the workflow banners and the conversation: the
-  eyebrow tier with `ListChecks` and the name, "4 of 7 done" in
-  `text-sm text-slate-500`, then quiet 28px icon buttons on the right
-  (**Add an item** `Plus`, **Remove checklist** `Trash2` with
-  `hover-danger`; each with `aria-label` and `data-tt`). Under it a 6px
-  progress bar (`bg-slate-100` track, `bg-compass-600` fill,
-  `role="progressbar"` with "n of m done" as its value text). Items are
-  hairline rows: a native checkbox (`accent-compass-600`) with its own
-  label; a done item's title is struck through in `text-slate-500` (never
-  400); an open required item carries a `warn` `sm` chip **Required**. The
-  right-hand meta is `text-xs text-slate-500`: who ticked it, or the owner
-  team · "due Mon Jan 4" (`shortDate`), in `ink-warn` once overdue. One
-  note under the last card: "Ticking an item is noted on the timeline.
-  Required items must be done before the ticket can be solved."
+- **The short card** (1.43.0, `ChecklistCard`): on a ticket each checklist is
+  its own `CARD_CLASS` section between the workflow banners and the
+  conversation, and it stays short so the reply box stays close. The head is
+  the eyebrow tier with `ListChecks` and the name, "12 of 40" and, when
+  something is late, "1 late" in `ink-danger`, then a More menu (**Add an
+  item**, **Remove checklist**). Under it a 6px progress bar (`bg-slate-100`
+  track, `bg-compass-600` fill, `role="progressbar"`). Then the **next open
+  items**, late ones first: four when the ticket has one checklist; with
+  several, three on the first unfinished one and only the head on the
+  others. A full-width quiet footer button **Show all 40** (`ChevronRight`,
+  `aria-expanded`) opens every item in place, in its sections, each
+  section's finished items folded behind "6 finished". It is left out when
+  nothing would be added.
+- **An item's row** is a hairline row: a native checkbox
+  (`accent-compass-600`) with its own label, a `warn` `sm` chip **Required**
+  while open, then its person (`UserAvatar` and name; else its team) and its
+  date: "due Jan 15" in `text-slate-500`, or an `error` `sm` chip "1 day
+  late". On a phone person and date go under the title. A done item is
+  struck through in `text-slate-500` (never 400) with who ticked it. A note
+  shows under the title in `text-xs text-slate-600` with `StickyNote`. The
+  row's More menu holds **Who, when and a note…** (a `Modal`), **Can't be
+  done…** (`promptDialog`, a reason is asked for) and its way back.
+- **Can't be done** is an answer, not a tick: the row shows `Ban` and the
+  reason, it counts as settled in "12 of 40", and a required item no longer
+  holds up solving. The ticket's owner is told.
+- **In the queue** a card carries one quiet chip, `ListChecks` and "12/40",
+  `error` when an item is late and `ok` when all are settled. A ticket
+  without a checklist shows none.
+- **My steps** (`/desk/steps`, `ListTodo`, in the desk's sidebar under
+  Tickets, with a badge for what is late or due today): a `Segmented` (**Mine**,
+  **Nobody has it yet**) and the groups Late, Due today, Coming up and No
+  due date, in the eyebrow tier; an empty group is not shown. A row is the
+  checkbox, the title, what it belongs to, and the date as on the card.
+  Ticking takes the row away at once with an **Undo** in the toast. An item
+  on a ticket the person can't open names the ticket as text, not as a link.
+- **Choosing who does it** is `ItemWho`: a quiet button with the choice in
+  words that opens a searched list (Anyone, the ticket's owner, teams,
+  people). **Choosing checklists** in another setting (a rule, a macro, a
+  recurring ticket, a workflow's task) is `ChecklistField`: a `Field` with
+  `ChecklistPicker`, up to five.
 - **Ticking is optimistic**: the box changes at once and goes back if the
   server refuses. A closed or merged ticket's checklists are read-only.
 - **The side card** "Checklists" lists each one's name (an in-page link
@@ -8091,7 +8116,10 @@ live in `components/helpdesk/desk/checklists`.
   in words (**Required** `warn` chip, the owner team and "Due +2 days" as
   `text-xs text-slate-500`), a quiet `SlidersHorizontal` that opens a
   popover (Required `Toggle`, Owner team, Due in business days) and a
-  quiet `X` remove. **Add item** is a secondary `sm` button. "Add it
+  quiet `X` remove. **Add item** is a secondary `sm` button. **Sections** (1.43.0):
+  **Add section** puts a heading row (its name as a borderless input, the
+  count, a More menu to add, move or take the heading off) above its items;
+  an item moves to another from its own menu or the bulk bar. "Add it
   automatically" lists request types as bordered checkbox labels, and the
   workflow tasks that add it read-only beneath.
   **Pasting a list** (1.40.0, `pastedItems`): several lines pasted into an

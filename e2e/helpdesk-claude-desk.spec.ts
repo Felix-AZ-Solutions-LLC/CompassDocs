@@ -239,7 +239,7 @@ test.describe("claude in the desk (licensed, fake Messages API)", () => {
             {
               type: "tool_use",
               name: "draft_checklist",
-              input: { name: draftName, items: [{ title: "Disable sign-in", required: true, team_id: null, due_days: 0 }, { title: "Collect the laptop", required: false, team_id: null, due_days: 2 }] },
+              input: { name: draftName, items: [{ title: "Disable sign-in", required: true, team_id: null, due_days: 0, section: null }, { title: "Collect the laptop", required: false, team_id: null, due_days: 2, section: null }] },
             },
           ],
         },
