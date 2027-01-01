@@ -639,7 +639,7 @@ export function TicketPane({ number }: { number: number }) {
             {/* A major incident's updates and linked tickets (1.19.2, agent W1). */}
             {can && <IncidentPanel number={t.number} refreshKey={t.updated_at} onChanged={() => void load(true).then(refreshQueue)} />}
             {/* Checklists (1.19.2, agent W3); refreshed as the timeline moves. */}
-            {can && <TicketChecklists number={t.number} refreshKey={d.messages.length} />}
+            {can && <TicketChecklists number={t.number} refreshKey={d.messages.length} onChanged={() => void load(true)} />}
             {/* 1.20.28: each agent's order (lib/helpdesk/conversation-shared): newest first with the reply box on top
                 (the default), or oldest first with it at the bottom. The reply box is the same element either way. */}
             <ConversationOrder order={order} />

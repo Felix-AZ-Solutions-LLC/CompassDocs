@@ -104,7 +104,8 @@ test.describe("checklists (licensed)", () => {
     expect(created.status()).toBe(201);
     const row = page.getByRole("row").filter({ hasText: name });
     await slow(row).toContainText("Nothing (added by hand)");
-    await expect(row.getByRole("button")).toHaveAttribute("aria-current", "true");
+    // The row's own button; its More menu is the other one (1.40.0).
+    await expect(row.getByRole("button").first()).toHaveAttribute("aria-current", "true");
     await expect(page.locator("#checklist-editor").getByRole("heading", { name: `Editing · ${name}` })).toBeVisible();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-checklists-1440-light.png`, fullPage: true });
 

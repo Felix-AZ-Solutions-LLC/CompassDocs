@@ -505,7 +505,7 @@ function Editor({
       </div>
       <div className={`mt-4 flex flex-wrap items-center gap-2 ${readOnly ? "hidden" : ""}`}>
         <h3 className="text-sm font-semibold text-slate-800">Items</h3>
-        <span className="text-xs text-slate-500">Paste a list to add a line each.</span>
+        <span className="text-xs text-slate-500">Paste a list and each line becomes an item.</span>
         {draft.items.length > 1 && (
           <Button variant="ghost" size="sm" icon={<ListTodo />} className="ml-auto" aria-pressed={!!picked} onClick={() => setPicked(picked ? null : new Set())}>
             {picked ? "Done selecting" : "Select items"}
