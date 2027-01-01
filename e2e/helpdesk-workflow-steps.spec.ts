@@ -1,10 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ADMIN, login, api } from "./helpers";
 
-// 1.40.0, workflow steps people can work. In the builder: who does a step,
-// number boxes that keep the stored amount and take any, a named group,
-// Undo on Remove, the rule and the checklists on the card, and a new task
-// that asks for its team. On the desk: a step's ticket opens on a note,
+// 1.40.0, workflow steps people can work. In the builder (an outline since
+// 1.42.0): who does a step, number boxes that keep the stored amount and
+// take any, a named group, Undo on Remove, the rule on the line, and a new
+// task that asks for its team. On the desk: a step's ticket opens on a note,
 // names its requester and its place, and solving the request with steps
 // open asks first, then closes them.
 //
@@ -71,62 +71,73 @@ test("the builder: who does it, any amount, a named group, Undo and what the car
   test.skip(!made, "community build: the helpdesk answers 402");
   try {
     await page.goto(`/desk/workflows/${made!.slug}`);
-    const panel = page.getByRole("complementary", { name: "Step settings" });
-    const card = (name: string) => page.getByRole("button", { name, exact: true });
+    const line = (name: string) => page.locator("[data-line]").filter({ has: page.locator("textarea", { hasText: name }) });
+    const when = (name: string) => line(name).locator('[data-cell="when"]');
+    const who = (name: string) => line(name).locator('[data-cell="who"]');
+    const number = page.getByLabel("How many");
+    const unit = page.getByLabel("Before or after what");
 
     // The boxes show what is stored, whatever it is.
-    await card("Order the laptop").click();
-    await expect(panel.getByLabel("How many days")).toHaveValue("30");
-    await expect(panel.getByLabel("Before, on or after the date")).toHaveValue("before");
-    await panel.getByLabel("How many days").fill("45");
-    await expect(page.getByText("Due 45 days before the start date")).toBeVisible();
-    await panel.getByLabel("How many days").fill("");
-    await expect(panel.getByText("Enter a number.")).toBeVisible();
-    await expect(page.getByText("Due 45 days before the start date")).toBeVisible();
-    await panel.getByLabel("How many days").fill("45");
-    await card("Wait two weeks").click();
-    await expect(panel.getByRole("spinbutton", { name: "For" })).toHaveValue("14");
-    await expect(panel.getByLabel("For: hours or days")).toHaveValue("days");
-    await panel.getByRole("spinbutton", { name: "For" }).fill("60");
-    await expect(page.getByText("For 60 days, then move on")).toBeVisible();
+    await expect(when("Order the laptop")).toContainText("30 days before");
+    await when("Order the laptop").click();
+    await expect(number).toHaveValue("30");
+    await expect(unit).toHaveValue("before:start");
+    await number.fill("");
+    await expect(page.getByText("Enter a number.")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(number, "an impossible number is not taken").toBeVisible();
+    await number.fill("45");
+    await page.keyboard.press("Enter");
+    await expect(when("Order the laptop")).toContainText("45 days before");
+    await expect(when("Order the laptop"), "the cursor is back on the line").toBeFocused();
+    await when("Wait two weeks").click();
+    await expect(number).toHaveValue("14");
+    await expect(unit).toHaveValue("days");
+    await number.fill("60");
+    await page.getByRole("button", { name: "Set", exact: true }).click();
+    await expect(when("Wait two weeks")).toContainText("60 days");
 
-    // Who does it: a named person, then whoever did an earlier step.
-    await card("Order the laptop").click();
-    const who = panel.getByRole("combobox", { name: /^Who does it/ }).first();
-    await expect(who).toHaveValue("team");
-    await who.selectOption({ label: "A named person" });
-    await panel.getByRole("combobox", { name: /^(Person who|Who) does it/ }).last().fill(made!.myName);
-    await page.getByRole("option", { name: new RegExp(made!.myName) }).first().click();
-    await expect(panel.getByText(`Person: ${made!.myName}`)).toBeVisible();
-    await card("Set up accounts").click();
-    await who.selectOption({ label: "Same person as an earlier step" });
-    await expect(panel.getByRole("combobox", { name: /^Which step/ })).toHaveValue("t1");
-    const rules = page.getByRole("list", { name: "Step rules" });
-    await expect(rules.filter({ hasText: "Only if: Needs a laptop is Yes" })).toContainText(made!.myName);
-    await expect(rules.filter({ hasText: "Whoever did “Order the laptop”" })).toHaveCount(1);
+    // Who does it: a named person by typing, then whoever did an earlier step.
+    await expect(who("Order the laptop"), "a new team shares nothing out").toHaveAttribute("aria-label", /waits until someone takes it$/);
+    await who("Order the laptop").focus();
+    await page.keyboard.type(made!.myName.slice(0, 1));
+    const search = page.getByRole("combobox", { name: "Search teams and people" });
+    await expect(search).toHaveValue(made!.myName.slice(0, 1));
+    await search.fill(made!.myName);
+    await page.getByRole("option", { name: new RegExp(`${made!.myName}.*IT ${s}`) }).first().click();
+    await expect(who("Order the laptop")).toContainText(`${made!.myName}, IT ${s}`);
+    await who("Set up accounts").click();
+    await search.fill("same");
+    await page.keyboard.press("Enter");
+    await expect(who("Set up accounts")).toContainText("Same as Order the laptop");
+    await expect(page.getByRole("list", { name: "Set on Order the laptop" })).toContainText("Only if: Needs a laptop is Yes");
 
-    // A group has a name.
-    await page.getByRole("button", { name: "At the same time", exact: true }).click();
-    await panel.getByLabel("Group name").fill("Before day one");
-    await expect(page.getByRole("button", { name: "Before day one · at the same time" })).toBeVisible();
+    // Steps that start together have a name.
+    await line("Set up accounts").getByRole("button", { name: "Settings of Set up accounts" }).click();
+    await line("Set up accounts").getByLabel("What they are called together (optional)").fill("Before day one");
+    await expect(page.getByRole("list", { name: "Set on Set up accounts" })).toContainText("Before day one: 2 at the same time");
 
     // Remove, and Undo on the notice.
-    await page.getByRole("button", { name: "Move or remove Wait two weeks" }).click();
+    await page.getByRole("button", { name: "More actions for Wait two weeks" }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
-    await expect(card("Wait two weeks")).toHaveCount(0);
-    await page.getByRole("button", { name: "Undo" }).click();
-    await expect(card("Wait two weeks")).toBeVisible();
+    await expect(line("Wait two weeks")).toHaveCount(0);
+    await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
+    await expect(line("Wait two weeks")).toHaveCount(1);
 
     // With no task before it, a new one asks for its team; after one, it takes that team.
-    await page.getByRole("button", { name: "Add a step here" }).first().click();
-    await page.getByRole("menuitem", { name: /^Task/ }).first().click();
-    await expect(panel.getByText("Choose the team that does this.")).toBeVisible();
-    await page.getByRole("button", { name: "Move or remove New task" }).click();
+    await page.getByRole("button", { name: "More actions for Order the laptop" }).click();
+    await page.getByRole("menuitem", { name: "Add a step above" }).click();
+    await page.keyboard.type("Read the request");
+    await expect(who("Read the request")).toContainText("Who does it");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(line("Read the request").getByText("Choose who does it.")).toBeVisible();
+    await expect(who("Read the request")).toBeFocused();
+    await page.getByRole("button", { name: "More actions for Read the request" }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
-    await page.getByRole("button", { name: "Add a step at the end" }).click();
-    await page.getByRole("menuitem", { name: /^Task/ }).first().click();
-    await expect(panel.getByRole("combobox", { name: /^Team/ })).toHaveValue(String(made!.teams[0]));
-    await page.getByRole("button", { name: "Move or remove New task" }).click();
+    await page.getByRole("button", { name: "Add a step", exact: true }).click();
+    await page.keyboard.type("Say hello");
+    await expect(who("Say hello")).toContainText(`IT ${s}`);
+    await page.getByRole("button", { name: "More actions for Say hello" }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
 
     // The test run says who, and each warning once.
@@ -142,8 +153,7 @@ test("the builder: who does it, any amount, a named group, Undo and what the car
     await page.getByRole("button", { name: /^Publish/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Publish changes" }).click();
     await expect(page.getByText(/^Published/)).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("button", { name: /^Someone sends the/ }).click();
-    await expect(panel.getByText(`Started by: New starter ${s}.`)).toBeVisible();
+    await expect(page.getByText(`Started now by New starter ${s}.`)).toBeVisible();
     const saved = (await api(page, `/api/helpdesk/admin/workflows/${made!.workflow}`)).body;
     const steps = (saved.workflow ?? saved).definition.steps;
     expect(steps[0].assign).toEqual({ kind: "user", user_id: made!.me });

@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.42.0",
+      "date": "2027-01-01",
+      "title": "Build a workflow like a list",
+      "items": [
+        {
+          "for": "admins",
+          "title": "Build a workflow like a list",
+          "text": "Type the steps, or paste them, and set who does each one and when on the same line. Group them in stages, drag them into order, and undo anything."
+        },
+        {
+          "for": "admins",
+          "title": "Start from a ready-made one",
+          "text": "New starter, Leaver, Access request, Purchase, or Room or event setup, each with its steps and request form. Choose your teams and publish."
+        },
+        {
+          "for": "admins",
+          "title": "Small steps need no ticket",
+          "text": "A new step is done in the request itself. Give it its own ticket when another team should work it from their queue."
+        },
+        {
+          "for": "everyone",
+          "title": "See how far your request is",
+          "text": "A request with several parts shows each stage and how much of it is done."
+        }
+      ]
+    },
+    {
       "version": "1.41.0",
       "date": "2027-01-01",
       "title": "Every step in one place",

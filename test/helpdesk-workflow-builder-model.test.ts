@@ -6,7 +6,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { putBack, recountHours, removeStep, startedBy, stepSummary, teamBefore, updateStep } from "../src/components/helpdesk/desk/workflows/model";
+import { recountHours, startedBy, stepSummary } from "../src/components/helpdesk/desk/workflows/model";
+import { addLines, changeLines, problems, read, removeLines, restoreLines } from "../src/components/helpdesk/desk/workflows/outline";
 import { assignText, earlierTasks, openSteps } from "../src/lib/helpdesk/workflow-steps-shared";
 import type { HdTaskStepDef, HdWorkflowDefinition } from "../src/lib/helpdesk/types";
 
@@ -22,17 +23,23 @@ const def = (): HdWorkflowDefinition => ({
 });
 
 test("a new task takes the team of the task before it, or asks", () => {
-  assert.equal(teamBefore(def(), 1), null, "nothing before it: choose");
-  assert.equal(teamBefore(def(), 2), 7);
-  assert.equal(teamBefore(def(), 4), 9, "the last of the group");
+  const team = (spot: { before: string } | { after: string }) => {
+    const r = addLines(def(), spot, [{ title: "New" }]);
+    assert.ok(r.ok);
+    const made = read(r.def).lines.find((l) => l.step.key === r.keys[0])!.step as HdTaskStepDef;
+    return { id: made.team_id, asks: problems(r.def, { form: [], hasForm: true, teams: [{ id: 7 }, { id: 8 }, { id: 9 }], people: [] }).map((p) => p.text) };
+  };
+  assert.deepEqual(team({ after: "ok" }), { id: 0, asks: ["Choose who does it."] }, "nothing before it: choose");
+  assert.equal(team({ after: "a" }).id, 7);
+  assert.deepEqual(team({ before: "end" }), { id: 9, asks: [] }, "the last of the group");
 });
 
 test("a removed step goes back where it was", () => {
   const before = def();
-  const after = removeStep(before, "a");
-  assert.equal(putBack(after, before, after, "a"), before, "nothing changed since: exactly as it was");
-  const later = updateStep(after, "end", { key: "end", kind: "finish", title: "All done" });
-  const back = putBack(later, before, after, "a");
+  const after = removeLines(before, ["a"]);
+  assert.equal(restoreLines(after, before, after, ["a"]), before, "nothing changed since: exactly as it was");
+  const later = changeLines(after, ["end"], (s) => ({ ...s, title: "All done" }));
+  const back = restoreLines(later, before, after, ["a"]);
   assert.deepEqual(back.steps.map((s) => s.key), ["ok", "a", "g", "end"]);
   assert.equal((back.steps[3] as { title: string }).title, "All done", "what was changed since stays");
 });

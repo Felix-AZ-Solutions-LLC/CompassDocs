@@ -101,27 +101,31 @@ test.describe("Multi-team workflows", () => {
 
       // --- Builder: Only if, route, required hand-off field ----------------------
       await page.goto(`/desk/workflows/${slug}`);
-      await page.getByRole("button", { name: "Laptop and accounts", exact: true }).click();
-      const panel = page.getByRole("complementary", { name: "Step settings" });
-      await panel.getByRole("button", { name: "Add a rule" }).click();
-      await panel.getByLabel("Rule 1: what to check").selectOption({ label: "Needs a laptop" });
-      await panel.getByLabel("Rule 1: how to compare").selectOption({ label: "is Yes" });
-      await expect(panel.getByText("Only if Needs a laptop is Yes.")).toBeVisible();
+      // 1.42.0: each step is a line; its other settings open under it.
+      const line = (name: string) => page.locator("[data-line]").filter({ has: page.locator("textarea", { hasText: name }) });
+      const laptopLine = line("Laptop and accounts");
+      await laptopLine.getByRole("button", { name: "Settings of Laptop and accounts" }).click();
+      await laptopLine.getByRole("button", { name: "Add a rule" }).first().click();
+      await laptopLine.getByLabel("Rule 1: what to check").selectOption({ label: "Needs a laptop" });
+      await laptopLine.getByLabel("Rule 1: how to compare").selectOption({ label: "is Yes" });
+      await expect(laptopLine.getByText("Only if Needs a laptop is Yes.")).toBeVisible();
 
-      await page.getByRole("button", { name: "Desk and badge", exact: true }).click();
-      await panel.getByRole("switch", { name: "Choose the team from an answer" }).click();
-      await panel.getByLabel("Sort by").selectOption({ label: "Office" });
-      await panel.getByLabel("Row 1: answer").selectOption({ label: "London" });
-      await panel.getByLabel("Row 1: team").selectOption({ label: `Facilities ${s}` });
-      await expect(panel.getByText(/By Office: London → Facilities/)).toBeVisible();
-      await panel.getByRole("button", { name: "Add a field" }).click();
-      await panel.getByLabel("Label").fill("Badge number");
-      await panel.getByLabel("Required").check();
-      await expect(panel.getByText("{{outputs.t2.badge_number}}")).toBeVisible();
-      // The canvas carries the chips.
-      const chips = page.getByRole("list", { name: "Step rules" });
-      await expect(chips.filter({ hasText: "Only if: Needs a laptop is Yes" })).toHaveCount(1);
-      await expect(chips.filter({ hasText: "1 hand-off field" })).toContainText("By office");
+      const badge = line("Desk and badge");
+      await badge.getByRole("button", { name: "Settings of Desk and badge" }).click();
+      await badge.getByRole("switch", { name: "Choose the team from an answer" }).click();
+      await badge.getByLabel("Sort by").selectOption({ label: "Office" });
+      await badge.getByLabel("Row 1: answer").selectOption({ label: "London" });
+      await badge.getByLabel("Row 1: team").selectOption({ label: `Facilities ${s}` });
+      await expect(badge.getByText(/By Office: London → Facilities/)).toBeVisible();
+      await badge.getByRole("button", { name: "Add a field" }).click();
+      await badge.getByLabel("Label").fill("Badge number");
+      await badge.getByLabel("Required").check();
+      await expect(badge.getByText("{{outputs.t2.badge_number}}")).toBeVisible();
+      // The lines carry the marks.
+      await expect(page.getByRole("list", { name: "Set on Laptop and accounts" })).toContainText("Only if: Needs a laptop is Yes");
+      const marks = page.getByRole("list", { name: "Set on Desk and badge" });
+      await expect(marks).toContainText("1 hand-off field");
+      await expect(marks).toContainText("By office");
 
       // Test run: no laptop, so the laptop step is skipped; London goes to Facilities.
       await page.getByRole("button", { name: "Test run" }).click();

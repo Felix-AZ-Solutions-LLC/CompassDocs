@@ -319,6 +319,17 @@ const asker = async (ticketId: number) => detail.requestDetail({ id: p.req.id },
 const staged = () => [line("secretone", "it", { stage: "ready" }), line("secrettwo", "it", { stage: "ready" }), line("secretthree", "it", { stage: "day" })] as HdWorkflowStepB[];
 
 describe("what the asker sees", () => {
+  test("a person they chose in the form reads as a name, for them and for the desk", async () => {
+    const { t } = await start([line("one", "it")]);
+    await pool().query(`UPDATE hd_request_types SET form = form || '[{"key":"boss","label":"Manager","type":"user"}]'::jsonb WHERE id = $1`, [t.request_type_id]);
+    await pool().query("UPDATE hd_tickets SET form_answers = form_answers || jsonb_build_object('boss', $2::int) WHERE id = $1", [t.id, p.req.id]);
+    const name = (await pool().query<{ n: string }>("SELECT coalesce(nullif(name, ''), username) AS n FROM users WHERE id = $1", [p.req.id])).rows[0].n;
+    const r = await asker(t.id);
+    assert.deepEqual([r.form_answers.boss, r.form_answers.boss__name], [p.req.id, name]);
+    const d = await detail.ticketDetail({ id: p.req.id, role: "admin" }, (await tickets.getTicketById(t.id))!, true);
+    assert.equal(d.ticket.form_answers.boss__name, name);
+  });
+
   test("a workflow as it was before: each step, as today", async () => {
     const { t } = await start([line("one", "it"), line("two", "it")]);
     const r = await asker(t.id);

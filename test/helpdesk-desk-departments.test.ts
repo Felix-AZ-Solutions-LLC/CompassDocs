@@ -134,6 +134,7 @@ const rtRoute = require("../src/app/api/helpdesk/admin/request-types/route") as 
 const teamsRoute = require("../src/app/api/helpdesk/admin/teams/route") as typeof import("../src/app/api/helpdesk/admin/teams/route");
 const macroIdRoute = require("../src/app/api/helpdesk/admin/macros/[id]/route") as typeof import("../src/app/api/helpdesk/admin/macros/[id]/route");
 const wfRoute = require("../src/app/api/helpdesk/admin/workflows/route") as typeof import("../src/app/api/helpdesk/admin/workflows/route");
+const wfReadyRoute = require("../src/app/api/helpdesk/admin/workflows/ready-made/route") as typeof import("../src/app/api/helpdesk/admin/workflows/ready-made/route");
 const wfIdRoute = require("../src/app/api/helpdesk/admin/workflows/[id]/route") as typeof import("../src/app/api/helpdesk/admin/workflows/[id]/route");
 const rtIdRoute = require("../src/app/api/helpdesk/admin/request-types/[id]/route") as typeof import("../src/app/api/helpdesk/admin/request-types/[id]/route");
 const clAdminRoute = require("../src/app/api/helpdesk/admin/checklists/route") as typeof import("../src/app/api/helpdesk/admin/checklists/route");
@@ -983,6 +984,20 @@ describe("review: what one item uses is of its desk department or All department
     const pub = await workflows.publishWorkflow(legacy.id);
     assert.equal(pub.ok, false);
     assert.equal(!pub.ok && pub.status, 400);
+  });
+
+  test("1.42.0: a ready-made workflow and its form go into a department the person manages", async () => {
+    const body = { template: "room-or-event", title: `${STAMP} ready`, teams: { facilities: T.A } };
+    const made = await call(wfReadyRoute.POST, "mgrA", "/admin/workflows/ready-made", "POST", { ...body, desk_department_id: D.IT });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(made.body.workflow.desk_department_id, D.IT);
+    assert.equal(made.body.workflow.published, 0);
+    const type = (await fixtureQuery("SELECT desk_department_id, active FROM hd_request_types WHERE id = $1", [made.body.form.id])).rows[0];
+    assert.deepEqual(type, { desk_department_id: D.IT, active: 0 });
+    const other = await call(wfReadyRoute.POST, "mgrA", "/admin/workflows/ready-made", "POST", { ...body, desk_department_id: D.HR });
+    assert.equal(other.status, 403, JSON.stringify(other.body));
+    await fixtureQuery("DELETE FROM hd_workflows WHERE id = $1", [made.body.workflow.id]);
+    await fixtureQuery("DELETE FROM hd_request_types WHERE id = $1", [made.body.form.id]);
   });
 
   test("M1/M4: moving a request type or a workflow that would leave the trigger across departments is refused, with the list", async () => {

@@ -18,15 +18,14 @@ import { iconButtonClass } from "@/components/Button";
 import { railRowClass, railIconClass } from "@/components/RailLink";
 import { LoadingRow } from "@/components/Spinner";
 import { SectionEmpty } from "@/components/form";
-import { promptDialog } from "@/components/Dialog";
-import { toast } from "@/components/Toasts";
 import type { HdRequestType } from "@/lib/helpdesk/types";
 import type { HdWorkflowListRow } from "@/lib/helpdesk/workflows";
-import { getJson, itemOf, listOf, sendJson } from "../api";
+import { getJson, listOf } from "../api";
 import { useRequestTypes } from "../admin-data";
 import { TeamIcon } from "../TeamIcon";
 import { DeletedSettings } from "../settings/DeletedSettings";
-import { DeskDepartmentFilter, byDeskDepartment, useDeskDepartmentChoices, useDeskDepartmentFilter } from "../settings/DeskDepartmentField";
+import { DeskDepartmentFilter, deptPayload, byDeskDepartment, useDeskDepartmentChoices, useDeskDepartmentFilter } from "../settings/DeskDepartmentField";
+import { NewWorkflow, type NewWhat } from "./NewWorkflow";
 import { deskDepartmentLabel } from "@/lib/helpdesk/desk-departments-shared";
 
 interface Ctx {
@@ -34,8 +33,10 @@ interface Ctx {
   types: HdRequestType[] | null;
   reload: () => void;
   reloadTypes: () => void;
+  /** Open New workflow, or one of its choices. */
+  create: (what?: NewWhat) => void;
 }
-const WfCtx = createContext<Ctx>({ workflows: null, types: null, reload: () => {}, reloadTypes: () => {} });
+const WfCtx = createContext<Ctx>({ workflows: null, types: null, reload: () => {}, reloadTypes: () => {}, create: () => {} });
 export const useWorkflows = () => useContext(WfCtx);
 
 export function workflowHref(w: { slug: string; id: number }) {
@@ -65,26 +66,8 @@ export function WorkflowsLayout({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => reload(), [reload]);
 
-  async function create() {
-    const title = await promptDialog({
-      title: "New workflow",
-      body: "Name it for the request it handles. You add the steps next; nothing runs until you publish.",
-      label: "Name",
-      placeholder: "Leaver",
-      confirmLabel: "Create workflow",
-      validate: (v) => (v.trim().length > 200 ? "Keep it under 200 characters." : undefined),
-    });
-    if (!title) return;
-    try {
-      const d = await sendJson("/api/helpdesk/admin/workflows", "POST", { title: title.trim() }, "Couldn't create the workflow.");
-      const w = itemOf<HdWorkflowListRow>(d, "workflow");
-      toast("ok", "Workflow created.");
-      reload();
-      router.push(workflowHref(w));
-    } catch (e) {
-      toast("error", (e as Error).message);
-    }
-  }
+  const [making, setMaking] = useState<{ what: NewWhat } | null>(null);
+  const create = useCallback((what: NewWhat = null) => setMaking({ what }), []);
 
   const iconFor = (w: HdWorkflowListRow) => {
     const rt = types?.find((t) => t.workflow_id === w.id || w.request_types?.some((x) => x.id === t.id));
@@ -92,15 +75,15 @@ export function WorkflowsLayout({ children }: { children: ReactNode }) {
   };
 
   return (
-    <WfCtx.Provider value={{ workflows, types, reload, reloadTypes }}>
+    <WfCtx.Provider value={{ workflows, types, reload, reloadTypes, create }}>
       <div className="flex min-h-0 min-w-0 flex-1">
         <aside
           aria-label="Workflows"
-          className={`min-h-0 w-full shrink-0 flex-col border-slate-200 bg-surface lg:flex lg:w-64 lg:border-r ${open ? "hidden" : "flex"}`}
+          className={`min-h-0 w-full shrink-0 flex-col border-slate-200 bg-surface print:hidden! lg:flex lg:w-64 lg:border-r ${open ? "hidden" : "flex"}`}
         >
           <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4">
             <h2 className="text-base font-semibold text-slate-900">Workflows</h2>
-            <button type="button" onClick={create} data-tt="New workflow" aria-label="New workflow" className={iconButtonClass("bordered", "sm")}>
+            <button type="button" onClick={() => create()} data-tt="New workflow" aria-label="New workflow" className={iconButtonClass("bordered", "sm")}>
               <Plus aria-hidden />
             </button>
           </div>
@@ -118,8 +101,8 @@ export function WorkflowsLayout({ children }: { children: ReactNode }) {
             )}
             {!error && workflows === null && <LoadingRow className="py-6" />}
             {workflows && workflows.length === 0 && (
-              <SectionEmpty className="px-2 py-3" action={{ onClick: create, label: "New workflow" }}>
-                No workflows yet. Use the starter set in Setup, or build one.
+              <SectionEmpty className="px-2 py-3" action={{ onClick: () => create(), label: "New workflow" }}>
+                No workflows yet. Start from a ready-made one, or build your own.
               </SectionEmpty>
             )}
             <ul className="flex flex-col gap-0.5">
@@ -149,6 +132,20 @@ export function WorkflowsLayout({ children }: { children: ReactNode }) {
         </aside>
         <div className={`min-h-0 min-w-0 flex-1 ${open ? "flex" : "hidden lg:flex"}`}>{children}</div>
       </div>
+      {making && (
+        <NewWorkflow
+          start={making.what}
+          // Filtered to one desk department, the new one goes there.
+          deptId={deptFilter ? deptPayload(deptFilter) : undefined}
+          onClose={() => setMaking(null)}
+          onMade={(w) => {
+            setMaking(null);
+            reload();
+            reloadTypes();
+            router.push(workflowHref(w));
+          }}
+        />
+      )}
     </WfCtx.Provider>
   );
 }
