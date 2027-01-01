@@ -35,21 +35,23 @@ import type {
 } from "@/lib/helpdesk/types";
 import { MACRO_PLACEHOLDERS } from "../ticket/MacroPicker";
 import { personOption, type PersonLite } from "../people";
-import { KIND_LABEL, dateFields } from "./model";
-import { countedHoursLabel, countMode } from "@/lib/helpdesk/business-waits-shared";
+import { KIND_LABEL, dateFields, recountHours } from "./model";
+import { HoursField, OffsetField } from "./AmountFields";
+import { countMode } from "@/lib/helpdesk/business-waits-shared";
 import type { HdCountDef } from "@/lib/helpdesk/types";
 import { CountSetting } from "./CountSetting";
 import type { HdStepCondition, HdTaskStepDefB, HdWorkflowStepB } from "../workflow-multi/contract";
-import { conditionFields, routeFields } from "../workflow-multi/conditions";
+import { conditionFields, earlierTasks, routeFields } from "../workflow-multi/conditions";
+import { WhoDoesIt, type TeamWithPeople } from "../workflow-multi/WhoDoesIt";
 import { OnlyIfEditor } from "../workflow-multi/OnlyIfEditor";
 import { CantDoSetting, OutputsEditor, RouteEditor } from "../workflow-multi/TaskExtras";
 import { TaskChecklistsSetting } from "../checklists/TaskChecklistsSetting";
 
-const REMIND = [0, 4, 8, 16, 40];
-const AFTER = [4, 8, 24, 48, 72, 120, 168];
+/** The most a step may hold (lib/helpdesk/workflows WORKFLOW_LIMITS). */
+const MAX = { days: 365, hours: 8760, remind: 720 };
 
 interface Common {
-  teams: { id: number; name: string }[];
+  teams: TeamWithPeople[];
   people: PersonLite[];
   form: HdFormField[];
   onChange: (next: HdWorkflowStep) => void;
@@ -62,6 +64,8 @@ function withCount<T extends HdWorkflowStep>(step: T, count: HdCountDef): T {
   const { count: _c, count_team_id: _t, ...rest } = step as T & HdCountDef;
   return { ...rest, ...count } as T;
 }
+
+const modeOf = (count: HdCountDef) => (count.count === "business" ? "business" : "calendar");
 
 export function StepSettings({
   step,
@@ -98,13 +102,21 @@ export function StepSettings({
         {title || KIND_LABEL[step.kind]}
       </h2>
       <div className="mt-4 space-y-4">
-        {step.kind !== "parallel" && (
-          <Field label="Step name" help="What people see on the request's progress.">
-            <TextInput value={title} maxLength={200} onChange={(e) => c.onChange({ ...step, title: e.target.value } as HdWorkflowStep)} />
-          </Field>
-        )}
+        <Field label={step.kind === "parallel" ? "Group name" : "Step name"} help="What people see on the request's progress.">
+          <TextInput
+            value={title}
+            maxLength={200}
+            placeholder={step.kind === "parallel" ? KIND_LABEL.parallel : undefined}
+            onChange={(e) => {
+              const next = { ...step, title: e.target.value } as HdWorkflowStep & { title?: string };
+              // A group without a name keeps the usual words.
+              if (step.kind === "parallel" && !e.target.value.trim()) delete next.title;
+              c.onChange(next as HdWorkflowStep);
+            }}
+          />
+        </Field>
         {step.kind === "approval" && <ApprovalSettings step={step} rtTeamId={coordinatorTeamId ?? null} {...c} />}
-        {step.kind === "task" && <TaskSettings step={step} {...c} />}
+        {step.kind === "task" && <TaskSettings step={step} earlier={earlierTasks(def, step.key)} {...c} />}
         {step.kind === "parallel" && <GroupSettings step={step} onAdd={onAddToGroup} {...c} />}
         {step.kind === "wait" && <WaitSettings step={step} rtTeamId={coordinatorTeamId ?? null} {...c} />}
         {step.kind === "notify" && <NotifySettings step={step} {...c} />}
@@ -147,7 +159,7 @@ function ApprovalSettings({ step, teams, people, onChange, rtTeamId }: Common & 
       description: teamName ? `${teamName} · any one member` : "Any one member of the team decides",
       extra: (
         <Field label="Team">
-          <Select dense value={a.team_id ?? ""} onChange={(e) => set({ kind: "team", team_id: Number(e.target.value) })}>
+          <Select dense value={a.team_id || ""} onChange={(e) => set({ kind: "team", team_id: Number(e.target.value) })}>
             <option value="" disabled>
               Choose a team
             </option>
@@ -182,7 +194,7 @@ function ApprovalSettings({ step, teams, people, onChange, rtTeamId }: Common & 
           name={`approver-${step.key}`}
           value={kind}
           onChange={(k) => {
-            if (k === "team") set({ kind: "team", team_id: a.team_id ?? teams[0]?.id ?? 0 });
+            if (k === "team") set({ kind: "team", team_id: a.team_id ?? 0 });
             else if (k === "user") set({ kind: "user", user_id: a.user_id ?? 0 });
             else set({ kind: k });
           }}
@@ -195,22 +207,16 @@ function ApprovalSettings({ step, teams, people, onChange, rtTeamId }: Common & 
           <option value="continue">Carry on with the next step anyway</option>
         </Select>
       </Field>
-      <Field label="Remind them after">
-        <Select
-          value={step.remind_after_hours ?? 0}
-          onChange={(e) => {
-            const h = Number(e.target.value) || undefined;
-            // No reminder, nothing to count.
-            onChange(h ? { ...step, remind_after_hours: h } : withCount({ ...step, remind_after_hours: undefined }, {}));
-          }}
-        >
-          {REMIND.map((h) => (
-            <option key={h} value={h}>
-              {h ? countedHoursLabel(h, countMode(step)) : "Don't remind"}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      <Toggle
+        label="Remind them"
+        checked={!!step.remind_after_hours}
+        // No reminder, nothing to count.
+        onChange={(v) => onChange(v ? { ...step, remind_after_hours: 24 } : withCount({ ...step, remind_after_hours: undefined }, {}))}
+        size="full"
+      />
+      {!!step.remind_after_hours && (
+        <HoursField label="Remind them after" hours={step.remind_after_hours} mode={countMode(step)} max={MAX.remind} onChange={(h) => onChange({ ...step, remind_after_hours: h })} />
+      )}
       {!!step.remind_after_hours && (
         <CountSetting
           stepKey={step.key}
@@ -219,7 +225,7 @@ function ApprovalSettings({ step, teams, people, onChange, rtTeamId }: Common & 
           teams={teams}
           defaultTeamId={rtTeamId ?? null}
           defaultLabel="The request type's team"
-          onChange={(count) => onChange(withCount(step, count))}
+          onChange={(count) => onChange(withCount({ ...step, remind_after_hours: recountHours(step.remind_after_hours!, countMode(step), modeOf(count)) }, count))}
         />
       )}
       <p className="text-xs text-slate-500">
@@ -231,7 +237,7 @@ function ApprovalSettings({ step, teams, people, onChange, rtTeamId }: Common & 
 
 type DueMode = "none" | "field" | "after";
 
-function TaskSettings({ step, teams, form, onChange }: Common & { step: HdTaskStepDef }) {
+function TaskSettings({ step, teams, people, form, earlier, onChange }: Common & { step: HdTaskStepDef; earlier: HdTaskStepDefB[] }) {
   const dates = dateFields(form);
   const mode: DueMode = !step.due ? "none" : "after_hours" in step.due ? "after" : "field";
   const off = step.due && "field" in step.due ? step.due.offset_days ?? 0 : 0;
@@ -239,9 +245,10 @@ function TaskSettings({ step, teams, form, onChange }: Common & { step: HdTaskSt
     <>
       <Field
         label="Team"
+        error={step.team_id ? undefined : "Choose the team that does this."}
         help={(step as HdTaskStepDefB).route ? "Used when no answer in Route to team matches." : "The task becomes a ticket in this team's queue."}
       >
-        <Select value={step.team_id || ""} onChange={(e) => onChange({ ...step, team_id: Number(e.target.value) })}>
+        <Select hasError={!step.team_id} value={step.team_id || ""} onChange={(e) => onChange({ ...step, team_id: Number(e.target.value) })}>
           <option value="" disabled>
             Choose a team
           </option>
@@ -252,6 +259,16 @@ function TaskSettings({ step, teams, form, onChange }: Common & { step: HdTaskSt
           ))}
         </Select>
       </Field>
+      <WhoDoesIt
+        step={step as HdTaskStepDefB}
+        earlier={earlier}
+        teams={teams}
+        people={people}
+        onChange={(assign) => {
+          const { assign: _a, ...rest } = step as HdTaskStepDefB;
+          onChange((assign ? { ...rest, assign } : rest) as HdTaskStepDef);
+        }}
+      />
       <Field label="Due">
         <Select
           value={mode}
@@ -268,40 +285,18 @@ function TaskSettings({ step, teams, form, onChange }: Common & { step: HdTaskSt
         </Select>
       </Field>
       {mode === "field" && step.due && "field" in step.due && (
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Days">
-            <Select
-              value={off}
-              onChange={(e) => onChange({ ...step, due: { field: (step.due as { field: string }).field, offset_days: Number(e.target.value) } })}
-            >
-              {[-10, -7, -5, -3, -2, -1, 0, 1, 2, 3, 5, 7].map((d) => (
-                <option key={d} value={d}>
-                  {d === 0 ? "On the day" : `${Math.abs(d)} ${Math.abs(d) === 1 ? "day" : "days"} ${d < 0 ? "before" : "after"}`}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="The date">
-            <Select value={step.due.field} onChange={(e) => onChange({ ...step, due: { field: e.target.value, offset_days: off } })}>
-              {dates.map((f) => (
-                <option key={f.key} value={f.key}>
-                  {f.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </div>
+        <OffsetField
+          legend="Due date"
+          offset={off}
+          field={step.due.field}
+          dates={dates}
+          max={MAX.days}
+          note="If the step starts after that day, it is due at the end of the working day it starts on."
+          onChange={(n) => onChange({ ...step, due: { field: n.field, offset_days: n.offset } })}
+        />
       )}
       {mode === "after" && step.due && "after_hours" in step.due && (
-        <Field label="Due after">
-          <Select value={step.due.after_hours} onChange={(e) => onChange({ ...step, due: { after_hours: Number(e.target.value) } })}>
-            {AFTER.map((h) => (
-              <option key={h} value={h}>
-                {countedHoursLabel(h, countMode(step))}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <HoursField label="Due after" hours={step.due.after_hours} mode={countMode(step)} max={MAX.hours} onChange={(h) => onChange({ ...step, due: { after_hours: h } })} />
       )}
       {step.due && (
         <CountSetting
@@ -316,7 +311,10 @@ function TaskSettings({ step, teams, form, onChange }: Common & { step: HdTaskSt
               ? { offset: off, field: form.find((f) => f.key === (step.due as { field: string }).field)?.label || "The date", kind: "due" }
               : null
           }
-          onChange={(count) => onChange(withCount(step, count))}
+          onChange={(count) => {
+            const due = step.due && "after_hours" in step.due ? { after_hours: recountHours(step.due.after_hours, countMode(step), modeOf(count)) } : step.due;
+            onChange(withCount({ ...step, due }, count));
+          }}
         />
       )}
       <Field label="What to do (optional)" help="Goes on the task's ticket for the team.">
@@ -335,7 +333,7 @@ function GroupSettings({ step, onAdd, teams }: Common & { step: HdParallelStepDe
       <ul className="space-y-1 text-sm text-slate-700">
         {step.steps.map((t) => (
           <li key={t.key}>
-            {t.title} <span className="text-slate-500">· {teams.find((x) => x.id === t.team_id)?.name ?? "no team"}</span>
+            {t.title} <span className="text-slate-500">· {teams.find((x) => x.id === t.team_id)?.name ?? "no team yet"}</span>
           </li>
         ))}
       </ul>
@@ -346,14 +344,11 @@ function GroupSettings({ step, onAdd, teams }: Common & { step: HdParallelStepDe
   );
 }
 
-const WAIT_DAYS = [0, 1, 2, 3, 5, 7, 10];
-
 function WaitSettings({ step, form, teams, onChange, rtTeamId }: Common & { step: HdWaitStepDef }) {
   const dates = dateFields(form);
   const byField = "field" in step.until;
   const mode = countMode(step);
   const off = "field" in step.until ? step.until.offset_days ?? 0 : 0;
-  const days = Math.abs(off);
   const field = "field" in step.until ? step.until.field : "";
   const setUntil = (f: string, offset: number) => onChange({ ...step, until: offset ? { field: f, offset_days: offset } : { field: f } });
   return (
@@ -368,63 +363,17 @@ function WaitSettings({ step, form, teams, onChange, rtTeamId }: Common & { step
         </Select>
       </Field>
       {"field" in step.until ? (
-        <fieldset>
-          <legend className="mb-1 text-sm font-medium text-slate-700">Wait until</legend>
-          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-            <Select
-              aria-label="How many days"
-              value={days}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setUntil(field, n === 0 ? 0 : off > 0 ? n : -n);
-              }}
-            >
-              {WAIT_DAYS.map((d) => (
-                <option key={d} value={d}>
-                  {d === 0 ? "On the day" : `${d} ${d === 1 ? "day" : "days"}`}
-                </option>
-              ))}
-            </Select>
-            <Select
-              aria-label="Before or after which date"
-              value={days === 0 ? `on:${field}` : `${off < 0 ? "before" : "after"}:${field}`}
-              onChange={(e) => {
-                const [dir, f] = e.target.value.split(":");
-                setUntil(f, days === 0 ? 0 : dir === "after" ? days : -days);
-              }}
-            >
-              {dates.flatMap((f) =>
-                days === 0
-                  ? [
-                      <option key={`on:${f.key}`} value={`on:${f.key}`}>
-                        {f.label}
-                      </option>,
-                    ]
-                  : [
-                      <option key={`before:${f.key}`} value={`before:${f.key}`}>
-                        before {f.label}
-                      </option>,
-                      <option key={`after:${f.key}`} value={`after:${f.key}`}>
-                        after {f.label}
-                      </option>,
-                    ]
-              )}
-            </Select>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            {mode === "business" ? "Moves on when that business day opens." : "Then move on, even on a weekend."}
-          </p>
-        </fieldset>
+        <OffsetField
+          legend="Wait until"
+          offset={off}
+          field={field}
+          dates={dates}
+          max={MAX.days}
+          note={mode === "business" ? "Moves on when that business day opens." : "Then move on, even on a weekend."}
+          onChange={(n) => setUntil(n.field, n.offset)}
+        />
       ) : (
-        <Field label="For">
-          <Select value={step.until.after_hours} onChange={(e) => onChange({ ...step, until: { after_hours: Number(e.target.value) } })}>
-            {AFTER.map((h) => (
-              <option key={h} value={h}>
-                {countedHoursLabel(h, mode)}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <HoursField label="For" hours={step.until.after_hours} mode={mode} max={MAX.hours} onChange={(h) => onChange({ ...step, until: { after_hours: h } })} />
       )}
       <CountSetting
         stepKey={step.key}
@@ -434,7 +383,10 @@ function WaitSettings({ step, form, teams, onChange, rtTeamId }: Common & { step
         defaultTeamId={rtTeamId ?? null}
         defaultLabel="The request type's team"
         example={byField ? { offset: off, field: dates.find((f) => f.key === field)?.label || "The date", kind: "wait" } : null}
-        onChange={(count) => onChange(withCount(step, count))}
+        onChange={(count) => {
+          const until = "after_hours" in step.until ? { after_hours: recountHours(step.until.after_hours, mode, modeOf(count)) } : step.until;
+          onChange(withCount({ ...step, until }, count));
+        }}
       />
     </>
   );
@@ -450,7 +402,7 @@ function NotifySettings({ step, teams, people, onChange }: Common & { step: HdNo
           value={to}
           onChange={(e) => {
             const v = e.target.value;
-            onChange({ ...step, to: v === "requester" ? "requester" : v === "team" ? { team_id: teams[0]?.id ?? 0 } : { user_id: 0 } });
+            onChange({ ...step, to: v === "requester" ? "requester" : v === "team" ? { team_id: 0 } : { user_id: 0 } });
           }}
         >
           <option value="requester">The requester</option>
@@ -460,7 +412,10 @@ function NotifySettings({ step, teams, people, onChange }: Common & { step: HdNo
       </Field>
       {typeof step.to === "object" && "team_id" in step.to && (
         <Field label="Team">
-          <Select value={step.to.team_id} onChange={(e) => onChange({ ...step, to: { team_id: Number(e.target.value) } })}>
+          <Select value={step.to.team_id || ""} onChange={(e) => onChange({ ...step, to: { team_id: Number(e.target.value) } })}>
+            <option value="" disabled>
+              Choose a team
+            </option>
             {teams.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -499,12 +454,13 @@ function FinishSettings({ step, onChange }: Common & { step: HdFinishStepDef }) 
 export function TriggerSettings({
   def,
   types,
-  linked,
+  starters,
   onChange,
 }: {
   def: HdWorkflowDefinition;
   types: HdRequestType[];
-  linked: { id: number; title: string }[];
+  /** The request types that start it now (./model startedBy). */
+  starters: { id: number; title: string }[];
   onChange: (def: HdWorkflowDefinition) => void;
 }) {
   return (
@@ -526,13 +482,7 @@ export function TriggerSettings({
           </Select>
         </Field>
         <div className="text-sm text-slate-600">
-          {linked.length ? (
-            <>
-              Started by: {linked.map((l) => l.title).join(", ")}.
-            </>
-          ) : (
-            "No request type starts this workflow yet."
-          )}{" "}
+          {starters.length ? <>Started by: {starters.map((l) => l.title).join(", ")}.</> : def.trigger.request_type_id ? "Starts with that form once you publish." : "No request type starts this workflow yet."}{" "}
           <Link href="/desk/settings/request-types" className="link">
             Request types
           </Link>

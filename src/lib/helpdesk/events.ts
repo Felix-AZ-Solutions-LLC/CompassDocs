@@ -136,7 +136,7 @@ export async function afterTaskStarted(ticketId: number, info: { dueLabel?: stri
   await safely("notify.taskStarted", async () => (await import("./notify")).notifyTaskAssigned(ticketId, { dueLabel: info.dueLabel }));
 }
 
-/** 1.40.0: a step's ticket closed because its request was solved first (engine cancelRun, after its commit). */
+/** 1.40.0: a step's ticket closed because its request was solved, or its workflow stopped, first (engine cancelRun, after its commit). */
 export async function afterTaskCalledOff(ticketId: number, ctx: HdHookContext = {}): Promise<void> {
   await safely("webhooks.taskCalledOff", async () => (await import("./webhooks")).emitHelpdeskWebhookEvent("ticket.updated", { ticketId, changed: ["status"], actor: { id: ctx.actorId, name: ctx.actorName } }));
   await safely("notify.taskCalledOff", async () => (await import("./notify")).notifyTaskCalledOff(ticketId, ctx));

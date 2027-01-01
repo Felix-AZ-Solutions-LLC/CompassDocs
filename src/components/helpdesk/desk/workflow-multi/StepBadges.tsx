@@ -1,7 +1,8 @@
 "use client";
 
 // The small chips under a step card in the workflow builder's canvas: the
-// step's Only if (accent), a routed task (info), its hand-off fields and a
+// step's Only if with its rule (accent), a routed task (info), who does a
+// task when its step says, its checklists, its hand-off fields and a
 // task that carries on when the team can't do it (neutral). Each chip
 // carries the full sentence as its tooltip and for screen readers; they
 // sit above the card's stretched select button (relative z-10) so the
@@ -10,17 +11,19 @@
 // naming whose calendar counts; `rtTeamId` (the request type's team) is
 // the default for a wait or a reminder.
 
-import { CalendarDays, CircleSlash, ClipboardList, Filter, Signpost } from "lucide-react";
+import { CalendarDays, CircleSlash, ClipboardList, Filter, ListChecks, Signpost, UserRound } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import type { HdCountDef, HdFormField, HdWorkflowDefinition, HdWorkflowStep } from "@/lib/helpdesk/types";
+import { assignText } from "@/lib/helpdesk/workflow-steps-shared";
 import type { HdTaskStepDefB, HdWorkflowStepB } from "./contract";
-import { conditionFields, findField, routeFields, routeSummary, conditionSummary } from "./conditions";
+import { conditionFields, earlierTasks, findField, routeFields, routeSummary, conditionSummary } from "./conditions";
 
 export function StepBadges({
   step,
   form,
   def,
   teams,
+  userName,
   rtTeamId = null,
   className = "",
 }: {
@@ -28,6 +31,8 @@ export function StepBadges({
   form: HdFormField[];
   def?: HdWorkflowDefinition | null;
   teams: { id: number; name: string }[];
+  /** A person's name by id (who does a task). */
+  userName: (id: number) => string;
   rtTeamId?: number | null;
   className?: string;
 }) {
@@ -46,17 +51,27 @@ export function StepBadges({
   const countTeam = counted.count_team_id ?? (task ? task.team_id : rtTeamId);
   const countWhose = countTeam ? `${teamName(countTeam)}'s` : "the default calendar's";
   const countWhat = s.kind === "approval" ? "The reminder counts" : s.kind === "wait" ? "The wait counts" : "The due date counts";
-  if (!when && !route && !outputs.length && !carriesOn && !business) return null;
+  const who = assignText(task?.assign, { user: userName, step: (k) => earlierTasks(def, s.key).find((t) => t.key === k)?.title });
+  const lists = task?.checklist_ids?.length ?? 0;
+  if (!when && !route && !who && !lists && !outputs.length && !carriesOn && !business) return null;
 
-  const chip = (tone: Parameters<typeof chipClass>[0]) => chipClass(tone, "sm", "relative z-10 cursor-default");
+  const chip = (tone: Parameters<typeof chipClass>[0]) => chipClass(tone, "sm", "relative z-10 max-w-full cursor-default");
   return (
     <ul className={`flex flex-wrap gap-1 ${className || "mt-1.5"}`} aria-label="Step rules">
       {when && (
-        <li>
+        <li className="min-w-0 max-w-full">
           <span className={chip("accent")} tabIndex={0} data-tt={`${when}.`} data-tt-wrap>
-            <Filter className="h-3 w-3" aria-hidden />
-            Only if
-            <span className="sr-only">: {when.replace(/^Only if /, "")}</span>
+            <Filter className="h-3 w-3 shrink-0" aria-hidden />
+            {/* 1.40.0: the rule itself; the tooltip has all of a long one. */}
+            <span className="min-w-0 truncate">Only if: {when.replace(/^Only if /, "")}</span>
+          </span>
+        </li>
+      )}
+      {who && (
+        <li className="min-w-0 max-w-full">
+          <span className={chip("neutral")} tabIndex={0} data-tt={`Done by ${who} when they can take the team's tickets; else the team's usual way.`} data-tt-wrap>
+            <UserRound className="h-3 w-3 shrink-0" aria-hidden />
+            <span className="min-w-0 truncate">{who.charAt(0).toUpperCase() + who.slice(1)}</span>
           </span>
         </li>
       )}
@@ -74,6 +89,14 @@ export function StepBadges({
           <span className={chip("neutral")} tabIndex={0} data-tt={`Hands on: ${outputs.map((o) => `${o.label || o.key}${o.required ? "" : " (optional)"}`).join(", ")}.`} data-tt-wrap>
             <ClipboardList className="h-3 w-3" aria-hidden />
             {outputs.length} hand-off {outputs.length === 1 ? "field" : "fields"}
+          </span>
+        </li>
+      )}
+      {lists > 0 && (
+        <li>
+          <span className={chip("neutral")} tabIndex={0} data-tt="Added to the task's ticket when it starts." data-tt-wrap>
+            <ListChecks className="h-3 w-3" aria-hidden />
+            {lists} {lists === 1 ? "checklist" : "checklists"}
           </span>
         </li>
       )}

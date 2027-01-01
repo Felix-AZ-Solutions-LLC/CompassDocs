@@ -44,6 +44,31 @@ export function freshKey(def: HdWorkflowDefinition, prefix: string): string {
   return `${prefix}${n}`;
 }
 
+/** The team of the last task before `index` (1.40.0): a new task takes it, or asks for one. Never just the first team on the list. */
+export function teamBefore(def: HdWorkflowDefinition, index: number): number | null {
+  for (let i = Math.min(index, def.steps.length) - 1; i >= 0; i--) {
+    const s = def.steps[i];
+    const t = s.kind === "task" ? s : s.kind === "parallel" ? s.steps[s.steps.length - 1] : null;
+    if (t?.team_id) return t.team_id;
+  }
+  return null;
+}
+
+/** Put a removed step back (1.40.0, the notice's Undo): all as before when nothing changed since, else the step alone, where it was. */
+export function putBack(now: HdWorkflowDefinition, before: HdWorkflowDefinition, after: HdWorkflowDefinition, key: string): HdWorkflowDefinition {
+  if (now === after) return before;
+  const was = findStep(before, key);
+  if (!was || findStep(now, key)) return now;
+  const group = was.parent ? now.steps.find((s) => s.key === was.parent) : null;
+  if (group?.kind === "parallel") {
+    const steps = group.steps.slice();
+    steps.splice(was.index, 0, was.step as HdTaskStepDef);
+    return updateStep(now, group.key, { ...group, steps });
+  }
+  const at = was.parent ? before.steps.findIndex((s) => s.key === was.parent) + 1 : was.index;
+  return insertAt(now, Math.min(at, now.steps.length), was.step);
+}
+
 export function newStep(def: HdWorkflowDefinition, kind: AddKind, teamId: number | null): HdWorkflowStep {
   const task = (key: string): HdTaskStepDef => ({ key, kind: "task", title: "New task", team_id: teamId ?? 0 });
   switch (kind) {
@@ -164,6 +189,20 @@ export function ungroupTask(def: HdWorkflowDefinition, key: string): HdWorkflowD
   return { ...removed, steps };
 }
 
+/**
+ * The request types that start this workflow now (1.40.0): those that name it, and the one its published trigger names
+ * when that type has no workflow of its own (lib/helpdesk/engine workflowForRequestType).
+ */
+export function startedBy(
+  wf: { id: number; published: number | boolean; definition: HdWorkflowDefinition; request_types: { id: number; title: string }[] },
+  types: { id: number; title: string; workflow_id?: number | null }[]
+): { id: number; title: string }[] {
+  const out = wf.request_types.slice();
+  const t = wf.published ? types.find((x) => x.id === wf.definition.trigger.request_type_id) : undefined;
+  if (t && !t.workflow_id && !out.some((x) => x.id === t.id)) out.push({ id: t.id, title: t.title });
+  return out;
+}
+
 export function countSteps(def: HdWorkflowDefinition): number {
   return def.steps.reduce((n, s) => n + (s.kind === "parallel" ? s.steps.length : 1), 0);
 }
@@ -172,11 +211,12 @@ export function dateFields(form: HdFormField[]): HdFormField[] {
   return form.filter((f) => f.type === "date");
 }
 
-export function hoursLabel(h: number): string {
-  if (h % 40 === 0 && h >= 40) return h === 40 ? "1 working week" : `${h / 40} working weeks`;
-  if (h % 8 === 0 && h >= 8) return h === 8 ? "1 business day" : `${h / 8} business days`;
-  if (h % 24 === 0 && h >= 24) return h === 24 ? "1 day" : `${h / 24} days`;
-  return h === 1 ? "1 hour" : `${h} hours`;
+/** Hours in "1 day" as the step counts: a working day of eight, or the clock's twenty-four. */
+export const dayHours = (mode: "calendar" | "business") => (mode === "business" ? 8 : 24);
+
+/** The same number of days under the other way of counting (1.40.0): "3 days" stays 3, not 72 business hours. */
+export function recountHours(hours: number, from: "calendar" | "business", to: "calendar" | "business"): number {
+  return from !== to && hours % dayHours(from) === 0 ? (hours / dayHours(from)) * dayHours(to) : hours;
 }
 
 function fieldLabel(form: HdFormField[], key: string): string {
@@ -206,7 +246,7 @@ export function stepSummary(
       return `${who}${remind}`;
     }
     case "task": {
-      if (!s.due) return names.team(s.team_id);
+      if (!s.due) return "No due date";
       if ("after_hours" in s.due) return `Due ${countedHoursLabel(s.due.after_hours, mode)} after it starts`;
       const off = s.due.offset_days ?? 0;
       const f = fieldLabel(form, s.due.field);

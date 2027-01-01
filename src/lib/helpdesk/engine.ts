@@ -64,6 +64,7 @@ import type { HdQueryable } from "./db-core";
 import { mdInline } from "./md-inline";
 import { resolveManager, spaceOwner, teamLeadIds } from "./approvals";
 import { answerText } from "./request-types";
+import { dayText, type DayText } from "./day-text";
 import { assignable, insertTicketTx, updateTicket } from "./tickets";
 import { bankPausedBusiness, hoursForTeam } from "./calendars";
 import { countedTaskDue, countedWaitUntil, countMode, lateStartDue } from "./business-waits-shared";
@@ -149,6 +150,8 @@ interface Ctx {
   rows: Map<string, Row>;
   effects: Effect[];
   now: Date;
+  /** 1.40.0: how a day is written (./day-text). */
+  day: DayText;
   actor: AuditActor | null;
   state: RunState;
   facts?: FactSource;
@@ -198,7 +201,6 @@ async function runEffects(effects: Effect[]): Promise<void> {
   }
 }
 
-const dayText = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 async function sysMsg(client: PoolClient, ticketId: number, body: string, kind: "system" | "internal" = "system"): Promise<void> {
   await client.query(
@@ -593,10 +595,17 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
   const routed = keepTeam ? { team_id: keepTeam, reason: "", routed: false } : pickRouteTeam(t.route, facts, t.team_id);
   const name = await teamName(c.client, routed.team_id);
   const teamId = name ? routed.team_id : null;
-  const planned = await countedTime(c, t, teamId, (mode, hours) => countedTaskDue(t.due, c.ticket.form_answers ?? {}, c.now, mode, hours));
+  let zone = t.due && "after_hours" in t.due ? c.day.zone : "UTC";
+  const planned = await countedTime(c, t, teamId, (mode, hours) => {
+    if (hours) zone = hours.timezone;
+    return countedTaskDue(t.due, c.ticket.form_answers ?? {}, c.now, mode, hours);
+  });
+  const wasDue = planned ? c.day.text(planned, zone) : "";
   // 1.40.0: a request sent late began with steps already overdue: never due before it starts.
   const late = planned !== null && planned < c.now;
-  const due = late ? lateStartDue(c.now, await hoursForTeam(teamId, c.client)) : planned;
+  const lateHours = late ? await hoursForTeam(teamId, c.client) : null;
+  const due = lateHours ? lateStartDue(c.now, lateHours) : planned;
+  if (lateHours) zone = lateHours.timezone;
   // 1.40.0: who does it, when the step says so (lib/helpdesk/workflow-steps-shared). Nobody: the team's usual way, after the commit.
   const person = await whoDoesTx(c, t, teamId, name);
   const subject = `${t.title}: ${c.ticket.subject}`.slice(0, 300);
@@ -627,6 +636,7 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
     team_name: name,
     on_cant_do: t.on_cant_do ?? "stop",
     route_reason: t.route ? routed.reason : null,
+    ...(due && zone !== "UTC" ? { day_zone: zone } : {}),
     ...(late ? { late_start: true, planned_due: planned!.toISOString() } : {}),
   };
   if (retryRow) {
@@ -663,12 +673,12 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
   const note = [description, answers ? `**Answers on the request**\n\n${answers}` : "", handoffsSoFar(c), outputsAsked].filter(Boolean).join("\n\n");
   if (note) await sysMsg(c.client, child.id, note, "internal");
   if (person.why) await sysMsg(c.client, child.id, person.why, "internal");
-  if (late) await sysMsg(c.client, child.id, `Started late: it was due ${dayText(planned!)}, before this step could start, so it is due ${dayText(due!)} instead.`, "internal");
+  if (late) await sysMsg(c.client, child.id, `Started late: it was due ${wasDue}, before this step could start, so it is due ${c.day.text(due!, zone)} instead.`, "internal");
   if (t.route && name) await sysMsg(c.client, c.ticket.id, `Routed to ${name} (${routed.reason}): ${t.title}.`);
   await sysMsg(c.client, c.ticket.id, retryRow ? `Trying again: ${t.title}${name ? ` (${name})` : ""}.` : name ? `${name} is on it: ${t.title}.` : `Task started: ${t.title}.`);
   if (!name) await sysMsg(c.client, c.ticket.id, `The team for "${mdInline(t.title)}" no longer exists, so its task is in no queue yet.`, "internal");
   const childId = child.id;
-  const dueLabel = due ? dayText(due) : undefined;
+  const dueLabel = due ? c.day.text(due, zone) : undefined;
   // 1.40.0: the same as any new ticket: the webhook, the rules that name workflow steps, an owner, one notice (lib/helpdesk/events).
   c.effects.push(async () => (await import("./events")).afterTaskStarted(childId, { dueLabel }));
 }
@@ -816,9 +826,13 @@ async function countedTime<T>(
 async function evalWait(c: Ctx, s: HdWaitStepDef): Promise<"advance" | "waiting"> {
   let row = c.rows.get(s.key);
   if (!row) {
-    const until = await countedTime(c, s, null, (mode, hours) => countedWaitUntil(s.until, c.ticket.form_answers ?? {}, c.now, mode, hours));
-    row = await insertStep(c, s.key, "wait", "active", { title: s.title }, { wait_until: until });
-    if (until > c.now) await sysMsg(c.client, c.ticket.id, `Waiting until ${dayText(until)}: ${s.title}.`);
+    let zone = "after_hours" in s.until ? c.day.zone : "UTC";
+    const until = await countedTime(c, s, null, (mode, hours) => {
+      if (hours) zone = hours.timezone;
+      return countedWaitUntil(s.until, c.ticket.form_answers ?? {}, c.now, mode, hours);
+    });
+    row = await insertStep(c, s.key, "wait", "active", { title: s.title, ...(zone !== "UTC" ? { day_zone: zone } : {}) }, { wait_until: until });
+    if (until > c.now) await sysMsg(c.client, c.ticket.id, `Waiting until ${c.day.text(until, zone)}: ${s.title}.`);
   }
   if (row.state !== "active") return "advance";
   if (row.wait_until && new Date(row.wait_until) > c.now) return "waiting";
@@ -1003,6 +1017,7 @@ export interface AdvanceOptions {
  */
 export async function advanceRun(runId: number, opts: AdvanceOptions = {}): Promise<RunState | undefined> {
   const effects: Effect[] = [];
+  const day = await dayText();
   const state = await withTx(async (client) => {
     const run = await hqOne<Run>("SELECT * FROM hd_workflow_runs WHERE id = $1 FOR UPDATE", [runId], client);
     if (!run) {
@@ -1026,6 +1041,7 @@ export async function advanceRun(runId: number, opts: AdvanceOptions = {}): Prom
       rows: new Map(rows.map((r) => [r.step_key, r])),
       effects,
       now: opts.now ?? new Date(),
+      day,
       actor: opts.actor ?? null,
       state: run.state,
     };
@@ -1149,11 +1165,10 @@ export async function onTaskTicketDeleted(sourceRef: Record<string, unknown> | n
 
 /**
  * Stop a run (running, waiting or blocked): open steps cancelled, pending
- * approvals cancelled, a system message on the request. Stopped by hand,
- * task tickets already created stay with their teams (an agent closes them
- * if the work is no longer wanted). 1.40.0: stopped because its request was
- * solved or closed, they are closed too, each with a line saying why, and
- * whoever had one is told: they used to stay open, in nobody's interest.
+ * approvals cancelled, a system message on the request. 1.40.0: its open
+ * task tickets are closed, each with a line saying why, and whoever had one
+ * is told. They used to stay open, though the desk's "Cancel the workflow?"
+ * said they would be closed.
  */
 export async function cancelRun(
   runId: number,
@@ -1176,28 +1191,29 @@ export async function cancelRun(
           WHERE r.id = $1 AND hd_request_sorted.ticket_id = r.ticket_id`,
         [runId]
       );
-      const request = await hqOne<{ number: number; status: string }>("SELECT number, status FROM hd_tickets WHERE id = $1", [run.ticket_id], client);
-      const tasks = await hq<{ id: number; number: number; assignee_id: number | null }>(
-        `SELECT t.id, t.number, t.assignee_id FROM hd_workflow_steps s JOIN hd_tickets t ON t.id = s.task_ticket_id
-          WHERE s.run_id = $1 AND s.state = 'active' AND t.status NOT IN ('solved', 'closed') AND t.deleted_at IS NULL
-          ORDER BY t.id FOR UPDATE OF t`,
-        [runId],
-        client
+    }
+    const request = await hqOne<{ number: number; status: string }>("SELECT number, status FROM hd_tickets WHERE id = $1", [run.ticket_id], client);
+    const why = opts.reason === "solved" ? `request #${request?.number ?? "?"} was ${request?.status === "closed" ? "closed" : "solved"}` : `the workflow of request #${request?.number ?? "?"} was stopped`;
+    const tasks = await hq<{ id: number; number: number; assignee_id: number | null }>(
+      `SELECT t.id, t.number, t.assignee_id FROM hd_workflow_steps s JOIN hd_tickets t ON t.id = s.task_ticket_id
+        WHERE s.run_id = $1 AND s.state = 'active' AND t.status NOT IN ('solved', 'closed') AND t.deleted_at IS NULL
+        ORDER BY t.id FOR UPDATE OF t`,
+      [runId],
+      client
+    );
+    for (const t of tasks) {
+      await bankPausedBusiness(client, t.id, now);
+      // Closed, not solved: nobody did it, so no report counts it as done (solved_at stays empty).
+      await client.query(
+        `UPDATE hd_tickets SET status = 'closed', closed_at = $2, updated_at = now(),
+                sla_paused_ms = sla_paused_ms + CASE WHEN sla_paused_at IS NULL THEN 0
+                                  ELSE greatest(0, floor(extract(epoch FROM ($2::timestamptz - sla_paused_at)) * 1000))::bigint END,
+                sla_paused_at = NULL, parked_until = NULL, parked_at = NULL, park_reason = ''
+          WHERE id = $1`,
+        [t.id, now]
       );
-      for (const t of tasks) {
-        await bankPausedBusiness(client, t.id, now);
-        // Closed, not solved: nobody did it, so no report counts it as done (solved_at stays empty).
-        await client.query(
-          `UPDATE hd_tickets SET status = 'closed', closed_at = $2, updated_at = now(),
-                  sla_paused_ms = sla_paused_ms + CASE WHEN sla_paused_at IS NULL THEN 0
-                                    ELSE greatest(0, floor(extract(epoch FROM ($2::timestamptz - sla_paused_at)) * 1000))::bigint END,
-                  sla_paused_at = NULL, parked_until = NULL, parked_at = NULL, park_reason = ''
-            WHERE id = $1`,
-          [t.id, now]
-        );
-        await sysMsg(client, t.id, `Closed: request #${request?.number ?? "?"} was ${request?.status === "closed" ? "closed" : "solved"} before this step was done, so it isn't needed any more.`);
-        closed.push(t);
-      }
+      await sysMsg(client, t.id, `Closed: ${why} before this step was done, so it isn't needed any more.`);
+      closed.push(t);
     }
     await client.query(`UPDATE hd_workflow_steps SET state = 'cancelled', finished_at = $2 WHERE run_id = $1 AND state IN ('pending', 'active')`, [runId, now]);
     await client.query(`UPDATE hd_approvals SET decision = 'cancelled' WHERE run_id = $1 AND decision = 'pending'`, [runId]);
@@ -1870,6 +1886,8 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   const stopped = !LIVE_STATES.includes(run.state);
   const agent = audience === "agent";
+  const day = await dayText();
+  const zoneOf = (r: Row) => (r.result?.day_zone as string | undefined) ?? "UTC";
 
   const line = (key: string, kind: HdRunStepKind, title: string, detail: (r: Row) => string): HdProgressStepB => {
     const r = byKey.get(key);
@@ -1902,7 +1920,7 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
       if (row.state === "failed") return [team, agent ? "can't be done" : "delayed"].filter(Boolean).join(" · ");
       if (row.state === "cancelled") return [team, "stopped"].filter(Boolean).join(" · ");
       const due = child?.resolve_due;
-      return [team, due ? `due ${dayText(new Date(due))}` : "", agent && row.result?.late_start ? "started late" : ""].filter(Boolean).join(" · ");
+      return [team, due ? `due ${day.text(new Date(due), zoneOf(row))}` : "", agent && row.result?.late_start ? "started late" : ""].filter(Boolean).join(" · ");
     });
     if (!r) return out;
     out.team_id = (r.result?.team_id as number | null | undefined) ?? null;
@@ -1975,7 +1993,7 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
         break;
       }
       case "wait":
-        steps.push(line(s.key, "wait", s.title, (r) => (r.wait_until ? `Until ${dayText(new Date(r.wait_until))}` : "")));
+        steps.push(line(s.key, "wait", s.title, (r) => (r.wait_until ? `Until ${day.text(new Date(r.wait_until), zoneOf(r))}` : "")));
         break;
       case "notify":
         steps.push(line(s.key, "notify", s.title, () => "Sent"));

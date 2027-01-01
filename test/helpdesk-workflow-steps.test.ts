@@ -420,10 +420,11 @@ describe("the request is solved first", () => {
     assert.equal((await stepOf((await runOf(t.id)).id, "a")).state, "active", "not taken for done");
   });
 
-  test("stopped by hand, its tasks stay with their teams and say the run has ended", async () => {
+  test("stopped by hand, its tasks close too, as the question says, and the page knows the run has ended", async () => {
     const { t, tasks } = await start([task("a", "byhand", { assign: { kind: "user", user_id: p.ann.id } })]);
     await engine.cancelRun((await runOf(t.id)).id, { reason: "cancelled", actorName: p.hana.name });
-    assert.equal((await row(tasks[0].id)).status, "new");
+    assert.equal((await row(tasks[0].id)).status, "closed");
+    assert.ok((await lines(tasks[0].id)).includes(`Closed: the workflow of request #${t.number} was stopped before this step was done, so it isn't needed any more.`));
     const d = await call(ticketRoute.GET, req(`/tickets/${tasks[0].number}`, p.ann.session), { number: String(tasks[0].number) });
     assert.equal(d.status, 200);
     assert.equal((d.body.detail ?? d.body).step.live, false);

@@ -96,6 +96,17 @@ export function TaskOutcomeBar({ detail, onChanged }: { detail: HdTicketDetail; 
   const closed = t.status === "solved" || t.status === "closed";
   const coordinator = ctx?.task?.coordinating_team?.name ?? null;
 
+  // 1.40.0: its workflow ended without it (the request was solved, or the workflow was stopped): nothing is left to mark done.
+  const ended = detail.step?.live === false && step?.state !== "done" && step?.state !== "failed";
+  if (ended || step?.state === "cancelled") {
+    return (
+      <div className="notice-info flex items-start gap-2 rounded-lg border px-3 py-2 text-sm" role="status" data-testid="task-ended">
+        <CircleSlash className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        <p className="min-w-0">{closed ? "Not needed any more: the workflow ended before this step was done." : "The workflow has ended, so nothing waits for this step. Solve the ticket when you have finished with it."}</p>
+      </div>
+    );
+  }
+
   if (closed || step?.state === "done" || step?.state === "failed") {
     const failed = step?.state === "failed" || step?.outcome === "cant_do";
     return (

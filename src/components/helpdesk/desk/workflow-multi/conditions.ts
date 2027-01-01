@@ -7,6 +7,7 @@
 // No React here.
 
 import type { HdFormField, HdWorkflowDefinition } from "@/lib/helpdesk/types";
+import { earlierTasks as earlierStepTasks } from "@/lib/helpdesk/workflow-steps-shared";
 import {
   REQUESTER_FIELDS,
   type HdConditionOp,
@@ -104,17 +105,7 @@ const stepTitle = (s: { title?: string; key: string }) => s.title?.trim() || s.k
  * time, so they are not "earlier" for one another.
  */
 export function earlierTasks(def: HdWorkflowDefinition | null | undefined, stepKey: string): HdTaskStepDefB[] {
-  if (!def) return [];
-  const steps = def.steps as HdWorkflowStepB[];
-  const out: HdTaskStepDefB[] = [];
-  for (const s of steps) {
-    if (s.key === stepKey) break;
-    if (s.kind === "parallel") {
-      if (s.steps.some((c) => c.key === stepKey)) break;
-      out.push(...s.steps);
-    } else if (s.kind === "task") out.push(s);
-  }
-  return out;
+  return def ? earlierStepTasks(def.steps as HdWorkflowStepB[], stepKey) : [];
 }
 
 /** Every field a rule on this step can test, in picker order. */

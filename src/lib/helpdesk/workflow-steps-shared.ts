@@ -64,17 +64,16 @@ export function assignText(a: HdTaskAssign | undefined, names: { user: (id: numb
   return `whoever did “${names.step(a.step_key) ?? a.step_key}”`;
 }
 
-/** What is left of a run when its request is solved: steps under way (with a team working on them) and steps still to come. */
-export function openSteps(steps: readonly { kind: string; state: string; children?: readonly { kind: string; state: string }[] }[]): { open: number; underWay: number } {
-  let open = 0;
-  let underWay = 0;
-  for (const s of steps) {
-    for (const x of s.children ?? [s]) {
-      if (x.kind === "finish") continue;
-      if (x.state !== "pending" && x.state !== "active" && x.state !== "failed") continue;
-      open++;
-      if (x.state === "active" && x.kind === "task") underWay++;
-    }
-  }
-  return { open, underWay };
+interface OpenStep {
+  kind: string;
+  state: string;
+  title: string;
+}
+
+/** What is left of a run when its request is solved: the steps not done, and how many of them are tasks a team has now. */
+export function openSteps(steps: readonly (OpenStep & { children?: readonly OpenStep[] })[]): { open: number; underWay: number; titles: string[] } {
+  const left = steps
+    .flatMap((s): readonly OpenStep[] => (s.children?.length ? s.children : [s]))
+    .filter((x) => x.kind !== "finish" && (x.state === "pending" || x.state === "active" || x.state === "failed"));
+  return { open: left.length, underWay: left.filter((x) => x.state === "active" && x.kind === "task").length, titles: left.map((x) => x.title) };
 }

@@ -93,6 +93,10 @@ export function TestRunModal({
     }
   }
 
+  // 1.40.0: each warning once: above the steps when it is about the whole run or more than one step, else with its step.
+  const stepWarnings = (result?.steps ?? []).flatMap((s) => [...new Set(s.warnings)]);
+  const top = (result?.warnings ?? []).filter((w) => stepWarnings.filter((x) => x === w).length !== 1);
+
   return (
     <Modal open={open} onClose={onClose} labelledBy={titleId} className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border border-slate-200 bg-surface shadow-modal">
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
@@ -151,9 +155,9 @@ export function TestRunModal({
         <FormError className="mt-4">{error}</FormError>
         {result && (
           <div className="mt-5" aria-live="polite">
-            {result.warnings.length > 0 && (
+            {top.length > 0 && (
               <ul className="notice-warn mb-4 space-y-1 rounded-lg border px-3 py-2 text-sm">
-                {result.warnings.map((w, i) => (
+                {top.map((w, i) => (
                   <li key={i} className="flex gap-2">
                     <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                     {w}
@@ -206,7 +210,7 @@ export function TestRunModal({
                       {s.count_note}
                     </p>
                   )}
-                  {s.warnings.map((w, j) => (
+                  {s.warnings.filter((w) => !top.includes(w)).map((w, j) => (
                     <p key={j} className="mt-1 text-xs ink-warn">
                       {w}
                     </p>

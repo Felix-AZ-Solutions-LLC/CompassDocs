@@ -606,6 +606,8 @@ function RuleDialog({
               />
               <CheckRow label="Priority" items={HD_PRIORITIES.map((p) => ({ value: p, label: HD_PRIORITY_LABEL[p] }))} chosen={c.priorities ?? []} onToggle={(v) => setC({ ...c, priorities: toggleIn(c.priorities, v as HdPriority) })} />
               <CheckRow label="Came in through" items={HD_SOURCES.map((s) => ({ value: s, label: HD_SOURCE_LABEL[s] }))} chosen={c.sources ?? []} onToggle={(v) => setC({ ...c, sources: toggleIn(c.sources, v as HdSource) })} />
+              {/* 1.40.0: a step's ticket (lib/helpdesk/events afterTaskStarted). */}
+              <p className="-mt-2 text-xs text-slate-500">A workflow&apos;s steps are left alone unless {HD_SOURCE_LABEL.workflow} is ticked here. Then the rule also runs when a step&apos;s own ticket starts.</p>
               {(types.length > 0 || (c.request_type_ids?.length ?? 0) > 0) && (
                 <CheckRow
                   label="Request type"

@@ -13,6 +13,7 @@ import { BookOpen, Check, ChevronDown, CircleDashed, CircleDot, CircleX, Plus, S
 import { iconButtonClass } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
 import { CARD_CLASS } from "@/components/Card";
+import { useFormatDate } from "@/components/SettingsProvider";
 import { EYEBROW_TEXT } from "@/components/Heading";
 import { RelativeTime } from "@/components/RelativeTime";
 import { initialsOf } from "@/components/UserAvatar";
@@ -462,16 +463,18 @@ function ProgressLine({ s, nested = false }: { s: HdProgressStep; nested?: boole
   );
 }
 
-function answerText(f: HdFormField, v: HdFormAnswers[string]): string {
+function answerText(f: HdFormField, v: HdFormAnswers[string], day: (v: string) => string): string {
   if (v === null || v === undefined || v === "") return "";
   if (f.type === "checkbox") return v ? "Yes" : "No";
   if (f.options?.length) return f.options.find((o) => o.value === String(v))?.label ?? String(v);
   if (f.type === "datetime") return String(v).replace("T", ", "); // 1.20.6: "2026-11-20, 14:00"
+  if (f.type === "date") return day(String(v)) || String(v);
   return String(v);
 }
 
 function Answers({ form, answers }: { form: HdFormField[]; answers: HdFormAnswers }) {
-  const rows = form.map((f) => ({ f, text: answerText(f, answers?.[f.key]) })).filter((r) => r.text);
+  const fmt = useFormatDate();
+  const rows = form.map((f) => ({ f, text: answerText(f, answers?.[f.key], fmt.day) })).filter((r) => r.text);
   if (rows.length === 0) return null;
   return (
     <section aria-labelledby="answers-h" className={`${CARD_CLASS} p-4`}>

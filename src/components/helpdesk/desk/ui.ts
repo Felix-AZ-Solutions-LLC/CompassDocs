@@ -5,6 +5,7 @@
 import type { ChipTone } from "@/components/Chip";
 import {
   HD_IN_WORKFLOW_LABEL,
+  HD_WORKFLOW_STOPPED_LABEL,
   HD_PRIORITY_LABEL,
   HD_STATUS_LABEL,
   type HdPriority,
@@ -36,11 +37,12 @@ export const HD_PARKED_LABEL = "Parked";
  * it); `opts.parked` is for the queue row only, whose one chip then reads Parked.
  */
 export function statusChip(
-  t: { status: HdStatus; in_workflow?: boolean; parked_until?: string | null },
+  t: { status: HdStatus; in_workflow?: boolean; workflow_blocked?: boolean; parked_until?: string | null },
   short = false,
   opts: { parked?: boolean } = {}
 ): { tone: ChipTone; label: string } {
   if (opts.parked && t.parked_until && t.status === "on_hold") return { tone: "neutral", label: HD_PARKED_LABEL };
+  if (t.workflow_blocked && t.status !== "solved" && t.status !== "closed") return { tone: "warn", label: HD_WORKFLOW_STOPPED_LABEL };
   if (t.in_workflow && t.status !== "solved" && t.status !== "closed") return { tone: "accent", label: HD_IN_WORKFLOW_LABEL };
   return { tone: STATUS_TONE[t.status], label: (short ? STATUS_SHORT : HD_STATUS_LABEL)[t.status] };
 }

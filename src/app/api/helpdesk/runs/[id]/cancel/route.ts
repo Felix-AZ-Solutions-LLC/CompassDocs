@@ -21,7 +21,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const body = (await readJson<{ note?: unknown }>(req, 16 * 1024)) ?? {};
   const note = typeof body.note === "string" ? body.note.trim() : "";
   if (note.length > TASK_NOTE_MAX) return NextResponse.json({ error: `The note is longer than ${TASK_NOTE_MAX} characters.` }, { status: 400 });
-  const stopped = await cancelRun(run.id, { reason: "cancelled", actorName: gate.name || gate.username, note });
+  const stopped = await cancelRun(run.id, { reason: "cancelled", actorId: gate.id, actorName: gate.name || gate.username, note });
   if (!stopped) return NextResponse.json({ error: "This workflow has already ended." }, { status: 409 });
   await audit({
     actor: actorFrom(gate),

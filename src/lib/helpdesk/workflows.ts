@@ -27,6 +27,7 @@ import type { Checked } from "./request-types";
 import { HD_CONDITION_OPS, HD_REQUESTER_FIELDS } from "./types";
 import { checkCount, lateStartDue, countedHoursLabel, countedReminderAt, countedTaskDue, countedWaitUntil, countMode, shiftBusinessDays, shortDate } from "./business-waits-shared";
 import { checkTaskChecklistIds } from "./checklists-shared";
+import { dayText } from "./day-text";
 import { assignText, earlierTasks } from "./workflow-steps-shared";
 import type {
   HdApproverDefB,
@@ -1030,8 +1031,6 @@ async function teamNames(ids: number[]): Promise<Map<number, string>> {
 }
 
 const fmt = (d: Date) => d.toISOString();
-const dayText = (d: Date, timeZone = "UTC") =>
-  d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone });
 
 /**
  * A dry run: what each step would do with these answers. Reads only. Time
@@ -1051,6 +1050,8 @@ export async function simulateWorkflow(
   let clock = input.now ?? new Date();
   const requesterId = input.requester_id ?? caller.id;
   const warnings: string[] = [];
+  const shown = await dayText();
+  const day = (d: Date, zone = "UTC") => shown.text(d, zone);
   const { resolveManager, teamLeadIds } = await import("./approvals");
   const rtId = input.request_type_id ?? def.trigger.request_type_id ?? null;
   const rt = rtId
@@ -1139,7 +1140,7 @@ export async function simulateWorkflow(
     const due = lateHours ? lateStartDue(clock, lateHours) : planned;
     const tz = lateHours?.timezone ?? c.hours?.timezone ?? "UTC";
     const w: string[] = [];
-    if (late) w.push(`It would start after it was due (${dayText(planned!, tz)}), so it would be due at the end of that working day and say "started late".`);
+    if (late) w.push(`It would start after it was due (${day(planned!, c.hours?.timezone)}), so it would be due at the end of that working day and say "started late".`);
     const person = await whoDoes(t, routed.team_id, w);
     if (t.due && "field" in t.due && !due) w.push(`No date in "${t.due.field}", so the task has no due date.`);
     const routeLine = t.route ? ` Routed to ${team(routed.team_id)} (${routed.reason}).` : "";
@@ -1149,7 +1150,7 @@ export async function simulateWorkflow(
       kind: "task",
       title: t.title,
       depth,
-      outcome: `A task for ${team(routed.team_id)}${person}${due ? `, due ${dayText(due, tz)}` : ""}. The next step waits until it is solved.${routeLine}${cantDo}`,
+      outcome: `A task for ${team(routed.team_id)}${person}${due ? `, due ${day(due, tz)}` : ""}. The next step waits until it is solved.${routeLine}${cantDo}`,
       starts_at: fmt(clock),
       due_at: due ? fmt(due) : null,
       reason: t.route ? routed.reason : undefined,
@@ -1192,7 +1193,7 @@ export async function simulateWorkflow(
       const remindAt = countedReminderAt(clock, s.remind_after_hours, rc.mode, rc.hours);
       const remind =
         s.remind_after_hours && remindAt
-          ? ` Reminder after ${countedHoursLabel(s.remind_after_hours, rc.mode)}${rc.mode === "business" ? ` (${dayText(remindAt, rc.hours?.timezone)})` : ""}.`
+          ? ` Reminder after ${countedHoursLabel(s.remind_after_hours, rc.mode)}${rc.mode === "business" ? ` (${day(remindAt, rc.hours?.timezone)})` : ""}.`
           : "";
       out.push({
         key: s.key,
@@ -1233,7 +1234,7 @@ export async function simulateWorkflow(
         kind: "wait",
         title: s.title,
         depth: 0,
-        outcome: until > clock ? `Waits until ${dayText(until, wc.hours?.timezone)}.` : "Moves straight on.",
+        outcome: until > clock ? `Waits until ${day(until, wc.hours?.timezone)}.` : "Moves straight on.",
         starts_at: fmt(clock),
         wait_until: fmt(until),
         count_note: countNote(wc, "field" in s.until ? { answer: answers[s.until.field], offset: s.until.offset_days ?? 0, at: "open" } : null),

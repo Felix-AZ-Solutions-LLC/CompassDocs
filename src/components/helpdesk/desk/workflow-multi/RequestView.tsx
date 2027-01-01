@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Eye, Inbox, ShieldOff, TriangleAlert, Workflow } from "lucide-react";
 import { CARD_CLASS } from "@/components/Card";
+import { useFormatDate } from "@/components/SettingsProvider";
 import { Chip, chipClass, type ChipTone } from "@/components/Chip";
 import { EYEBROW_TEXT } from "@/components/Heading";
 import { PageHeader } from "@/components/PageHeader";
@@ -213,15 +214,17 @@ function RequesterCard({ ctx }: { ctx: HdWorkflowContext }) {
   );
 }
 
-function answerText(f: HdFormField, v: HdFormAnswers[string]): string {
+function answerText(f: HdFormField, v: HdFormAnswers[string], day: (v: string) => string): string {
   if (v === null || v === undefined || v === "") return "";
   if (f.type === "checkbox") return v ? "Yes" : "No";
   if (f.options?.length) return f.options.find((o) => o.value === String(v))?.label ?? String(v);
+  if (f.type === "date") return day(String(v)) || String(v);
   return String(v);
 }
 
 function Answers({ form, answers }: { form: HdFormField[]; answers: HdFormAnswers }) {
-  const rows = form.map((f) => ({ f, text: answerText(f, answers?.[f.key]) })).filter((r) => r.text);
+  const fmt = useFormatDate();
+  const rows = form.map((f) => ({ f, text: answerText(f, answers?.[f.key], fmt.day) })).filter((r) => r.text);
   return (
     <section aria-labelledby="rv-answers-h" className={`${CARD_CLASS} p-4`}>
       <h2 id="rv-answers-h" className={EYEBROW_TEXT}>

@@ -33,6 +33,8 @@ export const HD_STATUS_LABEL_REQUESTER: Record<HdStatus, string> = {
 
 /** The derived chip shown in place of the status while the ticket's workflow run is running or waiting. */
 export const HD_IN_WORKFLOW_LABEL = "In workflow";
+/** 1.40.0, the desk's alone: its workflow stopped at a step that can't be done and waits for the request's team. */
+export const HD_WORKFLOW_STOPPED_LABEL = "Stopped";
 
 /** Statuses that count as "open" (in a queue, SLA clocks may run). */
 export const HD_OPEN_STATUSES: readonly HdStatus[] = ["new", "open", "pending", "on_hold"];

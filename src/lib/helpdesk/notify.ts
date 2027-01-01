@@ -730,7 +730,7 @@ export const notifyTaskAssigned = guarded("task_assigned", async (taskTicketId: 
   if (!t) return;
   ctx = { ...ctx, origin: await helpdeskOrigin(ctx.origin) };
   const targets = t.assignee_id ? [t.assignee_id] : await teamMemberIds(t.team_id);
-  const due = ctx.dueLabel ?? (t.resolve_due ? new Date(t.resolve_due).toUTCString().slice(0, 16) : "");
+  const due = ctx.dueLabel ?? (t.resolve_due ? (await (await import("./day-text")).dayText()).text(new Date(t.resolve_due)) : "");
   for (const id of targets) {
     await deliverToAgent(
       id,
@@ -756,14 +756,14 @@ export const notifyTaskAssigned = guarded("task_assigned", async (taskTicketId: 
   }
 });
 
-/** 1.40.0: a step's ticket was closed because its request was solved first: whoever had it hears, so they stop. */
+/** 1.40.0: a step's ticket was closed because its request was solved, or its workflow stopped, first: whoever had it hears, so they stop. */
 export const notifyTaskCalledOff = guarded("task_called_off", async (taskTicketId: number, ctx: NotifyContext = {}) => {
   const t = await loadTicket(taskTicketId);
   if (!t?.assignee_id) return;
   await deliverToAgent(
     t.assignee_id,
     "task_assigned",
-    { ticketNumber: t.number, title: `Not needed any more: #${t.number}`, body: `Request #${t.parent_number ?? "?"} was solved first. ${t.subject}`, urgent: false, url: hdLinks.ticket(t.number) },
+    { ticketNumber: t.number, title: `Not needed any more: #${t.number}`, body: `Request #${t.parent_number ?? "?"} no longer needs this step: ${t.subject}`, urgent: false, url: hdLinks.ticket(t.number) },
     { ...ctx, origin: await helpdeskOrigin(ctx.origin) }
   );
 });
