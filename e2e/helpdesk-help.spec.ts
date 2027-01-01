@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ADMIN, login, api } from "./helpers";
+import { ADMIN, login, api, starterSet } from "./helpers";
 
 // 1.19.0 Helpdesk, Get help (agent E): /help with the guide search and the
 // request-type cards, a request form and its validation, the request page
@@ -18,12 +18,6 @@ async function helpdeskLicensed(page: Page): Promise<boolean> {
   if (res.status === 402) return false;
   expect(res.status, "the admin reads the request types").toBe(200);
   return true;
-}
-
-/** The starter set (teams, request types, workflows); a second run adds nothing. */
-async function ensureStarter(page: Page): Promise<void> {
-  const res = await api(page, "/api/helpdesk/admin/setup/starter", { method: "POST", body: {} });
-  expect([200, 201, 409], "starter set").toContain(res.status);
 }
 
 test.describe("Get help", () => {
@@ -48,7 +42,7 @@ test.describe("Get help", () => {
   test("the catalog, the guide search, a request form, the request page and My requests", async ({ page }) => {
     await login(page, ADMIN);
     test.skip(!(await helpdeskLicensed(page)), "community build: the helpdesk answers 402");
-    await ensureStarter(page);
+    await starterSet(page);
 
     await page.goto("/help");
     await expect(page.locator("h1")).toHaveText("Get help");
@@ -125,7 +119,7 @@ test.describe("Get help", () => {
   test("a document page offers Report a problem with this page", async ({ page }) => {
     await login(page, ADMIN);
     test.skip(!(await helpdeskLicensed(page)), "community build: the helpdesk answers 402");
-    await ensureStarter(page);
+    await starterSet(page);
     const made = await api(page, "/api/documents", {
       method: "POST",
       body: { space_id: 1, title: `Helpdesk trigger page ${stamp()}`, status: "published", content: "Body.", tags: [] },
@@ -146,7 +140,7 @@ test.describe("Get help", () => {
   test("a space address offers Request access, worded the same whether or not a space is there", async ({ page }) => {
     await login(page, ADMIN);
     test.skip(!(await helpdeskLicensed(page)), "community build: the helpdesk answers 402");
-    await ensureStarter(page);
+    await starterSet(page);
     await page.goto(`/spaces/no-such-space-${stamp()}`);
     await expect(page.locator("h1")).toHaveText("Page not found");
     await expect(page.getByText("If this is a space you need for your work, you can ask for access.")).toBeVisible();

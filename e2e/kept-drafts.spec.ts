@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { ADMIN, api, login } from "./helpers";
+import { ADMIN, api, login, starterSet } from "./helpers";
 
 // "Nothing gets lost" and "Paste, drop, see" (1.29.0) in a real browser:
 //   document editor     typed text comes back after a reload, with Restore and
@@ -191,7 +191,7 @@ test("Get help: a pasted screenshot attaches and is sent; Excel cells paste as t
   test.setTimeout(240_000);
   await login(page, ADMIN);
   test.skip(!(await licensed(page)), "helpdesk is not licensed in this build");
-  expect([200, 201, 409]).toContain((await api(page, "/api/helpdesk/admin/setup/starter", { method: "POST", body: {} })).status);
+  await starterSet(page);
   await page.goto("/help/new/report-a-problem");
   await page.getByLabel("What do you need?").fill(`Screen flickers ${stamp()}`);
   await page.getByLabel("Tell us more").fill("Since this morning.");

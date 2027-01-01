@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { Client } from "pg";
-import { ADMIN, api, ensureUser, login } from "./helpers";
+import { ADMIN, api, ensureUser, login, starterSet } from "./helpers";
 
 // What's new (lib/whats-new): the page opens once, on the first visit to a
 // landing after an update, with what changed for that person. The suite's
@@ -174,7 +174,7 @@ test.describe("What's new", () => {
     test.skip(me.status === 402 || me.status === 403, "helpdesk is not licensed in this build");
     // A desk nobody has set up yet opens its checklist first.
     if (!(await api(page, "/api/helpdesk/admin/setup")).body?.setup_complete) {
-      expect([200, 201, 409]).toContain((await api(page, "/api/helpdesk/admin/setup/starter", { method: "POST", body: {} })).status);
+      await starterSet(page);
     }
     await lastSaw(ADMIN.username, OLDER);
     await page.goto("/desk/settings/notifications");

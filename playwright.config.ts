@@ -20,9 +20,11 @@ export default defineConfig({
     // sets its own (test.use({ timezoneId })).
     timezoneId: "UTC",
     // Sandboxed dev environments can pin a chromium binary; CI leaves this
-    // unset and uses the browsers `npx playwright install` fetched.
+    // unset and uses the browser `npx playwright install` fetched: the whole
+    // one ("chromium"), as people have. Without a channel Playwright takes
+    // its cut-down shell, which refuses notifications whatever is granted.
     ...(process.env.E2E_CHROMIUM_PATH
       ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM_PATH } }
-      : {}),
+      : { channel: "chromium" }),
   },
 });
