@@ -14,6 +14,7 @@ import { validateRuleInput } from "@/lib/helpdesk/assignment/shared";
 import { tryAssignmentRule, tryAssignmentRuleOn } from "@/lib/helpdesk/assignment/try";
 import { assignmentRuleView } from "@/lib/helpdesk/rule-disagree";
 import { draftDisagreements, rulesViewer } from "@/lib/helpdesk/rules-page";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -33,8 +34,9 @@ export async function POST(req: Request) {
   const disagree = await draftDisagreements((await rulesViewer(gate))!, assignmentRuleView({ id, name: "This rule", ...rule, stop: checked.value.stop ?? 0 }));
   if (onlyCheck) return NextResponse.json({ disagree });
   if (body.ticket_number !== undefined) {
-    const n = Number(body.ticket_number);
-    const one = Number.isInteger(n) && n > 0 ? await tryAssignmentRuleOn(gate, rule, n) : null;
+    // (A number or a step's, "1003-4": a step that is a line has no ticket to try.)
+    const n = await ticketNumberFor(body.ticket_number);
+    const one = n ? await tryAssignmentRuleOn(gate, rule, n) : null;
     return one ? NextResponse.json({ checked: 1, matched: one.matches ? 1 : 0, tickets: [], one, disagree }) : NextResponse.json({ error: "There is no ticket with that number you can open." }, { status: 404 });
   }
   return NextResponse.json({ ...(await tryAssignmentRule(gate, rule)), disagree });

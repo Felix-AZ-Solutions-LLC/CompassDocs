@@ -38,7 +38,7 @@ export interface Cond {
   match_case: boolean;
 }
 
-export type ActType = "team" | "give" | "priority" | "status" | "category" | "tags" | "macro" | "notify" | "note" | "requester" | "copy" | "stop";
+export type ActType = "team" | "give" | "priority" | "status" | "category" | "tags" | "macro" | "checklists" | "notify" | "note" | "requester" | "copy" | "stop";
 
 export type GiveHow = "team" | "round_robin" | "load_balanced" | "on_call" | "person" | "skills" | "queue";
 
@@ -62,6 +62,8 @@ export interface RuleDraft {
   category: { category: string; subcategory: string };
   tags: string;
   macro: number | null;
+  /** Checklists it adds (1.43.0). */
+  checklists: number[];
   notify: string;
   note: string;
   requester: RequesterDraft;
@@ -93,6 +95,7 @@ export function emptyDraft(kind: RuleKind = "automation"): RuleDraft {
     category: { category: "", subcategory: "" },
     tags: "",
     macro: null,
+    checklists: [],
     notify: "",
     note: "",
     requester: requesterDraft(undefined),
@@ -123,10 +126,11 @@ export interface RuleNames {
   languages: { value: string; label: string }[];
   form_fields: { key: string; label: string }[];
   macros: { id: number; title: string }[];
+  checklists: { id: number; name: string }[];
   skills: { id: number; name: string }[];
 }
 
-export const NO_NAMES: RuleNames = { teams: [], types: [], people: [], integrations: [], languages: [], form_fields: [], macros: [], skills: [] };
+export const NO_NAMES: RuleNames = { teams: [], types: [], people: [], integrations: [], languages: [], form_fields: [], macros: [], checklists: [], skills: [] };
 
 const IN: readonly CondOp[] = ["in"];
 const opts = (xs: { id: number; name: string }[]) => xs.map((x) => ({ value: String(x.id), label: x.name }));
@@ -230,6 +234,7 @@ export function draftOfAutomation(r: Pick<HdAutomation, "name" | "event" | "cond
   if (a.category) put("category", { category: { category: a.category, subcategory: a.subcategory ?? "" } });
   if (a.tags_add?.length) put("tags", { tags: a.tags_add.join(", ") });
   if (a.macro_id) put("macro", { macro: a.macro_id });
+  if (a.checklist_ids?.length) put("checklists", { checklists: a.checklist_ids });
   if (a.notify) put("notify", { notify: typeof a.notify === "string" ? a.notify : `user:${a.notify.user_id}` });
   if (a.internal_note) put("note", { note: a.internal_note });
   if (a.requester_set || a.requester_from_message) put("requester");
@@ -327,6 +332,7 @@ export function automationActions(d: RuleDraft): HdAutomationActions {
     }
     if (t === "tags" && words(d.tags).length) a.tags_add = words(d.tags).map((x) => x.toLowerCase());
     if (t === "macro" && d.macro) a.macro_id = d.macro;
+    if (t === "checklists" && d.checklists.length) a.checklist_ids = d.checklists;
     if (t === "notify" && d.notify) a.notify = d.notify.startsWith("user:") ? { user_id: Number(d.notify.slice(5)) } : (d.notify as "assignee" | "team");
     if (t === "note" && d.note.trim()) a.internal_note = d.note;
     if (t === "requester") Object.assign(a, requesterActionsOf(d.requester, d.event).actions);
@@ -389,7 +395,7 @@ export function condText(c: Cond, fields: FieldChoice[]): string {
 export function actText(t: ActType, d: RuleDraft, n: RuleNames): string {
   const team = (id: number | null) => n.teams.find((x) => x.id === id)?.name ?? "a deleted team";
   const person = (id: number | null) => n.people.find((x) => x.id === id)?.name ?? "someone not on the desk";
-  if (actProblem(t, d)) return { team: "Move to a team…", give: "Give to…", priority: "Priority…", status: "Status…", category: "Category…", tags: "Add tags…", macro: "Send a reply…", notify: "Tell…", note: "Add a note…", requester: "Requester…", copy: "Copy a value…", stop: "" }[t];
+  if (actProblem(t, d)) return { team: "Move to a team…", give: "Give to…", priority: "Priority…", status: "Status…", category: "Category…", tags: "Add tags…", macro: "Send a reply…", checklists: "Add a checklist…", notify: "Tell…", note: "Add a note…", requester: "Requester…", copy: "Copy a value…", stop: "" }[t];
   switch (t) {
     case "team":
       return `Move to ${team(d.team)}`;
@@ -413,6 +419,8 @@ export function actText(t: ActType, d: RuleDraft, n: RuleNames): string {
     }
     case "macro":
       return `Send “${n.macros.find((m) => m.id === d.macro)?.title ?? "a macro"}”`;
+    case "checklists":
+      return d.checklists.length === 1 ? `Add checklist “${n.checklists.find((x) => x.id === d.checklists[0])?.name ?? "a checklist you can't see"}”` : `Add ${d.checklists.length} checklists`;
     case "notify":
       return d.notify === "assignee" ? "Tell the owner" : d.notify === "team" ? "Tell the team" : `Tell ${person(Number(d.notify.slice(5)))}`;
     case "note":
@@ -470,6 +478,8 @@ export function actProblem(t: ActType, d: RuleDraft): string | undefined {
       return words(d.tags).length ? undefined : "Write at least one tag.";
     case "macro":
       return d.macro ? undefined : "Choose a macro.";
+    case "checklists":
+      return d.checklists.length ? undefined : "Choose a checklist.";
     case "notify":
       return d.notify ? undefined : "Choose who to tell.";
     case "note":
@@ -518,7 +528,7 @@ export function firstProblem(d: RuleDraft, fields: FieldChoice[]): { at: string;
 
 /** The actions a kind of rule takes. */
 export const ACTS: Record<RuleKind, readonly ActType[]> = {
-  automation: ["team", "give", "priority", "status", "category", "tags", "macro", "notify", "note", "requester", "copy", "stop"],
+  automation: ["team", "give", "priority", "status", "category", "tags", "macro", "checklists", "notify", "note", "requester", "copy", "stop"],
   assignment: ["team", "give", "priority", "tags", "stop"],
 };
 

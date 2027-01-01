@@ -45,7 +45,7 @@ import { DisagreeNotes, MovesPickedTeam, RecipeCards, RuleToRead } from "./RuleP
 import { RuleSentence, type RuleChoices } from "./RuleSentence";
 import { HistoryCard, TryCard, askOf, type Ask } from "./RuleSide";
 import { RECIPES, asKind, assignmentPayload, automationActions, automationConditions, canLimitToNoTeam, draftOfAssignment, draftOfAutomation, emptyDraft, fieldChoices, firstProblem, onlyWithNoTeam, suggestedName, type Recipe, type RuleDraft } from "./rule-draft";
-import { getAssignmentRules, getAutomations, getMacros, namesOf, useRules, type AutomationRow, type AutomationsAnswer } from "./use-rules";
+import { getAssignmentRules, getAutomations, getChecklists, getMacros, namesOf, useRules, type AutomationRow, type AutomationsAnswer } from "./use-rules";
 
 const BACK = { href: RULES_HREF, label: "Rules" };
 
@@ -101,6 +101,7 @@ interface Stored {
   autos: AutomationsAnswer | null;
   assign: { rules: HdAssignmentRule[]; choices: AssignmentChoices } | null;
   macros: { id: number; title: string }[];
+  checklists: { id: number; name: string }[];
 }
 
 /** The rule as its page starts, before anyone touches it. */
@@ -146,7 +147,7 @@ function EditRule({ ruleKey, row, data, reload }: { ruleKey: string; row: RuleRo
   const depts = useDeskDepartmentChoices("automations");
 
   const read = useCallback(
-    () => Promise.all([may.automation ? getAutomations() : null, may.assignment ? getAssignmentRules() : null, getMacros()]).then(([autos, assign, macros]): Stored => ({ autos, assign, macros })),
+    () => Promise.all([may.automation ? getAutomations() : null, may.assignment ? getAssignmentRules() : null, getMacros(), getChecklists()]).then(([autos, assign, macros, checklists]): Stored => ({ autos, assign, macros, checklists })),
     [may.automation, may.assignment]
   );
   const firstData = useRef(data);
@@ -187,7 +188,7 @@ function EditRule({ ruleKey, row, data, reload }: { ruleKey: string; row: RuleRo
   };
 
   const names = useMemo(
-    () => namesOf(stored?.autos ?? null, stored?.assign?.choices ?? null, stored?.macros ?? [], (teams ?? []).map((t) => ({ id: t.id, name: t.name })), (types ?? []).map((t) => ({ id: t.id, name: t.title }))),
+    () => namesOf(stored?.autos ?? null, stored?.assign?.choices ?? null, stored?.macros ?? [], (teams ?? []).map((t) => ({ id: t.id, name: t.name })), (types ?? []).map((t) => ({ id: t.id, name: t.title })), stored?.checklists ?? []),
     [stored, teams, types]
   );
   const kind = draft?.kind ?? "automation";

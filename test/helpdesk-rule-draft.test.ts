@@ -65,7 +65,7 @@ test("an automation comes back as it was", () => {
         { field: "hours", op: "equals", value: "closed" },
       ],
     },
-    { team_id: 2, give: "round_robin", priority: "high", status: "pending", category: "Access", subcategory: "VPN", tags_add: ["payroll"], macro_id: 4, notify: { user_id: 5 }, internal_note: "Look\nhere", copy_values: [{ from: "body", label: "Asset tag:", tag: true }], stop: true }
+    { team_id: 2, give: "round_robin", priority: "high", status: "pending", category: "Access", subcategory: "VPN", tags_add: ["payroll"], macro_id: 4, checklist_ids: [7, 8], notify: { user_id: 5 }, internal_note: "Look\nhere", copy_values: [{ from: "body", label: "Asset tag:", tag: true }], stop: true }
   );
   backAgain("ticket_quiet", { quiet: { waiting_for: "requester", amount: 3, unit: "days", working: false } }, { assignee_id: 5 });
   // One word with a comma in it is one word.
@@ -95,6 +95,13 @@ test("the chips read as one sentence", () => {
   assert.deepEqual(d.conds.map((c) => R.condText(c, auto)), ["Subject or message says “payroll” or “payslip”", "Requester's department is Finance", "Nobody owns it"]);
   assert.deepEqual(d.acts.map((t) => R.actText(t, d, names)), ["Move to HR", "Give to HR, in turn", "Add tag “payroll”"]);
   assert.equal(R.suggestedName(d, auto, names), "Move to HR: “payroll” or “payslip”");
+  // 1.43.0's checklists: one by its name, several counted, none yet asked for.
+  const lists = { ...R.emptyDraft(), acts: ["checklists" as const] };
+  const known = { ...names, checklists: [{ id: 7, name: "Laptop return" }] };
+  assert.equal(R.actText("checklists", { ...lists, checklists: [7] }, known), "Add checklist “Laptop return”");
+  assert.equal(R.actText("checklists", { ...lists, checklists: [7, 8] }, known), "Add 2 checklists");
+  assert.equal(R.actText("checklists", lists, known), "Add a checklist…");
+  assert.deepEqual(R.firstProblem(lists, auto), { at: "checklists", text: "Choose a checklist." });
 });
 
 test("what is missing is said on its chip, and the same list twice is refused", () => {

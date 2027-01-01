@@ -21,8 +21,10 @@ export interface RuleRuns {
   last_at: string | null;
   /** The ticket it last ran on, when this person may open it. */
   last_ticket: number | null;
+  /** Its number as it is written, for a workflow step's ticket: "1003-4" (lib/helpdesk/ticket-ref). */
+  last_ref?: string;
   couldnt_week: number;
-  couldnt: { at: string; ticket: number | null; reason: string } | null;
+  couldnt: { at: string; ticket: number | null; ref?: string; reason: string } | null;
 }
 
 export interface RuleDisagreement {
@@ -77,7 +79,7 @@ export interface RuleRun {
   reason: string;
   /** What held and what the rule did, in that day's words; null for a run from before 1.44.0. */
   why: { rule: string; when: string; if: string[]; then: string[] } | null;
-  ticket: { number: number; subject: string };
+  ticket: { number: number; step_ref: string; subject: string };
 }
 
 export interface RuleRunsAnswer extends RuleRuns {
@@ -107,8 +109,8 @@ export interface RuleTryAnswer {
   checked: number;
   matched: number;
   /** The newest matches, with what the rule would change on each ("IT Support → HR", "High"). Left out while the rule has nothing to do yet. */
-  tickets: { number: number; subject: string; status: string; created_at: string; requester: string; would?: string[] }[];
+  tickets: { number: number; step_ref: string; subject: string; status: string; created_at: string; requester: string; would?: string[] }[];
   /** With `ticket_number`: whether that ticket meets it, and each condition on its own. */
-  one?: { number: number; subject: string; matches: boolean; conditions: { text: string; holds: boolean }[]; would: string[] };
+  one?: { number: number; step_ref: string; subject: string; matches: boolean; conditions: { text: string; holds: boolean }[]; would: string[] };
   disagree: RuleDisagreement[];
 }

@@ -16,6 +16,7 @@ import { automationView } from "@/lib/helpdesk/rule-disagree";
 import { draftDisagreements, rulesViewer } from "@/lib/helpdesk/rules-page";
 import { deskDepartmentGate, maySeeDept } from "@/lib/helpdesk/desk-departments";
 import type { HdAutomationEvent } from "@/lib/helpdesk/types";
+import { ticketNumberFor } from "@/lib/helpdesk/ticket-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -42,8 +43,9 @@ export async function POST(req: Request) {
     : undefined;
   if (onlyCheck) return NextResponse.json({ disagree: disagree ?? [] });
   if (body.ticket_number !== undefined) {
-    const n = Number(body.ticket_number);
-    const one = Number.isInteger(n) && n > 0 ? await tryRuleOn(g.user, rule, n) : null;
+    // (A number or a step's, "1003-4": a step that is a line has no ticket to try.)
+    const n = await ticketNumberFor(body.ticket_number);
+    const one = n ? await tryRuleOn(g.user, rule, n) : null;
     return one ? NextResponse.json({ checked: 1, matched: one.matches ? 1 : 0, tickets: [], one, disagree }) : NextResponse.json({ error: "There is no ticket with that number you can open." }, { status: 404 });
   }
   return NextResponse.json({ ...(await tryRule(g.user, rule)), ...(disagree ? { disagree } : {}) });

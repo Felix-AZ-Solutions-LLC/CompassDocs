@@ -59,7 +59,7 @@ export async function tryAssignmentRule(user: SessionUser, rule: TriedAssignment
     if (!conditionsMatch(rule.conditions, await factsFor(t, now))) continue;
     out.matched++;
     if (out.tickets.length < RULE_TRY.shown) {
-      out.tickets.push({ number: t.number, subject: t.subject, status: t.status, created_at: new Date(t.created_at).toISOString(), requester: t.requester_name || t.requester_email, would: would(rule.action, t, names) });
+      out.tickets.push({ number: t.number, step_ref: t.step_ref, subject: t.subject, status: t.status, created_at: new Date(t.created_at).toISOString(), requester: t.requester_name || t.requester_email, would: would(rule.action, t, names) });
     }
   }
   return out;
@@ -76,5 +76,5 @@ export async function tryAssignmentRuleOn(user: SessionUser, rule: TriedAssignme
   const inTeam = rule.scope_team_id === null || t.team_id === rule.scope_team_id;
   if (rule.scope_team_id !== null) conditions.unshift({ text: `it is ${names.team(rule.scope_team_id)}'s ticket`, holds: inTeam });
   const matches = inTeam && conditionsMatch(rule.conditions, facts);
-  return { number: t.number, subject: t.subject, matches, conditions, would: matches ? would(rule.action, t, names) : [] };
+  return { number: t.number, step_ref: t.step_ref, subject: t.subject, matches, conditions, would: matches ? would(rule.action, t, names) : [] };
 }

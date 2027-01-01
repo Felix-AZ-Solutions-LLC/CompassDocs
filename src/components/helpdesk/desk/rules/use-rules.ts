@@ -12,6 +12,7 @@ import type { RulesAnswer } from "@/lib/helpdesk/rules-page-shared";
 import type { HdAutomation, HdMacro } from "@/lib/helpdesk/types";
 import { getJson, listOf } from "../api";
 import type { AssignmentChoices } from "../assignment/data";
+import { checklistNames } from "../checklists/ChecklistPicker";
 import type { RuleField } from "../settings/AutomationBodyFields";
 import { NO_NAMES, type RuleNames } from "./rule-draft";
 
@@ -55,8 +56,11 @@ export const getAssignmentRules = () => getJson<{ rules: HdAssignmentRule[]; cho
 /** The macros this person manages, for the picker. Without them it still shows the ones rules send. */
 export const getMacros = () => getJson("/api/helpdesk/admin/macros").then((d) => listOf<HdMacro>(d, "macros").map((m) => ({ id: m.id, title: m.title }))).catch(() => []);
 
+/** The library's checklists by name, for the chip. Without them the chip says so and the picker tells why. */
+export const getChecklists = () => checklistNames().catch(() => []);
+
 /** The choices of both kinds of rule as one set of names. */
-export function namesOf(autos: AutomationsAnswer | null, assign: AssignmentChoices | null, macros: { id: number; title: string }[], teams: { id: number; name: string }[], types: { id: number; name: string }[]): RuleNames {
+export function namesOf(autos: AutomationsAnswer | null, assign: AssignmentChoices | null, macros: { id: number; title: string }[], teams: { id: number; name: string }[], types: { id: number; name: string }[], checklists: { id: number; name: string }[] = []): RuleNames {
   const langs = assign?.languages ?? autos?.languages ?? [];
   const more = (autos?.macros ?? []).filter((m) => !macros.some((x) => x.id === m.id));
   return {
@@ -68,6 +72,7 @@ export function namesOf(autos: AutomationsAnswer | null, assign: AssignmentChoic
     languages: languageOptions([...new Set([...langs.map((l) => l.code), ...HD_DETECTABLE_LANGUAGES])]),
     form_fields: assign?.form_fields ?? autos?.form_fields ?? [],
     macros: [...macros, ...more],
+    checklists,
     skills: assign?.skills ?? [],
   };
 }

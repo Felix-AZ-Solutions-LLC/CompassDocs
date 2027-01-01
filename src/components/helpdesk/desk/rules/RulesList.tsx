@@ -28,6 +28,7 @@ import { moveTo } from "@/lib/helpdesk/checklists-shared";
 import { draftChipLabel } from "@/lib/helpdesk/claude-drafts-shared";
 import { ruleHref, type RuleRow, type RuleRuns, type RulesAnswer } from "@/lib/helpdesk/rules-page-shared";
 import { sendJson } from "../api";
+import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 import type { AssignmentChoices } from "../assignment/data";
 import { DeskDepartmentChip, DeskDepartmentFilter, byDeskDepartment, useDeskDepartmentChoices, useDeskDepartmentFilter } from "../settings/DeskDepartmentField";
 import { DeletedSettings } from "../settings/DeletedSettings";
@@ -349,13 +350,13 @@ function Row({
 
 /** Did it run? How often this week and where last, and under it what it matched and couldn't do. */
 function RunLine({ runs }: { runs: RuleRuns }) {
-  const on = (n: number | null) =>
+  const on = (n: number | null, ref?: string) =>
     n ? (
       <>
         {" "}
         on{" "}
         <Link href={`/desk/tickets/${n}`} className="font-medium text-compass-700 hover:underline">
-          #{n}
+          {ticketRef({ number: n, step_ref: ref })}
         </Link>
       </>
     ) : null;
@@ -367,7 +368,7 @@ function RunLine({ runs }: { runs: RuleRuns }) {
           <>
             {" · last "}
             <RelativeTime value={runs.last_at} />
-            {on(runs.last_ticket)}
+            {on(runs.last_ticket, runs.last_ref)}
           </>
         )}
       </p>
@@ -376,7 +377,7 @@ function RunLine({ runs }: { runs: RuleRuns }) {
           <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 [overflow-wrap:anywhere]">
             {runs.couldnt_week === 1 ? "It matched a ticket but couldn't do all of it" : `It matched ${runs.couldnt_week} tickets this week but couldn't do all of it`}. Last <RelativeTime value={runs.couldnt.at} />
-            {on(runs.couldnt.ticket)}: {runs.couldnt.reason}.
+            {on(runs.couldnt.ticket, runs.couldnt.ref)}: {runs.couldnt.reason}.
           </span>
         </p>
       )}

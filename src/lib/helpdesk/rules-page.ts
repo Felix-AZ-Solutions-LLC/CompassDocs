@@ -112,21 +112,22 @@ async function assignmentRuns(ids: number[]): Promise<Map<number, RuleRuns>> {
 
 const NEVER: RuleRuns = { week: 0, last_at: null, last_ticket: null, couldnt_week: 0, couldnt: null };
 
-/** The ticket numbers among these this person may open. */
-async function openable(user: SessionUser, numbers: (number | null | undefined)[]): Promise<Set<number>> {
+/** The ticket numbers among these this person may open, each with its step's number ("" when it is no step). */
+async function openable(user: SessionUser, numbers: (number | null | undefined)[]): Promise<Map<number, string>> {
   const ask = [...new Set(numbers.filter((n): n is number => typeof n === "number"))];
-  const ok = new Set<number>();
+  const ok = new Map<number, string>();
   if (!ask.length) return ok;
-  for (const t of await hq<{ id: number; number: number; requester_id: number | null; team_id: number | null; assignee_id: number | null }>("SELECT id, number, requester_id, team_id, assignee_id FROM hd_tickets WHERE number = ANY($1::int[]) AND deleted_at IS NULL", [ask])) {
-    if (await canWorkTicket(user, t)) ok.add(t.number);
+  for (const t of await hq<{ id: number; number: number; step_ref: string; requester_id: number | null; team_id: number | null; assignee_id: number | null }>("SELECT id, number, step_ref, requester_id, team_id, assignee_id FROM hd_tickets WHERE number = ANY($1::int[]) AND deleted_at IS NULL", [ask])) {
+    if (await canWorkTicket(user, t)) ok.set(t.number, t.step_ref);
   }
   return ok;
 }
 
-const only = (r: RuleRuns, ok: Set<number>): RuleRuns => ({
+const only = (r: RuleRuns, ok: Map<number, string>): RuleRuns => ({
   ...r,
   last_ticket: r.last_ticket !== null && ok.has(r.last_ticket) ? r.last_ticket : null,
-  couldnt: r.couldnt && { ...r.couldnt, ticket: r.couldnt.ticket !== null && ok.has(r.couldnt.ticket) ? r.couldnt.ticket : null },
+  last_ref: (r.last_ticket !== null && ok.get(r.last_ticket)) || undefined,
+  couldnt: r.couldnt && { ...r.couldnt, ticket: r.couldnt.ticket !== null && ok.has(r.couldnt.ticket) ? r.couldnt.ticket : null, ref: (r.couldnt.ticket !== null && ok.get(r.couldnt.ticket)) || undefined },
 });
 
 // --- Two that disagree --------------------------------------------------------------------
@@ -266,8 +267,8 @@ export async function ruleRunsFor(v: RulesViewer, key: string): Promise<RuleRuns
   const k = parseRuleKey(key);
   if (!rule || !k) return null;
   const [table, col] = k.kind === "automation" ? ["hd_automation_runs", "automation_id"] : ["hd_assignment_rule_runs", "rule_id"];
-  const rows = await hq<{ at: string; acted: number; reason: string; why: RuleRun["why"]; id: number; number: number; subject: string; requester_id: number | null; team_id: number | null; assignee_id: number | null }>(
-    `SELECT r.ran_at AS at, r.acted, r.reason, r.why, t.id, t.number, t.subject, t.requester_id, t.team_id, t.assignee_id
+  const rows = await hq<{ at: string; acted: number; reason: string; why: RuleRun["why"]; id: number; number: number; step_ref: string; subject: string; requester_id: number | null; team_id: number | null; assignee_id: number | null }>(
+    `SELECT r.ran_at AS at, r.acted, r.reason, r.why, t.id, t.number, t.step_ref, t.subject, t.requester_id, t.team_id, t.assignee_id
        FROM ${table} r JOIN hd_tickets t ON t.id = r.ticket_id AND t.deleted_at IS NULL WHERE r.${col} = $1 ORDER BY r.ran_at DESC, r.id DESC LIMIT ${HISTORY}`,
     [k.id]
   );
@@ -277,7 +278,7 @@ export async function ruleRunsFor(v: RulesViewer, key: string): Promise<RuleRuns
   let hidden = 0;
   for (const r of rows) {
     if (!(await canWorkTicket(v.user, r))) hidden++;
-    else runs.push({ at: new Date(r.at).toISOString(), acted: r.acted === 1, reason: r.reason, why: r.why ?? null, ticket: { number: r.number, subject: r.subject } });
+    else runs.push({ at: new Date(r.at).toISOString(), acted: r.acted === 1, reason: r.reason, why: r.why ?? null, ticket: { number: r.number, step_ref: r.step_ref, subject: r.subject } });
   }
   return { rule, ...only(sums, ok), runs, hidden };
 }

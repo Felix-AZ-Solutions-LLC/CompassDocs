@@ -18,9 +18,10 @@ import { Segmented } from "@/components/Segmented";
 import { PickMenu } from "../PickMenu";
 import { CategoryChecks } from "../categories/CategoryChecks";
 import { CategoryFields } from "../categories/CategoryFields";
+import { ChecklistField } from "../checklists/ChecklistPicker";
 import { SkillsActionPanel } from "../skills/SkillsActionPanel";
 import { CopyValuesAction, PatternField, REQUESTER_EVENTS, RequesterAction, newCopy, type RuleField } from "../settings/AutomationBodyFields";
-import { DeskDepartmentSelect } from "../settings/DeskDepartmentField";
+import { DeskDepartmentSelect, deptPayload } from "../settings/DeskDepartmentField";
 import { keywordHelp, notInTeam } from "../settings/rule-list";
 import { HD_ASSIGN_ACTION_HINT, HD_ASSIGN_OP_LABEL, HD_MIN_ROLES, opTakesValue, type HdAssignActionKind } from "@/lib/helpdesk/assignment/shared";
 import type { HdDeskDepartmentChoices } from "@/lib/helpdesk/desk-departments-shared";
@@ -66,6 +67,7 @@ export const ACT_LABEL: Record<ActType, string> = {
   category: "Set the category",
   tags: "Add tags",
   macro: "Send a macro reply",
+  checklists: "Add checklists",
   notify: "Tell someone",
   note: "Add an internal note",
   requester: "Change the requester",
@@ -479,7 +481,7 @@ function CondPanel({ c, f, event, set }: { c: Cond; f: FieldChoice | undefined; 
       )}
       {f.key === "source" && (
         <p className="text-xs text-slate-500">
-          A workflow&apos;s steps are left alone unless {HD_SOURCE_LABEL.workflow} is ticked here. Then the rule also runs when a step&apos;s own ticket starts.
+          A workflow&apos;s steps are left alone unless {HD_SOURCE_LABEL.workflow} is ticked here. Then the rule also runs when a step&apos;s own ticket starts. A step that is a line in its request has no ticket, so no rule sees it.
         </p>
       )}
     </>
@@ -668,6 +670,8 @@ function ActPanel({ t, d, onChange, choices, tried, error }: { t: ActType; d: Ru
           </Select>
         </Field>
       );
+    case "checklists":
+      return <ChecklistField help="Each is added once. One that is already on the ticket stays as it is." ids={d.checklists} onChange={(checklists) => set({ checklists })} from="the rule" dept={deptPayload(d.dept)} />;
     case "notify": {
       const id = d.notify.startsWith("user:") ? Number(d.notify.slice(5)) : null;
       return (

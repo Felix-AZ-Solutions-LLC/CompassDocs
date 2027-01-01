@@ -13,6 +13,7 @@ import { Card } from "@/components/Card";
 import { Field, FormError, SectionEmpty, TextInput } from "@/components/form";
 import { RelativeTime } from "@/components/RelativeTime";
 import { Skeleton } from "@/components/Skeleton";
+import { parseTypedRef, ticketRef } from "@/lib/helpdesk/ticket-ref";
 import type { RuleRunsAnswer, RuleTryAnswer } from "@/lib/helpdesk/rules-page-shared";
 import { getJson, sendJson } from "../api";
 import { ruleRunWords } from "../settings/rule-list";
@@ -40,7 +41,7 @@ export function TryAnswer({ result }: { result: RuleTryAnswer }) {
     return (
       <div data-testid="rule-try">
         <p role="status" className="text-sm font-semibold text-slate-900">
-          <TicketLink number={one.number} subject={one.subject} /> {one.matches ? "meets this rule." : "doesn't meet this rule."}
+          <TicketLink ticket={one} /> {one.matches ? "meets this rule." : "doesn't meet this rule."}
         </p>
         {one.conditions.length > 0 && (
           <ul className="mt-2 space-y-1 text-sm">
@@ -70,7 +71,7 @@ export function TryAnswer({ result }: { result: RuleTryAnswer }) {
             <li key={t.number} className="flex items-start gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 ink-ok" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">
-                <TicketLink number={t.number} subject={t.subject} />
+                <TicketLink ticket={t} />
                 {!!t.would?.length && <span className="block text-xs text-slate-600">{t.would.join(", ")}</span>}
               </span>
             </li>
@@ -88,10 +89,10 @@ export function TryAnswer({ result }: { result: RuleTryAnswer }) {
   );
 }
 
-function TicketLink({ number, subject }: { number: number; subject: string }) {
+function TicketLink({ ticket }: { ticket: { number: number; step_ref: string; subject: string } }) {
   return (
-    <Link href={`/desk/tickets/${number}`} target="_blank" className="font-medium text-compass-700 hover:underline">
-      #{number} <span className="text-slate-900">{subject}</span>
+    <Link href={`/desk/tickets/${ticket.number}`} target="_blank" className="font-medium text-compass-700 hover:underline">
+      {ticketRef(ticket)} <span className="text-slate-900">{ticket.subject}</span>
       <span className="sr-only"> (opens in a new tab)</span>
     </Link>
   );
@@ -105,9 +106,9 @@ export function TryCard({ ask, blocked }: { ask: Ask; blocked?: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"many" | "one" | null>(null);
   /** The question last asked: a later one makes an earlier answer old news. */
-  const asked = useRef<{ about: string; one: number | null } | null>(null);
+  const asked = useRef<{ about: string; one: string | null } | null>(null);
 
-  async function run(one: number | null) {
+  async function run(one: string | null) {
     const mine = { about: ask.about, one };
     asked.current = mine;
     setBusy(one === null ? "many" : "one");
@@ -141,7 +142,6 @@ export function TryCard({ ask, blocked }: { ask: Ask; blocked?: string }) {
     }
   }, [key, ask.about]);
 
-  const n = Number(number.trim().replace(/^#/, ""));
   return (
     <Card as="section" padding="p-4" title="Try it on recent tickets" icon={<FlaskConical />}>
       {blocked ? (
@@ -155,13 +155,13 @@ export function TryCard({ ask, blocked }: { ask: Ask; blocked?: string }) {
             noValidate
             onSubmit={(e) => {
               e.preventDefault();
-              if (Number.isInteger(n) && n > 0) void run(n);
-              else setError("Write a ticket's number, like 1047.");
+              if (parseTypedRef(number)) void run(number.trim());
+              else setError("Write a ticket's number, like 1047 or 1047-2.");
             }}
             className="flex items-end gap-2"
           >
             <Field label="Or on one ticket" className="min-w-0 flex-1">
-              <TextInput dense inputMode="numeric" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="1047" />
+              <TextInput dense value={number} onChange={(e) => setNumber(e.target.value)} placeholder="1047" />
             </Field>
             <Button type="submit" variant="secondary" size="sm" busy={busy === "one"}>
               Check<span className="sr-only"> this ticket</span>
@@ -205,7 +205,7 @@ export function HistoryCard({ ruleKey }: { ruleKey: string }) {
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 <RelativeTime value={r.at} /> on{" "}
                 <Link href={`/desk/tickets/${r.ticket.number}`} className="font-medium text-compass-700 hover:underline" data-tt={r.ticket.subject}>
-                  #{r.ticket.number}
+                  {ticketRef(r.ticket)}
                 </Link>
                 {r.reason && <span className="block text-xs text-red-700 dark:text-red-300">It {r.acted ? "couldn't do all of it" : "matched but did nothing"}: {r.reason}.</span>}
                 {r.why && (r.why.if.length > 0 || r.why.then.length > 0) && (

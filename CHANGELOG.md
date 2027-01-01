@@ -4,6 +4,30 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.44.0] - 2027-01-01
+
+Every rule on one page, written as a plain sentence.
+
+### Rules
+- **One page for automations and assignment rules,** in the order they run: each in words, with on and
+  off, when it last ran, and what it couldn't do. The old addresses lead here. Existing rules keep
+  working as they did.
+- **Write a rule as a sentence.** When, If and Then are short pieces you click to change, by mouse,
+  keyboard or phone. Start from a ready-made rule or from nothing.
+- **Try it first** on your recent tickets, or on one by its number: which would match, and what would
+  change on each. Nothing is changed or sent.
+- **See what it did.** Each rule keeps 30 days of history. "Why?" on a ticket says which rule changed it
+  and what matched.
+- **Quiet tickets.** A rule can run when nobody has answered, or the requester hasn't written, for some
+  hours or days.
+- **More to check:** status, owner, tags, VIPs, the requester's department and office, office hours and
+  form answers. Ask for all of them, or any.
+- **More to do:** give the ticket to the next person in turn, the least busy or whoever is on call, and
+  stop the rules below.
+- **Two rules that disagree** say so on both, before and after you save.
+- **Team leads can look** at the rules that touch their teams. They can't change them.
+- The Claude connector drafts all of this. A rule it drafts stays off until someone turns it on.
+
 ## [1.43.0] - 2027-01-01
 
 Checklists with people and dates, and one page for everything that waits for you.
