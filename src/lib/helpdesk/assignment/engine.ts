@@ -159,6 +159,12 @@ export async function factsFor(t: TicketForAssign, now: Date): Promise<HdAssignF
   };
 }
 
+/** 1.44.0: the same for an automation's extra conditions (lib/helpdesk/rule-checks), with the status and the owner. */
+export async function assignmentFacts(ticketId: number, now: Date): Promise<(HdAssignFacts & { status: string; owner_id: number | null }) | undefined> {
+  const t = await loadTicket(ticketId);
+  return t ? { ...(await factsFor(t, now)), status: t.status, owner_id: t.assignee_id } : undefined;
+}
+
 // --- Rules -------------------------------------------------------------------------------
 
 export interface RuleTraceLine {
@@ -381,6 +387,11 @@ export interface AssignOptions {
   trigger: HdAssignTrigger;
   /** For the sweep and tests. */
   now?: Date;
+  /**
+   * 1.44.0, with trigger "by_rule": an automation gives the ticket to someone in its team (lib/helpdesk/automations
+   * `give`). `over_owner`: also when somebody owns it; `not_owner`: and then to somebody else.
+   */
+  by?: { rule_name: string; kind: "team" | "round_robin" | "load_balanced" | "on_call"; over_owner: boolean; not_owner: boolean };
 }
 
 export interface AssignResult {
@@ -388,6 +399,8 @@ export interface AssignResult {
   user_id?: number;
   method?: HdAssignMethod;
   rule_id?: number | null;
+  /** 1.44.0: by_rule only: it was already waiting for someone, so nothing changed. */
+  unchanged?: boolean;
   /** The note written, or why nothing happened. */
   reason: string;
 }
@@ -436,19 +449,47 @@ function waited(sinceIso: string | null, now: Date): string {
  *
  *   created / manual_request  rules, then the team's mode
  *   team_changed / reopened   the team's mode, only when nobody owns it
+ *   by_rule                   how an automation said (opts.by), named on the ticket
  *   retry                     the decision a queued ticket was waiting with
  *   agent_away / unanswered   the team's mode, passing over the current owner
  */
 export async function assignTicket(ticketId: number, opts: AssignOptions): Promise<AssignResult> {
+  const seen: { ran?: MatchedRun } = {};
   try {
-    return await assignTicketInner(ticketId, opts);
+    const r = await assignTicketInner(ticketId, opts, seen);
+    // 1.44.0: what each matching rule did here, and that the one that said who found nobody.
+    if (seen.ran) await recordRuleRuns(ticketId, seen.ran, r.outcome === "queued" ? `nobody could take it: ${r.reason}` : "");
+    return r;
   } catch (e) {
+    if (seen.ran) await recordRuleRuns(ticketId, seen.ran, "couldn't finish: something went wrong");
     logEvent("error", "helpdesk.assignment.failed", { ticketId, trigger: opts.trigger, error: e instanceof Error ? e.message : String(e) });
     return { outcome: "skipped", reason: "Assignment failed; the ticket stays where it is." };
   }
 }
 
-async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise<AssignResult> {
+interface MatchedRun {
+  matched: HdAssignmentRule[];
+  /** The rule whose word on who gets it held. */
+  said: number | null;
+  facts: HdAssignFacts;
+}
+
+/** 1.44.0: keep which assignment rules ran on this ticket and why (hd_assignment_rule_runs; 30 days). Never in the way. */
+async function recordRuleRuns(ticketId: number, run: MatchedRun, reason: string): Promise<void> {
+  try {
+    const { assignmentRulesInWords } = await import("./words");
+    const words = await assignmentRulesInWords(run.matched);
+    for (let i = 0; i < run.matched.length; i++) {
+      const r = run.matched[i];
+      const why = { rule: r.name, when: words[i].when, if: words[i].conds.filter((c) => conditionHolds(c.cond, run.facts)).map((c) => c.text.slice(0, 300)), then: words[i].then };
+      await hq("INSERT INTO hd_assignment_rule_runs (rule_id, ticket_id, acted, reason, why) VALUES ($1, $2, 1, $3, $4)", [r.id, ticketId, r.id === run.said ? reason.slice(0, 500) : "", JSON.stringify(why)]);
+    }
+  } catch (e) {
+    logEvent("error", "helpdesk.assignment.log_failed", { ticketId, error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+async function assignTicketInner(ticketId: number, opts: AssignOptions, seen: { ran?: MatchedRun } = {}): Promise<AssignResult> {
   await assignmentReady();
   const now = opts.now ?? new Date();
   let t = await loadTicket(ticketId);
@@ -458,8 +499,10 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
   if (t.parked_until) return { outcome: "skipped", reason: "The ticket is parked until its event." };
   const reassign = opts.trigger === "agent_away" || opts.trigger === "unanswered";
   if (reassign && !t.assignee_id) return { outcome: "skipped", reason: "Nobody owns it." };
-  if (!reassign && opts.trigger !== "manual_request" && t.assignee_id) return { outcome: "skipped", reason: "Someone already owns it." };
+  const by = opts.trigger === "by_rule" ? opts.by : undefined;
+  if (!reassign && opts.trigger !== "manual_request" && !by?.over_owner && t.assignee_id) return { outcome: "skipped", reason: "Someone already owns it." };
   const state = await getTicketState(ticketId);
+  if (by && (await alreadyGiven(t, state, by))) return { outcome: t.assignee_id ? "skipped" : "queued", reason: "It was given out this way already.", unchanged: true };
   if (reassign && (state?.auto_reassigns ?? 0) >= ASSIGNMENT_LIMITS.maxAutoReassigns) {
     if (await claimCapNote(ticketId)) {
       await hq(
@@ -469,14 +512,17 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
     }
     return { outcome: "skipped", reason: "Reassigned automatically the most times already." };
   }
-  const fromUser = reassign || opts.trigger === "manual_request" ? t.assignee_id : null;
+  const fromUser = reassign || by || opts.trigger === "manual_request" ? t.assignee_id : null;
 
   // 1. Rules (new tickets and an agent's explicit request only).
-  let rule: HdAssignmentRule | null = null;
+  let rule: NamedRule | null = null;
   let minRole: HdRole | null = null;
   let plan: Plan | null = null;
   let vipReason = "";
-  if (opts.trigger === "created" || opts.trigger === "manual_request") {
+  if (by) {
+    rule = { id: null, name: by.rule_name };
+    plan = by.kind === "team" ? null : { kind: by.kind };
+  } else if (opts.trigger === "created" || opts.trigger === "manual_request") {
     const rules = await listRules({ enabledOnly: true });
     if (rules.length) {
       const facts = await factsFor(t, now);
@@ -487,6 +533,7 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
       if (d.matched.length) {
         rule = d.rule;
         minRole = d.min_role;
+        seen.ran = { matched: d.matched, said: d.assign === "team_mode" || d.assign === "leave_unassigned" ? null : (d.rule?.id ?? null), facts };
         if (facts.requester?.vip && d.matched.some((r) => r.conditions?.rules?.some((c) => c.field === "requester_vip"))) {
           vipReason = facts.requester.vip_reason;
         }
@@ -531,7 +578,7 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
     if (k === "skills") plan = state.decision.skills ? { kind: "skills", criteria: state.decision.skills } : null;
     else plan = k === "team_mode" ? null : { kind: k };
     minRole = (state.decision.min_role as HdRole | null) ?? null;
-    if (state.decision.rule_id) rule = { id: state.decision.rule_id, name: state.decision.rule_name ?? "" } as HdAssignmentRule;
+    if (state.decision.rule_id || state.decision.rule_name) rule = { id: state.decision.rule_id ?? null, name: state.decision.rule_name ?? "" };
   }
 
   const teamId = t.team_id;
@@ -557,7 +604,7 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
     ...(plan.kind === "skills" ? { skills: plan.criteria } : {}),
   };
   const open = await teamOpen(teamId, now);
-  const cands = await teamCandidates(teamId, settings, { minRole, exclude: reassign ? t.assignee_id : null, open });
+  const cands = await teamCandidates(teamId, settings, { minRole, exclude: reassign || by?.not_owner ? t.assignee_id : null, open });
 
   // An agent with the right skills or language (1.19.2, agent W2): the same
   // pool, availability and caps as the team's turn, narrowed to the people
@@ -603,6 +650,7 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
   } else if (plan.kind === "on_call") {
     const shift = await onCallNow(teamId, now);
     const who = shift ? await namedPerson(shift.user_id, teamId, cands, null) : null;
+    if (by && shift && shift.user_id === t.assignee_id) return { outcome: "skipped", reason: "Who is on call already owns it." };
     if (shift && who?.ok) fixed = { user_id: shift.user_id, method: "on_call", name: who.name };
     else {
       const reason = shift ? `${firstName(who?.name || "The on-call person")} is on call but can't take this team's tickets` : "Nobody is on call right now";
@@ -622,7 +670,7 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
   }
 
   const pool = cands.filter((c) => !c.skip);
-  const expectAssignee = reassign || opts.trigger === "manual_request" ? t.assignee_id : null;
+  const expectAssignee = reassign || by || opts.trigger === "manual_request" ? t.assignee_id : null;
   const mode = plan.kind === "load_balanced" || (plan.kind === "skills" && settings.mode === "load_balanced") ? "load_balanced" : "round_robin";
 
   const tx = await withTx(async (client) => {
@@ -696,7 +744,8 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
           ? `Nobody who ${skill.text} is available (${whyNobody(matching, capSkips)})${settings.mode === "manual" && skill.criteria.fallback === "team" ? " and the team assigns by hand" : ""}`
           : `Nobody in the team ${skill.text}`;
       }
-      if (reassign) return { kind: "nobody" as const, reason };
+      // (1.44.0: a rule that would pass it on finds nobody else: it stays with its owner, and the rule says so.)
+      if (reassign || (by && t!.assignee_id)) return { kind: "nobody" as const, reason };
       const fresh = await queueTicket(ticketId, reason, decision, now, client);
       if (fresh) await writeNote(client, ticketId, `No one available; waiting in the queue. (${reason}.)`, now);
       return { kind: "queued" as const, reason };
@@ -732,13 +781,25 @@ async function assignTicketInner(ticketId: number, opts: AssignOptions): Promise
   });
 
   if (tx.kind === "changed") return { outcome: "skipped", reason: "The ticket changed meanwhile." };
+  if (tx.kind === "nobody" && by) return { outcome: "left", reason: `nobody else can take it: ${tx.reason}` };
   if (tx.kind === "nobody") return { outcome: "skipped", reason: `Nobody else can take it: ${tx.reason}.` };
   if (tx.kind === "queued") return { outcome: "queued", reason: tx.reason, rule_id: rule?.id ?? null };
   await notify(ticketId, tx.to, tx.method, rule?.name ?? null);
   return { outcome: "assigned", user_id: tx.to, method: tx.method, rule_id: rule?.id ?? null, reason: tx.note };
 }
 
-async function finishLeave(ticketId: number, note: string | undefined, rule: HdAssignmentRule | null, now: Date): Promise<AssignResult> {
+/** The rule a decision came from: an assignment rule's row, or (1.44.0) an automation, by name alone. */
+type NamedRule = { id: number | null; name: string };
+
+/** 1.44.0: the ticket waits for someone already, or got its owner the way this rule would give it one: a rule on updates settles. */
+async function alreadyGiven(t: TicketForAssign, state: Awaited<ReturnType<typeof getTicketState>>, by: NonNullable<AssignOptions["by"]>): Promise<boolean> {
+  if (!t.assignee_id) return !!state?.queued_since;
+  if (by.not_owner || by.kind === "team") return !by.not_owner;
+  const last = await hqOne<{ method: string; to_user_id: number | null; team_id: number | null }>("SELECT method, to_user_id, team_id FROM hd_assignment_log WHERE ticket_id = $1 ORDER BY id DESC LIMIT 1", [t.id]);
+  return !!last && last.method === by.kind && last.to_user_id === t.assignee_id && last.team_id === t.team_id;
+}
+
+async function finishLeave(ticketId: number, note: string | undefined, rule: NamedRule | null, now: Date): Promise<AssignResult> {
   if (note) {
     await hq(`INSERT INTO hd_messages (ticket_id, author_name, kind, body, via, created_at, event) VALUES ($1, $2, 'internal', $3, 'system', $4, '${HD_CHANGE_EVENT}')`, [ticketId, NOTE_AUTHOR, mdInline(note), now]);
   }

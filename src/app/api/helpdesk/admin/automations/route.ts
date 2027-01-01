@@ -80,7 +80,9 @@ export async function GET(req: Request) {
   // 1.20.33: the people rules make the requester (by name, even one who is no desk agent), and the fields rules can copy into.
   const requesterIds = [...new Set(shapes.map((a) => a.actions?.requester_set?.user_id).filter((x): x is number => !!x))];
   const { listCustomFields } = await import("@/lib/helpdesk/custom-fields");
-  const [agents, runs, macros, requesters, fields] = await Promise.all([
+  const { ruleChoices } = await import("@/lib/helpdesk/assignment/routes");
+  const [choices, agents, runs, macros, requesters, fields] = await Promise.all([
+    ruleChoices(),
     listDeskAgents(),
     automationRuns(automations.map((a) => a.id)),
     macroIds.length ? hq<{ id: number; title: string; owner_id: number | null }>("SELECT id, title, owner_id FROM hd_macros WHERE id = ANY($1::int[])", [macroIds]) : [],
@@ -96,6 +98,10 @@ export async function GET(req: Request) {
     people: await ruleAgents(agents),
     macros: macros.map((m) => ({ id: m.id, title: m.title, shared: m.owner_id === null })),
     requesters,
+    // 1.44.0: what the extra conditions list (lib/helpdesk/rule-checks).
+    integrations: choices.integrations,
+    languages: choices.languages,
+    form_fields: choices.form_fields,
     fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options, all_teams: f.all_teams, team_ids: f.team_ids, archived: f.archived })),
   });
 }

@@ -310,7 +310,7 @@ export interface HdAssignmentLogEntry {
   reason: string;
 }
 
-export type HdAssignTrigger = "created" | "team_changed" | "reopened" | "agent_away" | "unanswered" | "manual_request" | "retry";
+export type HdAssignTrigger = "created" | "team_changed" | "reopened" | "agent_away" | "unanswered" | "manual_request" | "retry" | "by_rule";
 
 // --- On call ----------------------------------------------------------------------------
 

@@ -219,6 +219,8 @@ export async function restoreDeletedSetting(user: SessionUser, keptId: number, o
       // The columns the table has now that the copy has too; a column added since takes its default.
       const cols = (await hq<{ c: string }>("SELECT quote_ident(column_name) AS c, column_name AS n FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = ANY($2::text[]) ORDER BY ordinal_position", [table, Object.keys(data)], client)).map((c) => c.c);
       await client.query(`INSERT INTO ${table} (${cols.join(", ")}) OVERRIDING SYSTEM VALUE SELECT ${cols.join(", ")} FROM jsonb_populate_record(NULL::${table}, $1::jsonb)`, [JSON.stringify(data)]);
+      // 1.44.0: what a quiet rule had done went with it, so it starts again with the tickets that go quiet from now on.
+      if (kind === "automation") await client.query("UPDATE hd_automations SET quiet_from = now() WHERE id = $1 AND event = 'ticket_quiet'", [id]);
 
       if (kind === "request_type") {
         await client.query("INSERT INTO hd_request_type_groups (request_type_id, group_id) SELECT $1, g.id FROM groups g WHERE g.id = ANY($2::int[]) ON CONFLICT DO NOTHING", [id, links.groups ?? []]);
