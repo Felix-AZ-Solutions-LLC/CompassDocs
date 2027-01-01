@@ -41,6 +41,7 @@ import { insertTicketTx, TICKET_LIMITS } from "./tickets";
 import type { HdFormAnswers, HdFormField, HdRequestType, HdTicketRow } from "./types";
 import { accountMayRequest, auditDeskStart, deskStartTracker, listDestination, NOT_LISTED, requestHref, whyNotStarted, type StartAgent } from "./workflow-start";
 import { cleanStartId, WORKFLOW_START_CODES, type HdDeskStartable, type HdDeskStartOptions, type HdDeskStartResult } from "./workflow-start-shared";
+import { stepPlaces } from "./workflow-steps-shared";
 import { deskStartList, mayEditDeskList, startListsFor, startsFromDesk, starterOf } from "./workflow-starters";
 
 interface Offer {
@@ -114,7 +115,7 @@ export async function deskStartOptions(agent: StartAgent, requesterId: number): 
       description: o.rt?.description || o.w.description,
       icon: o.rt?.icon ?? "",
       department: o.w.desk_department_id ? (dept.get(o.w.desk_department_id) ?? "") : "",
-      steps: o.w.definition.steps.length,
+      steps: stepPlaces(o.w.definition.steps).size,
       version: o.w.version,
       form,
       defaults: form.length ? await directoryDefaults(who.id, form, { viewer: agent }).catch(() => ({})) : {},

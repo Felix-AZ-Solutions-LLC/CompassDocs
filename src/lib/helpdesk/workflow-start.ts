@@ -119,6 +119,7 @@ import { addSystemMessage } from "./messages";
 import type { HdHookContext } from "./events";
 import type { HdFormAnswers, HdFormField, HdRequestType, HdTicketRow } from "./types";
 import { startedLine, cleanStartId, WORKFLOW_START_CODES } from "./workflow-start-shared";
+import { stepPlaces } from "./workflow-steps-shared";
 import { WORKFLOW_CARD_CODES } from "./claude/shared";
 import type { HdStartMode, HdStartableType, HdStartWorkflowOptions, HdStartWorkflowResult } from "./workflow-start-shared";
 import { ticketRef, type RefTicket } from "./ticket-ref";
@@ -285,7 +286,7 @@ async function portalTypes(workflowOnly: boolean, viewer?: { id: number; role: R
       team_name: o.team_id ? (names.get(o.team_id) ?? null) : null,
       form: o.form,
       defaults: {},
-      workflow: w ? { id: w.id, title: w.title, version: w.version, steps: w.definition.steps.length } : null,
+      workflow: w ? { id: w.id, title: w.title, version: w.version, steps: stepPlaces(w.definition.steps).size } : null,
       ...(right === "listed" || right === "admin" ? { by_list: true } : {}),
     });
   }
@@ -348,7 +349,7 @@ export async function startableTypes(
       team_name: rt.team_name ?? null,
       form,
       defaults: await directoryDefaults(requester.id, form, { viewer: opts.viewer }).catch(() => ({})),
-      workflow: w ? { id: w.id, title: w.title, version: w.version, steps: w.definition.steps.length } : null,
+      workflow: w ? { id: w.id, title: w.title, version: w.version, steps: stepPlaces(w.definition.steps).size } : null,
       ...(byList ? { by_list: true } : {}),
     });
   }

@@ -32,6 +32,9 @@ async function setUp(page: Page, s: string): Promise<Made | null> {
   const people = (await api(page, "/api/users/mentionable")).body;
   const id = (name: string) => (people?.users ?? people ?? []).find((u: { username: string }) => u.username === name).id as number;
   const made: Made = { teams: [], tickets: [], request: 0, laptop: 0 };
+  // A desk role as well as the team: without one the desk doesn't open.
+  const role = await api(page, "/api/helpdesk/admin/agents", { method: "POST", body: { user_id: id(AGENT.username), role: "agent" } });
+  expect([200, 201, 409], JSON.stringify(role.body)).toContain(role.status);
   const team = async (name: string, members: number[]) => {
     const t = await api(page, "/api/helpdesk/admin/teams", { method: "POST", body: { name: `${name} ${s}`, members: members.map((user_id) => ({ user_id, role: "agent" })) } });
     expect([200, 201]).toContain(t.status);
