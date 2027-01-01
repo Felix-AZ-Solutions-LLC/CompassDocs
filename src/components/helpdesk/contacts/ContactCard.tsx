@@ -40,6 +40,8 @@ import { RelativeTime } from "@/components/RelativeTime";
 import { toast } from "@/components/Toasts";
 import { PresenceBadge } from "@/components/directory/Presence";
 import { ProfileActions } from "@/components/directory/ProfileActions";
+import { useAppSettings } from "@/components/SettingsProvider";
+import { clockLabel } from "@/lib/format";
 import { HD_AVAILABILITY_LABEL, HD_STATUS_LABEL, type HdStatus } from "@/lib/helpdesk/types";
 import { localTimeIn, mailtoHref, type HdCardIm, type HdContactCard } from "@/lib/helpdesk/contact-cards-shared";
 import { VipChip } from "./VipChip";
@@ -50,9 +52,10 @@ export const IM_ICON: Record<HdCardIm["kind"], typeof MessageSquare> = { teams: 
 export const AVAIL_DOT: Record<string, string> = { available: "bg-emerald-500", away: "bg-amber-400", offline: "bg-slate-300" };
 const ICON = "h-4 w-4 shrink-0 text-slate-400";
 
-/** "14:05", re-read every half minute while the card is open. */
+/** "14:05" or "2:05 PM" (the workspace's clock), re-read every half minute while the card is open. */
 export function useLocalTime(tz: string | null | undefined, initial: string | null): string | null {
   const [now, setNow] = useState<string | null>(initial);
+  const h12 = useAppSettings().time_format === "12h";
   useEffect(() => {
     if (!tz) return;
     const tick = () => setNow(localTimeIn(tz)?.time ?? null);
@@ -60,7 +63,7 @@ export function useLocalTime(tz: string | null | undefined, initial: string | nu
     const t = setInterval(tick, 30_000);
     return () => clearInterval(t);
   }, [tz]);
-  return now;
+  return now && clockLabel(now, h12);
 }
 
 /** Opens in a new tab when it is a web link; an app link (msteams:, slack:, webexteams:) opens in place. */

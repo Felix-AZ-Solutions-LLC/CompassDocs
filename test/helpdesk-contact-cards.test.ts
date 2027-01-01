@@ -21,6 +21,7 @@ import type { PoolClient } from "pg";
 import { pool, getSetting, setSetting, createSession } from "../src/lib/db";
 import { hashPassword, newToken } from "../src/lib/password";
 import { fixtureQuery } from "./support/retry";
+import { clockLabel } from "../src/lib/format";
 import {
   cardInitials,
   localTimeIn,
@@ -155,6 +156,11 @@ describe("contact card links (pure)", () => {
     assert.equal(localTimeIn("America/Phoenix", at)!.time, "05:05");
     assert.equal(localTimeIn("Mars/Olympus", at), null);
     assert.equal(localTimeIn(null, at), null);
+  });
+
+  test("a clock time as the workspace writes it", () => {
+    for (const [t, out] of [["13:05", "1:05 PM"], ["00:00", "12:00 AM"], ["12:30", "12:30 PM"], ["09:00", "9:00 AM"], ["24:00", "12:00 AM"], ["soon", "soon"]]) assert.equal(clockLabel(t, true), out);
+    assert.equal(clockLabel("13:05", false), "13:05");
   });
 
   test("settings defaults and sanitising", () => {

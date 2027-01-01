@@ -41,6 +41,7 @@ import { useQueue } from "../queue/QueueLayout";
 import { STATUS_TONE, statusChip } from "../ui";
 import { Composer, type ComposerHandle } from "./Composer";
 import { chooseAfterSolve, useAfterSolve, usePlace } from "./after-solve";
+import { KeepBox } from "./KeepBox";
 import { PendingSends } from "./PendingSends";
 import { SEND_SETTLED, announceWait, type Wait } from "./undo-send";
 import { TicketPresence } from "../presence/TicketPresence";
@@ -108,6 +109,7 @@ export function TicketPane({ number }: { number: number }) {
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const composer = useRef<ComposerHandle>(null);
+  const box = useRef<HTMLDivElement>(null);
   // CCs and followers (1.19.1, agent V3).
   const people = useTicketPeople(number);
   // 1.20.18: the reply popped out into its own window. Sent there: reload here and start empty
@@ -350,10 +352,13 @@ export function TicketPane({ number }: { number: number }) {
     );
   }
 
+  // 1.39.3: a reply on its way out waits where it will land, so the box doesn't move when it goes: under the box when the
+  // newest is on top, above it when the oldest is (and KeepBox makes up the difference).
+  const waiting = can && d.pending_sends ? <PendingSends list={d.pending_sends} onChanged={() => void load(true).then(refreshQueue)} /> : null;
   // The reply area: Claude's draft, then the composer (or what stands in its place). On paper it is left out.
   const reply = (
     <div className={`flex min-w-0 flex-col gap-3 print:hidden ${newest ? "" : "order-last"}`} data-testid="ticket-reply-area">
-      {can && d.pending_sends && <PendingSends list={d.pending_sends} onChanged={() => void load(true).then(refreshQueue)} />}
+      {!newest && waiting}
       {can && !merged && !elsewhere.away && <ClaudeDraftCard number={t.number} onUse={(body, files) => composer.current?.fill(body, "public", null, files)} />}
       {can && merged ? (
         <MergedComposerLock d={d} />
@@ -373,32 +378,35 @@ export function TicketPane({ number }: { number: number }) {
               {t.requester_name} left no email address, so a reply isn&apos;t emailed to anyone.
             </p>
           )}
-          <Composer
-            // 1.20.18: one composer per ticket, so a reply handed back from a pop-out is picked up on arrival.
-            key={t.number}
-            ref={composer}
-            number={t.number}
-            subject={t.subject}
-            requesterName={t.requester_name}
-            ccCount={people.people?.ccs.length ?? 0}
-            agentName={me.name}
-            suggestions={d.suggested_articles}
-            onSent={afterSend}
-            forReview={!can$("tickets.reply_public")}
-            allowNotes={can$("tickets.internal_note")}
-            allowContact={canLog}
-            defaultMode={t.automated === 1 ? "internal" : "public"}
-            automated={t.automated === 1}
-            latestMessageId={latestMessageId(d.messages)}
-            onNewer={() => void load(true)}
-            beforeSolve={d.before_solve === true}
-            handoff={elsewhere.pendingAck ? "peek" : "take"}
-            onPopOut={elsewhere.popOut}
-          />
+          <div ref={box} data-testid="reply-box-place">
+            <Composer
+              // 1.20.18: one composer per ticket, so a reply handed back from a pop-out is picked up on arrival.
+              key={t.number}
+              ref={composer}
+              number={t.number}
+              subject={t.subject}
+              requesterName={t.requester_name}
+              ccCount={people.people?.ccs.length ?? 0}
+              agentName={me.name}
+              suggestions={d.suggested_articles}
+              onSent={afterSend}
+              forReview={!can$("tickets.reply_public")}
+              allowNotes={can$("tickets.internal_note")}
+              allowContact={canLog}
+              defaultMode={t.automated === 1 ? "internal" : "public"}
+              automated={t.automated === 1}
+              latestMessageId={latestMessageId(d.messages)}
+              onNewer={() => void load(true)}
+              beforeSolve={d.before_solve === true}
+              handoff={elsewhere.pendingAck ? "peek" : "take"}
+              onPopOut={elsewhere.popOut}
+            />
+          </div>
         </>
       ) : (
         <p className="notice-warn rounded-lg border px-3 py-2 text-sm">You can read this ticket but not work it: it belongs to a team you're not in.</p>
       )}
+      {newest && waiting}
     </div>
   );
 
@@ -614,7 +622,9 @@ export function TicketPane({ number }: { number: number }) {
             {/* One reply area in one place in the page, whichever the order: switching never remounts the composer (its
                 text, files, macro, note mode, reply lock and Claude's draft stay). Oldest first moves it to the end
                 with CSS order alone; the page order is the default's (newest first). */}
-            {reply}
+            <KeepBox box={box} watch={newest ? "" : `${d.messages.length}:${d.messages[d.messages.length - 1]?.id ?? 0}:${(d.pending_sends ?? []).map((p) => `${p.id}${p.state}`).join()}`}>
+              {reply}
+            </KeepBox>
             <Conversation
               key={t.number}
               order={order}

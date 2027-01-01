@@ -84,6 +84,25 @@ describe("Ask and the directory's field visibility", () => {
     return ai().answerQuestion(`who is ${NAME}?`, false, scope, FIND_ANONYMOUS, who);
   };
 
+  // 1.39.3: "time off" listed the Office Manager and everyone part-time beside the answer.
+  test("people are found by whole words, and by title only when someone is asked for", async () => {
+    const add = async (name: string, title: string, department: string) => (await directory().createPerson({ name: `${name} ${STAMP}`, title, department, email: "", phone: "", mobile: "", office: "" })).id;
+    const ids = { office: await add("Ola", `Office Manager ${STAMP}off`, "Workplace"), book: await add("Bo", "Bookkeeper", `Accounting${STAMP}`), it: await add("Ira", "IT lead", "IT") };
+    try {
+      const found = async (q: string) => (await directory().searchPeopleForAnswer(q, 10)).map((p) => p.id);
+      assert.equal((await found("how do I book time off?")).some((id) => Object.values(ids).includes(id)), false, "nobody is asked for");
+      assert.equal((await found("time off")).includes(ids.office), false, "not inside a word, nor the start of Office");
+      assert.ok((await found(`who works in accounting${STAMP}?`)).includes(ids.book));
+      assert.ok((await found("who handles accounts?")).includes(ids.book), "the start of a longer word");
+      assert.ok((await found("who are the bookkeepers?")).includes(ids.book), "a plural finds the one");
+      assert.ok((await found(`What does Bo ${STAMP} do?`)).includes(ids.book), "a name always counts");
+      assert.ok((await found("who is the head of IT?")).includes(ids.it), "a short department, as a word of its own");
+      assert.deepEqual(await found("who wrote C++ (v2.*)?").then((l) => l.filter((id) => Object.values(ids).includes(id))), [], "signs are letters, not a pattern");
+    } finally {
+      await db().pool().query("DELETE FROM directory_people WHERE id = ANY($1::int[])", [Object.values(ids)]);
+    }
+  });
+
   test("a non-admin asker: the model and the answer get the person without the admin-only columns", async () => {
     const res = await ask({ userId: viewer, feature: "ask", role: "viewer" });
     assert.equal(res.mode, "ai");

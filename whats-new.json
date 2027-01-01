@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.39.3",
+      "date": "2027-01-01",
+      "title": "Small fixes for the desk and search",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Search previews read as text",
+          "text": "No more stray brackets, dashes and checkbox marks in the lines under a result."
+        },
+        {
+          "for": "everyone",
+          "title": "Ask names the right people",
+          "text": "Ask no longer lists people whose job title only happens to contain a word from your question."
+        },
+        {
+          "for": "agents",
+          "title": "The reply box stays put",
+          "text": "It no longer moves when a reply you just sent goes out, so your next click lands where you aimed."
+        },
+        {
+          "for": "agents",
+          "title": "Times the way you read them",
+          "text": "Contact cards, holidays and office hours follow the 12-hour setting, and the next event in the top bar is in your own time zone from the first page."
+        }
+      ]
+    },
+    {
       "version": "1.39.2",
       "date": "2027-01-01",
       "title": "Small fixes for writing and reading",

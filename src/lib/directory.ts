@@ -198,6 +198,18 @@ export async function listPeople(opts?: {
 }
 
 /**
+ * True for a question that plainly asks how, what, when or whether, and has
+ * no word for a person or their details in it. Anything else, a bare word or
+ * a question in another language too, may be asking for someone.
+ */
+export function asksForNobody(question: string): boolean {
+  return (
+    /^\W*(how|what|what's|when|where|why|can|could|do|does|did|is|are|should|may|will)\b/i.test(question) &&
+    !/\b(who|whom|whose|who's|person|people|someone|anyone|contacts?|e-?mail|phone|extension|reach|speak|talk|head of|in charge|responsible|charge of|name of|runs|handles|manages|leads)\b/i.test(question)
+  );
+}
+
+/**
  * People relevant to a natural-language question ("who runs payroll?",
  * "who's the head of IT?") for the Ask feature: token-match against name,
  * title, and department, ranked by how many tokens hit.
@@ -210,7 +222,7 @@ export async function searchPeopleForAnswer(
     "the","who","whos","what","whats","where","when","how","why","is","are","was","for","and",
     "our","does","do","can","could","should","of","in","on","at","a","an","to","i","we","you",
     "with","about","contact","person","people","someone","anyone","reach","find","get","need",
-    "help","please","company","org","organization",
+    "help","please","company","org","organization","may","will","whom","whose","this","that","there","from",
   ]);
   // Short all-caps words (IT, HR, QA…) are usually departments — keep them
   // even though they'd fail the 3-character minimum.
@@ -227,11 +239,17 @@ export async function searchPeopleForAnswer(
   ].slice(0, 8);
   if (tokens.length === 0) return [];
 
-  const params: unknown[] = tokens.map((t) => `%${t}%`);
-  const per = tokens.map(
-    (_, i) =>
-      `(CASE WHEN p.name ILIKE $${i + 1} OR p.title ILIKE $${i + 1} OR p.department ILIKE $${i + 1} THEN 1 ELSE 0 END)`
-  );
+  // 1.39.3: a word counts where a word starts, not inside one ("time off" found the Office Manager and everyone in
+  // part-time). From four letters on, the start of a longer word will do ("account" for Accounting), and a plural finds
+  // the one ("engineers").
+  const params: unknown[] = tokens.map((t) => {
+    const stem = t.length > 4 && /[^s]s$/.test(t) ? t.slice(0, -1) : t;
+    const word = stem.replace(/[^a-z0-9]/g, "\\$&");
+    return stem.length >= 4 ? `(^|[^[:alnum:]])${word}` : `(^|[^[:alnum:]])${word}($|[^[:alnum:]])`;
+  });
+  // "How do I book time off?" asks for no one: then only a name in it finds a person, not a title that shares a word.
+  const where = asksForNobody(question) ? ["name"] : ["name", "title", "department"];
+  const per = tokens.map((_, i) => `(CASE WHEN ${where.map((c) => `p.${c} ~* $${i + 1}`).join(" OR ")} THEN 1 ELSE 0 END)`);
   const rows = await pool().query<Row & { hits: number }>(
     `SELECT ${COLS}, (${per.join(" + ")}) AS hits
      ${FROM}

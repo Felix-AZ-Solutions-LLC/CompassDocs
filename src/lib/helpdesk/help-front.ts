@@ -229,7 +229,7 @@ export async function contactCard(front: FrontDoorSettings, now: number = Date.n
       const hours = await hoursForCalendar(c.calendar_id);
       if (hours) {
         const st = openStateWith(hours, null, now);
-        open = { open: st.open, label: st.open ? "Open now" : "Closed now", next: !st.open && st.opensAt ? `Opens ${formatWhen(new Date(st.opensAt).getTime(), hours.timezone, now)}` : "" };
+        open = { open: st.open, label: st.open ? "Open now" : "Closed now", next: !st.open && st.opensAt ? `Opens ${formatWhen(new Date(st.opensAt).getTime(), hours.timezone, now, hours.hour12)}` : "" };
       }
     } catch {
       open = null;

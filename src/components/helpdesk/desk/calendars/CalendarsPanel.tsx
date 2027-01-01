@@ -23,6 +23,8 @@ import { LoadingRow } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
 import { Tooltip } from "@/components/Tooltip";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
+import { useAppSettings } from "@/components/SettingsProvider";
+import { clockLabel } from "@/lib/format";
 import { summarizeSchedule, validateSchedule, validTimeZone } from "@/lib/helpdesk/calendars-shared";
 import type { HdWeekSchedule } from "@/lib/helpdesk/calendars-shared";
 import { sendJson } from "../api";
@@ -42,6 +44,7 @@ interface Draft {
 const draftOf = (c: CalendarRow): Draft => ({ name: c.name, timezone: c.timezone, schedule: c.schedule, holiday_set_ids: [...c.holiday_set_ids].sort((a, b) => a - b) });
 
 export function CalendarsPanel() {
+  const h12 = useAppSettings().time_format === "12h";
   const { data, error, reload } = useCalendarsData();
   const [selected, setSelected] = useState<number | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -91,7 +94,7 @@ export function CalendarsPanel() {
   async function create() {
     const v = await formDialog({
       title: "New calendar",
-      body: "Office hours for a team in another time zone, a 24/7 desk or a shorter Friday. It starts as Monday to Friday, 09:00 to 17:30.",
+      body: `Office hours for a team in another time zone, a 24/7 desk or a shorter Friday. It starts as Monday to Friday, ${clockLabel("09:00", h12)} to ${clockLabel("17:30", h12)}.`,
       fields: [{ key: "name", label: "Name", placeholder: "New York office", validate: (s) => (s.trim().length > 80 ? "Up to 80 characters." : undefined) }],
       confirmLabel: "Create calendar",
     });
@@ -261,7 +264,7 @@ export function CalendarsPanel() {
               </div>
             </Card>
 
-            <Card id="calendar-hours" title="Weekly hours" description={`When reply targets count. Now: ${summarizeSchedule(normalizeSchedule(draft.schedule))}.`} className="scroll-mt-6">
+            <Card id="calendar-hours" title="Weekly hours" description={`When reply targets count. Now: ${summarizeSchedule(normalizeSchedule(draft.schedule), h12)}.`} className="scroll-mt-6">
               <WeeklyGrid value={draft.schedule} onChange={(schedule) => set({ schedule })} problems={tried || (sched && !sched.ok && sched.error.includes("overlap")) ? errs.schedule : undefined} />
             </Card>
 

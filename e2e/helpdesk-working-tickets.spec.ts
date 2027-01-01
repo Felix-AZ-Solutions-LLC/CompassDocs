@@ -107,6 +107,34 @@ test.describe("working tickets (licensed)", () => {
     await expect.poll(() => publicReplies(page, n), { timeout: 60_000 }).toBe(before + 1);
   });
 
+  // 1.39.3: the box moved up when a held reply went out, so a click landed on what was under it.
+  for (const order of ["newest", "oldest"] as const) {
+    test(`the reply box stays put when a held reply goes out (${order} first)`, async ({ page }) => {
+      test.setTimeout(180_000);
+      const n = tickets[1];
+      await api(page, "/api/helpdesk/me/notification-prefs", { method: "PUT", body: { ticket_order: order } });
+      for (let i = 0; i < 4; i++) await api(page, `/api/helpdesk/tickets/${n}/messages`, { method: "POST", body: { body: `Filling the page ${i}.\n\nA line.\n\nAnother.`, kind: "internal" } });
+      await undoSeconds(6);
+      try {
+        await open(page, n);
+        const before = await publicReplies(page, n);
+        await box(page).fill(`Held for a moment, ${order}`);
+        await reply(page).getByRole("button", { name: "Send", exact: true }).click();
+        await slow(page.getByTestId("pending-sends")).toBeVisible();
+        await box(page).click();
+        const top = () => box(page).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+        const held = await top();
+        await expect(page.getByTestId("pending-sends")).toHaveCount(0, { timeout: 60_000 });
+        await slow(page.getByRole("list", { name: "Conversation" }).getByText(`Held for a moment, ${order}`)).toBeVisible();
+        expect(Math.abs((await top()) - held)).toBeLessThanOrEqual(1);
+        expect(await publicReplies(page, n)).toBe(before + 1);
+      } finally {
+        await undoSeconds(0);
+        await api(page, "/api/helpdesk/me/notification-prefs", { method: "PUT", body: { ticket_order: "newest" } });
+      }
+    });
+  }
+
   test("a picture opens over the ticket, and Esc gives the focus back", async ({ page }) => {
     await open(page, tickets[0]);
     const link = page.getByTestId("message-files").getByRole("link", { name: "steps.png", exact: true });

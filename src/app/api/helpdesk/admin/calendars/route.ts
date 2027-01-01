@@ -10,16 +10,16 @@ import { createCalendar, listCalendarTeams, listCalendars, listHolidaySets } fro
 import { summarizeSchedule, validateCalendarInput } from "@/lib/helpdesk/calendars-shared";
 import type { HdCalendarInput } from "@/lib/helpdesk/calendars-shared";
 import { badRequest } from "@/lib/helpdesk/routes";
-import { auditCalendar, calendarErrorResponse, calendarGate } from "./helpers";
+import { auditCalendar, calendarErrorResponse, calendarGate, hour12 } from "./helpers";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   const gate = await calendarGate();
   if (gate instanceof NextResponse) return gate;
-  const [calendars, holiday_sets, teams] = await Promise.all([listCalendars(), listHolidaySets(), listCalendarTeams()]);
+  const [calendars, holiday_sets, teams, h12] = await Promise.all([listCalendars(), listHolidaySets(), listCalendarTeams(), hour12()]);
   return NextResponse.json({
-    calendars: calendars.map((c) => ({ ...c, summary: summarizeSchedule(c.schedule) })),
+    calendars: calendars.map((c) => ({ ...c, summary: summarizeSchedule(c.schedule, h12) })),
     holiday_sets,
     teams,
     default_id: calendars.find((c) => c.is_default)?.id ?? null,
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       hours: summarizeSchedule(calendar.schedule),
       holiday_set_ids: calendar.holiday_set_ids,
     });
-    return NextResponse.json({ calendar: { ...calendar, summary: summarizeSchedule(calendar.schedule) } }, { status: 201 });
+    return NextResponse.json({ calendar: { ...calendar, summary: summarizeSchedule(calendar.schedule, await hour12()) } }, { status: 201 });
   } catch (e) {
     return calendarErrorResponse(e);
   }

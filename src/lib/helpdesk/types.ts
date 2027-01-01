@@ -360,6 +360,8 @@ export interface HdBusinessHours {
   holidayRanges?: HdHolidayRange[];
   /** The calendar these hours came from (display only). */
   calendar?: { id: number; name: string };
+  /** 1.39.3: the workspace writes times as "1:00 PM" (display only: the words in calendars-shared). */
+  hour12?: boolean;
 }
 
 /** "09:00"–"17:30"; end "24:00" = midnight; end ≤ start = runs past midnight. */

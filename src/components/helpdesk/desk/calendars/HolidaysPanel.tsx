@@ -19,6 +19,8 @@ import { railIconClass, railRowClass } from "@/components/RailLink";
 import { LoadingRow } from "@/components/Spinner";
 import { TABLE_HEAD_ROW, Table, Td, Th } from "@/components/Table";
 import { toast } from "@/components/Toasts";
+import { useAppSettings } from "@/components/SettingsProvider";
+import { clockLabel } from "@/lib/format";
 import { DAY_SHORT } from "@/lib/helpdesk/calendars-shared";
 import type { HdHoliday, HdHolidayInput, HdHolidaySet } from "@/lib/helpdesk/calendars-shared";
 import { getJson, sendJson } from "../api";
@@ -33,16 +35,17 @@ function dayLabel(date: string): string {
   return `${DAY_SHORT[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
 }
 
-function closedLabel(h: HdHoliday): string {
-  if (!h.closed_from && !h.closed_to) return "All day";
-  if (h.closed_from && !h.closed_to) return `From ${h.closed_from}`;
-  if (!h.closed_from && h.closed_to) return `Until ${h.closed_to}`;
-  return `${h.closed_from}–${h.closed_to}`;
+function closedLabel(h: HdHoliday, h12: boolean): string {
+  const from = h.closed_from && clockLabel(h.closed_from, h12);
+  const to = h.closed_to && clockLabel(h.closed_to, h12);
+  if (from && to) return h12 ? `${from} to ${to}` : `${from}–${to}`;
+  return from ? `From ${from}` : to ? `Until ${to}` : "All day";
 }
 
 const retimedNote = (n: number) => (n ? ` ${n} open ticket${n === 1 ? "" : "s"} re-timed.` : "");
 
 export function HolidaysPanel() {
+  const h12 = useAppSettings().time_format === "12h";
   const { data, error, reload } = useCalendarsData();
   const [selected, setSelected] = useState<number | null>(null);
   const [detail, setDetail] = useState<SetDetail | null>(null);
@@ -357,7 +360,7 @@ export function HolidaysPanel() {
                         {h.recurring_yearly && <span className={`${chipClass("accent", "sm")} ml-2`}>Every year</span>}
                       </Td>
                       <Td fit className="text-slate-600">
-                        {closedLabel(h)}
+                        {closedLabel(h, h12)}
                       </Td>
                       <Td fit>
                         <div className="flex justify-end gap-0.5">

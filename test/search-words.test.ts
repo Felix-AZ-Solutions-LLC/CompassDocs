@@ -136,6 +136,15 @@ describe("a snippet as it is read", () => {
     assert.equal(safeSnippet("# Policy ## Accrual read [the FAQ](/doc/11)"), "Policy Accrual read the FAQ");
     assert.equal(safeSnippet("C# and 5 - 3 = 2, a_b"), "C# and 5 - 3 = 2, a_b");
   });
+  test("1.39.3: a box's title, lists, ticks, quotes and links cut in two are words too", () => {
+    assert.equal(safeSnippet("close out an <mark>incident</mark>. :::warning[Customer data at risk?]\nTreat it as **SEV1**"), "close out an <mark>incident</mark>. Customer data at risk? Treat it as SEV1");
+    assert.equal(safeSnippet("Check usage.\n- [ ] Book a <mark>review</mark>.\n- [x] Send the quote\n* Call"), "Check usage. · Book a <mark>review</mark>. · Send the quote · Call");
+    assert.equal(safeSnippet("Rollback Procedure](/doc/11).\n\nKeep the [<mark>Incident</mark> Runbook](/doc/2) open, see [Access <mark>Policy</mark>](/doc/8"), "Rollback Procedure. Keep the <mark>Incident</mark> Runbook open, see Access <mark>Policy</mark>");
+    assert.equal(safeSnippet("colors.\n2. [Invite your"), "colors. 2. Invite your");
+    assert.equal(safeSnippet("risk?]\nTreat it"), "risk? Treat it");
+    assert.equal(safeSnippet("> [!NOTE] Ask first\n> then go\nuse \\*.log"), "Ask first then go use *.log");
+    assert.equal(safeSnippet("list[0] and [draft] stay, 5 - 3, a > b"), "list[0] and [draft] stay, 5 - 3, a &gt; b");
+  });
   test("still never markup of the document's, also not once the marks are gone", () => {
     assert.equal(safeSnippet("<img src=x onerror=alert(1)>"), "&lt;img src=x onerror=alert(1)&gt;");
     assert.equal(safeSnippet("<`img src=x>"), "&lt;img src=x&gt;");

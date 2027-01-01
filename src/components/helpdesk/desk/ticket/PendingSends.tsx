@@ -1,6 +1,6 @@
 "use client";
 
-// Above the reply box (1.29.8, lib/helpdesk/undo-send): a reply on its way
+// Beside the reply box, where the reply will land (1.29.8, lib/helpdesk/undo-send; 1.39.3 under it with the newest first): a reply on its way
 // out, anyone's, with Undo on your own; and your own that didn't go out,
 // with the reason, to put back in the box or let go of.
 

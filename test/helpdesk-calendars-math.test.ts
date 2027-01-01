@@ -164,6 +164,9 @@ describe("words", () => {
     assert.equal(e.due, "2026-04-07T09:00:00.000Z"); // Tue 10:00 BST
     assert.match(e.summary, /opens Tue 09:00 \(Easter Monday closed\)/);
     assert.ok(e.lines.some((l) => /1h counted/.test(l)));
+    const h12 = explainDue(at("2026-04-04T11:00:00Z"), 60, { ...h, hour12: true });
+    assert.match(h12.summary, /^Due Tue 7 Apr 2026 10:00 AM · opens Tue 9:00 AM/);
+    assert.ok(h12.lines.some((l) => /9:00 AM to 10:00 AM: 1h counted/.test(l)), h12.lines.join("\n"));
   });
 
   test("the clock note: paused for a holiday, outside hours, nothing while open", () => {
@@ -171,6 +174,7 @@ describe("words", () => {
     const t = { status: "open" as const, first_reply_due: "2026-12-30T12:00:00Z", resolve_due: "2027-01-05T12:00:00Z", first_replied_at: null, sla_paused_at: null };
     assert.equal(clockNoteWith(t, h, at("2026-12-25T12:00:00Z")), "Paused for Christmas Day, resumes Mon 09:00");
     assert.equal(clockNoteWith(t, h, at("2026-12-29T19:00:00Z")), "Outside office hours, resumes tomorrow 09:00");
+    assert.equal(clockNoteWith(t, { ...h, hour12: true }, at("2026-12-29T19:00:00Z")), "Outside office hours, resumes tomorrow 9:00 AM");
     assert.equal(isNightlyNote(clockNoteWith(t, h, at("2026-12-29T19:00:00Z"))), true, "the queue's cards leave the nightly one out");
     assert.equal(clockNoteWith(t, h, at("2026-12-29T10:00:00Z")), null);
     // Paused by status, or a calendar-time target: no note.
@@ -198,6 +202,8 @@ describe("words", () => {
     assert.equal(summarizeSchedule(week(OFFICE)), "Mon–Fri 09:00–17:30");
     assert.equal(summarizeSchedule([[], OFFICE, OFFICE, OFFICE, OFFICE, [{ start: "09:00", end: "16:00" }], []]), "Mon–Thu 09:00–17:30 · Fri 09:00–16:00");
     assert.equal(summarizeSchedule(week([{ start: "08:00", end: "12:00" }, { start: "13:00", end: "17:00" }])), "Mon–Fri 08:00–12:00, 13:00–17:00");
+    assert.equal(summarizeSchedule(week(OFFICE), true), "Mon–Fri 9:00 AM to 5:30 PM", "1.39.3: the workspace's clock");
+    assert.equal(summarizeSchedule(week([{ start: "18:00", end: "24:00" }]), true), "Mon–Fri 6:00 PM to midnight");
     assert.equal(summarizeSchedule(ALWAYS("UTC").schedule!), "Open 24/7");
     assert.equal(summarizeSchedule([[], [], [], [], [], [], []]), "Closed every day");
   });

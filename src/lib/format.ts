@@ -66,6 +66,14 @@ export function settingsForUser(
   };
 }
 
+/** A clock time kept as "13:00" the way the workspace writes times: "13:00" or "1:00 PM" ("24:00" is midnight). */
+export function clockLabel(hhmm: string, hour12: boolean): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m || !hour12) return hhmm;
+  const h = Number(m[1]) % 24;
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+}
+
 /** Format a date only, e.g. "Jul 12, 2026" (per the workspace settings). */
 export function formatDate(iso: string | null | undefined, settings: AppSettings): string {
   return build(

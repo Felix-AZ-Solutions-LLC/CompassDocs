@@ -9,7 +9,7 @@ import { readJson } from "@/lib/helpdesk/access";
 import { deleteCalendar, getCalendar, updateCalendar } from "@/lib/helpdesk/calendars";
 import { summarizeSchedule, validateCalendarInput } from "@/lib/helpdesk/calendars-shared";
 import { badRequest, notFound } from "@/lib/helpdesk/routes";
-import { auditCalendar, calendarErrorResponse, calendarGate, idOf } from "../helpers";
+import { auditCalendar, calendarErrorResponse, calendarGate, hour12, idOf } from "../helpers";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   const id = idOf((await params).id);
   const calendar = id ? await getCalendar(id) : undefined;
   if (!calendar) return notFound();
-  return NextResponse.json({ calendar: { ...calendar, summary: summarizeSchedule(calendar.schedule) } });
+  return NextResponse.json({ calendar: { ...calendar, summary: summarizeSchedule(calendar.schedule, await hour12()) } });
 }
 
 export async function PATCH(req: Request, { params }: Ctx) {
@@ -53,7 +53,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
         retimed: r.retimed,
       });
     }
-    return NextResponse.json({ calendar: { ...after, summary: summarizeSchedule(after.schedule) }, retimed: r.retimed });
+    return NextResponse.json({ calendar: { ...after, summary: summarizeSchedule(after.schedule, await hour12()) }, retimed: r.retimed });
   } catch (e) {
     return calendarErrorResponse(e);
   }

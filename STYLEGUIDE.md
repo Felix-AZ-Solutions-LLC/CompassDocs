@@ -5614,6 +5614,10 @@ open in its own tab beside CompassDocs. Components live in
   the 30 days are §Kept drafts'). The files added and the macro picked stay
   with them for a day (1.29.8); a file still uploading as the agent leaves is
   named in a notice.
+- **The reply box stays where it is** (1.39.3). Nothing that comes and goes by
+  itself is put above it in view: a reply on its way out (`PendingSends`)
+  waits where it will land, under the box newest first and above it oldest
+  first, where `KeepBox` moves the scroll by what changed above.
 - **The composer's tools** (1.29.8, `FormatBar`): one quiet row on top of the
   box, Bold (Ctrl or ⌘ B), Italic (I), List, Link and Attach files, icon
   buttons with names, and **Preview** as a text button at the right end. They

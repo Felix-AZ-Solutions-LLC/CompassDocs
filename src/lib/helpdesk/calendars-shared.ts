@@ -19,6 +19,7 @@ import {
   wallClock,
   zonedInstant,
 } from "./sla";
+import { clockLabel } from "../format";
 import { HD_OPEN_STATUSES, HD_PAUSED_STATUSES, HD_PRIORITIES } from "./types";
 import type { HdBusinessHours, HdHolidayRange, HdPriority, HdStatus, HdTimeInterval } from "./types";
 
@@ -194,14 +195,15 @@ export function validateSchedule(raw: unknown): { ok: true; value: HdWeekSchedul
   return { ok: true, value: out };
 }
 
-function ivLabel(iv: HdTimeInterval): string {
+function ivLabel(iv: HdTimeInterval, hour12: boolean): string {
   if (iv.start === "00:00" && iv.end === "24:00") return "all day";
+  if (hour12) return `${clockLabel(iv.start, true)} to ${iv.end === "24:00" ? "midnight" : clockLabel(iv.end, true)}`;
   return `${iv.start}–${iv.end === "24:00" ? "24:00" : iv.end}`;
 }
 
 /** "Mon–Fri 09:00–17:30", "Mon–Thu 09:00–17:30 · Fri 09:00–16:00", "Open 24/7", "Closed every day". */
-export function summarizeSchedule(schedule: HdWeekSchedule): string {
-  const keys = WEEK_ORDER.map((i) => (schedule[i] ?? []).map(ivLabel).join(", "));
+export function summarizeSchedule(schedule: HdWeekSchedule, hour12 = false): string {
+  const keys = WEEK_ORDER.map((i) => (schedule[i] ?? []).map((iv) => ivLabel(iv, hour12)).join(", "));
   if (keys.every((k) => k === "all day")) return "Open 24/7";
   if (keys.every((k) => k === "")) return "Closed every day";
   const parts: string[] = [];
@@ -398,9 +400,9 @@ function dayNumber(t: number, tz: string): number {
 }
 
 /** "today 13:00", "tomorrow 09:00", "Mon 09:00" (this week), "Mon 4 Jan 09:00", in `tz`. */
-export function formatWhen(t: number, tz: string, now = Date.now()): string {
+export function formatWhen(t: number, tz: string, now = Date.now(), hour12 = false): string {
   const w = wallClock(t, tz);
-  const time = `${pad(w.h)}:${pad(w.min)}`;
+  const time = clockLabel(`${pad(w.h)}:${pad(w.min)}`, hour12);
   const days = dayNumber(t, tz) - dayNumber(now, tz);
   if (days === 0) return `today ${time}`;
   if (days === 1) return `tomorrow ${time}`;
@@ -411,9 +413,9 @@ export function formatWhen(t: number, tz: string, now = Date.now()): string {
 }
 
 /** "Mon 9 Nov 09:00" (always with the date), in `tz`. */
-export function formatStamp(t: number, tz: string): string {
+export function formatStamp(t: number, tz: string, hour12 = false): string {
   const w = wallClock(t, tz);
-  return `${DAY_SHORT[w.dow % 7]} ${w.d} ${MONTH_SHORT[w.m - 1]} ${w.y} ${pad(w.h)}:${pad(w.min)}`;
+  return `${DAY_SHORT[w.dow % 7]} ${w.d} ${MONTH_SHORT[w.m - 1]} ${w.y} ${clockLabel(`${pad(w.h)}:${pad(w.min)}`, hour12)}`;
 }
 
 /** "45m", "4h", "4h 30m", "2d" (a day being 24 hours of the clock). */
@@ -463,9 +465,10 @@ export function closuresIn(a: number, b: number, hours: HdBusinessHours, cap = 4
  */
 export function explainDue(from: number, minutesTotal: number, hours: HdBusinessHours, business = true): Omit<HdDuePreview, "calendar" | "target"> {
   const tz = hours.timezone;
+  const h12 = hours.hour12 === true;
   if (!business) {
     const due = from + minutesTotal * 60_000;
-    return { due: new Date(due).toISOString(), no_open_hours: false, summary: `Due ${formatStamp(due, tz)}: the target counts around the clock.`, lines: [], timezone: tz };
+    return { due: new Date(due).toISOString(), no_open_hours: false, summary: `Due ${formatStamp(due, tz, h12)}: the target counts around the clock.`, lines: [], timezone: tz };
   }
   if (!hasOpenHours(hours)) {
     return { due: null, no_open_hours: true, summary: "No open hours: this calendar is closed every day, so the clock never runs.", lines: [], timezone: tz };
@@ -487,7 +490,7 @@ export function explainDue(from: number, minutesTotal: number, hours: HdBusiness
         firstClosures = names;
       }
       if (count > 0 || s.a - from > 60_000) {
-        lines.push(`Closed until ${formatStamp(s.a, tz)}${names.length ? ` (${names.join(", ")})` : ""}`);
+        lines.push(`Closed until ${formatStamp(s.a, tz, h12)}${names.length ? ` (${names.join(", ")})` : ""}`);
       }
     }
     if (firstOpen === null) firstOpen = s.a;
@@ -497,15 +500,15 @@ export function explainDue(from: number, minutesTotal: number, hours: HdBusiness
     if (count <= 8) {
       const w0 = wallClock(s.a, tz);
       const w1 = wallClock(end, tz);
-      lines.push(`${formatStamp(s.a, tz)}–${pad(w1.h)}:${pad(w1.min)}${w0.d !== w1.d ? " (next day)" : ""}: ${formatMinutes(use / 60_000)} counted`);
+      lines.push(`${formatStamp(s.a, tz, h12)}${h12 ? " to " : "–"}${clockLabel(`${pad(w1.h)}:${pad(w1.min)}`, h12)}${w0.d !== w1.d ? " (next day)" : ""}: ${formatMinutes(use / 60_000)} counted`);
     } else if (count === 9) lines.push("…");
     remaining -= use;
     prevEnd = s.b;
     if (remaining <= 0) break;
   }
-  let summary = `Due ${formatStamp(due, tz)}`;
+  let summary = `Due ${formatStamp(due, tz, h12)}`;
   if (firstOpen !== null && firstOpen > from + 60_000) {
-    summary += ` · opens ${formatWhen(firstOpen, tz, from)}${firstClosures.length ? ` (${firstClosures.join(", ")} closed)` : ""}`;
+    summary += ` · opens ${formatWhen(firstOpen, tz, from, h12)}${firstClosures.length ? ` (${firstClosures.join(", ")} closed)` : ""}`;
   }
   return { due: new Date(due).toISOString(), no_open_hours: false, summary, lines, timezone: tz };
 }
@@ -545,7 +548,7 @@ export function clockNoteWith(t: ClockNoteFields, hours: HdBusinessHours, now = 
   if (inBusinessHours(now, hours)) return null;
   const opens = nextOpening(now, hours);
   if (opens === null) return "No office hours: the clock doesn't run";
-  const when = formatWhen(opens, hours.timezone, now);
+  const when = formatWhen(opens, hours.timezone, now, hours.hour12);
   const closure = closureAt(now, hours);
   if (closure) return `Paused for ${closure.name}, resumes ${when}`;
   const names = closuresIn(now, opens, hours, 1);
@@ -583,12 +586,12 @@ export function openStateWith(hours: HdBusinessHours, teamName: string | null, n
       ...base,
       open: true,
       ...(c ? { closesAt: new Date(c).toISOString() } : {}),
-      message: c && c - now < 7 * 86_400_000 ? `${who} is open until ${formatWhen(c, tz, now)}.` : `${who} is open.`,
+      message: c && c - now < 7 * 86_400_000 ? `${who} is open until ${formatWhen(c, tz, now, hours.hour12)}.` : `${who} is open.`,
     };
   }
   const opens = nextOpening(now, hours);
   if (opens === null) return { ...base, open: false, message: `${who} has no office hours set, so replies may take a while.` };
-  const when = formatWhen(opens, tz, now);
+  const when = formatWhen(opens, tz, now, hours.hour12);
   const closure = closureAt(now, hours);
   const holiday = closure?.name ?? closuresIn(now, opens, hours, 1)[0];
   return {
