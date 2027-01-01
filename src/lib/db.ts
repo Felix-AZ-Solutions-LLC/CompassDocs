@@ -370,6 +370,7 @@ async function initialize(): Promise<void> {
     await migratePageOrder(client);
     await migrateFrontPage(client);
     await repairFirstReplies(client);
+    await repairApprovedAuthors(client);
     await bootstrapAuth(client);
   } finally {
     await client.query("SELECT pg_advisory_unlock(728341)").catch(() => {});
@@ -18724,6 +18725,24 @@ export interface ApproveChangeRequestOptions {
 }
 
 /**
+ * Until 1.39.2 an approval left the editor before in "Updated by". Put the
+ * person whose change was approved there, on a document nothing has touched
+ * since: the version and the document were written in one transaction, so
+ * their times are equal. Runs every boot; a no-op once done.
+ */
+export const REPAIR_APPROVED_AUTHORS_SQL = `UPDATE documents d SET author = v.author
+  FROM doc_versions v
+  WHERE v.document_id = d.id AND v.change_request_id IS NOT NULL AND v.created_at = d.updated_at
+    AND v.author <> '' AND v.author <> d.author`;
+async function repairApprovedAuthors(client: import("pg").PoolClient): Promise<void> {
+  try {
+    await client.query(REPAIR_APPROVED_AUTHORS_SQL);
+  } catch (e) {
+    console.error("[documents] could not correct who made approved changes:", e);
+  }
+}
+
+/**
  * Approve a change request: apply its proposed state to the document. An
  * approval is a text write like any other, so it takes updateDocument's
  * decisions (A2): no version row when the proposed title and text equal the
@@ -18817,7 +18836,7 @@ export async function approveChangeRequest(
 
     await client.query(
       `UPDATE documents SET title=$1, slug=$2, type=$3, status=$4, content=$5, summary=$6, tags=$7,
-         space_id=COALESCE($8, space_id), updated_at=now()
+         space_id=COALESCE($8, space_id), author=COALESCE(NULLIF($10, ''), author), updated_at=now()
        WHERE id=$9`,
       [
         cr.title,
@@ -18829,6 +18848,9 @@ export async function approveChangeRequest(
         cr.tags,
         cr.space_id ?? null,
         cr.document_id,
+        // "Updated by" is whoever wrote the words (1.39.2), as on a direct
+        // save and on the version row below: not the editor before them.
+        cr.author_name,
       ]
     );
     // A policy resumed from a pause through an approved request (G2): the

@@ -20,6 +20,7 @@ import assert from "node:assert/strict";
 import { holdComplianceSettings, type ComplianceSettingsLock } from "./support/compliance-lock";
 import {
   pool,
+  REPAIR_APPROVED_AUTHORS_SQL,
   getSetting,
   createDocument,
   getDocument,
@@ -263,6 +264,15 @@ describe("approval applies the reviewer's choice, else the submitter's, else the
     assert.equal(row.overrode_suggestion, false);
     assert.equal(row.confirmations_affected, 1);
     assert.equal((await pendingAckOutboxFor(id)).length, 0, "a keep queues no notice");
+    const by = async () => (await pool().query<{ author: string }>("SELECT author FROM documents WHERE id = $1", [id])).rows[0].author;
+    assert.equal(await by(), "Alex Submitter", '"Updated by" is who wrote the change (1.39.2), not the editor before');
+    // The correction for approvals before 1.39.2, and its limits: anything done since stays.
+    await pool().query("UPDATE documents SET author = 'Someone Before' WHERE id = $1", [id]);
+    await pool().query(REPAIR_APPROVED_AUTHORS_SQL);
+    assert.equal(await by(), "Alex Submitter");
+    await pool().query("UPDATE documents SET author = 'Later Editor', updated_at = clock_timestamp() WHERE id = $1", [id]);
+    await pool().query(REPAIR_APPROVED_AUTHORS_SQL);
+    assert.equal(await by(), "Later Editor");
     assert.equal(
       (await listVersions(id))[0].note,
       "Reworded the first clause — approved by Priya Approver",

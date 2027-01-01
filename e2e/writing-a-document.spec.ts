@@ -235,3 +235,19 @@ test("a template that was not saved comes back", async ({ page }) => {
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue(name);
   await page.getByLabel("Name", { exact: true }).fill("");
 });
+
+// 1.39.2: "Kept on this device" and "Unsaved changes" stood side by side and
+// pushed the buttons onto a second row, and the page down, as you typed.
+test("typing doesn't move the page: the bar keeps its height", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await login(page, ADMIN);
+  const editor = await openEditor(page, "/doc/new?template=blank");
+  const bar = page.locator(".doc-write > .sticky").first();
+  const before = (await bar.boundingBox())!.height;
+  await page.getByLabel("Document title").fill("A page that stays put");
+  await editor.click();
+  await page.keyboard.type("Some words.");
+  await see(page.getByTestId("draft-kept-at")).toBeVisible();
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  expect((await bar.boundingBox())!.height).toBe(before);
+});

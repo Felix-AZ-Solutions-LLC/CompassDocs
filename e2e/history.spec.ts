@@ -338,3 +338,27 @@ test("a restore that queues for review asks the submit question, and the request
     await editorCtx.close();
   }
 });
+
+// 1.39.2: the side by side comparison gave its line numbers a quarter of the
+// page each, because a fixed table took its widths from a fold's first row.
+test("side by side, the text has the room and the line numbers don't", async ({ page }) => {
+  await login(page, ADMIN);
+  const lines = Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of the text.`);
+  const made = await api(page, "/api/documents", { method: "POST", body: { space_id: 1, title: `E2E columns ${Date.now()}`, type: "knowledge", status: "draft", content: lines.join("\n\n") } });
+  const docId = made.body.doc.id as number;
+  try {
+    lines[20] = "Line 21, changed.";
+    expect((await api(page, `/api/documents/${docId}`, { method: "PUT", body: { content: lines.join("\n\n"), status: "draft" } })).status).toBe(200);
+    await page.goto(`/doc/${docId}/history`);
+    await page.getByRole("button", { name: "Markdown" }).click();
+    const row = page.locator("table tr").filter({ hasText: "Line 21, changed." });
+    await expect(row).toBeVisible();
+    const w = await row.locator("td").evaluateAll((c) => c.map((x) => x.getBoundingClientRect().width));
+    expect(w).toHaveLength(4);
+    expect(w[0]).toBeLessThan(60);
+    expect(w[2]).toBeLessThan(60);
+    expect(w[1]).toBeGreaterThan(w[0] * 4);
+  } finally {
+    await api(page, `/api/documents/${docId}`, { method: "DELETE" });
+  }
+});

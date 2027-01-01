@@ -740,6 +740,14 @@ function SplitView({ display, onExpand }: { display: DisplayRow[]; onExpand: () 
 
   return (
     <table className="w-full table-fixed border-collapse font-mono text-xs">
+      {/* A fixed table takes its widths from its first row, which is a fold
+          across all four columns more often than not: say them here (1.39.2). */}
+      <colgroup>
+        <col className="w-10" />
+        <col />
+        <col className="w-10" />
+        <col />
+      </colgroup>
       <tbody>
         {chunks.flatMap((c, ci) => {
           if (c.fold !== undefined) {
@@ -749,7 +757,7 @@ function SplitView({ display, onExpand }: { display: DisplayRow[]; onExpand: () 
             <tr key={`${ci}-${pi}`}>
               <LineNo n={p.left?.leftNo} />
               <td
-                className={`w-1/2 whitespace-pre-wrap wrap-break-word border-r border-slate-100 px-2 py-0 leading-5 text-slate-700 ${
+                className={`whitespace-pre-wrap wrap-break-word border-r border-slate-100 px-2 py-0 leading-5 text-slate-700 ${
                   p.left ? CELL[p.left.type] : "bg-slate-50/60"
                 }`}
               >
@@ -757,7 +765,7 @@ function SplitView({ display, onExpand }: { display: DisplayRow[]; onExpand: () 
               </td>
               <LineNo n={p.right?.rightNo} />
               <td
-                className={`w-1/2 whitespace-pre-wrap wrap-break-word px-2 py-0 leading-5 text-slate-700 ${
+                className={`whitespace-pre-wrap wrap-break-word px-2 py-0 leading-5 text-slate-700 ${
                   p.right ? CELL[p.right.type] : "bg-slate-50/60"
                 }`}
               >

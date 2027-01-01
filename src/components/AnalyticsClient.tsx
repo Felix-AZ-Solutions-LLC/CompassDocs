@@ -211,7 +211,8 @@ function TrendChart({ series, compact = false }: { series: SeriesPoint[]; compac
         )}
         {series.length > 1 &&
           series.map((s, i) =>
-            i % Math.ceil(series.length / 8) === 0 || i === series.length - 1 ? (
+            // Counted back from the last day, so the last two never run together.
+            (series.length - 1 - i) % Math.ceil(series.length / 8) === 0 ? (
               <text key={i} x={x(i)} y={h - 6} textAnchor="middle" className="fill-slate-400 text-[10px]">
                 {fmt.dayShort(s.day)}
               </text>

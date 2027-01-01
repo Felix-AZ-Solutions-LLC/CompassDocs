@@ -2540,7 +2540,10 @@ hand-written CSS uses 120ms. Spinners are
 the only looping animation. Reduced motion is handled globally — one
 `prefers-reduced-motion` rule collapses every transition and animation except
 `.animate-spin` — and any JS-driven motion (`scrollIntoView({ behavior:
-"smooth" })`) checks `matchMedia("(prefers-reduced-motion: reduce)")`.
+"smooth" })`) checks `matchMedia("(prefers-reduced-motion: reduce)")`. Under
+it a transition takes `0s`, never a tiny time (1.39.2): with any duration every
+style change is a transition, and code that sets a style and measures at once
+(Mermaid, a popover) reads the old one.
 
 A block that appears as a step changes (1.16.0, the sign-in steps: the
 password field, the redirect status row, the provider list, the code field)
