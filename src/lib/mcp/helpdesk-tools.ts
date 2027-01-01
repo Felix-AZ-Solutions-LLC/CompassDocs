@@ -287,14 +287,24 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     side: "agent",
     write: "update",
     description:
-      "Helpdesk desk: tick or untick items on a ticket's checklists, or add a checklist from the library, exactly as the agent could in the desk (anyone who works the ticket; not on a closed or merged ticket). Item ids and checklist_templates come from hd_read_ticket. Several items in one call: all must be on the ticket or nothing changes. Tick an item only when the person confirms the step is really done: required items gate solving, and this never solves the ticket (use hd_update_ticket). The timeline shows each tick \"via Claude\".",
+      "Helpdesk desk: tick or untick items on a ticket's checklists, give one to a person, set when it is due, write a note on it, say it can't be done and why, or add a checklist from the library, exactly as the agent could in the desk (anyone who works the ticket; not on a closed or merged ticket). Item ids and checklist_templates come from hd_read_ticket. Several items in one call: all must be on the ticket or nothing changes. Tick an item only when the person confirms the step is really done: required items gate solving, and this never solves the ticket (use hd_update_ticket). Say an item can't be done only with the person's own reason: it then no longer holds up solving, and the ticket's owner is told. Someone who doesn't work the ticket can still change the items that are theirs or their team's: pass the ticket's number with those item ids. The timeline shows each change \"via Claude\".",
     inputSchema: obj(
       {
         number: NUMBER,
         items: {
           type: "array",
-          description: "Items to change: [{ id, done }] with done true to tick and false to untick. Up to 50.",
-          items: obj({ id: { type: "number", description: "The item's id (hd_read_ticket → checklists[].items[].id)." }, done: { type: "boolean" } }, ["id", "done"]),
+          description: "Items to change, each with its id and what changes: [{ id, done }] with done true to tick and false to untick. Up to 50.",
+          items: obj(
+            {
+              id: { type: "number", description: "The item's id (hd_read_ticket → checklists[].items[].id)." },
+              done: { type: "boolean" },
+              cant_be_done: { type: ["string", "null"], description: "Why it can't be done; null takes that back." },
+              note: { type: "string", description: "A note on the item, for agents only. Empty takes it off." },
+              assignee_id: { type: ["number", "string", "null"], description: 'Who does it: a user id (hd_read_ticket lists who the ticket can be assigned to), "owner" for whoever owns the ticket, or null for anyone.' },
+              due: { type: ["string", "null"], description: "YYYY-MM-DD, or null for no due date." },
+            },
+            ["id"]
+          ),
         },
         add_template_id: { type: "number", description: "A library checklist to add (hd_read_ticket → checklist_templates[].id). Added before any ticking." },
       },
@@ -405,7 +415,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     side: "checklists",
     write: "notes",
     description:
-      "Helpdesk admin: draft a checklist template (a reusable list of steps agents tick on tickets), or propose changes to an existing one with id. Nothing goes live: a new one is saved unpublished (in no picker, added to nothing) and changes wait beside the live checklist, until a person reviews, edits and publishes them in Desk settings → Checklists (edit_url). Tell the person that. Items: {title, required?, team_id?, due_days?}; required items must be ticked before a ticket can be solved; due_days is 0 to 60 business days after the checklist is added. request_type_ids: request types that add it to every new request once published. Read hd_list_checklists first for ids.",
+      "Helpdesk admin: draft a checklist template (a reusable list of steps agents tick on tickets), or propose changes to an existing one with id. Nothing goes live: a new one is saved unpublished (in no picker, added to nothing) and changes wait beside the live checklist, until a person reviews, edits and publishes them in Desk settings → Checklists (edit_url). Tell the person that. Items: {title, required?, team_id?, assign?, due_days?, section?}; section is the heading it goes under (items of one section follow each other); assign is who does it, {kind:\"user\", user_id} or {kind:\"request_owner\"} (the ticket's owner), left out for anyone in its team; required items must be ticked before a ticket can be solved; due_days is 0 to 60 business days after the checklist is added. request_type_ids: request types that add it to every new request once published. Read hd_list_checklists first for ids.",
     inputSchema: obj({
       id: { type: "number", description: "An existing checklist to propose changes to. Omit to draft a new one." },
       name: { type: "string", description: "Up to 120 characters. Needed for a new one." },
@@ -418,6 +428,8 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
             required: { type: "boolean", description: "Must be ticked before the ticket can be solved." },
             team_id: { type: ["number", "null"], description: "The team that owns the step (hd_list_checklists lists teams)." },
             due_days: { type: ["number", "null"], description: "Due this many business days after the checklist is added (0 to 60)." },
+            section: { type: "string", description: "The heading it goes under (\"Laptop\"), up to 60 characters. Leave out for none." },
+            assign: { type: "object", description: 'Who does it: {kind: "user", user_id} or {kind: "request_owner"}. Leave out for anyone in its team.' },
           },
           ["title"]
         ),
@@ -477,7 +489,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
       "conditions (all optional, every one must match): {team_ids, categories (names from hd_list_categories), subcategories:[{category, subcategory}], priorities, request_type_ids, sources, keywords (whole words in subject or body), " +
       "subject_contains / subject_not_contains / body_contains / body_not_contains (lists of phrases: exact text, any case, not whole words; contains = any phrase appears, not_contains = none does), " +
       "subject_pattern / body_pattern ({pattern, match_case}: a regular expression on a linear-time RE2 engine, up to 200 characters, matched on the first 100 KB, any case unless match_case; no lookarounds or backreferences)}. " +
-      "actions (at least one): {team_id, assignee_id, priority, status, category, subcategory, tags_add, internal_note, macro_id (a shared macro), notify: \"assignee\"|\"team\"|{user_id}, " +
+      "actions (at least one): {team_id, assignee_id, priority, status, category, subcategory, tags_add, internal_note, macro_id (a shared macro), checklist_ids (up to 5 published checklists to add, ids from hd_list_checklists), notify: \"assignee\"|\"team\"|{user_id}, " +
       "requester_set: {user_id} or {email, name?}, keep_cc? (make that person the requester; keep_cc keeps the previous requester as a CC), " +
       "requester_from_message: {find: \"label\"|\"first\", labels (default [\"From:\", \"Email:\"]), senders (REQUIRED), domains?, keep_cc?, allow_agents?} (make the address found in the body the requester; creates them as an outside contact if nobody has it), " +
       "copy_values: up to 10 of {from: \"body\"|\"subject\", label (the rest of the line after it) or pattern (exactly one capture group), match_case?, field_key (a custom field of the rule's teams) or tag: true, only_if_empty? (default true)}}. " +
@@ -514,6 +526,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
         tags_add: { type: "array", items: { type: "string" } },
         internal_note: { type: "string" },
         macro_id: { type: "number", description: "A shared macro's id." },
+        checklist_ids: { type: "array", items: { type: "number" }, description: "Checklists it adds to the ticket (hd_list_checklists)." },
         notify: { description: '"assignee", "team" or {user_id}.' },
         requester_set: obj(
           {
@@ -569,7 +582,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
     side: "recurring",
     write: "notes",
     description:
-      "Helpdesk admin: draft a recurring ticket schedule, or propose changes to an existing one with id. Nothing opens: a new schedule is saved PAUSED and marked Draft from Claude; changes wait beside the schedule, which keeps running unchanged, until a person reviews and publishes them in Desk settings → Recurring tickets (edit_url). Tell the person that; only a person can switch a schedule on. Fields: team_id (a team they manage), subject and body ({{month}} {{date}} {{week}} {{team}} placeholders), priority, request_type_id, assign_mode (team_rules | user) with assignee_id, due_business_days (1 to 60), pattern ({kind:\"daily\",time:\"09:00\"} | {kind:\"weekly\",days:[1..7],time} | {kind:\"monthly\",mode:\"nth_weekday\",nth:1..4|-1,weekday:1..7,months:[],time} | {kind:\"monthly\",mode:\"day\",day:1..31,months:[],time} | {kind:\"interval\",unit:\"days\"|\"weeks\",every,start:\"YYYY-MM-DD\",time}), holiday_rule (next_working_day | skip | same_day), timezone (empty = the team calendar's). With id, fields not sent are kept.",
+      "Helpdesk admin: draft a recurring ticket schedule, or propose changes to an existing one with id. Nothing opens: a new schedule is saved PAUSED and marked Draft from Claude; changes wait beside the schedule, which keeps running unchanged, until a person reviews and publishes them in Desk settings → Recurring tickets (edit_url). Tell the person that; only a person can switch a schedule on. Fields: team_id (a team they manage), subject and body ({{month}} {{date}} {{week}} {{team}} placeholders), priority, request_type_id, assign_mode (team_rules | user) with assignee_id, due_business_days (1 to 60), checklist_ids (up to 5 checklists each ticket starts with, hd_list_checklists), pattern ({kind:\"daily\",time:\"09:00\"} | {kind:\"weekly\",days:[1..7],time} | {kind:\"monthly\",mode:\"nth_weekday\",nth:1..4|-1,weekday:1..7,months:[],time} | {kind:\"monthly\",mode:\"day\",day:1..31,months:[],time} | {kind:\"interval\",unit:\"days\"|\"weeks\",every,start:\"YYYY-MM-DD\",time}), holiday_rule (next_working_day | skip | same_day), timezone (empty = the team calendar's). With id, fields not sent are kept.",
     inputSchema: obj({
       id: { type: "number", description: "An existing schedule to propose changes to. Omit to draft a new one." },
       team_id: { type: "number" },
@@ -580,6 +593,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
       assign_mode: { type: "string", enum: ["team_rules", "user"] },
       assignee_id: { type: ["number", "null"] },
       due_business_days: { type: ["number", "null"] },
+      checklist_ids: { type: "array", items: { type: "number" } },
       pattern: { type: "object" },
       holiday_rule: { type: "string", enum: ["next_working_day", "skip", "same_day"] },
       timezone: { type: "string" },
@@ -595,7 +609,7 @@ export const HELPDESK_TOOL_DEFS: HdToolDef[] = [
       {
         title: { type: "string" },
         body: { type: "string", description: "The reply text (markdown)." },
-        actions: { type: "object", description: "Optional field changes: {status?, priority?, team_id?, tags_add?: []}." },
+        actions: { type: "object", description: "Optional changes: {status?, priority?, team_id?, tags_add?: [], checklist_ids?: [] (checklists it adds, hd_list_checklists)}." },
       },
       ["title"]
     ),
@@ -1634,7 +1648,9 @@ const CHECKLIST_BATCH = 50;
 
 async function updateChecklistTool(user: User, a: Args, ctx: Ctx) {
   const found = await ticketFor(user, a.number, "work");
-  if (!found) return refuse(NOT_FOUND(a.number));
+  const ci = await import("../helpdesk/checklist-items");
+  // 1.43.0: items that are theirs, or their team's, on a ticket they don't work: those alone.
+  if (!found) return itemsOnly(user, a, ctx);
   const t = found.t;
   const posInt = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
   let addId: number | null = null;
@@ -1643,19 +1659,30 @@ async function updateChecklistTool(user: User, a: Args, ctx: Ctx) {
     if (!addId) return refuse("add_template_id is a checklist id from hd_read_ticket's checklist_templates.");
   }
   const changes: { id: number; done: boolean }[] = [];
+  const more: { ref: import("../helpdesk/checklist-items").ItemRef; patch: import("../helpdesk/checklists-shared").HdItemPatch }[] = [];
   if (a.items !== undefined && a.items !== null) {
     if (!Array.isArray(a.items)) return refuse("Send items as a list of { id, done }.");
     if (a.items.length > CHECKLIST_BATCH) return refuse(`Up to ${CHECKLIST_BATCH} items in one call.`);
     for (const [i, raw] of (a.items as unknown[]).entries()) {
       const it = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
       const id = posInt(it?.id);
-      if (!it || !id || typeof it.done !== "boolean") return refuse(`Item ${i + 1} needs an id (from hd_read_ticket's checklists) and done true or false.`);
+      const extra = it ? itemExtras(it) : {};
+      if (!it || !id || (typeof it.done !== "boolean" && (it.done !== undefined || !Object.keys(extra).length))) return refuse(`Item ${i + 1} needs an id (from hd_read_ticket's checklists) and done true or false.`);
+      if (Object.keys(extra).length) {
+        const p = ci.checkItemPatch({ ...extra, ...(typeof it.done === "boolean" ? { done: it.done } : {}) });
+        if (!p.ok) return refuse(`Item ${i + 1}: ${p.error} Nothing was changed.`);
+        const ref = await ci.itemFor(toSessionUser(user), id, t.id);
+        if (!ref) return refuse(`Item ${id} isn't on #${t.number}'s checklists. Nothing was changed.`);
+        const { done: _done, ...patch } = p.value;
+        more.push({ ref, patch });
+      }
+      if (typeof it.done !== "boolean") continue;
       const twice = changes.find((c) => c.id === id);
       if (twice && twice.done !== it.done) return refuse(`Item ${id} is asked to be both ticked and unticked. Send it once.`);
       if (!twice) changes.push({ id, done: it.done });
     }
   }
-  if (!addId && !changes.length) return refuse("Say what to do: items to tick or untick ([{ id, done }]), or add_template_id. hd_read_ticket lists both.");
+  if (!addId && !changes.length && !more.length) return refuse("Say what to do: items to tick or untick ([{ id, done }]), or add_template_id. hd_read_ticket lists both.");
   const cl = await import("../helpdesk/checklists");
   // Ticking is open to anyone who works the ticket (the desk's rule); a closed or merged ticket can't change.
   if (!cl.checklistsEditable(t)) return refuse(t.merged_into ? `${ticketRef(t)} was merged into another ticket, so its checklists can't change (409).` : `${ticketRef(t)} is closed, so its checklists can't change (409).`);
@@ -1667,6 +1694,14 @@ async function updateChecklistTool(user: User, a: Args, ctx: Ctx) {
       added = await cl.addChecklistAs(user, t, addId, { ip: ctx.ip, via: "mcp" });
     }
     if (changes.length) ticked = await cl.tickItemsAs(user, t, changes, { ip: ctx.ip, via: "mcp" });
+    for (const [n, m] of more.entries()) {
+      try {
+        await ci.changeItemAs(user, m.ref, m.patch, { ip: ctx.ip, via: "mcp" });
+      } catch (e) {
+        if (!(e instanceof cl.ChecklistError)) throw e;
+        return refuse(`"${m.ref.title}": ${e.message}${n || ticked.length || added ? " What came before it was saved; hd_read_ticket shows how it stands." : " Nothing was changed."} (${e.status})`);
+      }
+    }
   } catch (e) {
     if (e instanceof cl.ChecklistError) return refuse(`${e.message}${added ? ` The checklist "${added.name}" was added first.` : ""} (${e.status})`);
     throw e;
@@ -1679,11 +1714,50 @@ async function updateChecklistTool(user: User, a: Args, ctx: Ctx) {
     ...(ticked.length
       ? { items: ticked.map((x) => ({ id: x.id, title: x.title, checklist: x.checklist, done: x.done, changed: x.changed, ...(x.required ? { required: true } : {}) })) }
       : {}),
+    ...(more.length ? { changed_items: more.map((m) => m.ref.id) } : {}),
     checklists: await cl.checklistsForMcp(t.id),
     required_open: block ? block.open.map((o) => ({ id: o.id, title: o.title, checklist: o.checklist })) : [],
     note: block ? "Required items are still open, so the ticket can't be solved yet." : "No required item is open. Solving is still done with hd_update_ticket, with the person's say-so.",
     url: `${ctx.origin}/desk/tickets/${t.number}`,
   });
+}
+
+/** What hd_update_checklist can change on an item besides the tick, in the desk's own words (checkItemPatch). */
+function itemExtras(it: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...(it.cant_be_done !== undefined ? { cant: it.cant_be_done } : {}),
+    ...(it.note !== undefined ? { note: it.note } : {}),
+    ...(it.assignee_id !== undefined ? { assignee_id: it.assignee_id } : {}),
+    ...(it.due !== undefined ? { due: it.due } : {}),
+  };
+}
+
+/** 1.43.0: hd_update_checklist on a ticket the person doesn't work: every item named must be theirs or their team's; they are told of those alone. */
+async function itemsOnly(user: User, a: Args, ctx: Ctx) {
+  const ci = await import("../helpdesk/checklist-items");
+  const cl = await import("../helpdesk/checklists");
+  const list = Array.isArray(a.items) && a.items.length <= CHECKLIST_BATCH && !a.add_template_id ? (a.items as unknown[]) : [];
+  const work: { ref: import("../helpdesk/checklist-items").ItemRef; patch: import("../helpdesk/checklists-shared").HdItemPatch }[] = [];
+  for (const raw of list) {
+    const it = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+    const ref = await ci.itemFor(toSessionUser(user), String(it.id));
+    if (!ref || ref.ticket.number !== Number(a.number)) return refuse(NOT_FOUND(a.number));
+    const p = ci.checkItemPatch({ ...itemExtras(it), ...(it.done !== undefined ? { done: it.done } : {}) });
+    if (!p.ok) return refuse(`Item ${ref.id}: ${p.error} Nothing was changed.`);
+    work.push({ ref, patch: p.value });
+  }
+  if (!work.length) return refuse(NOT_FOUND(a.number));
+  const items = [];
+  for (const [n, w] of work.entries()) {
+    try {
+      const i = await ci.changeItemAs(user, w.ref, w.patch, { ip: ctx.ip, via: "mcp" });
+      items.push({ id: i.id, title: i.title, done: i.done, ...(i.assignee_name ? { assignee: i.assignee_name } : {}), ...(i.note ? { note: i.note } : {}), ...(i.cant ? { cant_be_done: i.cant.why } : {}) });
+    } catch (e) {
+      if (!(e instanceof cl.ChecklistError)) throw e;
+      return refuse(`"${w.ref.title}": ${e.message}${n ? " The ones before it were saved." : " Nothing was changed."} (${e.status})`);
+    }
+  }
+  return toolJson({ number: Number(a.number), items, note: "Only these items are the person's: the rest of the ticket isn't theirs to read." });
 }
 
 const checklistsUrl = (ctx: Ctx, id?: number) => `${ctx.origin}/desk/settings/checklists${id ? `?id=${id}` : ""}`;
@@ -2073,7 +2147,7 @@ async function draftRecurringTool(user: User, a: Args, ctx: Ctx) {
   const rc = await import("../helpdesk/recurring");
   const su = toSessionUser(user);
   const input: Record<string, unknown> = {};
-  for (const k of ["team_id", "subject", "body", "priority", "request_type_id", "assign_mode", "assignee_id", "due_business_days", "pattern", "holiday_rule", "timezone"]) {
+  for (const k of ["team_id", "subject", "body", "priority", "request_type_id", "assign_mode", "assignee_id", "due_business_days", "checklist_ids", "pattern", "holiday_rule", "timezone"]) {
     if (a[k] !== undefined) input[k] = a[k];
   }
   let live: import("../helpdesk/recurring-shared").HdRecurring | undefined;

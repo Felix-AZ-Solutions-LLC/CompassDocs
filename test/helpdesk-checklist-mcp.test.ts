@@ -793,7 +793,7 @@ describe("Claude in the desk", () => {
       {
         content: [
           { type: "tool_use", name: "propose_checklist_ticks", input: { number: t.number, items: [{ id: items[0].id, done: true }], when: null } },
-          { type: "tool_use", name: "draft_checklist", input: { name: `Turn draft ${STAMP}`, items: [{ title: "Step one", required: true, team_id: null, due_days: null }] } },
+          { type: "tool_use", name: "draft_checklist", input: { name: `Turn draft ${STAMP}`, items: [{ title: "Step one", required: true, team_id: null, due_days: null, section: "Accounts" }] } },
         ],
       },
       { content: [{ type: "text", text: "I prepared a tick and a checklist draft for you." }] }

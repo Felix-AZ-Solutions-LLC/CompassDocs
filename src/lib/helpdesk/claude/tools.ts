@@ -246,7 +246,7 @@ async function listChecklists(a: Record<string, any>, ctx: ToolCtx): Promise<Too
   const v = await ticketChecklistView(ctx.session, t);
   const value = {
     // 1.20.14 (additive): checklist and item ids, for propose_checklist_ticks.
-    checklists: v.checklists.map((c) => ({ id: c.id, name: c.name, done: c.done, total: c.total, required_open: c.required_open, items: c.items.map((i) => ({ id: i.id, title: i.title, done: i.done, required: !!i.required })) })),
+    checklists: v.checklists.map((c) => ({ id: c.id, name: c.name, done: c.done, total: c.total, required_open: c.required_open, items: c.items.map((i) => ({ id: i.id, title: i.title, done: i.done, required: !!i.required, ...(i.section ? { section: i.section } : {}), ...(i.assignee_name ? { person: i.assignee_name } : {}), ...(i.due_date ? { due: i.due_date, late: i.late } : {}), ...(i.note ? { note: i.note } : {}), ...(i.cant ? { cant_be_done: i.cant.why } : {}) })) })),
     templates_that_can_be_added: v.can_edit ? v.templates : [],
     solve_blocked_by: v.solve_block,
   };
@@ -602,6 +602,7 @@ async function proposeMacro(a: Record<string, any>, ctx: ToolCtx): Promise<ToolO
     const added = res.patch.tags.filter((x) => !t.tags.includes(x));
     if (added.length) lines.push(`Adds ${added.length === 1 ? "the tag" : "the tags"} ${added.join(", ")}`);
   }
+  if (res.checklists?.length) lines.push(`Adds ${res.checklists.length === 1 ? "the checklist" : "the checklists"} ${res.checklists.join(", ")}`);
   if (!lines.length) return fail(`That macro would change nothing on ${ticketRef(t)}: it has no reply and the ticket already is as it sets it.`);
   const { hqOne } = await import("../db-core");
   const last = Number((await hqOne<{ id: number | null }>("SELECT max(id) AS id FROM hd_messages WHERE ticket_id = $1", [t.id]))?.id ?? 0);
