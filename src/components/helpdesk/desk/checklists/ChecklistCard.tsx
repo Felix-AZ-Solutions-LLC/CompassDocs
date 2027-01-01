@@ -18,6 +18,7 @@ import { confirmDialog, promptDialog } from "@/components/Dialog";
 import { Field, Select, TextInput, Textarea } from "@/components/form";
 import { Modal } from "@/components/Modal";
 import { MoreMenu } from "@/components/MoreMenu";
+import { toastUndo } from "@/components/toast-undo";
 import { toast } from "@/components/Toasts";
 import { UserAvatar } from "@/components/UserAvatar";
 import {
@@ -107,7 +108,7 @@ export function ChecklistCard({
     if (!(await send(url(it), "PATCH", { done }, "Couldn't save that."))) return;
     if (open || !done) return;
     // The row is gone from the short card: say so, with the way back, and keep the keyboard where it was.
-    toast("ok", `Ticked "${it.title}".`, { action: { label: "Undo", onClick: () => void send(url(it), "PATCH", { done: false }, "Couldn't save that.") } });
+    toastUndo(`Ticked "${it.title}".`, () => send(url(it), "PATCH", { done: false }, "Couldn't save that."), { refresh: false });
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) card.current?.querySelector<HTMLElement>("input[type=checkbox], [data-show]")?.focus({ preventScroll: true });
     });
@@ -387,7 +388,7 @@ function ItemDialog({ it, teamId, onClose, onSave }: { it: HdTicketChecklistItem
         <div className="mt-4 space-y-4">
           {!over && (
             <>
-              <Field label="Team" help={give ? "Its people can tick this item, without seeing the rest of the ticket." : "Your desk role doesn't move items to another team."}>
+              <Field label="Team" help={!give ? "Your desk role doesn't move items to another team." : team ? "Its people can tick this item, without seeing the rest of the ticket." : "Another team can tick it without seeing the rest of the ticket."}>
                 <Select
                   value={team}
                   disabled={!give}

@@ -5,7 +5,7 @@
 // builder's outline: anyone, the ticket's owner, a team, or a person with
 // their team. A team is the item's owner team; a person is kept beside it.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { EntityPicker, type PickerOption } from "@/components/EntityPicker";
 import { Popover } from "@/components/Popover";
@@ -35,6 +35,13 @@ export function whoReads(it: Change, teams: readonly ItemTeam[], name: (id: numb
 export function ItemWho({ item, label, teams, people, readOnly, onChange }: { item: HdChecklistTemplateItem; label: string; teams: ItemTeam[]; people: PersonLite[]; readOnly: boolean; onChange: (p: Change) => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // The search box takes the focus once the panel is placed: its list opens with it.
+  useEffect(() => {
+    if (!open) return;
+    const f = requestAnimationFrame(() => box.current?.querySelector("input")?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(f);
+  }, [open]);
   const options = useMemo<PickerOption[]>(
     () => [
       { id: ANYONE, label: "Anyone", sublabel: "on the ticket" },
@@ -61,7 +68,7 @@ export function ItemWho({ item, label, teams, people, readOnly, onChange }: { it
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} triggerRef={ref} label={`Who does ${label}`} align="end" width="w-72" padding="p-2">
-        <div className="min-h-76">
+        <div ref={box} className="min-h-76">
           <EntityPicker
             options={options}
             label="Search teams and people"

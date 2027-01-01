@@ -25,6 +25,7 @@ import { PageContainer } from "@/components/PageWidth";
 import { ScrollPane } from "@/components/ScrollPane";
 import { Segmented } from "@/components/Segmented";
 import { LoadingRow } from "@/components/Spinner";
+import { toastUndo } from "@/components/toast-undo";
 import { toast } from "@/components/Toasts";
 import { CHECKLIST_LIMITS, type HdItemPatch } from "@/lib/helpdesk/checklists-shared";
 import type { HdMyEntry, HdMyWork } from "@/lib/helpdesk/my-work-shared";
@@ -83,7 +84,8 @@ export function MySteps() {
   async function send(ask: () => Promise<unknown>, ok?: string, undo?: () => Promise<unknown>): Promise<boolean> {
     try {
       await ask();
-      if (ok) toast("ok", ok, undo ? { action: { label: "Undo", onClick: () => void send(undo) } } : {});
+      if (ok && undo) toastUndo(ok, () => send(undo), { refresh: false });
+      else if (ok) toast("ok", ok);
       return true;
     } catch (e) {
       toast("error", (e as Error).message);
@@ -263,7 +265,7 @@ function Row({
         )}
       </div>
       <span className="col-start-2 row-start-2 min-w-0 truncate text-sm text-slate-500 empty:hidden @2xl:col-start-3 @2xl:row-start-1 @2xl:leading-7">{e.team_name}</span>
-      <span className="col-start-3 row-start-2 flex min-h-6 items-center justify-self-end empty:hidden @2xl:col-start-4 @2xl:row-start-1 @2xl:min-h-7 @2xl:justify-self-start">{e.late || e.due_at ? <DueMark due_date={dueDay(e)} late={e.late} /> : null}</span>
+      <span className={`${e.team_name ? "col-start-3 justify-self-end" : "col-start-2"} row-start-2 flex min-h-6 items-center empty:hidden @2xl:col-start-4 @2xl:row-start-1 @2xl:min-h-7 @2xl:justify-self-start`}>{e.late || e.due_at ? <DueMark due_date={dueDay(e)} late={e.late} /> : null}</span>
       <span className="col-start-3 row-start-1 flex items-center gap-1 justify-self-end @2xl:col-start-5">
         {!mine && (
           <Button variant="secondary" size="sm" onClick={onTake}>
