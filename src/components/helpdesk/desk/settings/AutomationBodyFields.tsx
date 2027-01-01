@@ -1,6 +1,6 @@
 "use client";
 
-// Settings → Automations, 1.20.33: the rule editor's subject-and-body parts
+// Settings → Rules, 1.20.33: the rule editor's subject-and-body parts
 // (lib/helpdesk/automation-body-shared; STYLEGUIDE §Helpdesk: automations,
 // subject and body).
 //

@@ -177,8 +177,25 @@ describe("desk settings", () => {
     assert.deepEqual([last("POST")!.url, last("POST")!.body], ["/api/helpdesk/admin/deleted/40", { undo: true }]);
   });
 
-  test("automations: Try it pressed before the desk departments have loaded still answers, for the department the rule starts in", async () => {
-    const { AutomationsSettings } = await import("../src/components/helpdesk/desk/settings/AutomationsSettings");
+  // 1.44.0: the Rules pages (components/helpdesk/desk/rules).
+  const RUNS = { week: 0, last_at: null, last_ticket: null, couldnt_week: 0, couldnt: null };
+  const ruleRow = (key: string, name: string, over: object = {}) => ({ key, kind: key[0] === "a" ? "automation" : "assignment", id: Number(key.slice(1)), name, event: "ticket_created", on: true, published: true, has_draft: false, desk_department_id: null, words: { when: "A ticket is created", if: ["any ticket"], then: ["set the priority to High"] }, can_edit: true, runs: RUNS, disagree: [], ...over });
+  const MAY = { assignment: true, automation: true, teams_only: false };
+  const rulesApi = (rules: object[], autos: object[] = [], assign: object[] = [], more: (c: (typeof calls)[number]) => ReturnType<typeof answer> = () => undefined) => (c: (typeof calls)[number]) => {
+    const extra = more(c);
+    if (extra) return extra;
+    if (c.url === "/api/helpdesk/admin/rules") return { body: { rules, may: MAY, also: { workflows: 0, checklists: 0 } } };
+    if (c.url.endsWith("/runs")) return { body: { ...RUNS, rule: { key: "a3", name: "VPN" }, runs: [], hidden: 0 } };
+    if (c.url === "/api/helpdesk/admin/automations") return { body: { automations: autos, events: { ticket_created: "A ticket is created", ticket_quiet: "A ticket goes quiet" }, people: [], macros: [], requesters: [], integrations: [], languages: [], form_fields: [], fields: [] } };
+    if (c.url === "/api/helpdesk/admin/assignment/rules" && c.method === "GET") return { body: { rules: assign, choices: { teams: [{ id: 2, name: "HR" }], request_types: [], integrations: [], agents: [], form_fields: [], skills: [], languages: [] } } };
+    if (c.url.endsWith("/rules/try") || c.url.endsWith("/automations/try")) return { body: { checked: 9, matched: 2, tickets: [], disagree: [] } };
+    return undefined;
+  };
+  const tried = () => text(document.querySelector('[data-testid="rule-try"]') ?? document.createElement("i"));
+  const asked = () => calls.filter((c) => c.url.endsWith("/try") && !c.body.only_check);
+
+  test("rules: Try it pressed before the desk departments have loaded still answers, for the department the rule starts in", async () => {
+    const { RuleEditor } = await import("../src/components/helpdesk/desk/rules/RuleEditor");
     let loaded: () => void = () => {};
     const real = g.fetch as typeof fetch;
     g.fetch = async (url: string, init?: RequestInit) => {
@@ -189,37 +206,64 @@ describe("desk settings", () => {
       return real(url, init);
     };
     try {
-      answer = (c) => (c.url.endsWith("/automations/try") ? { body: { checked: 9, matched: c.body.desk_department_id === 4 ? 2 : 5, tickets: [] } } : { body: { automations: [], events: {} } });
-      await arrive("/desk/settings/automations", React.createElement(AutomationsSettings));
-      await click(byText("button", "New rule"));
-      await click(byText('[role="dialog"] button', "Try it"));
-      assert.match(text(document.querySelector('[data-testid="rule-try"]')), /matched 5 of your last 9/);
+      answer = rulesApi([], [], [], (c) => (c.url.endsWith("/automations/try") && !c.body.only_check ? { body: { checked: 9, matched: c.body.desk_department_id === 4 ? 2 : 5, tickets: [], disagree: [] } } : undefined));
+      await arrive("/desk/settings/rules/new", React.createElement(RuleEditor, { ruleKey: "new" }));
+      await wait();
+      await click(byText("button", "Try it"));
+      assert.match(tried(), /matched 5 of your last 9/);
       await act(async () => loaded());
       await settle();
-      assert.match(text(document.querySelector('[data-testid="rule-try"]')), /matched 2 of your last 9/);
+      await wait();
+      assert.match(tried(), /matched 2 of your last 9/);
     } finally {
       g.fetch = real;
     }
   });
 
-  test("automations: Try it says how many it would have matched, and forgets it when a condition changes", async () => {
+  test("rules: a copy opens as chips, Try it says how many it would have matched and forgets it when a condition changes, and it is saved off", async () => {
+    const { RuleEditor } = await import("../src/components/helpdesk/desk/rules/RuleEditor");
     const rule = { id: 3, name: "VPN", event: "ticket_created", conditions: { keywords: ["vpn"] }, actions: { priority: "high" }, active: 1, published: true, draft: null, desk_department_id: null, can_edit: true };
-    answer = (c) => {
-      if (c.url === "/api/helpdesk/admin/automations") return { body: { automations: [rule], events: { ticket_created: "A ticket is created" }, people: [], macros: [], requesters: [], fields: [] } };
-      if (c.url === "/api/helpdesk/admin/automations/try") return { body: { checked: 200, matched: 14, tickets: [{ number: 12, subject: "VPN drops", status: "open", created_at: "2026-12-01T10:00:00.000Z", requester: "Pia" }] } };
+    answer = rulesApi([ruleRow("a3", "VPN")], [rule], [], (c) => {
+      if (c.url.endsWith("/automations/try") && !c.body.only_check) return { body: { checked: 200, matched: 14, tickets: [{ number: 12, subject: "VPN drops", status: "open", created_at: "2026-12-01T10:00:00.000Z", requester: "Pia", would: ["Normal → High"] }], disagree: [] } };
+      if (c.url === "/api/helpdesk/admin/automations" && c.method === "POST") return { body: { automation: { id: 9 } } };
       return undefined;
-    };
-    const { AutomationsSettings } = await import("../src/components/helpdesk/desk/settings/AutomationsSettings");
-    await arrive("/desk/settings/automations", React.createElement(AutomationsSettings as React.FC<any>, {}));
+    });
+    await arrive("/desk/settings/rules/new?copy=a3", React.createElement(RuleEditor, { ruleKey: "new" }));
     await wait();
-    await menu("VPN", "Duplicate");
-    await click(byText('[role="dialog"] button', "Try it"));
-    assert.deepEqual(last("POST")!.body, { event: "ticket_created", conditions: { keywords: ["vpn"] }, desk_department_id: null });
-    assert.match(text(document.querySelector('[data-testid="rule-try"]')), /Would have matched 14 of your last 200 tickets\..*#12 VPN drops/);
-    await type(document.querySelector('[role="dialog"] input[placeholder="vpn, wifi, network"]')!, "printer");
-    assert.equal(document.querySelector('[data-testid="rule-try"]'), null);
-    await click(byText('[role="dialog"] button', "Create rule"));
-    assert.deepEqual([last("POST")!.body.name, last("POST")!.body.active], ["Copy of VPN", 0], "the copy is off");
+    const chips = () => all("[data-chip]").map(text);
+    assert.deepEqual(chips(), ["A ticket is created", "Subject or message says “vpn”", "Set priority High"]);
+    await click(byText("button", "Try it"));
+    assert.deepEqual(asked().at(-1)!.body, { event: "ticket_created", conditions: { keywords: ["vpn"] }, actions: { priority: "high" }, desk_department_id: null });
+    assert.match(tried(), /Would have matched 14 of your last 200 tickets\..*#12 VPN drops.*Normal → High/);
+    await click(byText("[data-chip]", /^Subject or message/));
+    await type(document.querySelector('[data-testid="rule-panel"] textarea')!, "printer");
+    assert.equal(tried(), "");
+    await key(document.querySelector('[data-testid="rule-panel"] textarea')!, "Escape");
+    assert.equal(document.querySelector('[data-testid="rule-panel"]'), null);
+    assert.deepEqual(chips()[1], "Subject or message says “printer”");
+    await click(byText("button", "Save, keep off"));
+    const made = calls.find((c) => c.method === "POST" && c.url === "/api/helpdesk/admin/automations")!;
+    assert.deepEqual(made.body, { name: "Copy of VPN", event: "ticket_created", conditions: { keywords: ["printer"] }, actions: { priority: "high" }, desk_department_id: null, active: 0 });
+  });
+
+  test("rules: one list, each kind in its part under one numbering; someone who may only look has nothing to press", async () => {
+    const { RulesList } = await import("../src/components/helpdesk/desk/rules/RulesList");
+    const clash = { field: "priority", text: "On a ticket that meets both, this rule sets the priority to High, then “B” changes it to Low.", other: { key: "a4", name: "B" } };
+    answer = rulesApi([ruleRow("r1", "VIPs"), ruleRow("a3", "A", { disagree: [clash] }), ruleRow("a4", "B", { on: false })], [], [], (c) => (c.url.endsWith("/reorder") ? { body: {} } : undefined));
+    await arrive("/desk/settings/rules", React.createElement(RulesList));
+    await wait();
+    assert.deepEqual(all("ol").map((o) => o.getAttribute("aria-label")), ["Who gets a new ticket, in run order", "Everything else, in run order"]);
+    assert.deepEqual(all("[data-rule]").map((r) => text(r.querySelector("span.tabular-nums")!)), ["1", "2", "3"]);
+    assert.match(text(document.querySelector('[data-rule="a3"]')!), /then “B” changes it to Low\. Open B/);
+    await click(document.querySelector('[aria-label="Move B up"]'));
+    assert.deepEqual(calls.find((c) => c.url.endsWith("/reorder")), { method: "POST", url: "/api/helpdesk/admin/automations/reorder", body: { ids: [4, 3] } });
+
+    await leave();
+    answer = (c) => (c.url === "/api/helpdesk/admin/rules" ? { body: { rules: [ruleRow("a3", "A", { can_edit: false })], may: { assignment: false, automation: false, teams_only: true }, also: { workflows: 0, checklists: 0 } } } : undefined);
+    await arrive("/desk/settings/rules", React.createElement(RulesList));
+    await wait();
+    assert.deepEqual(all("[data-rule] button"), []);
+    assert.equal(document.querySelector('a[href="/desk/settings/rules/new"]'), null);
   });
 
   test("request types: the preview follows what is typed, and a type is moved from its grip's menu", async () => {

@@ -857,6 +857,9 @@ describe("Claude in the desk: the strict tool takes the new fields", () => {
           body_not_contains: [],
           subject_pattern: { pattern: "", match_case: false },
           body_pattern: { pattern: "Asset tag:\\s*\\S+", match_case: false },
+          match: "all",
+          more: [],
+          quiet: { waiting_for: "us", amount: 0, unit: "days", working: true },
         },
         actions: {
           team_id: 0,
@@ -872,6 +875,8 @@ describe("Claude in the desk: the strict tool takes the new fields", () => {
           requester_set: { user_id: 0, email: "", name: "", keep_cc: false },
           requester_from_message: { find: "label", labels: [], senders: [FORWARDER], domains: [], keep_cc: false, allow_agents: false },
           copy_values: [{ from: "body", label: "Asset tag:", pattern: "", match_case: false, field_key: F.asset, tag: false, only_if_empty: true }],
+          give: "",
+          stop: false,
         },
       };
       const spec = deskPrompt.TOOL_SPECS.find((t) => t.name === "draft_automation")!;

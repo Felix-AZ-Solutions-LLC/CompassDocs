@@ -251,11 +251,17 @@ const BODY_UNUSED = {
   body_not_contains: [],
   subject_pattern: { pattern: "", match_case: false },
   body_pattern: { pattern: "", match_case: false },
+  // 1.44.0: any of these, more to check, and how quiet.
+  match: "all",
+  more: [],
+  quiet: { waiting_for: "us", amount: 0, unit: "days", working: true },
 };
 const ACTIONS_UNUSED = {
   requester_set: { user_id: 0, email: "", name: "", keep_cc: false },
   requester_from_message: { find: "", labels: [], senders: [], domains: [], keep_cc: false, allow_agents: false },
   copy_values: [],
+  give: "",
+  stop: false,
 };
 
 const MONTHLY = { kind: "monthly", mode: "nth_weekday", nth: 1, weekday: 1, months: [], time: "09:00" };
@@ -326,7 +332,7 @@ describe("automations: a draft rule never fires until a person publishes it", ()
     assert.equal(r.out.saved, "draft (switched off, not published)");
     assert.equal(r.out.active, false);
     assert.equal(r.out.published, false);
-    assert.equal(r.out.edit_url, `http://localhost/desk/settings/automations?id=${id}`);
+    assert.equal(r.out.edit_url, `http://localhost/desk/settings/rules/a${id}`);
     assert.deepEqual(r.out.in_words.then, ["set the priority to High", "add the tag claude-drafted"]);
     let row = await ruleRow(id);
     assert.equal(row.active, 0);
@@ -398,6 +404,14 @@ describe("automations: a draft rule never fires until a person publishes it", ()
     assert.deepEqual(one.out.draft.actions, { tags_add: ["draft-tag"] });
     const all = await tool("manager", "hd_list_automations", {});
     assert.ok(all.out.automations.some((x: { id: number; status: string }) => x.id === id && /changes from Claude/.test(x.status)));
+    // 1.44.0: with when it last ran; and a rule about quiet tickets is drafted off like any other.
+    assert.ok(all.out.automations.find((x: { id: number }) => x.id === id).last_ran);
+    const q = await tool("manager", "hd_draft_automation", { name: `Quiet ${STAMP}`, event: "ticket_quiet", conditions: { match: "any", quiet: { waiting_for: "us", amount: 2, unit: "days" }, more: [{ field: "owner", op: "not_empty" }] }, actions: { notify: "assignee", stop: true } });
+    assert.equal(q.isError, false, q.text);
+    assert.equal(q.out.active, false);
+    assert.equal(q.out.in_words.when, "Nobody has answered the requester for 2 working days");
+    await automations.deleteAutomation(q.out.id);
+    assert.equal((await tool("manager", "hd_draft_automation", { name: `Quiet ${STAMP}`, event: "ticket_quiet", actions: { notify: "assignee" } })).isError, true, "how quiet has to be said");
 
     // Discard: the rule stays; a second discard has nothing.
     const gone = await patchRule("manager", id, { discard_draft: true, draft_at: (await automations.getAutomation(id))!.draft_at });
@@ -862,6 +876,25 @@ describe("Claude in the desk: draft cards and Save as draft", () => {
     assert.equal(out.card?.payload.target, "automation");
     assert.deepEqual(out.card?.payload.draft, { name: `Desk rule ${STAMP}`, event: "ticket_created", conditions: { keywords: [WORD] }, actions: { team_id: T.B, tags_add: ["desk"] } });
     assert.deepEqual(out.card?.payload.lines, ["When a ticket is created", `If it mentions "${WORD}"`, `Then move it to ${STAMP} B, add the tag desk`]);
+    // 1.44.0: a quiet ticket, any of the conditions, given out in turn, and the rules after it stopped.
+    const quiet = await deskTools.runDeskTool(
+      "draft_automation",
+      {
+        ...input,
+        event: "ticket_quiet",
+        conditions: { ...input.conditions, match: "any", more: [{ field: "owner", op: "is_empty", values: [] }, { field: "language", op: "equals", values: ["fr"] }], quiet: { waiting_for: "requester", amount: 3, unit: "days", working: false } },
+        actions: { ...input.actions, give: "round_robin", stop: true },
+      },
+      toolCtx(await user("manager"))
+    );
+    assert.equal(quiet.isError, false, quiet.content);
+    assert.deepEqual(quiet.card?.payload.draft, {
+      name: `Desk rule ${STAMP}`,
+      event: "ticket_quiet",
+      conditions: { match: "any", keywords: [WORD], more: [{ field: "owner", op: "is_empty" }, { field: "language", op: "equals", value: "fr" }], quiet: { waiting_for: "requester", amount: 3, unit: "days", working: false } },
+      actions: { give: "round_robin", stop: true, team_id: T.B, tags_add: ["desk"] },
+    });
+    assert.match((quiet.card?.payload.lines as string[]).join(" "), /The requester hasn't answered for 3 days|the requester hasn't answered for 3 days/);
     const bad = await deskTools.runDeskTool("draft_automation", { ...input, actions: { ...input.actions, tags_add: [], team_id: 0 } }, toolCtx(await user("manager")));
     assert.match(bad.content, /Choose at least one action/);
     assert.equal((await pool().query("SELECT 1 FROM hd_automations WHERE name = $1", [`Desk rule ${STAMP}`])).rowCount, 0, "nothing saved by the tool");
