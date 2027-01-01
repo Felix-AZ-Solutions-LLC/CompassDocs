@@ -64,13 +64,13 @@ ALTER TABLE hd_workflow_steps ADD COLUMN IF NOT EXISTS due_at timestamptz;
 ALTER TABLE hd_workflow_steps ADD COLUMN IF NOT EXISTS queued_since timestamptz;
 ALTER TABLE hd_workflow_steps ADD COLUMN IF NOT EXISTS due_soon_at timestamptz;
 ALTER TABLE hd_workflow_steps ADD COLUMN IF NOT EXISTS owner_late_at timestamptz;
-DO $steps$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'hd_workflow_steps' AND column_name = 'late_at') THEN
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('hd_workflow_steps') AND attname = 'late_at' AND attnum > 0 AND NOT attisdropped) THEN
     ALTER TABLE hd_workflow_steps ADD COLUMN late_at timestamptz;
     UPDATE hd_workflow_steps s SET due_soon_at = now(), late_at = now(), owner_late_at = now()
       FROM hd_tickets t WHERE t.id = s.task_ticket_id AND s.state = 'active' AND t.resolve_due <= now();
   END IF;
-END $steps$;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_hd_steps_line_team ON hd_workflow_steps (team_id) WHERE is_line;
 CREATE INDEX IF NOT EXISTS idx_hd_steps_line_open ON hd_workflow_steps (assignee_id) WHERE is_line AND state = 'active';
 CREATE INDEX IF NOT EXISTS idx_hd_steps_active_task ON hd_workflow_steps (id) WHERE kind = 'task' AND state = 'active';

@@ -2,6 +2,38 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.41.0",
+      "date": "2027-01-01",
+      "title": "Every step in one place",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "See how far your request is",
+          "text": "When a request goes through stages, you see each one and how much of it is done, such as \"Getting ready: 3 of 3 done\"."
+        },
+        {
+          "for": "agents",
+          "title": "The Steps tab",
+          "text": "See every step of a request in one place: what is next, who has it and when it is due. Finish, skip, add or give out a step right there."
+        },
+        {
+          "for": "agents",
+          "title": "One number for a request and its steps",
+          "text": "Step 4 of request #1003 is #1003-4. In the queue, steps fold under their request."
+        },
+        {
+          "for": "admins",
+          "title": "Start a workflow from the desk",
+          "text": "No ticket needed first. In Desk settings, Workflows, list the groups who can. Until you do, only desk Admins can start one this way."
+        },
+        {
+          "for": "admins",
+          "title": "Reports count a request once",
+          "text": "Its steps no longer count as tickets of their own, so some figures may be lower than before. A new Steps report shows where requests wait."
+        }
+      ]
+    },
+    {
       "version": "1.40.0",
       "date": "2027-01-01",
       "title": "Workflow steps with an owner",

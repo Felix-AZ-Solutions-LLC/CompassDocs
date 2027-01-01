@@ -1142,7 +1142,7 @@ async function slaEvent(ticketId: number, kind: "warning" | "breach", target: Sl
   if (!told.length) {
     // Said by the step's own sweep.
   } else if (kind === "warning") await notifySlaWarning(ticketId, told);
-  else await notifySlaBreach(ticketId, target);
+  else await notifySlaBreach(ticketId, told);
   try {
     const { runAutomations } = await import("./automations");
     await runAutomations(kind === "warning" ? "sla_nearing" : "sla_breached", ticketId, { slaTargets: Array.isArray(target) ? target : [target] });
