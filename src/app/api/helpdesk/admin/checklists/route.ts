@@ -39,7 +39,10 @@ export async function GET(req: Request) {
   if (g instanceof NextResponse) return g;
   const [templates, teams, types] = await Promise.all([
     listTemplateRows(),
-    hq<{ id: number; name: string }>("SELECT id, name FROM hd_teams ORDER BY position, lower(name), id"),
+    hq<{ id: number; name: string; member_ids: number[] }>(
+      // 1.43.0: with who is in each, for an item's "Who does it".
+      "SELECT id, name, ARRAY(SELECT user_id FROM hd_team_members WHERE team_id = hd_teams.id) AS member_ids FROM hd_teams ORDER BY position, lower(name), id"
+    ),
     // Review L1: only the request types of the caller's departments (and All departments').
     requestTypeOptions(g.access.scope).then((l) => l.map(({ id, title, active }) => ({ id, title, active }))),
   ]);

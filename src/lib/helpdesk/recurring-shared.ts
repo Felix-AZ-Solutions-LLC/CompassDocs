@@ -62,6 +62,8 @@ export interface HdRecurring {
   assignee_id: number | null;
   assignee_name: string | null;
   due_business_days: number | null;
+  /** 1.43.0: the checklists each ticket it opens gets (absent in a draft saved before). */
+  checklist_ids?: number[];
   pattern: RecurringPattern;
   holiday_rule: HdHolidayRule;
   timezone: string;
@@ -96,6 +98,8 @@ export interface HdRecurringDraft {
   assign_mode: HdRecurringAssignMode;
   assignee_id: number | null;
   due_business_days: number | null;
+  /** 1.43.0: the checklists each ticket it opens gets (absent in a draft saved before). */
+  checklist_ids?: number[];
   pattern: RecurringPattern;
   holiday_rule: HdHolidayRule;
   timezone: string;

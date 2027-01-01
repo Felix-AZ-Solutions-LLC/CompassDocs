@@ -1,4 +1,4 @@
-// POST /api/helpdesk/tickets/[number]/checklists/[id]/items  { title } → { checklists, can_edit, can_remove, templates }
+// POST /api/helpdesk/tickets/[number]/checklists/[id]/items  { title, section? } → { checklists, can_edit, can_remove, templates }
 //      A one-off item (never required) on this ticket's checklist. Audited
 //      (helpdesk.checklist.item_added); the timeline says who added it.
 // Helpdesk 1.19.2 (agent W3, lib/helpdesk/checklists).
@@ -26,7 +26,7 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!checklistsEditable(t)) return NextResponse.json({ error: "This ticket can't change any more." }, { status: 409 });
   const b = await readJson(req, 4 * 1024);
   try {
-    const r = await addItem(t.id, id, b?.title, { id: gate.id, name: gate.name || gate.username });
+    const r = await addItem(t.id, id, b?.title, { id: gate.id, name: gate.name || gate.username }, b?.section);
     await audit({
       actor: actorFrom(gate),
       action: "helpdesk.checklist.item_added",

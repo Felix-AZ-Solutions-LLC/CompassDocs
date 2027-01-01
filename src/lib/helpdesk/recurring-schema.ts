@@ -28,6 +28,8 @@
 // draft_base_at (review fix): the live schedule's updated_at when the changes
 // were drafted; publishing them is refused for a schedule edited since.
 // Existing schedules get published = 1 and no draft: unchanged.
+//
+// 1.43.0: checklist_ids, the checklists each of its tickets starts with.
 
 export const HD_RECURRING_SCHEMA = `
 CREATE TABLE IF NOT EXISTS hd_recurring (
@@ -67,4 +69,5 @@ ALTER TABLE hd_recurring ADD COLUMN IF NOT EXISTS draft_by_name text NOT NULL DE
 ALTER TABLE hd_recurring ADD COLUMN IF NOT EXISTS draft_at timestamptz;
 ALTER TABLE hd_recurring ADD COLUMN IF NOT EXISTS draft_via text NOT NULL DEFAULT '';
 ALTER TABLE hd_recurring ADD COLUMN IF NOT EXISTS draft_base_at timestamptz;
+ALTER TABLE hd_recurring ADD COLUMN IF NOT EXISTS checklist_ids integer[] NOT NULL DEFAULT '{}';
 `;

@@ -610,9 +610,11 @@ export async function moveDependents(
   switch (what) {
     case "macros":
       add("automation", await hq(`SELECT id, name AS title FROM hd_automations WHERE NULLIF(actions->>'macro_id', '')::int = $1 AND ${usedBy} ORDER BY name`, [id, to]));
+      add("checklist", await hq(`SELECT c.id, c.name AS title FROM hd_checklist_templates c, hd_macros m WHERE m.id = $1 AND m.actions->'checklist_ids' @> to_jsonb(c.id) AND ${uses.replaceAll("desk_department_id", "c.desk_department_id")} ORDER BY c.name`, [id, to]));
       break;
     case "automations":
       add("macro", await hq(`SELECT m.id, m.title FROM hd_macros m JOIN hd_automations a ON NULLIF(a.actions->>'macro_id', '')::int = m.id WHERE a.id = $1 AND m.owner_id IS NULL AND ${uses.replaceAll("desk_department_id", "m.desk_department_id")}`, [id, to]));
+      add("checklist", await hq(`SELECT c.id, c.name AS title FROM hd_checklist_templates c, hd_automations a WHERE a.id = $1 AND a.actions->'checklist_ids' @> to_jsonb(c.id) AND ${uses.replaceAll("desk_department_id", "c.desk_department_id")} ORDER BY c.name`, [id, to]));
       break;
     case "workflows":
       add("request_type", await hq(`SELECT rt.id, rt.title FROM hd_request_types rt, hd_workflows w WHERE w.id = $1 AND (rt.workflow_id = w.id OR rt.id = NULLIF(w.definition->'trigger'->>'request_type_id', '')::int OR rt.id = NULLIF(w.draft->'trigger'->>'request_type_id', '')::int) AND ${usedBy.replaceAll("desk_department_id", "rt.desk_department_id")} ORDER BY rt.title`, [id, to]));
@@ -630,6 +632,10 @@ export async function moveDependents(
     case "checklists":
       add("request_type", await hq(`SELECT rt.id, rt.title FROM hd_request_types rt WHERE rt.id = ANY((SELECT request_type_ids FROM hd_checklist_templates WHERE id = $1)::int[]) AND ${usedBy.replaceAll("desk_department_id", "rt.desk_department_id")} ORDER BY rt.title`, [id, to]));
       add("workflow", await hq(`SELECT w.id, w.title FROM hd_workflows w WHERE ${NAMES_CHECKLIST_SQL("w")} AND ${usedBy.replaceAll("desk_department_id", "w.desk_department_id")} ORDER BY w.title`, [id, to]));
+      // 1.43.0: and the rules, shared macros and recurring tickets that add it (lib/helpdesk/checklist-auto).
+      add("automation", await hq(`SELECT id, name AS title FROM hd_automations WHERE (actions->'checklist_ids' @> to_jsonb($1::int) OR draft->'actions'->'checklist_ids' @> to_jsonb($1::int)) AND ${usedBy} ORDER BY name`, [id, to]));
+      add("macro", await hq(`SELECT id, title FROM hd_macros WHERE owner_id IS NULL AND actions->'checklist_ids' @> to_jsonb($1::int) AND ${usedBy} ORDER BY title`, [id, to]));
+      add("recurring", await hq(`SELECT r.id, r.subject AS title FROM hd_recurring r JOIN hd_teams t ON t.id = r.team_id WHERE $1::int = ANY(r.checklist_ids) AND ${usedBy.replaceAll("desk_department_id", "t.desk_department_id")} ORDER BY r.subject`, [id, to]));
       break;
     case "canned":
       break;

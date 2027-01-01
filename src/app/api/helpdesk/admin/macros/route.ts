@@ -15,6 +15,7 @@
 // unless Admin), their teams' and their own.
 
 import { NextResponse } from "next/server";
+import { checklistDeptRefusal } from "@/lib/helpdesk/checklist-auto";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { memberTeamIds, readJson } from "@/lib/helpdesk/access";
 import { HD_FORBIDDEN, hdAnyCapGate, hdCan } from "@/lib/helpdesk/roles";
@@ -73,6 +74,9 @@ async function postHandler(req: Request) {
       dept = d.value;
     }
   }
+  // 1.43.0: a shared macro adds checklists of its department or of All departments (a personal one: any its owner can add by hand, checked as it is used).
+  const wrongList = owner_id ? null : await checklistDeptRefusal(dept, value.actions?.checklist_ids, "macro");
+  if (wrongList) return NextResponse.json({ error: wrongList, code: "desk_department" }, { status: 400 });
   if (!(await macroManageable(gate, access, { owner_id, team_id: value.team_id, desk_department_id: dept }))) return NextResponse.json({ error: HD_FORBIDDEN }, { status: 403 });
   let macro;
   try {

@@ -417,6 +417,8 @@ export interface HdMacroActions {
   priority?: HdPriority;
   team_id?: number;
   tags_add?: string[];
+  /** 1.43.0: checklists it adds to the ticket (lib/helpdesk/checklist-auto). */
+  checklist_ids?: number[];
 }
 
 export interface HdMacro {
@@ -525,6 +527,8 @@ export interface HdAutomationActions {
   tags_add?: string[];
   internal_note?: string;
   macro_id?: number;
+  /** 1.43.0: checklists it adds to the ticket (lib/helpdesk/checklist-auto). */
+  checklist_ids?: number[];
   /** "assignee" | "team" | {user_id}. */
   notify?: "assignee" | "team" | { user_id: number };
   /** 1.20.33: change the requester to a named person (lib/helpdesk/requester-change). */
@@ -973,6 +977,8 @@ export interface HdTicketListRow {
   /** Why it is parked (lib/helpdesk/desk-calendar-park HdParkReason); '' when it isn't. */
   park_reason?: string;
   parked_event?: { starts_at: string; all_day: boolean; start_date: string | null } | null;
+  /** 1.43.0: how far its checklists are, all together; absent when it has none (lib/helpdesk/checklist-items checklistProgress). */
+  checklist?: import("./checklists-shared").HdChecklistProgress;
   /** 1.27.0 (lib/helpdesk/queue-groups, ?groups=1 only): the group the row is in; absent = Everything else. */
   group?: "reply" | "event";
   /** Needs a reply: since when, and the newest reply's first words. */
@@ -1019,6 +1025,8 @@ export interface HdCounts {
   approvals_waiting: number;
   /** Newbies' replies waiting for the caller's review (lib/helpdesk/review; 0 without replies.review). */
   reviews_pending: number;
+  /** 1.43.0: steps and checklist items of the caller's, late or due today (lib/helpdesk/checklist-items myWorkDue). */
+  steps_due?: number;
 }
 
 // --- Detail views --------------------------------------------------------------

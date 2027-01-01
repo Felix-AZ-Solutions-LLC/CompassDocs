@@ -38,6 +38,7 @@
 // Server-only.
 
 import "server-only";
+import { checkTaskChecklistIds } from "./checklists-shared";
 import { hq, hqOne, withTx } from "./db-core";
 import type { DeletedBy } from "./deleted-settings";
 import { mdInline } from "./md-inline";
@@ -166,7 +167,7 @@ export function validateMacroActions(raw: unknown): Checked<HdMacroActions> {
   if (typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "Actions must be an object." };
   const a = raw as Record<string, unknown>;
   const out: HdMacroActions = {};
-  for (const k of Object.keys(a)) if (!["status", "priority", "team_id", "tags_add"].includes(k)) return { ok: false, error: `Unknown macro action: ${k}.` };
+  for (const k of Object.keys(a)) if (!["status", "priority", "team_id", "tags_add", "checklist_ids"].includes(k)) return { ok: false, error: `Unknown macro action: ${k}.` };
   if (a.status !== undefined && a.status !== null && a.status !== "") {
     if (!(HD_STATUSES as readonly string[]).includes(String(a.status))) return { ok: false, error: "Unknown status." };
     out.status = a.status as HdStatus;
@@ -185,6 +186,10 @@ export function validateMacroActions(raw: unknown): Checked<HdMacroActions> {
     if (!tags) return { ok: false, error: `Tags must be a list of up to ${MACRO_LIMITS.tags} short words.` };
     if (tags.length) out.tags_add = tags;
   }
+  // 1.43.0: the checklists it adds.
+  const lists = checkTaskChecklistIds(a.checklist_ids, "Checklists", "a macro");
+  if (!lists.ok) return lists;
+  if (lists.value) out.checklist_ids = lists.value;
   return { ok: true, value: out };
 }
 
@@ -238,8 +243,10 @@ export async function validateMacroInput(raw: Record<string, unknown>, partial =
     const found = await hq<{ id: number }>("SELECT id FROM hd_teams WHERE id = ANY($1)", [teamIds]);
     if (found.length !== new Set(teamIds).size) return { ok: false, error: "Unknown team." };
   }
+  const badList = await (await import("./checklist-auto")).checklistIdsRefusal(out.actions?.checklist_ids, "macro");
+  if (badList) return { ok: false, error: badList };
   if (out.body !== undefined && !out.body.trim() && out.actions && !Object.keys(out.actions).length) {
-    return { ok: false, error: "A macro needs a reply, a field change or both." };
+    return { ok: false, error: "A macro needs a reply, a change to make, or both." };
   }
   return { ok: true, value: out };
 }
@@ -460,6 +467,8 @@ export type MacroApplyResult =
       body: string;
       patch: import("./types").HdTicketPatch;
       message_id: number | null;
+      /** 1.43.0: the checklists it adds (in a preview: would add), by name. Ones already on the ticket are left out. */
+      checklists?: string[];
       /** The reply was held for a lead's review (a Newbie's): not sent, and its status change not made. */
       held?: boolean;
       /** 1.19.2: the status change was left out because required checklist items are open (an automation's macro, or a race); the sentence. */
@@ -477,7 +486,7 @@ export type MacroApplyResult =
  * (nothing is posted or changed).
  */
 export type MacroAuthorize = (
-  what: { body: string; patch: import("./types").HdTicketPatch }
+  what: { body: string; patch: import("./types").HdTicketPatch; checklists?: string[] }
 ) => Promise<{ status: 403 | 409; error: string; missing?: string[]; code?: string; holder?: { user_id: number; name: string } } | null>;
 
 /**
@@ -525,9 +534,12 @@ export async function applyMacroToTicket(
     for (const tag of a.tags_add) if (!tags.includes(tag)) tags.push(tag);
     if (tags.length !== t.tags.length) patch.tags = tags;
   }
-  if (opts.preview) return { ok: true, preview: true, body, patch, message_id: null };
+  // 1.43.0: the checklists it adds that aren't on the ticket yet.
+  const lists = a.checklist_ids?.length ? await macroChecklists(ticketId, a.checklist_ids) : [];
+  const listNames = lists.length ? { checklists: lists.map((l) => l.name) } : {};
+  if (opts.preview) return { ok: true, preview: true, body, patch, message_id: null, ...listNames };
   if (opts.authorize) {
-    const refused = await opts.authorize({ body, patch });
+    const refused = await opts.authorize({ body, patch, ...listNames });
     if (refused) return { ok: false, ...refused };
   }
   let statusDropped: string | undefined;
@@ -572,7 +584,7 @@ export async function applyMacroToTicket(
       wouldHold = (await prepareReply({ id: actor.id }, { id: ticketId, requester_id: t.requester_id, team_id: t.team_id }, { kind: "public" })).review_state === "pending";
     }
     if (wouldHold && patch.status !== undefined) delete patch.status;
-    return { ok: true, preview: false, body, patch, message_id: null, held: wouldHold, dry_run: true, ...(statusDropped ? { status_unchanged: statusDropped } : {}) };
+    return { ok: true, preview: false, body, patch, message_id: null, held: wouldHold, dry_run: true, ...listNames, ...(statusDropped ? { status_unchanged: statusDropped } : {}) };
   }
   const hook = { fromAutomation: opts.fromAutomation, actorId: actor.id, actorName: actor.name, origin: opts.origin };
   // 1.20.15: field changes through Claude end "via Claude" / "via Claude in the desk" on the timeline (lib/helpdesk/tickets).
@@ -612,16 +624,61 @@ export async function applyMacroToTicket(
       if (Object.keys(patch).length) await updateTicket(ticketId, patch, updater, hook);
     }
   }
+  // 1.43.0: last, so items are due by the calendar of the team the ticket is now with. By a person it is their line;
+  // by a rule's macro, the macro's.
+  let added: string[] = [];
+  if (lists.length) {
+    added = (
+      await (await import("./checklist-auto")).addAutoChecklists(ticketId, a.checklist_ids, {
+        source: "macro",
+        source_ref: String(macro.id),
+        byLine: `The macro ${mdInline(macro.title)}`,
+        actor: actor.id ? { id: actor.id, name: actor.name, ...(actor.via ? { via: actor.via } : {}) } : null,
+        once: opts.fromAutomation === true,
+      })
+    ).added;
+  }
   return {
     ok: true,
     preview: false,
     body,
     patch,
     message_id: messageId,
+    ...(added.length ? { checklists: added } : {}),
     held,
     ...(statusDropped ? { status_unchanged: statusDropped } : {}),
     ...(draftId !== undefined ? { draft_id: draftId } : {}),
   };
+}
+
+/** The checklists of these that a macro would add to the ticket: published, and not on it yet. */
+async function macroChecklists(ticketId: number, ids: number[]): Promise<{ id: number; name: string }[]> {
+  return hq<{ id: number; name: string }>(
+    `SELECT c.id, c.name FROM hd_checklist_templates c WHERE c.id = ANY($2::int[]) AND c.published = 1
+        AND NOT EXISTS (SELECT 1 FROM hd_ticket_checklists l WHERE l.ticket_id = $1 AND l.template_id = c.id AND l.step_id IS NULL)
+      ORDER BY array_position($2::int[], c.id)`,
+    [ticketId, ids]
+  );
+}
+
+/**
+ * 1.43.0: the checklists of a macro an agent put in the reply box, once their reply is sent (its
+ * field changes travel as a ticket PATCH; a checklist isn't one). Checked as applyMacroAs checks
+ * the macro: Use macros in the ticket's team, and a macro that is theirs to use. The caller
+ * checked that they work the ticket. Answers the names added; null when they may not use it.
+ */
+export async function addMacroChecklistsAs(user: MacroAgent, ticket: { id: number; team_id: number | null }, macroId: number): Promise<string[] | null> {
+  const [{ agentTeamIds }, { hdCan }, { deskDepartmentScope }] = await Promise.all([import("./access"), import("./roles"), import("./desk-departments")]);
+  if (!(await hdCan(user, "macros.use", { teamId: ticket.team_id }))) return null;
+  const macro = await getMacro(macroId);
+  if (!macro || !macroVisibleTo(macro, await agentTeamIds(user), user.id, await deskDepartmentScope(user))) return null;
+  const r = await (await import("./checklist-auto")).addAutoChecklists(ticket.id, macro.actions?.checklist_ids, {
+    source: "macro",
+    source_ref: String(macro.id),
+    byLine: `The macro ${mdInline(macro.title)}`,
+    actor: { id: user.id, name: user.name || user.username },
+  });
+  return r.added;
 }
 
 // --- As an agent: the desk's route and Claude's tools (1.20.15) ---------------------------
@@ -638,6 +695,8 @@ export interface MacroPlan {
   macro_updated_at: string;
   body: string;
   patch: import("./types").HdTicketPatch;
+  /** 1.43.0: the checklists it would add, by name. */
+  checklists?: string[];
 }
 
 export const MACRO_CHANGED = "The macro changed since Claude suggested it. Ask again.";
@@ -752,10 +811,10 @@ export async function applyMacroAs(
       solveAnswers: opts.solveAnswers,
       ...(opts.replyAs === "draft" ? { replyAs: "draft" as const } : {}),
       ...(opts.dryRun ? { dryRun: true } : {}),
-      authorize: async ({ body: reply, patch }) => {
-        plan = { macro_updated_at: isoOf(macro.updated_at), body: reply, patch: { ...patch } };
+      authorize: async ({ body: reply, patch, checklists: lists }) => {
+        plan = { macro_updated_at: isoOf(macro.updated_at), body: reply, patch: { ...patch }, ...(lists ? { checklists: lists } : {}) };
         // 1.20.15 (review fix): exactly what the card showed, or nothing (the ticket moved on since).
-        if (opts.expect && (opts.expect.body !== reply || stableJson(opts.expect.patch) !== stableJson(patch))) {
+        if (opts.expect && (opts.expect.body !== reply || stableJson(opts.expect.patch) !== stableJson(patch) || stableJson(opts.expect.checklists ?? []) !== stableJson(lists ?? []))) {
           return { status: 409, error: MACRO_TICKET_CHANGED };
         }
         if (reply && !(await hdCan(user, "tickets.reply_public", { teamId })) && !(await hdCan(user, "tickets.reply_needs_review", { teamId }))) {
@@ -795,6 +854,7 @@ export async function applyMacroAs(
         macro: macro.title,
         scope: macroScope(macro),
         changed: Object.keys(result.patch),
+        ...(result.checklists ? { checklists: result.checklists } : {}),
         reply: result.draft_id !== undefined ? "draft" : result.held ? "held" : result.body ? "sent" : "none",
         ...(result.draft_id !== undefined ? { draft_id: result.draft_id } : {}),
         ...(result.message_id ? { message_id: result.message_id } : {}),
@@ -826,5 +886,9 @@ export async function macroDoes(m: Pick<HdMacro, "body" | "actions">): Promise<{
     lines.push(`Moves it to the team ${team?.name ?? "that no longer exists"}`);
   }
   if (a.tags_add?.length) lines.push(`Adds ${a.tags_add.length === 1 ? "the tag" : "the tags"} ${a.tags_add.join(", ")}`);
+  if (a.checklist_ids?.length) {
+    const names = await (await import("./checklist-auto")).checklistNames(a.checklist_ids);
+    lines.push(`Adds the ${names.length === 1 ? "checklist" : "checklists"} ${names.join(", ")}`);
+  }
   return { lines, solves: a.status === "solved" || a.status === "closed" };
 }

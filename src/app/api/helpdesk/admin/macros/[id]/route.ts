@@ -15,6 +15,7 @@
 // moved it meanwhile, 409 { code: "changed" } and nothing is saved.
 
 import { NextResponse } from "next/server";
+import { checklistDeptRefusal } from "@/lib/helpdesk/checklist-auto";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { readJson } from "@/lib/helpdesk/access";
 import { HD_FORBIDDEN, hdAnyCapGate } from "@/lib/helpdesk/roles";
@@ -84,6 +85,12 @@ async function patchHandler(req: Request, ctx: Ctx) {
   if (!cur.owner_id && !owner_id) {
     const blocked = await moveRefusal("macros", cur.id, cur.desk_department_id ?? null, dept);
     if (blocked) return blocked;
+  }
+  // 1.43.0: the checklists a shared macro adds are its department's or All departments' (checked when they or the department change).
+  const lists = patch.actions !== undefined ? patch.actions.checklist_ids : cur.actions?.checklist_ids;
+  if (!owner_id && (cur.owner_id || dept !== (cur.desk_department_id ?? null) || JSON.stringify(lists ?? null) !== JSON.stringify(cur.actions?.checklist_ids ?? null))) {
+    const wrongList = await checklistDeptRefusal(dept, lists, "macro");
+    if (wrongList) return NextResponse.json({ error: wrongList, code: "desk_department" }, { status: 400 });
   }
   // Review L3: only while it is still shared as checked above.
   const macro = await updateMacro(

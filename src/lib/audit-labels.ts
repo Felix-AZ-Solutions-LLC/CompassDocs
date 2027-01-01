@@ -371,6 +371,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "helpdesk.checklist.item_added": "Added an item to a ticket's checklist",
   "helpdesk.checklist.item_ticked": "Ticked a checklist item",
   "helpdesk.checklist.item_unticked": "Unticked a checklist item",
+  "helpdesk.checklist.item_changed": "Changed a checklist item",
   // "Before you solve" requirement sets (1.20.5, lib/helpdesk/solve-requirements).
   "helpdesk.solve_requirements.created": "Created a Before you solve requirement set",
   "helpdesk.solve_requirements.updated": "Changed a Before you solve requirement set",
