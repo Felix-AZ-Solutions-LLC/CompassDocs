@@ -4,6 +4,7 @@
 // change on each; with ticket_number, that ticket alone, each condition answered. And the rules it
 // disagrees with (`id`: the stored rule it replaces). Changes, sends and saves nothing. 1.44.0.
 // automations.manage, as the rules themselves. 20 a minute per person (with the automations' own).
+// `only_check`: just the rules it disagrees with, asked as a rule is written (reads no ticket; 120 a minute).
 
 import { NextResponse } from "next/server";
 import { hdRateLimited, readJson, tooMany } from "@/lib/helpdesk/access";
@@ -25,10 +26,12 @@ export async function POST(req: Request) {
   if (!checked.ok) return badRequest(checked.error);
   const problem = await ruleRefsProblem(checked.value);
   if (problem) return badRequest(problem);
-  if (hdRateLimited(`rule-try:${gate.id}`, 20, 60_000)) return tooMany();
+  const onlyCheck = body.only_check === true;
+  if (hdRateLimited(onlyCheck ? `rule-check:${gate.id}` : `rule-try:${gate.id}`, onlyCheck ? 120 : 20, 60_000)) return tooMany();
   const rule = { conditions: checked.value.conditions ?? { match: "all" as const, rules: [] }, action: checked.value.action!, scope_team_id: checked.value.scope_team_id ?? null };
   const id = Number.isInteger(body.id) ? (body.id as number) : 0;
   const disagree = await draftDisagreements((await rulesViewer(gate))!, assignmentRuleView({ id, name: "This rule", ...rule, stop: checked.value.stop ?? 0 }));
+  if (onlyCheck) return NextResponse.json({ disagree });
   if (body.ticket_number !== undefined) {
     const n = Number(body.ticket_number);
     const one = Number.isInteger(n) && n > 0 ? await tryAssignmentRuleOn(gate, rule, n) : null;

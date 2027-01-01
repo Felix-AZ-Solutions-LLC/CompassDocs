@@ -16,7 +16,7 @@ import {
   type HdAssignFacts,
   type HdAssignFieldDef,
 } from "./assignment/shared";
-import { HD_STATUSES, HD_STATUS_LABEL, type HdAutomationConditions, type HdAutomationQuiet, type HdRuleCheck } from "./types";
+import { HD_STATUSES, HD_STATUS_LABEL, type HdAutomationConditions, type HdAutomationGive, type HdAutomationQuiet, type HdRuleCheck } from "./types";
 
 const CHOICE: HdAssignFieldDef["ops"] = ["in", "not_in"];
 
@@ -38,6 +38,14 @@ export function ruleCheckDef(field: string): HdAssignFieldDef | null {
   if (field.startsWith(ANSWER_PREFIX)) return { label: field.slice(ANSWER_PREFIX.length), group: "Form answers", kind: "text", ops: ANSWER_OPS };
   return Object.prototype.hasOwnProperty.call(RULE_CHECK_FIELDS, field) ? RULE_CHECK_FIELDS[field] : null;
 }
+
+/** 1.44.0: how a rule gives a ticket out, short enough for a chip: "Give to" and this. */
+export const HD_AUTOMATION_GIVE_WORDS_SHORT: Record<HdAutomationGive, (team: string) => string> = {
+  team: (t) => `${t}, the way it shares out`,
+  round_robin: (t) => `${t}, in turn`,
+  load_balanced: (t) => `the least busy in ${t}`,
+  on_call: (t) => `who is on call for ${t}`,
+};
 
 type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 

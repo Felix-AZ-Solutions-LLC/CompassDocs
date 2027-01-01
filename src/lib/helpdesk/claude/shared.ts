@@ -371,7 +371,7 @@ export interface ClaudeSettingsDraftCard {
 /** Where a settings draft is reviewed (the Save as draft chip's link). */
 export const SETTINGS_DRAFT_HREF: Record<ClaudeSettingsDraftTarget, { href: string; label: string }> = {
   categories: { href: "/desk/settings/categories", label: "Review in Categories" },
-  automation: { href: "/desk/settings/automations", label: "Review in Automations" },
+  automation: { href: "/desk/settings/rules", label: "Review in Rules" },
   recurring: { href: "/desk/settings/recurring", label: "Review in Recurring tickets" },
 };
 

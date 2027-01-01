@@ -5,7 +5,8 @@
 // are the ones in the caller's own queues. A POST because a rule doesn't fit an address. 20 a minute per person.
 // 1.44.0 (additive): with `actions`, what the rule would change on each ticket (`would`) and the rules it disagrees
 // with (`disagree`; `id`: the stored rule it replaces); with `ticket_number`, that ticket alone (`one`), each condition
-// answered on its own (404: no such ticket, or not one the caller can work).
+// answered on its own (404: no such ticket, or not one the caller can work). `only_check`: just the rules it disagrees
+// with, which the editor asks as a rule is written (reads no ticket; 120 a minute).
 
 import { NextResponse } from "next/server";
 import { hdRateLimited, readJson, tooMany } from "@/lib/helpdesk/access";
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const g = await deskDepartmentGate("automations");
   if (g instanceof NextResponse) return g;
-  const body = await readJson<{ event?: unknown; conditions?: unknown; desk_department_id?: unknown; actions?: unknown; id?: unknown; ticket_number?: unknown }>(req, 64 * 1024);
+  const body = await readJson<{ event?: unknown; conditions?: unknown; desk_department_id?: unknown; actions?: unknown; id?: unknown; ticket_number?: unknown; only_check?: unknown }>(req, 64 * 1024);
   if (!body || !HD_AUTOMATION_EVENTS.includes(body.event as HdAutomationEvent)) return NextResponse.json({ error: "Choose when the rule runs." }, { status: 400 });
   const conditions = validateConditions(body.conditions ?? {});
   if (!conditions.ok) return NextResponse.json({ error: conditions.error }, { status: 400 });
@@ -33,11 +34,13 @@ export async function POST(req: Request) {
   if (dept !== null && (!Number.isInteger(dept) || (dept as number) <= 0 || !maySeeDept(g.access, dept as number))) {
     return NextResponse.json({ error: "Choose one of your desk departments." }, { status: 400 });
   }
-  if (hdRateLimited(`rule-try:${g.user.id}`, 20, 60_000)) return tooMany();
+  const onlyCheck = body.only_check === true;
+  if (hdRateLimited(onlyCheck ? `rule-check:${g.user.id}` : `rule-try:${g.user.id}`, onlyCheck ? 120 : 20, 60_000)) return tooMany();
   const rule = { event: body.event as HdAutomationEvent, conditions: conditions.value, desk_department_id: dept as number | null, ...(actions ? { actions: actions.value } : {}) };
   const disagree = actions
     ? await draftDisagreements((await rulesViewer(g.user))!, automationView({ id: Number.isInteger(body.id) ? (body.id as number) : 0, name: "This rule", ...rule, actions: actions.value }))
     : undefined;
+  if (onlyCheck) return NextResponse.json({ disagree: disagree ?? [] });
   if (body.ticket_number !== undefined) {
     const n = Number(body.ticket_number);
     const one = Number.isInteger(n) && n > 0 ? await tryRuleOn(g.user, rule, n) : null;

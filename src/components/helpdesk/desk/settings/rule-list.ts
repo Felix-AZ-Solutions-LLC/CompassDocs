@@ -44,7 +44,7 @@ export function keywordHelp(event: HdAutomationEvent): string {
       : event === "ticket_created"
         ? "In the subject or the message that opened the ticket."
         : "In the subject or the message that opened the ticket, not in later ones.";
-  return `${where} Comma-separated.`;
+  return `${where} One a line, or with commas between. Whole words, any case.`;
 }
 
 /** The rule's person can't be given the team's tickets: said before it is saved. */

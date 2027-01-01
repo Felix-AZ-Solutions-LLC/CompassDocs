@@ -99,6 +99,8 @@ export const SETTINGS_CAP: Record<string, string[]> = {
   sla: ["sla.manage"],
   email: ["channels.manage"],
   automations: ["automations.manage", "departments.manage"],
+  // Every rule on one page (1.44.0, lib/helpdesk/rules-page): a team lead reads the ones that touch their teams.
+  rules: ["automations.manage", "departments.manage", "agents.manage_team"],
   macros: ["macros.manage_all", "macros.manage_team", "macros.manage_personal", "departments.manage"],
   // Canned responses (1.19.2, agent W4).
   canned: ["macros.manage_all", "macros.manage_team", "macros.manage_personal", "departments.manage"],

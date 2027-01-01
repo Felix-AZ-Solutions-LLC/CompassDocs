@@ -63,6 +63,7 @@ import {
   foldTicks,
   foldedIds,
   isActivityLine,
+  ruleBehind,
   isChangeLine,
   isPicture,
   isTickRun,
@@ -94,6 +95,7 @@ import { VoicemailLine } from "./LogContact";
 import { OriginalEmailDialog } from "./OriginalEmail";
 import { useInlineEmail } from "./InlineEmail";
 import { MailStateLine } from "./MailStateLine";
+import { WhyLine } from "./WhyLine";
 import { TicketMailHoldBanner } from "../MailHoldBanner";
 
 const VIA: Record<string, string> = { email: "by email", portal: "in Get help", desk: "", system: "", mcp: "via Claude", customer_portal: "in the customer portal", api: "via API" };
@@ -223,7 +225,7 @@ export function Conversation({
   const item = (m: HdMessage, offscreen = false) => {
     // Folded rows are in the page for print (which is full and oldest first) but not on screen.
     const display = offscreen ? "hidden print:flex" : "flex";
-    if (isActivityLine(m) && !isShareLine(m)) return <ActivityLine key={m.id} m={m} origin={origins?.[m.id]} display={display} />;
+    if (isActivityLine(m) && !isShareLine(m)) return <ActivityLine key={m.id} m={m} origin={origins?.[m.id]} display={display} ticket={origins?.[m.id] ?? ticketNumber} />;
     // 1.19.4 (area C6): "Ana shared this with Sam", an internal line agents alone see.
     if (isShareLine(m)) {
       return (
@@ -364,7 +366,8 @@ export function scrollParent(el: HTMLElement): HTMLElement | null {
  * 1.20.28: one muted line (STYLEGUIDE §Helpdesk: the desk, "Activity lines"): a status or CC line, or a field change
  * someone or an automation made. An automation's names its rule in bold after a bot, without "Automation:".
  */
-function ActivityLine({ m, origin, display = "flex" }: { m: HdMessage; origin?: number; display?: string }) {
+function ActivityLine({ m, origin, display = "flex", ticket }: { m: HdMessage; origin?: number; display?: string; ticket?: number }) {
+  const rule = ruleBehind(m);
   const kind = activityIcon(m);
   const Icon = ACTIVITY_ICON[kind];
   const change = isChangeLine(m);
@@ -397,6 +400,7 @@ function ActivityLine({ m, origin, display = "flex" }: { m: HdMessage; origin?: 
         )}{" "}
         · <RelativeTime value={m.created_at} />
         {origin && ` · from #${origin}`}
+        {rule && ticket && <WhyLine number={ticket} rule={rule} at={m.created_at} />}
       </span>
     </li>
   );

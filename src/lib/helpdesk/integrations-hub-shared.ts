@@ -60,6 +60,9 @@ export const MOVED_SETTINGS: Readonly<Record<string, string>> = {
   "/desk/settings/chat": `${INTEGRATIONS_HUB}/chat`,
   "/desk/settings/claude": `${INTEGRATIONS_HUB}/claude-connector`,
   "/desk/settings/api": `${INTEGRATIONS_HUB}/api`,
+  // 1.44.0: one Rules page (lib/helpdesk/rules-page-shared).
+  "/desk/settings/automations": "/desk/settings/rules",
+  "/desk/settings/assignment/rules": "/desk/settings/rules",
 };
 
 /** Segments under /desk/settings/integrations that are pages of their own, never an alert source's id. */

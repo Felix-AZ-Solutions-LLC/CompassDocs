@@ -112,7 +112,7 @@ export function SubjectBodyConditions({ value, onChange }: { value: BodyConditio
   );
 }
 
-function PatternField({
+export function PatternField({
   label,
   pattern,
   matchCase,
