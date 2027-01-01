@@ -270,8 +270,11 @@ test.describe("Workspace email through Microsoft 365 (fake Microsoft)", () => {
       await page.getByRole("button", { name: "Send test email" }).click();
       await expect(page.getByText(`Test email sent to me-${stamp}@example.test through Microsoft 365.`)).toBeVisible({ timeout: 30_000 });
     } else {
-      await expect(m365(page).getByTestId("mail-one-click-enterprise")).toContainText("Set up with Microsoft creates the app, grants it Mail.Send and fills this in for you in Enterprise.");
-      await expect(m365(page).getByRole("button", { name: "Set up with Microsoft" })).toHaveCount(0);
+      // GitHub's licensed copy (test/support/licensed-edition) is an Enterprise build without the overlay's route: no note there.
+      if ((await api(page, "/api/admin/mail")).body.one_click !== "available") {
+        await expect(m365(page).getByTestId("mail-one-click-enterprise")).toContainText("Set up with Microsoft creates the app, grants it Mail.Send and fills this in for you in Enterprise.");
+        await expect(m365(page).getByRole("button", { name: "Set up with Microsoft" })).toHaveCount(0);
+      }
       // Back to a secret that works, for what follows.
       const fresh = await ctl("app", { roles: ["Mail.Send"] });
       await ctl("mailbox", { address: MAILBOX, kind: "shared" }).catch(() => {});

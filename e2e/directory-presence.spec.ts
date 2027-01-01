@@ -15,10 +15,10 @@ test("the presence switch round-trips on the Microsoft sync settings; the commun
     expect(on.status).toBe(200);
     expect((await api(page, "/api/admin/directory/graph")).body.presence).toBe(true);
 
-    // The Sync page offers the switch on an enterprise build; the community
+    // The Sync page offers the switch where directory sync is licensed; any other
     // build shows the licence notice instead and keeps the setting.
     await page.goto("/admin/directory/sync");
-    if (before.body.bundled) {
+    if (before.body.enabled) {
       await expect(page.getByText("Show Teams presence")).toBeVisible();
     } else {
       await expect(page.getByText("Microsoft 365 directory sync")).toBeVisible();

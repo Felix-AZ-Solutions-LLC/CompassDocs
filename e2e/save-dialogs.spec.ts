@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN, login } from "./helpers";
+import { ADMIN, api, login } from "./helpers";
 
 // 1.7.1: the shared Save row (pristine disabled, dirty enabled, leave
 // guard, Ctrl+S) and the themed confirm / prompt dialogs.
@@ -74,9 +74,15 @@ test("the role select asks before changing a role, and cancelling keeps it", asy
 
 test("type-to-confirm gates deleting a space that holds documents", async ({ page }) => {
   await login(page, ADMIN);
+  // A space of this test's own, with a document in it: another file's may not be here (the checks run in parts).
+  const name = `Save dialogs ${Date.now().toString(36)}`;
+  const made = await api(page, "/api/admin/spaces", { method: "POST", body: { name, description: "" } });
+  expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
+  const spaceId = made.body.space.id;
+  const doc = await api(page, "/api/documents", { method: "POST", body: { space_id: spaceId, title: `${name} page`, type: "knowledge", status: "draft", content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Kept." }] }] } } });
+  expect(doc.status, JSON.stringify(doc.body)).toBeLessThan(300);
   await page.goto("/admin/spaces");
-  // Any E2E Drafts space holds at least one document.
-  const more = page.getByRole("button", { name: /^More actions for E2E Drafts/ }).last();
+  const more = page.getByRole("button", { name: `More actions for ${name}` });
   await more.click();
   await page.getByRole("menuitem", { name: "Delete…" }).click();
   const dialog = page.getByRole("dialog", { name: /delete the space/i });
@@ -88,4 +94,9 @@ test("type-to-confirm gates deleting a space that holds documents", async ({ pag
   await expect(dialog).toHaveCount(0);
   // The dialog gives focus back to the menu it was opened from.
   await expect(more).toBeFocused();
+  // Nothing left behind: a document in the Trash still holds its space.
+  const docId = doc.body.doc.id;
+  await api(page, `/api/documents/${docId}`, { method: "DELETE" });
+  await api(page, `/api/trash/${docId}`, { method: "DELETE" });
+  expect((await api(page, `/api/admin/spaces/${spaceId}`, { method: "DELETE" })).status).toBe(200);
 });

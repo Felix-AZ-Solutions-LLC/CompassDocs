@@ -275,6 +275,15 @@ jobs:
           [ "$got" = "$want" ] || { echo "::error::The helpdesk answered $got in the ${{ matrix.edition }} build; expected $want."; exit 1; }
       - name: Browser tests
         run: npx playwright test --shard=${{ matrix.part }}/${{ matrix.parts }}
+      # What the page held when each test failed, and what the server said, in the log itself:
+      # a recording has to be downloaded, and not everyone who reads this log can.
+      - name: Failures
+        if: failure()
+        run: |
+          find test-results -name error-context.md ! -path '*-retry1/*' | sort | while read -r f; do
+            echo "::group::${f#test-results/}"; head -c 20000 "$f"; echo; echo "::endgroup::"
+          done
+          echo "::group::Server errors"; grep -iE '"level":"(error|warn)"|Error:' "$RUNNER_TEMP/server.log" | tail -n 100 || true; echo "::endgroup::"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

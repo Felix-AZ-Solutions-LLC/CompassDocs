@@ -129,7 +129,7 @@ export function PortalPeople({ licensed, canManageLicense = false }: PortalPageP
               noun="people"
               shown={visible.length}
               total={base.length}
-              className="min-w-0 flex-1"
+              className="flex-1"
             />
           </div>
           {can.manage && selection.size > 0 && (

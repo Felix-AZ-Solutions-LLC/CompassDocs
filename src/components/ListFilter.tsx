@@ -50,7 +50,9 @@ export function ListFilter({
       {/* The box keeps a floor so it never shrinks to nothing beside the
           count or a neighbouring control: 12rem under sm (a 375px phone
           keeps the rail and the gutters, so a card's content box is about
-          213px wide: 14rem would push it sideways), 14rem from sm. */}
+          213px wide: 14rem would push it sideways), 14rem from sm.
+          Never give the whole a `min-w-0`: it then stays on a full line
+          with no width, and the box sticks out of it. */}
       <div className="relative min-w-48 flex-1 sm:min-w-56 sm:max-w-sm">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
         <TextInput
