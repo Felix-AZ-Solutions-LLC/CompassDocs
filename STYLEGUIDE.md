@@ -4145,8 +4145,9 @@ are in `components/doc/`, each its own, so another page can use one:
   a review that is due, changes waiting. An ordinary page has none, and
   what is done (a confirmation) is never one.
 - **After the text**, always in this order (`DocEnd`): files, related
-  documents, "Linked from", sub-pages, **Previous and Next**, then the
-  confirmation card, feedback and comments. Other documents are
+  documents, "Linked from", sub-pages, the confirmation card, **Previous and
+  Next**, then feedback and comments: what the page asks for comes before
+  the way on, as in a handbook. Other documents are
   `DocLinkCard`s (title, two lines of summary, how they belong together) in
   a `card-grid`, with `data-doc-link` naming the document. Nothing is listed
   twice: a page related by hand isn't under "Linked from" too, and the

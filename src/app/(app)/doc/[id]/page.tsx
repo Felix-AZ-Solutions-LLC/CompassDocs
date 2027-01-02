@@ -412,12 +412,15 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
             canAddChild={depth < MAX_DEPTH}
           />
         )}
-        <PreviousNext {...around} />
       </DocEnd>
 
       {/* The reading comes first: the confirmation card sits after the
           text and before the feedback row (B1). */}
       {ack?.card && <AckCard docId={doc.id} {...ack.card} />}
+      {/* The way on comes after what this page asks for, as in a handbook. */}
+      <div className="mt-10 empty:hidden print:hidden">
+        <PreviousNext {...around} />
+      </div>
 
       <DocFeedback docId={doc.id} />
       <div className="mt-4 flex flex-wrap items-start gap-2 print:hidden">

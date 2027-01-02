@@ -247,7 +247,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       T("reason", "Why you are asked again (blank unless someone gave a reason)"),
       T("due_date", "Confirm-by date (blank when there is none)"),
       T("due_line", 'The sentence "Please confirm by Oct 29, 2026." (blank when there is no due date)'),
-      T("due_suffix", 'Subject ending " by 29 Oct 2026" (blank when there is no due date)'),
+      T("due_suffix", 'Subject ending " by Oct 29, 2026" (blank when there is no due date)'),
       T("days_left", "Days until the due date (blank when there is none)"),
       T("handbook_title", "The handbook the person reads the policy in (blank unless they read it only through a handbook)"),
       T("handbook_line", 'The sentence "It\'s in Employee Handbook." (blank unless they read it only through a handbook)'),

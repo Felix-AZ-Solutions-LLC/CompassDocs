@@ -760,6 +760,7 @@ async function answerLines(ticketId: number): Promise<string> {
     [ticketId]
   );
   if (!row?.form?.length) return "";
+  const day = await (await import("./day-text")).dayText();
   const lines: string[] = [];
   for (const f of row.form) {
     const v = row.answers?.[f.key];
@@ -771,6 +772,7 @@ async function answerLines(ticketId: number): Promise<string> {
       const u = await hqOne<{ name: string }>("SELECT COALESCE(NULLIF(name, ''), username) AS name FROM users WHERE id = $1", [Number(shown)]);
       shown = u?.name ?? shown;
     }
+    if (f.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(shown)) shown = day.ymd(shown);
     lines.push(`- ${f.label}: ${shown.replace(/\s+/g, " ").slice(0, 300)}`);
     if (lines.length >= 15) break;
   }

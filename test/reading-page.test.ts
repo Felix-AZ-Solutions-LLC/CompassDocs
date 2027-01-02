@@ -9,6 +9,7 @@ import { fixtures, request, call } from "./support/route-harness";
 import { dom } from "./support/dom";
 import { after, afterEach, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import React, { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -94,6 +95,11 @@ describe("after the text", () => {
     assert.match(html(h(PreviousNext, { previous: a, next: null })), /rel="prev"/);
     assert.doesNotMatch(html(h(PreviousNext, { previous: a, next: null })), /rel="next"/);
     assert.equal(html(h(PreviousNext, { previous: null, next: null })), "");
+  });
+  test("what the page asks for comes before the way on, and that before feedback", () => {
+    const page = readFileSync("src/app/(app)/doc/[id]/page.tsx", "utf8");
+    const at = ["</DocEnd>", "<AckCard", "<PreviousNext", "<DocFeedback"].map((s) => page.indexOf(s));
+    assert.ok(at.every((n, i) => n > (at[i - 1] ?? 0)), at.join(", "));
   });
 });
 
