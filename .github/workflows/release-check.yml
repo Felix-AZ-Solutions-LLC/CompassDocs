@@ -33,6 +33,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release-check.yml"
+      - ".github/actions/**"
       - "test/release/**"
       - "test/sample/**"
       - "Dockerfile"
@@ -196,10 +197,47 @@ jobs:
       - uses: actions/checkout@v7
       - run: node test/release/sites.mjs
 
+  # Screens and speed (RELEASE-TESTING.md 13, 14): the sample company in a
+  # licensed build, made once here. The licence works nowhere else
+  # (test/support/licensed-build.mjs), and the build is thrown away.
+  licensed:
+    name: A licensed build
+    needs: plan
+    if: needs.plan.outputs.round != 'published'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: test/release/build.sh "$RUNNER_TEMP/build.tgz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licensed-build
+          path: ${{ runner.temp }}/build.tgz
+          compression-level: 0
+          retention-days: 1
+
+  pages:
+    name: Every page (${{ matrix.who }})
+    needs: licensed
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        who: ["admin", "manager", "agent,viewer", "customer,nobody"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sample-company
+      - run: node test/release/walk.mjs "$BASE" --company "${{ matrix.who }}" --database "$DATABASE"
+      - if: ${{ !cancelled() }}
+        run: test/release/company.sh errors 4400
+
   answer:
     name: Ready or not
     if: always()
-    needs: [plan, image, fresh, https, update, clock, everything, sites]
+    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
