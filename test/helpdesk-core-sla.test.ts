@@ -122,6 +122,13 @@ describe("dues, pause and resume", () => {
     assert.equal(r.resolve_due!.toISOString(), iso("2026-11-10T14:00:00Z"));
   });
 
+  test("a due day of the ticket's own stays through a pause; its reply target still waits", () => {
+    const due = { first_reply_due: iso("2026-11-09T12:00:00Z"), resolve_due: iso("2026-11-10T12:00:00Z"), first_replied_at: null, source_ref: { own_due: true } };
+    const r = resumedDues(due, at("2026-11-06T16:30:00Z"), at("2026-11-09T10:00:00Z"), business, LONDON);
+    assert.equal(r.first_reply_due!.toISOString(), iso("2026-11-09T14:00:00Z"));
+    assert.equal(r.resolve_due!.toISOString(), due.resolve_due);
+  });
+
   test("a clock already past due when paused stays breached; a met first reply does not move", () => {
     const r = resumedDues(
       { first_reply_due: iso("2026-11-06T12:00:00Z"), resolve_due: iso("2026-11-06T16:00:00Z"), first_replied_at: iso("2026-11-06T11:00:00Z") },

@@ -17,11 +17,11 @@ import { lockWorkspaceMail, type WorkspaceMailLock } from "./support/mail-lock";
 import { pool, getSetting } from "../src/lib/db";
 import * as engine from "../src/lib/helpdesk/engine";
 import { planStep, sendBackTo, skipStepNow } from "../src/lib/helpdesk/run-changes";
-import { completeStep, openStepsFor, stepFor } from "../src/lib/helpdesk/run-steps";
+import { assignStep, completeStep, openStepsFor, stepFor } from "../src/lib/helpdesk/run-steps";
 import { stepSweep } from "../src/lib/helpdesk/step-chase";
 import { assignmentReady, getTeamAssignment, saveTeamAssignment } from "../src/lib/helpdesk/assignment/store";
 import { invalidateCalendarCache, recomputeDuesForCalendar } from "../src/lib/helpdesk/calendars";
-import { createTicket, updateTicket } from "../src/lib/helpdesk/tickets";
+import { createTicket, getTicketById, updateTicket } from "../src/lib/helpdesk/tickets";
 import * as workflows from "../src/lib/helpdesk/workflows";
 import * as requestTypes from "../src/lib/helpdesk/request-types";
 import * as email from "../src/lib/helpdesk/email";
@@ -346,6 +346,44 @@ test("a step's day is its own: another priority, team hours or target doesn't mo
     assert.equal(await due(), at(17, 17).toISOString(), "its team's hours changed");
     await updateTicket(build, { team_id: T.fac }, { id: P.ann.id, name: P.ann.name }, { silent: true });
     assert.equal(await due(), at(17, 17).toISOString(), "with another team");
+  } finally {
+    await q("DELETE FROM hd_sla_policies WHERE id = ANY($1)", [target.map((t) => t.id)]);
+  }
+});
+
+test("nor does waiting for somebody, and a day picked by hand is the step's own too", async () => {
+  const r = await request();
+  await r.decide("approve", P.hana, "approved", at(1, 11));
+  await r.done("laptop", P.ann, at(2, 10), { outputs: { serial: "LT-1" } });
+  const build = (await r.step("build")).task_ticket_id!;
+  // The clock of a pause is the real one: a day two months from now.
+  const day = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
+  const target = await q<{ id: number }>("INSERT INTO hd_sla_policies (name, priority, first_reply_minutes, resolve_minutes, business_hours) SELECT $1, 'normal', 240, 960, 1 WHERE NOT EXISTS (SELECT 1 FROM hd_sla_policies WHERE priority = 'normal') RETURNING id", [STAMP]);
+  const wait = async () => {
+    const actor = { id: P.ann.id, name: P.ann.name };
+    const before = (await getTicketById(build))!.resolve_due;
+    await updateTicket(build, { status: "pending" }, actor, { silent: true });
+    await q("UPDATE hd_tickets SET sla_paused_at = now() - interval '10 days' WHERE id = $1", [build]);
+    const waiting = (await getTicketById(build))!;
+    await updateTicket(build, { status: "open" }, actor, { silent: true });
+    return { before, label: waiting.due_label, state: waiting.due_state, after: (await getTicketById(build))!.resolve_due };
+  };
+  try {
+    await q("UPDATE hd_tickets SET resolve_due = $2 WHERE id = $1", [build, `${day}T17:00:00Z`]);
+    const own = await wait();
+    assert.equal(own.after, own.before, "ten days of waiting");
+    assert.equal(own.label, "Resolve due in 60d", "and meanwhile it says the day, not Paused");
+    assert.equal(own.state, "ok");
+
+    // A step that had no day of its own: its target waits, a day somebody picks doesn't.
+    await q("UPDATE hd_tickets SET source_ref = source_ref - 'own_due' WHERE id = $1", [build]);
+    const aim = await wait();
+    assert.notEqual(aim.after, aim.before);
+    assert.equal(aim.label, "Paused");
+    const ref = await stepFor(su(P.ann), (await r.step("build")).id);
+    assert.ok((await assignStep(su(P.ann), ref!, { due: day })).ok);
+    const picked = await wait();
+    assert.equal(picked.after, picked.before);
   } finally {
     await q("DELETE FROM hd_sla_policies WHERE id = ANY($1)", [target.map((t) => t.id)]);
   }

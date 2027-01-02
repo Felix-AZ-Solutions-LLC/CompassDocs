@@ -429,12 +429,20 @@ export function computeDues(
 }
 
 /**
+ * Due on a day its workflow step or its recurring schedule says (engine startTask, recurring openOccurrence) or a person
+ * picked for the step (run-steps), not by a target for its priority: another priority, team or calendar leaves that day
+ * alone (1.44.2), and so does a pause (1.44.6).
+ */
+export const ownDue = (t: { source_ref?: Record<string, unknown> | null }): boolean => t.source_ref?.own_due === true;
+
+/**
  * Resume after a pause: a clock still running when it paused keeps the
  * business time it had left; a clock already past due when it paused stays
- * where it was (the breach stands). Returns the new dues (null stays null).
+ * where it was (the breach stands), and so does a due day of the ticket's own
+ * (ownDue). Returns the new dues (null stays null).
  */
 export function resumedDues(
-  t: Pick<HdTicketRow, "first_reply_due" | "resolve_due" | "first_replied_at">,
+  t: Pick<HdTicketRow, "first_reply_due" | "resolve_due" | "first_replied_at"> & { source_ref?: Record<string, unknown> | null },
   pausedAt: number,
   now: number,
   policy: Pick<HdSlaPolicy, "business_hours">,
@@ -449,7 +457,7 @@ export function resumedDues(
   };
   return {
     first_reply_due: shift(t.first_reply_due, !t.first_replied_at),
-    resolve_due: shift(t.resolve_due, true),
+    resolve_due: shift(t.resolve_due, !ownDue(t)),
   };
 }
 
@@ -464,7 +472,7 @@ type SlaFields = Pick<
   | "solved_at"
   | "sla_paused_at"
   | "created_at"
->;
+> & { source_ref?: Record<string, unknown> | null };
 
 /** The window inside which a running clock reads "warn": a quarter of the target, at most an hour, at least 15 minutes. */
 export function warnWindowMs(startedAt: number, due: number): number {
@@ -494,14 +502,14 @@ export function slaState(t: SlaFields, now = Date.now()): HdSlaState | null {
   const closed = !HD_OPEN_STATUSES.includes(t.status);
   const paused = !!t.sla_paused_at && HD_PAUSED_STATUSES.includes(t.status);
   const fr = clockState(t.first_reply_due, t.first_replied_at, t.created_at, paused, now);
-  const rs = clockState(t.resolve_due, closed ? t.solved_at : null, t.created_at, paused, now);
+  const rs = clockState(t.resolve_due, closed ? t.solved_at : null, t.created_at, paused && !ownDue(t), now);
   if (closed) {
     if (fr.state === "breached" || rs.state === "breached") return "breached";
     // Solved without a recorded solve time (closed directly): met unless past due.
     return "met";
   }
   if (fr.state === "breached" || rs.state === "breached") return "breached";
-  if (paused) return "paused";
+  if (paused && (!ownDue(t) || fr.state === "paused")) return "paused";
   if (fr.state === "warn" || rs.state === "warn") return "warn";
   return "ok";
 }
@@ -517,7 +525,7 @@ export function dueState(t: SlaFields, now = Date.now()): HdSlaState | null {
   if (state === null || !HD_OPEN_STATUSES.includes(t.status)) return state;
   const paused = !!t.sla_paused_at && HD_PAUSED_STATUSES.includes(t.status);
   if (!t.first_replied_at && t.first_reply_due) return clockState(t.first_reply_due, null, t.created_at, paused, now).state;
-  if (t.resolve_due) return clockState(t.resolve_due, null, t.created_at, paused, now).state;
+  if (t.resolve_due) return clockState(t.resolve_due, null, t.created_at, paused && !ownDue(t), now).state;
   return paused ? "paused" : "met";
 }
 
@@ -582,13 +590,13 @@ export function nextDue(t: Pick<HdTicketRow, "first_reply_due" | "resolve_due" |
 
 /** How much of the resolution window has elapsed, 0–100 (policy time), or null. */
 export function resolveElapsedPercent(
-  t: Pick<HdTicketRow, "created_at" | "resolve_due" | "solved_at" | "sla_paused_at">,
+  t: Pick<HdTicketRow, "created_at" | "resolve_due" | "solved_at" | "sla_paused_at"> & { source_ref?: Record<string, unknown> | null },
   policy: HdSlaPolicy | null,
   hours: HdBusinessHours,
   now = Date.now()
 ): number | null {
   if (!t.resolve_due || !policy) return null;
-  const end = t.solved_at ? Date.parse(t.solved_at) : t.sla_paused_at ? Date.parse(t.sla_paused_at) : now;
+  const end = t.solved_at ? Date.parse(t.solved_at) : t.sla_paused_at && !ownDue(t) ? Date.parse(t.sla_paused_at) : now;
   const due = Date.parse(t.resolve_due);
   if (end >= due) return 100;
   const created = Date.parse(t.created_at);

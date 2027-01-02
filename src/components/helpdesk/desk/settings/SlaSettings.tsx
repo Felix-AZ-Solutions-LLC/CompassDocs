@@ -143,7 +143,7 @@ export function SlaSettings() {
             <TeamSlaTargets key={scoped} teamId={scoped} framed={false} />
           </Card>
         )}
-        {scoped === null && <Card id="targets" className="scroll-mt-6" title="Targets by priority" description="The clock pauses while a ticket waits on the requester or is on hold." padding="none">
+        {scoped === null && <Card id="targets" className="scroll-mt-6" title="Targets by priority" description="The clock pauses while a ticket waits on the requester or is on hold. A due day set by a workflow step or a recurring ticket stays." padding="none">
           {/* 1.20.27 (STYLEGUIDE, "A settings list that must stack on a phone"): a grid list,
               not a 40rem table that hid Resolve past a phone's edge. The header row (TABLE_HEAD_ROW) shows
               from sm; under it each priority stacks its three controls, each under a caption. */}
