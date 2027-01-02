@@ -68,7 +68,8 @@ const NOISE = new Set(["hd_intake_deliveries", "sessions", "plan_active_users", 
 export const addressOf = (file: string) => path.dirname(path.relative("src/app", file));
 export const routeFiles = (): string[] => globSync("src/app/**/route.ts").sort();
 
-async function digest(w: World): Promise<Record<string, string>> {
+/** Every table's rows, in few letters: the same twice means nothing was written. */
+export async function digest(w: World): Promise<Record<string, string>> {
   const tables = (await w.q("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")).map((r) => String(r.t));
   const out: Record<string, string> = {};
   for (const t of tables) if (!NOISE.has(t)) out[t] = String((await w.q(`SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS d FROM ${t} x`))[0].d);
@@ -76,6 +77,25 @@ async function digest(w: World): Promise<Record<string, string>> {
 }
 
 const brief = (r: Tried) => `${r.status} ${r.text.slice(0, 300)}`;
+
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
+export const load = (f: string) => require(path.resolve(f)) as Record<string, any>;
+/* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
+
+/** This person tries this method of this route. */
+export async function tryDoor(w: World, who: Actor, method: string, f: string, address: string, hidden = false): Promise<Tried> {
+  const key = `${method} ${address}`;
+  const { url, params } = fill(w, address, hidden);
+  const cloud = CLOUD.test(address);
+  if (cloud) process.env.COMPASSDOCS_CLOUD = "1";
+  try {
+    const query = QUERY[key];
+    const body = BODY[key];
+    return await tryRoute(await requestAs(w, who, method, url + (query ? `?${typeof query === "function" ? query(w) : query}` : ""), typeof body === "function" ? body(w) : body), load(f)[method], params);
+  } finally {
+    if (cloud) delete process.env.COMPASSDOCS_CLOUD;
+  }
+}
 
 /** `mine`: which addresses this file's run takes. */
 export function runGrid(mine: (address: string) => boolean): void {
@@ -87,24 +107,6 @@ export function runGrid(mine: (address: string) => boolean): void {
 
   const files = routeFiles().filter((f) => mine(addressOf(f)));
   const grid = files.map((f) => ({ f, address: addressOf(f) })).filter(({ address }) => ROUTES[address]);
-
-  /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
-  const load = (f: string) => require(path.resolve(f)) as Record<string, any>;
-  /* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
-
-  async function tryDoor(who: Actor, method: string, f: string, address: string, hidden = false): Promise<Tried> {
-    const key = `${method} ${address}`;
-    const { url, params } = fill(w, address, hidden);
-    const cloud = CLOUD.test(address);
-    if (cloud) process.env.COMPASSDOCS_CLOUD = "1";
-    try {
-      const query = QUERY[key];
-      const body = BODY[key];
-      return await tryRoute(await requestAs(w, who, method, url + (query ? `?${typeof query === "function" ? query(w) : query}` : ""), typeof body === "function" ? body(w) : body), load(f)[method], params);
-    } finally {
-      if (cloud) delete process.env.COMPASSDOCS_CLOUD;
-    }
-  }
 
   test("every route and method has a line in the grid", () => {
     for (const { f, address } of files.map((f) => ({ f, address: addressOf(f) }))) {
@@ -123,7 +125,7 @@ export function runGrid(mine: (address: string) => boolean): void {
         if (!methods.includes(method)) continue;
         let done = false;
         for (const actor of who) {
-          const r = await tryDoor(actor, method, f, address);
+          const r = await tryDoor(w, actor, method, f, address);
           const ok = answer
             ? r.status === answer
             : method === "GET"
@@ -148,7 +150,7 @@ export function runGrid(mine: (address: string) => boolean): void {
       for (const [method, { who }] of Object.entries(rules(ROUTES[address]))) {
         for (const actor of ACTORS) {
           if (who.includes(actor)) continue;
-          const r = await tryDoor(actor, method, f, address);
+          const r = await tryDoor(w, actor, method, f, address);
           if (!REFUSED.includes(r.status)) wrong.push(`${method} ${address}: ${actor} is not refused: ${brief(r)}`);
           else if (r.text.includes(MARKER)) wrong.push(`${method} ${address}: ${actor} is refused and told ${r.text.slice(0, 300)}`);
         }
@@ -165,7 +167,7 @@ export function runGrid(mine: (address: string) => boolean): void {
       if (!HIDDEN.test(address)) continue;
       for (const method of Object.keys(rules(ROUTES[address]))) {
         for (const actor of ["nobody", "customer", "viewer", "editor", "agent"] as const) {
-          const r = await tryDoor(actor, method, f, address, true);
+          const r = await tryDoor(w, actor, method, f, address, true);
           if (!REFUSED.includes(r.status) || r.text.includes(MARKER)) wrong.push(`${method} ${address}: ${actor} gets ${brief(r)}`);
         }
       }
