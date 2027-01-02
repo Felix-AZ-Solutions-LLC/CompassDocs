@@ -264,10 +264,20 @@ jobs:
         with: { browser: "${{ matrix.browser }}" }
       - run: node test/release/ten.mjs "$BASE" --database "$DATABASE" --browser ${{ matrix.browser }}
 
+  keyboard:
+    name: Ten pages by keyboard and with axe
+    needs: licensed
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sample-company
+      - run: node test/release/ten.mjs "$BASE" --database "$DATABASE" --keyboard
+
   answer:
     name: Ready or not
     if: always()
-    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout, browsers]
+    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout, browsers, keyboard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
