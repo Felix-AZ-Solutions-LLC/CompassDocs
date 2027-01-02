@@ -1,14 +1,14 @@
 import { GraduationCap } from "lucide-react";
 import { PageContainer } from "@/components/PageWidth";
+import { LicenseGate } from "@/components/LicenseGate";
 import { PageHeader } from "@/components/PageHeader";
+import { getCurrentUser } from "@/lib/auth";
+import { userHolds } from "@/lib/access";
 
 /** Where Training would be, in a workspace whose license doesn't have it. */
-export function TrainingUnlicensed() {
-  return (
-    <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
-      Training requires a license with the <code className="text-xs">training</code> entitlement.
-    </p>
-  );
+export async function TrainingUnlicensed() {
+  const user = await getCurrentUser();
+  return <LicenseGate feature="Training" entitlement="training" canManage={!!user && (await userHolds(user, "workspace.settings_read", { legacyMin: "admin" }))} />;
 }
 
 /**
