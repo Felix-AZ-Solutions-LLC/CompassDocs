@@ -41,6 +41,57 @@ function after(e: Editor, text: string) {
 }
 const paste = (data: Record<string, string>) => ({ types: Object.keys(data), items: [], files: [], getData: (t: string) => data[t] ?? "" }) as unknown as DataTransfer;
 
+/** Type this, as the keyboard does: the shortcuts at the start of a line run. */
+function type(e: Editor, text: string) {
+  for (const ch of text) {
+    const { from, to } = e.state.selection;
+    if (!e.view.someProp("handleTextInput", (f) => f(e.view, from, to, ch, () => e.state.tr))) e.view.dispatch(e.state.tr.insertText(ch, from, to));
+  }
+}
+
+describe("lists with checkboxes", () => {
+  test("typing starts the list it always did", () => {
+    for (const [typed, want, list] of [["[ ] a", "- [ ] a", "taskList"], ["- a", "- a", "bulletList"], ["1. a", "1. a", "orderedList"]] as const)
+      withEditor("", (e) => {
+        type(e, typed);
+        assert.equal(md(e), want);
+        assert.equal(e.state.doc.firstChild!.type.name, list);
+      });
+  });
+  test("the buttons turn a checklist, and a mixed list, into what was asked for", () => {
+    for (const from of ["- [ ] a\n- [x] b", "- a\n- [x] b", "- [ ] a\n- b", "1. [ ] a\n2. b"])
+      for (const text of ["a", "b"]) {
+        const to = (run: (e: Editor) => void, want: string) =>
+          withEditor(from, (e) => {
+            const at = after(e, text);
+            run(e);
+            assert.equal(md(e), want, `${JSON.stringify(from)} at ${text}`);
+            assert.equal(e.state.selection.from, at, "the caret stays");
+          });
+        to((e) => e.commands.toggleBulletList(), "- a\n- b");
+        to((e) => e.commands.toggleOrderedList(), "1. a\n2. b");
+        if (from !== "- [ ] a\n- [x] b") to((e) => e.commands.toggleTaskList(), "- [ ] a\n\n- [ ] b");
+      }
+    withEditor("- [ ] a\n- [x] b", (e) => {
+      after(e, "b");
+      e.commands.toggleTaskList();
+      assert.equal(md(e), "- [ ] a\n\nb", "a checklist asked for again lets the item go");
+    });
+  });
+  test("lists inside it, and the one next to it, follow as before", () => {
+    withEditor("- [ ] a\n  - [ ] in\n- b", (e) => {
+      after(e, "b");
+      e.commands.toggleOrderedList();
+      assert.equal(md(e), "1. a\n   1. in\n2. b");
+    });
+    withEditor("* z\n\n- [ ] a", (e) => {
+      after(e, "a");
+      e.commands.toggleBulletList();
+      assert.equal(md(e), "- z\n- a");
+    });
+  });
+});
+
 const DOC = "# Title\n\nFirst paragraph.\n\n- one\n- two\n\n> A quote.\n\nLast paragraph.";
 
 describe("the Insert list", () => {

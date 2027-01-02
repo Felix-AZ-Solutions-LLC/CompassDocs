@@ -1044,12 +1044,12 @@ mark {
  * and a tight list's item are only their words. */
 .doc-write .tiptap :is(th, td) > p:first-child,
 .doc-write .tiptap :is(ul[data-tight="true"], ol[data-tight="true"], ul[data-type="taskList"]) > li > p:first-child,
-.doc-write .tiptap ul[data-type="taskList"] > li > div > p:first-child {
+.doc-write .tiptap li[data-checked] > div > p:first-child {
   margin-top: 0;
 }
 .doc-write .tiptap :is(th, td) > p:last-child,
 .doc-write .tiptap :is(ul[data-tight="true"], ol[data-tight="true"]) > li > p:first-child,
-.doc-write .tiptap ul[data-type="taskList"] > li > div > p:last-child {
+.doc-write .tiptap li[data-checked] > div > p:last-child {
   margin-bottom: 0;
 }
 /* A page break while writing: the sheet ends, edge to edge, and the next
@@ -1654,24 +1654,41 @@ th[style*="right"] .md-sort {
   list-style: none;
   padding-left: 0.25rem;
 }
-.tiptap ul[data-type="taskList"] li {
+.tiptap li[data-checked] {
   display: flex;
   gap: 0.5rem;
   align-items: flex-start;
 }
-.tiptap ul[data-type="taskList"] li > label {
+.tiptap li[data-checked] > label {
   margin-top: 0.3rem;
   flex-shrink: 0;
 }
-.tiptap ul[data-type="taskList"] li > div {
+.tiptap li[data-checked] > div {
   flex: 1;
   min-width: 0;
 }
-.tiptap ul[data-type="taskList"] input[type="checkbox"] {
+.tiptap li[data-checked] input[type="checkbox"] {
   width: 1rem;
   height: 1rem;
   accent-color: rgb(var(--compass-600));
   cursor: pointer;
+}
+/* Among bullets the box stands where the bullet would, as on the page; a
+ * numbered item keeps its number in front of its box. */
+.tiptap ul:not([data-type="taskList"]) > li[data-checked] {
+  gap: 0.125rem;
+  margin-left: -1.375rem;
+}
+.tiptap ol > li[data-checked] {
+  display: list-item;
+}
+.tiptap ol > li[data-checked] > :is(label, div) {
+  display: inline-block;
+  vertical-align: top;
+}
+.tiptap ol > li[data-checked] > div {
+  width: calc(100% - 1.75rem);
+  margin-left: 0.5rem;
 }
 
 /* Tables: digits line up in every column (dates, counts, versions) without
