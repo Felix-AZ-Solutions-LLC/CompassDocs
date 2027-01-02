@@ -7,7 +7,7 @@ import { recordSearch } from "@/lib/analytics";
 import { searchRateLimited } from "@/lib/public-site";
 import { safeSnippet } from "@/lib/snippet";
 import { scopeIsEmpty } from "@/lib/space-scope";
-import { FIND_ANONYMOUS } from "@/lib/handbook-visibility";
+import { FIND_PUBLIC_SITE } from "@/lib/handbook-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -32,8 +32,8 @@ export default async function PublicSearchPage({
     limited = searchRateLimited(ip);
     if (!limited) {
       const scope = await publicSpaceScope();
-      // Handbooks 1.18.0 (H6): an anonymous reader never finds a handbook-only document.
-      hits = scopeIsEmpty(scope) ? [] : await searchDocuments(q, 20, false, scope, undefined, undefined, FIND_ANONYMOUS);
+      // Only what the public site shows (lib/handbook-visibility publicDocumentSql).
+      hits = scopeIsEmpty(scope) ? [] : await searchDocuments(q, 20, false, scope, undefined, undefined, FIND_PUBLIC_SITE);
       void recordSearch(null, q, hits.length, "public").catch(() => {});
     }
   }

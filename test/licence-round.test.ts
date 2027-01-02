@@ -15,6 +15,7 @@
 // Run: DATABASE_URL=… npx tsx --tsconfig ./tsconfig.test.json --test test/licence-round.test.ts
 
 import { endWorld, makeWorld, requestAs, tryPage, tryRoute, type Actor, type World } from "./support/access-world";
+import { withRequest } from "./support/route-harness";
 import { licenceKey } from "./support/real-licence";
 import { ROUTES } from "./support/access-grid";
 import { fill } from "./support/access-params";
@@ -154,6 +155,19 @@ test("run out: the desk, training and confirming a handbook say so where the pag
   assert.deepEqual(await says(), Object.fromEntries(doors.map(([, a]) => [a, true])));
   await add(licenceKey(100));
   assert.deepEqual(await says(), Object.fromEntries(doors.map(([, a]) => [a, false])));
+});
+
+test("training's box is the licence gate every other feature has, with Open License for whoever can open that page", async () => {
+  const { TrainingUnlicensed } = load("src/components/training/TrainingUnlicensed.tsx");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const box = async (who: Actor) => withRequest(await requestAs(w, who, "GET", "/training"), async () => renderToStaticMarkup(await TrainingUnlicensed()));
+  const admin = await box("admin");
+  assert.match(admin, /notice-warn/);
+  assert.match(admin, /Training is an Enterprise feature\./);
+  assert.match(admin, /href="\/admin\/license"/);
+  const viewer = await box("viewer");
+  assert.match(viewer, /Training is an Enterprise feature\./);
+  assert.ok(!viewer.includes("/admin/license"), "a link they can't follow");
 });
 
 test("an email that comes while it is out is refused, not swallowed: sent again later it is a ticket", async () => {

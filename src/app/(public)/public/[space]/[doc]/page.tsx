@@ -15,7 +15,7 @@ import { formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-// Drafts are never public, and a wrong slug 404s indistinguishably.
+// Drafts, retired documents and handbook-only policies are never public, and a wrong slug 404s indistinguishably.
 async function publicDoc(spaceSlug: string, docSlug: string) {
   return (await publicDocument(spaceSlug, docSlug)) ?? notFound();
 }

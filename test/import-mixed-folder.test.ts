@@ -1,5 +1,5 @@
 // A folder as people have them, brought in (RELEASE-TESTING.md 7.6): pages in
-// Markdown, a web page, a Word file, pictures, a zip in the zip, names with
+// Markdown, web pages, a Word file, pictures, a zip in the zip, names with
 // percent signs, brackets, umlauts and Japanese, what a Mac adds by itself,
 // one damaged page and one damaged picture. Every file lands or is named as
 // left out, and a bad one takes nothing else with it. The same for a
@@ -77,7 +77,7 @@ async function picture(id: number): Promise<Buffer> {
 const LONG = "A very long title ".repeat(14).trim();
 const TABLE = "| Day | Who |\n| --- | --- |\n| Monday | Ana |";
 const FOLDER: Files = {
-  "Office/Welcome.md": `# Welcome to the office\n\n## Who is where\n\n${TABLE}\n\n![The door](pics/The%20door%20%281%29.png)\n![The same door](pics/The%20door%20(1).png)\n![Spaces](<pics/two words.png>)\n![Gone](pics/torn.png)\n![Not ours](https://example.test/a.png)\n\nSee [the plans](%C3%9Cbersicht%20%26%20Pl%C3%A4ne.md) and [the form](forms/Leave%20form.docx).\n`,
+  "Office/Welcome.md": `# Welcome to the office\n\n## Who is where\n\n${TABLE}\n\n![The door](pics/The%20door%20%281%29.png)\n![The same door](pics/The%20door%20(1).png)\n![Spaces](<pics/two words.png>)\n![Gone](pics/torn.png)\n![Not ours](https://example.test/a.png)\n\nSee [the old site](old%20site.html), [the plans](%C3%9Cbersicht%20%26%20Pl%C3%A4ne.md) and [the form](forms/Leave%20form.docx).\n`,
   "Office/Welcome/Your first day.md": "# Your first day\n\nBack to [Welcome](../Welcome.md).\n",
   "Office/Übersicht & Pläne.md": "# Übersicht & Pläne\n\nStraße, Öl, ß.\n",
   "Office/100% done.md": "No heading here. 50%25 of it.\n",
@@ -91,7 +91,9 @@ const FOLDER: Files = {
   "Office/pics/nobody shows this.png": PNG,
   "Office/forms/Leave form.docx": Buffer.from("PK\u0003\u0004 a Word file"),
   "Office/forms/Old rules.docx": Buffer.from("PK\u0003\u0004 another one"),
-  "Office/old site.html": "<h1>Old site</h1>",
+  "Office/old site.html": `<html><head><title>ignored when there is a heading</title><style>h1{}</style><script>alert(1)</script></head><body><h1>Old site</h1><p>Be <strong>kind</strong>. <a href="Welcome.md">Welcome</a></p><img alt="Door" src="pics/The%20door%20(1).png"></body></html>`,
+  "Office/no heading.htm": "<html><head><title>Only a title</title></head><body><p>Text.</p></body></html>",
+  "Office/torn site.html": "",
   "Office/more.zip": Buffer.from("PK\u0003\u0004"),
   "Office/read me.txt": "Please.",
   "Office/people.csv": "name\nAna\n",
@@ -100,22 +102,27 @@ const FOLDER: Files = {
 };
 
 test("a mixed folder: what is a page lands with its table, pictures and links; everything else is named", async () => {
-  const zip = await zipOf(FOLDER, ["Office/Torn page.md", "Office/pics/torn.png"]);
+  const zip = await zipOf(FOLDER, ["Office/Torn page.md", "Office/torn site.html", "Office/pics/torn.png"]);
   const seen = await send("admin/migrate", zip, { mode: "preview" });
   assert.equal(seen.status, 200, JSON.stringify(seen.body));
-  assert.equal(seen.body.pageCount, 7);
+  assert.equal(seen.body.pageCount, 9);
   assert.equal((await db().pool().query("SELECT 1 FROM spaces WHERE name LIKE $1", [`${STAMP} Office%`])).rowCount, 0, "looking changes nothing");
 
   const done = await send("admin/migrate", zip, { mode: "commit", newSpaceName: `${STAMP} Office`, publish: "true" });
   assert.equal(done.status, 200, JSON.stringify(done.body));
   const docs = await docsOf(done.body.spaceId);
-  assert.deepEqual(docs.map((d) => d.title).sort(), ["100% done", "Welcome to the office", "Your first day", LONG.slice(0, 200), "empty", "Übersicht & Pläne", "日本語 メモ"].sort());
-  assert.deepEqual([done.body.pagesCreated, done.body.skipped], [7, 0]);
+  assert.deepEqual(docs.map((d) => d.title).sort(), ["100% done", "Old site", "Only a title", "Welcome to the office", "Your first day", LONG.slice(0, 200), "empty", "Übersicht & Pläne", "日本語 メモ"].sort());
+  assert.deepEqual([done.body.pagesCreated, done.body.skipped], [9, 0]);
   const at = (title: string) => docs.find((d) => d.title === title)!;
   const welcome = at("Welcome to the office");
   assert.equal(at("Your first day").parent_id, welcome.id, "a page in the folder of a page is under it");
   assert.equal(at("日本語 メモ").content, "こんにちは\n");
   assert.equal(at("100% done").content, "No heading here. 50%25 of it.\n");
+
+  // 1.44.6: a web page is a page too, by the converter the Confluence import has.
+  assert.match(at("Old site").content, new RegExp(`^Be \\*\\*kind\\*\\*\\. \\[Welcome\\]\\(/doc/${welcome.id}\\)\\s+!\\[Door\\]\\(/api/attachments/\\d+\\)\\n$`));
+  assert.equal(at("Only a title").content, "Text.\n");
+  assert.ok(welcome.content.includes(`[the old site](/doc/${at("Old site").id})`));
 
   const files = await filesOf(done.body.spaceId);
   const id = (name: string) => files.find((f) => f.filename === name)?.id;
@@ -130,11 +137,18 @@ test("a mixed folder: what is a page lands with its table, pictures and links; e
 
   // Every file of the folder is a page, in a page, or named; and nothing is said about what nobody put there.
   const said = (done.body.warnings as string[]).join("\n");
-  const missing = Object.keys(FOLDER).filter((f) => !/__MACOSX|DS_Store|\.csv$/.test(f) && !said.includes(f) && !files.some((a) => f.endsWith(`/${a.filename}`)) && !/(Welcome|Your first day|Pläne|100% done|メモ|long|empty)\.md$/.test(f));
+  const missing = Object.keys(FOLDER).filter((f) => !/__MACOSX|DS_Store|\.csv$/.test(f) && !said.includes(f) && !files.some((a) => f.endsWith(`/${a.filename}`)) && !/(Welcome|Your first day|Pläne|100% done|メモ|long|empty)\.md$|(old site|no heading)\.html?$/.test(f));
   assert.deepEqual(missing, [], said);
-  for (const named of ["Torn page.md: this file is damaged", "pics/torn.png: this file could not be read", "nobody shows this.png", "Old rules.docx", "old site.html", "more.zip", "read me.txt", "1 Notion database CSV file"]) assert.ok(said.includes(named), `${named} is named in:\n${said}`);
+  for (const named of ["Torn page.md: this file is damaged", "pics/torn.png: this file could not be read", "nobody shows this.png", "Old rules.docx", "torn site.html: this file is damaged", "more.zip", "read me.txt", "1 Notion database CSV file"]) assert.ok(said.includes(named), `${named} is named in:\n${said}`);
   assert.ok(!/__MACOSX|DS_Store/.test(said));
   assert.match((seen.body.warnings as string[]).join("\n"), /Old rules\.docx/, "said before it is done, too");
+});
+
+test("in Notion's own export a web page is a file somebody attached, and stays one", async () => {
+  const hex = "0123456789abcdef0123456789abcdef";
+  const zip = await zipOf({ [`Notes ${hex}.md`]: "# Notes\n\n[mock-up](mock.html)\n", "mock.html": "<h1>Mock-up</h1>" });
+  const done = await send("admin/migrate", zip, { mode: "commit", newSpaceName: `${STAMP} Notion` });
+  assert.deepEqual([done.status, done.body.pagesCreated, done.body.attachmentsCreated], [200, 1, 1], JSON.stringify(done.body));
 });
 
 test("a Confluence export: the tree, a table, a picture and a link between pages; the file no page uses is named", async () => {

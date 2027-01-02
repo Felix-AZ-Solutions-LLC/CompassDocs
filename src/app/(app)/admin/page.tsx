@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { noAccess, requireUser } from "@/lib/auth";
 import { isCloud } from "@/lib/cloud";
 import { attentionFor, recentChangesFor, settingsReach, usedPagesFor } from "@/lib/settings-home";
 import { knownUpdate } from "@/lib/version";
@@ -13,7 +12,7 @@ export const metadata = { title: "Settings" };
 export default async function SettingsFrontPage() {
   const user = await requireUser();
   const reach = await settingsReach(user);
-  if (reach.reachable.length === 0) redirect("/");
+  if (reach.reachable.length === 0) noAccess();
   const [attention, used, recent] = await Promise.all([attentionFor(user, reach), usedPagesFor(user), recentChangesFor(reach)]);
   return <SettingsHome reach={reach} attention={attention} used={used} recent={recent} askUpdate={!isCloud() && reach.reachable.includes("/admin/system") && knownUpdate() === null} />;
 }

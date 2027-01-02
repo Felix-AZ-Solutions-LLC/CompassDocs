@@ -76,7 +76,8 @@ test("a custom role grants an admin API to a viewer, and nothing else", async ({
     await dpage.goto("/admin/links");
     expect(dpage.url(), "the section they hold is reachable").toContain("/admin/links");
     await dpage.goto("/admin/users");
-    expect(new URL(dpage.url()).pathname, "sections they don't hold are not").toBe("/");
+    expect(new URL(dpage.url()).pathname, "sections they don't hold are not").toBe("/no-access");
+    await expect(dpage.getByText("You don't have permission to open that page")).toBeVisible();
 
     // The explainer traces the decision back to the assignment that made it.
     const why = await api(page, `/api/admin/rbac/explain?user_id=${userId}&permission=link.manage`);

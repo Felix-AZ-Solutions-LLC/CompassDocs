@@ -284,6 +284,33 @@ describe("deciding a change", () => {
     assert.match(gone.body.error, /sent this back already/);
   });
 
+  test("sent back: the author's own text is theirs to go on from, and nobody else's (1.44.6)", async () => {
+    const id = await doc(spaceA, "Reopen");
+    const live = (await db.getDocument(id))!;
+    const cr = await change(id, { title: "Mine", content: "My own words.", note: "Please look" });
+    assert.equal(await db.sentBackChange(id, uid.author), null, "not while it waits");
+    assert.equal(await db.sentBackChange(id, uid.author, cr), null);
+    assert.equal((await decide("admin", cr, { action: "reject", note: "The dates are last year's." })).status, 200);
+    const back = (await db.sentBackChange(id, uid.author))!;
+    assert.deepEqual([back.id, back.title, back.content, back.review_note, back.changed_since], [cr, "Mine", "My own words.", "The dates are last year's.", false]);
+    assert.ok(back.reviewer_name);
+    assert.equal(await db.sentBackChange(id, uid.admin), null, "theirs alone");
+    assert.equal(await db.sentBackChange(id, uid.admin, cr), null, "by its number too");
+    assert.equal(await db.sentBackChange(await doc(spaceA, "Another"), uid.author, cr), null, "only on its own document");
+
+    // Somebody else saves the document: still theirs, and it says so.
+    await db.updateDocument(id, { title: live.title, type: live.type, status: "published", content: "Changed by another.", summary: "", tags: [], author: "Somebody Else", versionNote: "x" } as never);
+    assert.equal((await db.sentBackChange(id, uid.author))?.changed_since, true);
+    // Sent again: the page stops reminding, and the address still opens the older text.
+    const again = await change(id, { content: "My own words, better." });
+    assert.equal(await db.sentBackChange(id, uid.author), null);
+    assert.equal((await db.sentBackChange(id, uid.author, cr))?.content, "My own words.");
+    // Approved: nothing to go on from.
+    assert.equal((await decide("admin", again, { action: "approve", note: "" })).status, 200);
+    assert.equal(await db.sentBackChange(id, uid.author), null);
+    assert.equal(await db.sentBackChange(id, uid.author, again), null);
+  });
+
   test("approved: one email too, and a double press approves once", async () => {
     const d = await doc(spaceA, "Travel");
     const cr = await change(d);

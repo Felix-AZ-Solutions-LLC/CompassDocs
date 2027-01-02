@@ -448,6 +448,14 @@ export async function requireDeskDuo(user: SessionUser): Promise<void> {
 // it is gone.
 
 /**
+ * Where a page sends someone it is not for (1.44.6): the page that says so and names the permission it needs. It was
+ * the Dashboard, without a word. It decides nothing: call it where the guard has already said no.
+ */
+export function noAccess(permission?: import("./permissions").PermissionKey): never {
+  redirect(permission ? `/no-access?needs=${permission}` : "/no-access");
+}
+
+/**
  * The page-level counterpart to `apiGuard(min, permission)`, and the reason it
  * exists: once the API enforces permissions, a page still gated on the ladder
  * would bounce someone the API would have let in — a custom role that holds
@@ -464,10 +472,10 @@ export async function requirePermission(
   const user = await requireUser();
   const { grantsFor, admits, legacyAuthzEnforcement } = await import("./authz");
   if (legacyAuthzEnforcement()) {
-    if (!roleAtLeast(user.role, min)) redirect("/");
+    if (!roleAtLeast(user.role, min)) noAccess(permission);
     return user;
   }
-  if (!admits(await grantsFor(user.id), permission, spaceId)) redirect("/");
+  if (!admits(await grantsFor(user.id), permission, spaceId)) noAccess(permission);
   return user;
 }
 
@@ -505,11 +513,11 @@ export async function requireSettingsArea(href: string): Promise<SessionUser> {
   const user = await requireUser();
   const { grantsFor, admits, legacyAuthzEnforcement } = await import("./authz");
   if (legacyAuthzEnforcement()) {
-    if (!roleAtLeast(user.role, "admin")) redirect("/");
+    if (!roleAtLeast(user.role, "admin")) noAccess(section.permission);
     return user;
   }
   const grants = await grantsFor(user.id);
-  if (!sectionPermissions(section).some((p) => admits(grants, p))) redirect("/");
+  if (!sectionPermissions(section).some((p) => admits(grants, p))) noAccess(section.permission);
   return user;
 }
 

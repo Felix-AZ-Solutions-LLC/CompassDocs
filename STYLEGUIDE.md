@@ -2696,6 +2696,14 @@ bottom while that reply is out of sight.
   `(app)/support/not-allowed` at the page's own address, a `PageHeader`
   (`ShieldOff`, "Not available in a support session") over an `EmptyState`
   saying what support can't open, with **Go to the dashboard**.
+- **A page that isn't for this person** (1.44.6): a page's own guard
+  (`lib/auth` `requirePermission`, `requireSettingsSection`,
+  `requireSettingsArea`, or `noAccess` where a page asks by itself) sends
+  them to `(app)/no-access`, a `PageHeader` (`ShieldOff`, "No access") over
+  an `EmptyState` that names the permission the page needs, with **Back to
+  dashboard**. Never to the dashboard without a word. Somebody who can't
+  edit a document still gets the document, and a record that must not be
+  confirmed stays "Page not found".
 - **Plan notices** (1.22.0, CompassDocs Cloud with a plan;
   `components/plan/PlanBanner`, mounted by `PlanBannerSlot`). The plan's
   thresholds, for whoever can open Plan & usage
@@ -4141,8 +4149,11 @@ are in `components/doc/`, each its own, so another page can use one:
   is no box. Last reviewed then isn't in the quiet line. The owner is only
   who the product already calls so; never a guess such as who wrote it.
 - **Notices are one box or nothing** (`DocNotices`, a compact row each):
-  please confirm, retired, changed since you last read it, a draft, branches,
-  a review that is due, changes waiting. An ordinary page has none, and
+  please confirm, retired, changed since you last read it, your own change
+  sent back (who, when, their words, and **Open your text**, 1.44.6: the
+  editor at `?change=12`, with that text not saved yet and the same words in
+  a `notice-warn` above it), a draft, branches, a review that is due, changes
+  waiting. An ordinary page has none, and
   what is done (a confirmation) is never one.
 - **After the text**, always in this order (`DocEnd`): files, related
   documents, "Linked from", sub-pages, the confirmation card, **Previous and

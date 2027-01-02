@@ -148,6 +148,24 @@ describe("image placement and the approval workflow", () => {
     assert.equal(await attachments(id), 1);
   });
 
+  test("the connector: who may edit pages in one space adds pictures there and nowhere else, and add_file says the same", async () => {
+    const elsewhere = await fx.space("Elsewhere");
+    const only = await fx.user("only", "viewer");
+    await fx.grant("Edits here", only, ["space.author", "document.update", "attachment.upload"], space);
+    const token = (await db().createApiToken(only, `${STAMP} only`)).token;
+    const here = await newDoc("draft");
+    const there = await fx.doc(elsewhere, `${STAMP} there`, "draft", BODY);
+    for (const [name, args] of [["add_image", { insert: "append", ...image }], ["add_file", { content: "text", filename: "a.txt" }]] as const) {
+      const ok = await tool(token, name, { doc_id: here, ...args });
+      assert.equal(ok.isError, false, `${name}: ${ok.text}`);
+      const no = await tool(token, name, { doc_id: there, ...args });
+      assert.equal(no.isError, true, name);
+      assert.match(no.text, /^You don't have permission to upload files to this document\. Ask an admin for authoring access\./, name);
+    }
+    assert.equal(await attachments(there), 0);
+    assert.equal(await content(there), BODY);
+  });
+
   test("a drop link: its maker's rights decide, as for the connector", async () => {
     const id = await newDoc("published");
     const mine = await intake().createUploadTicket({ documentId: id, userId: ed, insert: "append", alt: "Screenshot" });

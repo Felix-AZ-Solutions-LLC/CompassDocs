@@ -4,7 +4,7 @@
 //
 // Run: DATABASE_URL=… npx tsx --tsconfig ./tsconfig.test.json --test test/public-links.test.ts
 
-import { fixtures, request, withRequest } from "./support/route-harness";
+import { call as callRoute, fixtures, request, withRequest } from "./support/route-harness";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -64,7 +64,7 @@ describe("a text", () => {
     ids.retired = await fx.doc(space, `${STAMP} retired`, "published", "Text.");
     ids.inside = await fx.doc(inside, `${STAMP} inside`, "published", "Text.");
     await db().pool().query("UPDATE documents SET deleted_at = now() WHERE id = $1", [ids.trashed]);
-    // A retired policy stays on /public, so a link to it does too.
+    // 1.44.6, the owner's decision: a retired policy is not on /public, so no link leads to it.
     await db().pool().query("UPDATE documents SET ack_retired_at = now() WHERE id = $1", [ids.retired]);
   });
   after(async () => {
@@ -78,8 +78,8 @@ describe("a text", () => {
     const slug = (await db().getDocument(ids.open))!.slug;
     assert.ok(html.includes(`<a href="/public/${STAMP}-open/${slug}">the open page</a>`), html);
     assert.ok(!html.includes("/doc/"), `no address into the app: ${html}`);
-    for (const k of ["draft", "inside", "trashed"]) assert.ok(html.includes(`See <span>the ${k} page</span>.`), `${k} is plain text: ${html}`);
-    for (const k of ["draft", "inside", "trashed"] as const) assert.ok(!html.includes(`${STAMP} ${k}`), "no title");
+    for (const k of ["draft", "inside", "trashed", "retired"]) assert.ok(html.includes(`See <span>the ${k} page</span>.`), `${k} is plain text: ${html}`);
+    for (const k of ["draft", "inside", "trashed", "retired"] as const) assert.ok(!html.includes(`${STAMP} ${k}`), "no title");
     // The page itself agrees, one by one.
     for (const [k, id] of Object.entries(ids)) {
       const d = (await db().pool().query("SELECT d.slug, s.slug AS space FROM documents d JOIN spaces s ON s.id = d.space_id WHERE d.id = $1", [id])).rows[0];
@@ -100,6 +100,125 @@ describe("a text", () => {
     } finally {
       await db().pool().query("UPDATE spaces SET visibility = 'public' WHERE id = $1", [space]);
     }
+  });
+});
+
+// 1.44.6: retired documents, and policies read only in their handbook, are not
+// on the public site, by any door. The document beside them is, by every one.
+describe("what a visitor can't come by", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const page = (p: string) => require(`../src/app/(public)/public/${p}`) as { default: (a: any) => Promise<any>; generateMetadata?: (a: any) => Promise<any> };
+  const files = () => require("../src/app/api/attachments/[id]/route") as typeof import("../src/app/api/attachments/[id]/route");
+  const track = () => require("../src/app/api/track/route") as typeof import("../src/app/api/track/route");
+  const shares = () => require("../src/lib/shares") as typeof import("../src/lib/shares");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const WORD = `zebrawort${Date.now()}`;
+  const HIDDEN = ["retired", "handbook"] as const;
+  const SHOWN = ["open", "loose"] as const;
+  const ids = {} as Record<(typeof HIDDEN)[number] | (typeof SHOWN)[number], number>;
+  const slugs = {} as Record<keyof typeof ids, string>;
+  const atts = {} as typeof ids;
+  const space = `${STAMP}-shelf`;
+  let spaceId = 0;
+  let handbook = 0;
+  let was: string | null | undefined;
+  let shareWas: string | null | undefined;
+  const visitor = (path: string, method = "GET", body?: unknown) => request(method, path, null, body);
+  const answer = (p: string, args: unknown) => withRequest(visitor("/public"), () => page(p).default(args));
+  const gone = (run: () => Promise<unknown>) => assert.rejects(run, (e: { digest?: string }) => /;404$/.test(e.digest ?? ""), "the public \"isn't here\" page");
+  const docArgs = (slug: string) => ({ params: Promise.resolve({ space, doc: slug }) });
+
+  before(async () => {
+    was = await db().getSetting("public_site_enabled");
+    shareWas = await db().getSetting("share_links_enabled");
+    await db().setSetting("public_site_enabled", "1");
+    spaceId = await fx.space("shelf", "public");
+    const p = db().pool();
+    for (const k of [...HIDDEN, ...SHOWN]) {
+      ids[k] = await fx.doc(spaceId, `${STAMP} ${k} page`, "published", `The ${WORD} text.`);
+      slugs[k] = (await db().getDocument(ids[k]))!.slug;
+      atts[k] = (
+        await p.query(`INSERT INTO attachments (document_id, filename, stored_name, mime_type, size) VALUES ($1, 'a.txt', $2, 'text/plain', 1) RETURNING id`, [ids[k], `${STAMP}-${k}-nofile.txt`])
+      ).rows[0].id;
+    }
+    await p.query("UPDATE documents SET ack_retired_at = now() WHERE id = $1", [ids.retired]);
+    // "loose" is marked handbook-only too, but is in no published handbook, so it is still found as any page is.
+    await p.query("UPDATE documents SET find_mode = 'handbook_only' WHERE id = ANY($1::int[])", [[ids.handbook, ids.loose]]);
+    handbook = (await p.query(`INSERT INTO handbooks (title, status) VALUES ($1, 'published') RETURNING id`, [`${STAMP} handbook`])).rows[0].id;
+    const section = (await p.query(`INSERT INTO handbook_sections (handbook_id, title, position) VALUES ($1, 'One', 0) RETURNING id`, [handbook])).rows[0].id;
+    await p.query(`INSERT INTO handbook_items (handbook_id, section_id, document_id, position) VALUES ($1, $2, $3, 0)`, [handbook, section, ids.handbook]);
+  });
+  after(async () => {
+    await db().pool().query("DELETE FROM handbooks WHERE id = $1", [handbook]);
+    for (const [k, v] of [["public_site_enabled", was], ["share_links_enabled", shareWas]] as const) {
+      if (v == null) await db().pool().query("DELETE FROM settings WHERE key = $1", [k]);
+      else await db().setSetting(k, v);
+    }
+    await fx.cleanup();
+  });
+
+  test("the address, and what its tab and a link preview say", async () => {
+    for (const k of HIDDEN) {
+      await gone(() => answer("[space]/[doc]/page", docArgs(slugs[k])));
+      await gone(() => withRequest(visitor("/public"), () => page("[space]/[doc]/page").generateMetadata!(docArgs(slugs[k]))));
+    }
+    for (const k of SHOWN) {
+      assert.ok(await answer("[space]/[doc]/page", docArgs(slugs[k])), k);
+      assert.equal((await page("[space]/[doc]/page").generateMetadata!(docArgs(slugs[k]))).title, `${STAMP} ${k} page`);
+    }
+  });
+
+  test("the space's list, the count beside its name, and the search", async () => {
+    const list = renderToStaticMarkup(await answer("[space]/page", { params: Promise.resolve({ space }) }));
+    const found = renderToStaticMarkup(await answer("search/page", { searchParams: Promise.resolve({ q: WORD }) }));
+    for (const html of [list, found]) {
+      for (const k of SHOWN) assert.ok(html.includes(`/public/${space}/${slugs[k]}"`), `${k}: ${html}`);
+      for (const k of HIDDEN) assert.ok(!html.includes(slugs[k]) && !html.includes(`${STAMP} ${k}`), `${k}: ${html}`);
+    }
+    assert.equal((await db().listPublicSpaces()).find((s) => s.id === spaceId)?.doc_count, SHOWN.length);
+  });
+
+  test("links to them, their files, and the count of their readers", async () => {
+    const links = await withRequest(visitor("/public"), () => pub().publicLinks(Object.values(ids).map((id) => `[x](/doc/${id})`).join(" ")));
+    const at = { attribute: "href" } as Parameters<typeof links>[1];
+    for (const k of SHOWN) {
+      assert.equal(links(`/doc/${ids[k]}`, at), `/public/${space}/${slugs[k]}`);
+      // No file is on the disk here: past the door it is missing (404), at the door it is refused (401).
+      assert.equal((await callRoute(files().GET, visitor(`/api/attachments/${atts[k]}`), { id: String(atts[k]) })).status, 404, k);
+      assert.equal((await callRoute(track().POST, visitor("/api/track", "POST", { docId: ids[k] }))).status, 200, k);
+    }
+    for (const k of HIDDEN) {
+      assert.equal(links(`/doc/${ids[k]}`, at), null);
+      assert.equal((await callRoute(files().GET, visitor(`/api/attachments/${atts[k]}`), { id: String(atts[k]) })).status, 401, k);
+      assert.equal((await callRoute(track().POST, visitor("/api/track", "POST", { docId: ids[k] }))).status, 401, k);
+    }
+  });
+
+  test("a share link still opens them, with their files", async () => {
+    await shares().setShareLinksEnabled(true);
+    for (const k of HIDDEN) {
+      const token = `${STAMP}${k}`;
+      await db().pool().query("INSERT INTO doc_shares (token, document_id) VALUES ($1, $2)", [token, ids[k]]);
+      assert.equal((await shares().resolveShare(token))?.doc.id, ids[k]);
+      assert.equal((await callRoute(files().GET, visitor(`/api/attachments/${atts[k]}?share=${token}`), { id: String(atts[k]) })).status, 404, "past the door");
+    }
+  });
+
+  test("somebody signed in reads and finds them as before", async () => {
+    const reader = await fx.user("reader");
+    const session = await fx.session(reader);
+    for (const k of HIDDEN) assert.equal((await callRoute(files().GET, request("GET", `/api/attachments/${atts[k]}`, session), { id: String(atts[k]) })).status, 404, "past the door");
+    const { FIND_ANONYMOUS } = await import("../src/lib/handbook-visibility");
+    const found = (await db().listDocumentsBySpace(spaceId, false, FIND_ANONYMOUS)).map((d) => d.id);
+    assert.ok(found.includes(ids.retired), "a retired policy is still listed in the app");
+    assert.ok(!found.includes(ids.handbook));
+  });
+
+  test("the policy that replaced a retired one of the same name is the one at the address", async () => {
+    const next = await fx.doc(spaceId, `${STAMP} retired again`, "published", "The new one.");
+    await db().pool().query("UPDATE documents SET slug = $2 WHERE id = $1", [next, slugs.retired]);
+    assert.equal((await pub().publicDocument(space, slugs.retired))?.doc.id, next);
+    await db().pool().query("UPDATE documents SET deleted_at = now() WHERE id = $1", [next]);
   });
 });
 

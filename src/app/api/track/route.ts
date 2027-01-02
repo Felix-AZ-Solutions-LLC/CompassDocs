@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { getDocument, getSpaceById } from "@/lib/db";
+import { getDocument } from "@/lib/db";
 import { recordView, touchView } from "@/lib/analytics";
 import { canSeeDrafts } from "@/lib/access";
 import { documentReadVia } from "@/lib/handbooks";
+import { isPublicDocument } from "@/lib/public-doc";
 import { getPublicSiteConfig } from "@/lib/public-site";
 
 export const dynamic = "force-dynamic";
@@ -58,8 +59,7 @@ export async function POST(req: Request) {
   }
 
   // Anonymous: only for docs actually served by the public site.
-  const [site, space] = await Promise.all([getPublicSiteConfig(), getSpaceById(doc.space_id)]);
-  if (!site.enabled || space?.visibility !== "public" || doc.status !== "published") {
+  if (!(await getPublicSiteConfig()).enabled || !(await isPublicDocument(doc.id))) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
   const viewId = await recordView(doc.id, null, "public");

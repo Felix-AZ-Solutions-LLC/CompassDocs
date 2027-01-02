@@ -30,7 +30,7 @@ function fileMissing(attachmentId: number, file: ServedFile, documentId: number)
 
 // Serve an attachment. Signed-in users follow their space scope (drafts are
 // editors+ only). Anonymous requests are allowed exactly when the public site
-// is enabled AND the attachment hangs off a published doc in a public space —
+// is enabled AND the attachment hangs off a document that site shows —
 // the same rule as the public doc pages that link here. A signed-in reader
 // who reaches the attachment's (published) document only through a handbook
 // (lib/handbooks documentReadVia) loads it too: the handbook reader renders
@@ -64,7 +64,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     // Anonymous: allowed via the public site, or via a share-link token that
     // covers exactly this attachment's document.
     const publiclyVisible =
-      isPublicDocument(doc) &&
+      (await isPublicDocument(doc.id)) &&
       (await getPublicSiteConfig()).enabled;
     let sharedVisible = false;
     if (!publiclyVisible) {

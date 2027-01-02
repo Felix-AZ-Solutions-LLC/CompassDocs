@@ -80,7 +80,7 @@ import { databaseAuth, entraClientConfig } from "./db-auth";
 import { asScope, draftCondSql, draftFilterSql, seesDrafts } from "./space-scope";
 import type { DraftScope, SpaceScope } from "./space-scope";
 // Handbooks 1.18.0 (H6): the listing filter for handbook-only documents.
-import { FIND_ANONYMOUS, handbookFilterSql } from "./handbook-visibility";
+import { FIND_PUBLIC_SITE, handbookFilterSql } from "./handbook-visibility";
 import type { FindScope } from "./handbook-visibility";
 // Handbooks 1.18.0 (H1): the same no-orphans predicate for the handbook queries.
 import { effectiveHandbookOnlySql } from "./handbook-visibility";
@@ -7769,15 +7769,15 @@ export async function publicSpaceScope(): Promise<SpaceScope> {
 /**
  * Public spaces with their *published* doc counts, for the public landing
  * (and the admin's preview of it). Counted as the anonymous reader sees
- * them: handbook-only documents are not on the public site (H6), so they
- * are not counted either.
+ * them (publicDocumentSql): a retired or handbook-only document is not on the
+ * public site, so it is not counted either.
  */
 export async function listPublicSpaces(): Promise<(Space & { doc_count: number })[]> {
   const params: unknown[] = [];
-  const hidden = handbookFilterSql("d", FIND_ANONYMOUS, params); // Handbooks 1.18.0 (H6)
+  const shown = handbookFilterSql("d", FIND_PUBLIC_SITE, params);
   return q(
     `SELECT s.*, (SELECT COUNT(*)::int FROM documents d
-       WHERE d.space_id = s.id AND d.deleted_at IS NULL AND d.status = 'published'${hidden}) AS doc_count
+       WHERE d.space_id = s.id${shown}) AS doc_count
      FROM spaces s WHERE s.visibility = 'public' ORDER BY s.name`,
     params
   );
@@ -18719,6 +18719,52 @@ export async function listPendingForDocument(documentId: number): Promise<Change
     `${CR_SELECT} WHERE cr.document_id = $1 AND cr.status = 'pending' ORDER BY cr.created_at DESC`,
     [documentId]
   );
+}
+
+/** A change this person sent in that a reviewer sent back (1.44.6), with their own text, to go on from. */
+export interface SentBackChange {
+  id: number;
+  title: string;
+  content: string;
+  summary: string;
+  tags: string;
+  type: DocType;
+  /** Where it was to move, if anywhere. */
+  space_id: number | null;
+  review_note: string;
+  reviewed_at: string;
+  /** "" when the account is gone. */
+  reviewer_name: string;
+  /** Somebody saved the document after this was sent. */
+  changed_since: boolean;
+}
+
+/**
+ * With `id`, that change, whatever came after it. Without, the one to remind
+ * its author of: the last they sent for this document, unless they have
+ * written in it since, or it says by now what they wanted.
+ */
+export async function sentBackChange(documentId: number, userId: number, id?: number): Promise<SentBackChange | null> {
+  if (id !== undefined && !rowId(id)) return null;
+  const rows = await q<SentBackChange>(
+    `SELECT cr.id, cr.title, cr.content, cr.summary, cr.tags, cr.type, cr.space_id, cr.review_note, cr.reviewed_at,
+            coalesce(nullif(r.name, ''), r.username, '') AS reviewer_name,
+            EXISTS (SELECT 1 FROM doc_versions v WHERE v.document_id = d.id AND v.created_at > cr.created_at) AS changed_since
+       FROM change_requests cr
+       JOIN documents d ON d.id = cr.document_id AND d.deleted_at IS NULL
+       JOIN users u ON u.id = cr.created_by
+       LEFT JOIN users r ON r.id = cr.reviewed_by
+      WHERE cr.document_id = $1 AND cr.created_by = $2 AND cr.status = 'rejected' AND cr.reviewed_by IS DISTINCT FROM cr.created_by
+        AND ${
+          id !== undefined
+            ? "cr.id = $3"
+            : `NOT EXISTS (SELECT 1 FROM change_requests n WHERE n.document_id = cr.document_id AND n.created_by = cr.created_by AND n.id > cr.id)
+        AND NOT EXISTS (SELECT 1 FROM doc_versions v WHERE v.document_id = d.id AND v.created_at > cr.reviewed_at AND v.author = coalesce(nullif(u.name, ''), u.username))
+        AND (cr.title, cr.content, cr.summary, cr.tags, cr.type) IS DISTINCT FROM (d.title, d.content, d.summary, d.tags, d.type)`
+        }`,
+    id !== undefined ? [documentId, userId, id] : [documentId, userId]
+  );
+  return rows[0] ?? null;
 }
 
 /** What approving a change request did to the document and its confirmations. */

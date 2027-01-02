@@ -1,5 +1,5 @@
-import { notFound, redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { notFound } from "next/navigation";
+import { noAccess, requireUser } from "@/lib/auth";
 import { settingsMetadata } from "@/lib/settings-sections";
 import { templateDef } from "@/lib/email-templates";
 import { templatesAccess } from "@/components/email-templates/access";
@@ -22,7 +22,7 @@ export default async function ComposeEmailPage({ params, searchParams }: Props) 
   if (!templateDef(key)) notFound();
   const user = await requireUser();
   const access = await templatesAccess(user);
-  if (!access.read) redirect("/");
+  if (!access.read) noAccess("integration.email_template_read");
   const canCompose = access.manage || (access.helpdesk && key.startsWith("hd_"));
   return (
     <ComposerPage
