@@ -234,10 +234,25 @@ jobs:
       - if: ${{ !cancelled() }}
         run: test/release/company.sh errors 4400
 
+  layout:
+    name: Layout (${{ matrix.at }}, ${{ matrix.theme }})
+    needs: licensed
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        at: [390x844, 1280x800, 1920x1080]
+        theme: [light, dark]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sample-company
+      - run: node test/release/walk.mjs "$BASE" --company admin,customer --database "$DATABASE" --layout --at ${{ matrix.at }} ${{ matrix.theme == 'dark' && '--dark' || '' }}
+
   answer:
     name: Ready or not
     if: always()
-    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages]
+    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
