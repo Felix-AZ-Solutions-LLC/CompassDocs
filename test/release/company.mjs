@@ -76,11 +76,12 @@ export const launch = (name = "chromium") =>
 /**
  * A page of a browser of their own, signed in as `who`, in the theme of
  * `colorScheme` (light when not given). Nothing leaves this machine: what a
- * document embeds from elsewhere gets an empty answer.
+ * document embeds from elsewhere gets an empty answer. The browser's own
+ * pages (its PDF viewer is one) are left alone.
  */
 export async function open(browser, base, who, { database, ...context } = {}) {
   const c = await browser.newContext({ timezoneId: "Europe/Berlin", locale: "en-US", ...context });
-  await c.route((u) => u.origin !== base && !["data:", "blob:"].includes(u.protocol), (r) => r.fulfill({ status: 200, contentType: "text/html", body: "" }));
+  await c.route((u) => u.origin !== base && ["http:", "https:"].includes(u.protocol), (r) => r.fulfill({ status: 200, contentType: "text/html", body: "" }));
   // Two things the server would fetch from elsewhere for the page.
   await c.route(`${base}/api/plantuml`, (r) => r.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><rect width="200" height="60" fill="#ccd"/></svg>' }));
   await c.route(`${base}/api/favicon?*`, (r) => r.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
