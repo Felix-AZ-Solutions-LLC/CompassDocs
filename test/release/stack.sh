@@ -49,6 +49,17 @@ EOF
   printf 'PORT=%s\nCOMPASSDOCS_VERSION=%s\nCOMPASSDOCS_EE_VERSION=%s\n' "$port" "$version" "$version" > "$dir/.env.new"
   grep -vE '^(PORT|COMPASSDOCS_VERSION|COMPASSDOCS_EE_VERSION)=' "$dir/.env" >> "$dir/.env.new" && mv "$dir/.env.new" "$dir/.env"
   ready "$dir" "$port"
+  is_version "$port" "$version"
+}
+
+# is_version <port> <version>: the server says it is that release; a build of main, and "latest" after
+# publishing, is this checkout's. Without it an old download could pass for the new one.
+is_version() {
+  local want="$2" got
+  [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || want="$(node -p "require('$HERE/package.json').version")"
+  got="$(curl -sf "http://localhost:$1/healthz" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')"
+  [ "$got" = "$want" ] || fail "This should be $want ($2), and it says it is $got."
+  echo "✓ It is $got"
 }
 
 # ready <folder> <port>: until /readyz says so; a server that gave up fails at once.

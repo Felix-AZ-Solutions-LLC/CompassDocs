@@ -285,6 +285,9 @@ jobs:
     name: Move :latest to main's head
     runs-on: ubuntu-latest
     needs: [merge, check]
+    # Said outright: the release check skips the jobs that don't apply to its
+    # round, and GitHub can skip a job because something before it was skipped.
+    if: ${{ !cancelled() && needs.merge.result == 'success' && needs.check.result == 'success' }}
     environment: ghcr-legacy
     concurrency:
       group: ghcr-latest

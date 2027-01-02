@@ -24,6 +24,7 @@ version() {
   if [ "$3" = "$to" ] && [ -n "${IMAGE:-}" ]; then sed -i "s|^  app:|&\n    image: $IMAGE|" "$1/docker-compose.override.yml"; else sed -i '/^    image: /d' "$1/docker-compose.override.yml"; fi
   (cd "$1" && docker compose pull -q app && docker compose up -d app)
   ready "$1" "$2"
+  is_version "$2" "$3"
 }
 
 step "$from, with the sample company"
