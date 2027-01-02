@@ -138,14 +138,13 @@ export async function LatestTile({
                       {d.space_name}
                     </Link>
                   </td>
-                  <td className="hidden truncate px-4 py-2.5 text-slate-600 @min-[40rem]:table-cell">
-                    <span
-                      aria-hidden
-                      className="mr-2 inline-grid h-5.5 w-5.5 place-items-center rounded-full bg-compass-100 align-middle text-3xs font-bold text-compass-700"
-                    >
-                      {initialsOf(d.author)}
+                  <td className="hidden px-4 py-2.5 text-slate-600 @min-[40rem]:table-cell">
+                    <span className="flex items-center gap-2">
+                      <span aria-hidden className="grid h-5.5 w-5.5 shrink-0 place-items-center rounded-full bg-compass-100 text-3xs font-bold text-compass-700">
+                        {initialsOf(d.author)}
+                      </span>
+                      <span className="truncate">{d.author}</span>
                     </span>
-                    {d.author}
                   </td>
                   <td className="truncate px-4 py-2.5 text-right text-xs text-slate-500">
                     <RelativeTime value={d.updated_at} />

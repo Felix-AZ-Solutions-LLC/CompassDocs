@@ -90,15 +90,20 @@ function Answered({ user, q, turn, index, onAgain }: { user: number; q: string; 
           <p className="mb-2 text-xs text-slate-500">Here are the keyword matches instead, which don't use AI.</p>
         </>
       )}
-      <MarkdownView content={answer.answer} modelOutput />
+      <MarkdownView content={answer.answer} modelOutput citations={answer.sources.map((s) => ({ href: `/doc/${s.id}`, title: s.title }))} />
       {!answer.pausedUntil && <AiPlanLine className="mt-3" />}
       <People people={answer.people ?? []} />
       {answer.sources.length > 0 && (
         <div className="mt-4 border-t border-compass-100 pt-3">
           <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Sources</div>
           <div className="flex flex-wrap gap-2">
-            {answer.sources.map((s) => (
+            {answer.sources.map((s, i) => (
               <Link key={s.id} href={`/doc/${s.id}`} className="rounded-lg border border-slate-200 bg-surface px-3 py-1 text-sm text-slate-600 hover:border-compass-300 hover:text-compass-700">
+                {byAi && (
+                  <span aria-hidden className="mr-1.5 text-xs font-semibold text-slate-500">
+                    {i + 1}
+                  </span>
+                )}
                 {s.title}
               </Link>
             ))}

@@ -6,6 +6,7 @@
 // Directive syntax (remark-directive):
 //   :::note … :::            (also tip / warning / danger / info)
 //   :::note[Custom title]
+//   > [!WARNING]                             → the same callouts, as GitHub writes them (calloutInQuote)
 //   :::details[Section title] … :::          → accordion
 //   ::::tabs  :::tab[Windows] … :::  ::::    → tab group
 //   ::video[Caption]{src="https://youtu.be/…"}
@@ -19,6 +20,21 @@
 import { visit } from "unist-util-visit";
 
 const CALLOUTS = new Set(["note", "tip", "warning", "danger", "info"]);
+
+/** GitHub's five alerts: our callout, and the word it has there where ours has another. */
+const ALERTS: Record<string, { kind: string; title: string }> = {
+  note: { kind: "note", title: "" },
+  tip: { kind: "tip", title: "" },
+  important: { kind: "info", title: "Important" },
+  warning: { kind: "warning", title: "" },
+  caution: { kind: "danger", title: "Caution" },
+};
+
+/** The callout a quote is when "[!WARNING]" is all of its first line, and the text after that line. The page and the editor (EditorBlocks) both ask here. */
+export function calloutInQuote(text: string): { kind: string; title: string; rest: string } | null {
+  const m = /^\[!(note|tip|important|warning|caution)\][ \t]*(?:\r?\n|$)/i.exec(text);
+  return m && { ...ALERTS[m[1].toLowerCase()], rest: text.slice(m[0].length) };
+}
 
 /** Text content of a directive's label (the `[…]` part), if present. */
 function directiveLabel(node: any): string {
@@ -122,6 +138,22 @@ function restoreText(parent: any, src: string): void {
   if (changed) parent.children = joinText(next);
 }
 
+/** A quote that is one of GitHub's alerts, as our callout. */
+function quoteAsCallout(quote: any): void {
+  const line = quote.children?.[0];
+  const first = line?.type === "paragraph" ? line.children[0] : undefined;
+  const alert = first?.type === "text" ? calloutInQuote(first.value) : null;
+  if (!alert) return;
+  if (alert.rest) first.value = alert.rest;
+  else {
+    // "[!NOTE]**bold**" is no first line of its own.
+    if (line.children.length > 1 && line.children[1].type !== "break" && !/\n$/.test(first.value)) return;
+    line.children.splice(0, line.children[1]?.type === "break" ? 2 : 1);
+    if (line.children.length === 0) quote.children.shift();
+  }
+  asDiv(quote, `md-callout md-callout-${alert.kind}`, { title: alert.title });
+}
+
 /** Remark plugin: turn supported directives into md-* divs. Any other inline
  * or one-line directive is its literal text ("11:45"); an unknown container
  * keeps its contents. */
@@ -130,6 +162,7 @@ export function remarkDocBlocks() {
     restoreText(tree, file ? String(file) : "");
     dropNestedBreaks(tree);
     visit(tree, (node: any) => {
+      if (node.type === "blockquote") return quoteAsCallout(node);
       const isContainer = node.type === "containerDirective";
       const isLeaf = node.type === "leafDirective" || node.type === "textDirective";
       if (!isContainer && !isLeaf) return;

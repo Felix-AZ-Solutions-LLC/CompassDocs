@@ -1,4 +1,5 @@
 import ReactMarkdown from "react-markdown";
+import Link from "next/link";
 import remarkGfm from "remark-gfm";
 import remarkDirective from "remark-directive";
 import rehypeRaw from "rehype-raw";
@@ -11,6 +12,7 @@ import { rehypeChecklist } from "@/lib/checklist-steps";
 import { rehypeReadingMarks } from "@/lib/md-marks";
 import { rehypePages } from "@/lib/md-pages";
 import { rehypeWordMarks, type WordMarks } from "@/lib/md-words";
+import { rehypeCitations } from "@/lib/md-citations";
 import { modelOutputUrl, rehypeRewriteUrls, type UrlRewrite } from "@/lib/md-url-rewrite";
 import { CodeBlock } from "./CodeBlock";
 import { EmailTemplate } from "./EmailTemplate";
@@ -136,6 +138,7 @@ export function MarkdownView({
   headingOffset = 0,
   rewriteUrl,
   modelOutput,
+  citations,
   checklistProgress = true,
   reading = false,
   wordMarks,
@@ -194,6 +197,8 @@ export function MarkdownView({
    * Links stay links: a person decides to follow them.
    */
   modelOutput?: boolean;
+  /** The documents an answer's [Doc 1], [Doc 2] stand for, in that order: each becomes a small number that leads there (lib/md-citations). */
+  citations?: { href: string; title: string }[];
   /**
    * "3 of 8 done" above the first checklist (1.29.3), where `docKey` makes
    * its boxes tickable. Off where a list is shown in pieces or on a slide: a
@@ -230,7 +235,18 @@ export function MarkdownView({
 }) {
   // External links become favicon chips; internal links stay plain. Email
   // CTA buttons keep their own styling. The one component inline mode maps.
-  const a: Components["a"] = ({ href, children, className }) => {
+  const a: Components["a"] = ({ href, children, className, node }) => {
+    const cited = citations?.[Number(node?.properties?.dataCite) - 1];
+    if (cited) {
+      return (
+        <Link href={cited.href} data-tt={cited.title} className="mx-px rounded-sm bg-compass-50 px-1 font-semibold text-compass-ink-strong! no-underline! hover:underline!">
+          <span aria-hidden>{children}</span>
+          <span className="sr-only">
+            Source {children}: {cited.title}
+          </span>
+        </Link>
+      );
+    }
     if (className?.includes("email-btn")) {
       // 1.20.18 (security review): a button to another site opens in a new tab with no way back to this page
       // (rel="noopener noreferrer"), as every other outside link here does.
@@ -292,6 +308,7 @@ export function MarkdownView({
           rehypeFilterStyles,
           ...(urlRule ? [[rehypeRewriteUrls, urlRule] as [typeof rehypeRewriteUrls, UrlRewrite]] : []),
           ...(sheet || pageBreaks === "line" ? [[rehypePages, sheet ? "sheets" : "line", slideBreaks === "hidden"] as [typeof rehypePages, "sheets" | "line", boolean]] : []),
+          ...(citations?.length ? [[rehypeCitations, citations.length] as [typeof rehypeCitations, number]] : []),
           rehypeReadingMarks,
           ...(wordMarks ? [[rehypeWordMarks, wordMarks] as [typeof rehypeWordMarks, WordMarks]] : []),
           // Last: nothing the author wrote can pass for the step marks it adds.

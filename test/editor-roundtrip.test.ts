@@ -438,6 +438,13 @@ describe("rich editor Markdown round-trip (corpus)", () => {
   // blank line per pass, for one), and the migration preserves that exactly.
 });
 
+test("GitHub's alerts open as callouts and are saved as ours; any other quote stays one", () => {
+  assert.equal(roundTrip("> [!WARNING]\n> Back up **first**.\n>\n> Then go on.\n\nAfter.").once, ":::warning\nBack up **first**.\n\nThen go on.\n\n:::\n\nAfter.");
+  assert.equal(roundTrip("> [!caution]\n>\n> - One").once, ":::danger[Caution]\n- One\n\n:::");
+  assert.equal(roundTrip("> A quote.").once, "> A quote.");
+  assert.match(roundTrip("> [!OTHER]\n> Text").once, /^> /);
+});
+
 // --- Stored content -----------------------------------------------------------
 
 describe("rich editor Markdown round-trip (stored content)", { skip: process.env.ROUNDTRIP_DB !== "1" }, () => {

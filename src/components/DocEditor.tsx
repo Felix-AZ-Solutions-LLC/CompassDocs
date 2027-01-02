@@ -1447,16 +1447,19 @@ export function DocEditor({
           ))}
         </Select>
       </Field>
-      <Field label="Summary" className={beside ? "" : "sm:col-span-2"}>
-        <TextInput
-          value={summary}
-          onChange={(e) => {
-            markDirty();
-            setSummary(e.target.value);
-          }}
-          placeholder="One-line description for cards & search"
-        />
-      </Field>
+      {/* On a cover it is written there, where readers see it. */}
+      {!(cover && coverShown) && (
+        <Field label="Summary" className={beside ? "" : "sm:col-span-2"}>
+          <TextInput
+            value={summary}
+            onChange={(e) => {
+              markDirty();
+              setSummary(e.target.value);
+            }}
+            placeholder="One-line description for cards & search"
+          />
+        </Field>
+      )}
       <Field label="Tags (comma separated)">
         <TagInput
           value={tags}

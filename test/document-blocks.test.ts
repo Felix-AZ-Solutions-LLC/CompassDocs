@@ -135,6 +135,14 @@ describe("the page being read", () => {
   });
 });
 
+test("GitHub's alerts are the callouts they name, and any other quote stays a quote", () => {
+  const callout = (md: string) => /md-callout-box.*?<\/svg> ?([^<]+)</.exec(markup(md))?.[1].trim();
+  assert.equal(callout("> [!WARNING]\n> Back up **first**."), "Warning");
+  assert.equal(callout("> [!important]\n>\n> - One"), "Important");
+  assert.match(markup("> [!NOTE]\n> **Two** lines"), /<p>\s*<strong>Two<\/strong> lines<\/p>/);
+  for (const quote of ["> A quote.", "> [!OTHER]\n> Text", "> [!NOTE] on one line", "> [!NOTE]**x**"]) assert.match(markup(quote), /<blockquote>/, quote);
+});
+
 describe("pictures", () => {
   const TWO = '![One](/a.png "In the build room") text ![Two](/b.png "w=40%")\n\n[![Linked](/c.png)](/doc/3)';
 

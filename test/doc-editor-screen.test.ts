@@ -512,7 +512,7 @@ describe("writing on the sheet (1.38.0)", () => {
     const cover = document.querySelector(".doc-sheet > .doc-cover")!;
     assert.ok(cover.querySelector('[aria-label="Document title"]'));
     type(cover.querySelector('[aria-label="Summary, on the cover"]') as HTMLInputElement, "Who does what, and when.");
-    assert.equal(field("Summary").value, "Who does what, and when.");
+    assert.equal([...document.querySelectorAll("label")].filter((l) => l.textContent?.startsWith("Summary")).length, 0, "one field for it, on the cover");
     await ctrlS();
     assert.equal(writes()[0].body!.cover, true);
     assert.equal(writes()[0].body!.summary, "Who does what, and when.");
