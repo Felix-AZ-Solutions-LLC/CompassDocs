@@ -11,7 +11,7 @@ All notable changes to CompassDocs are documented here. The format is based on
 
 ### Fixed
 - **The button that opens and closes the sidebar shows in full while you edit a document.** The Save bar covered half
-  of it.
+  of it, and on a phone most of the open menu.
 
 ### Checks
 - The release check finds buttons that are partly hidden behind something.

@@ -108,3 +108,32 @@ test("the toolbar keeps its height as the caret moves, and the Markdown pane gro
     if (docId) await api(page, `/api/documents/${docId}`, { method: "DELETE" });
   }
 });
+
+// 1.44.7: the Save bar is pinned over the page, and was over the sidebar too: half of the button on a wide screen,
+// most of the menu on a phone.
+test("nothing of the sidebar is behind the Save bar, on a wide screen or a phone", async ({ page }) => {
+  await login(page, ADMIN);
+  const inFront = (name: string) =>
+    page.getByRole("button", { name, exact: true }).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [0.2, 0.5, 0.8].every((part) => el.contains(document.elementFromPoint(r.left + r.width * part, r.bottom - r.height * 0.2)));
+    });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/doc/new");
+  await expect(page.getByRole("heading", { name: "New document" })).toBeVisible();
+  const handle = page.getByRole("button", { name: /^(Open|Close) the side panel$/ });
+  if ((await handle.getAttribute("aria-label")) === "Open the side panel") await handle.click();
+  await expect.poll(() => inFront("Close the side panel")).toBe(true);
+  await handle.click();
+  await expect.poll(() => inFront("Open the side panel")).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open the menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Main navigation" });
+  await expect(menu).toBeVisible();
+  const link = menu.getByRole("link", { name: "Dashboard" }).first();
+  await expect.poll(() => link.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  })).toBe(true);
+});

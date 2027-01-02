@@ -177,7 +177,7 @@ How it looks and where it runs.
 
 | | Has to work | Today |
 |---|---|---|
-| 13.1 | Each page at phone, laptop and wide size, light and dark | Release check: Layout. What a rule can find: too wide, cut off, on top of each other, can't be read |
+| 13.1 | Each page at phone, laptop and wide size, light and dark | Release check: Layout. What a rule can find: too wide, cut off, on top of each other, a button half hidden, can't be read |
 | 13.2 | The ten most-used pages in Safari and Firefox | Release check: Ten pages in another browser |
 | 13.3 | Keyboard only, and an automatic accessibility check, on those ten pages | Release check: Ten pages by keyboard and with axe |
 | 13.4 | Pictures compared with the last release, so a change nobody meant shows up | Release check: Pictures. It lists what looks different; a person looks |
