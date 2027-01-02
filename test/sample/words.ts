@@ -92,7 +92,7 @@ const TITLES: Record<Lang, string[]> = {
   es: "Cómo usar %|Calibración: %|Limpieza: %|Si falla %|Resumen: %|Repuestos: %".split("|"),
 };
 
-const fill = (r: Random, lang: Lang, s: string) => s.replace("%", r.pick(SUBJECTS[lang]));
+const fill = (r: Random, lang: Lang, s: string) => s.replaceAll("%", r.pick(SUBJECTS[lang]));
 
 export const sentence = (r: Random, lang: Lang) => fill(r, lang, r.pick(SENTENCES[lang]));
 export const paragraph = (r: Random, lang: Lang, n = r.int(2, 5)) => Array.from({ length: n }, () => sentence(r, lang)).join(" ");
