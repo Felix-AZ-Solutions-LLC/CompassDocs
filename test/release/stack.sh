@@ -47,7 +47,7 @@ EOF
   (cd "$(dirname "$dir")" && COMPASSDOCS_DIR="$(basename "$dir")" PORT="$port" COMPASSDOCS_EDITION="$EDITION" \
     COMPASSDOCS_VERSION="$version" COMPASSDOCS_EE_VERSION="$version" bash "$dir/install.sh")
   printf 'PORT=%s\nCOMPASSDOCS_VERSION=%s\nCOMPASSDOCS_EE_VERSION=%s\n' "$port" "$version" "$version" > "$dir/.env.new"
-  grep -v '^PORT=' "$dir/.env" >> "$dir/.env.new" && mv "$dir/.env.new" "$dir/.env"
+  grep -vE '^(PORT|COMPASSDOCS_VERSION|COMPASSDOCS_EE_VERSION)=' "$dir/.env" >> "$dir/.env.new" && mv "$dir/.env.new" "$dir/.env"
   ready "$dir" "$port"
 }
 

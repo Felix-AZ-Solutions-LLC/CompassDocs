@@ -1770,16 +1770,16 @@ async function deltaRound(c: M365Config, mb: MbRow): Promise<void> {
  * `before`: when this read began; a message that failed a moment ago in
  * this same read waits for the next.
  */
-async function retryRound(c: M365Config, mb: MbRow, before: Date): Promise<void> {
+async function retryRound(c: M365Config, mb: MbRow, before: string): Promise<void> {
   await hq(
     "UPDATE hd_m365_messages SET state = 'failed', updated_at = now() WHERE mailbox_id = $1 AND state = 'working' AND attempts >= $2 AND claimed_at < now() - interval '10 minutes'",
     [mb.id, M365_MAIL_LIMITS.attempts]
   );
   const again = await hq<{ message_id: string }>(
     `SELECT message_id FROM hd_m365_messages WHERE mailbox_id = $1 AND attempts < $2
-        AND ((state = 'failed' AND updated_at < $3 AND (retry_at IS NULL OR retry_at <= now())) OR (state = 'working' AND claimed_at < now() - interval '10 minutes'))
+        AND ((state = 'failed' AND updated_at < $3::timestamptz AND (retry_at IS NULL OR retry_at <= now())) OR (state = 'working' AND claimed_at < now() - interval '10 minutes'))
       ORDER BY COALESCE(retry_at, created_at) LIMIT 25`,
-    [mb.id, M365_MAIL_LIMITS.attempts, before.toISOString()]
+    [mb.id, M365_MAIL_LIMITS.attempts, before]
   );
   for (const r of again) await intakeOne(c, mb, r.message_id, "retry");
   const unfiled = await hq<{ message_id: string }>(
@@ -1810,9 +1810,10 @@ export async function pollM365Mailbox(c: M365Config, id: number): Promise<{ ok: 
   );
   if (!mb) return { ok: false, busy: true };
   try {
-    const began = (await hqOne<{ now: string }>("SELECT now() AS now"))!.now;
+    // As text: a Date drops the microseconds, and a try that ended within the same millisecond would look like one of this read.
+    const began = (await hqOne<{ now: string }>("SELECT now()::text AS now"))!.now;
     await deltaRound(c, mb);
-    await retryRound(c, mb, new Date(began));
+    await retryRound(c, mb, began);
     const stuck = await hqOne<{ n: number }>("SELECT count(*)::int AS n FROM hd_m365_messages WHERE mailbox_id = $1 AND state = 'failed' AND attempts >= $2", [mb.id, M365_MAIL_LIMITS.attempts]);
     const n = stuck?.n ?? 0;
     const note =
