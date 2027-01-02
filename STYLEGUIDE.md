@@ -2281,7 +2281,9 @@ the section you're in (`components/AppBar`, `components/SidebarClient`,
   corner, "99+" past 99, with its noun for screen readers.
 - **Opening and closing** the panel is one round handle on its edge
   (`.nav-handle`, `ChevronRight` that turns), half on the bar, which rides
-  with the edge. The section you're in and "[" do the same. The panel slides
+  with the edge, over anything a page pins at its top (z 42). The corner
+  inside the bar and the rail is rounded (0.75rem, `.nav-rail::after`),
+  panel out or not. The section you're in and "[" do the same. The panel slides
   out from behind the rail and the page moves with it, 240ms on
   `cubic-bezier(0.22, 0.8, 0.24, 1)` (`.nav-slide`), the one layout motion
   longer than the usual 200ms; reduced motion collapses it. Shut, it is

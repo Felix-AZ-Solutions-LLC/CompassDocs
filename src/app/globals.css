@@ -2010,13 +2010,30 @@ div:has(> div > [data-app-sidebar][data-waiting]) > .app-bar .nav-menu-dot {
   width: var(--container-nav-panel);
   visibility: visible;
 }
+/* The corner inside the bar and the rail is rounded (1.44.7): what is next to
+ * them, the panel or the page itself, seems cut to it. */
+.nav-side > .nav-rail {
+  position: relative;
+}
+.nav-side > .nav-rail::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 100%;
+  z-index: 41;
+  width: 0.75rem;
+  height: 0.75rem;
+  background: radial-gradient(circle at 100% 100%, transparent calc(0.75rem - 0.5px), rgb(var(--compass-800)) 0.75rem);
+  pointer-events: none;
+}
 /* One round handle on the panel's edge, half on the bar, that rides with it.
  * ([data-tt] is position: relative, so it is named here.) */
 .nav-handle[data-tt] {
   position: absolute;
   top: -0.8125rem;
   left: 100%;
-  z-index: 30;
+  /* Over whatever a page pins at its top (the editor's Save row is 40), under the bar (45). */
+  z-index: 42;
   display: grid;
   place-items: center;
   width: 1.625rem;
