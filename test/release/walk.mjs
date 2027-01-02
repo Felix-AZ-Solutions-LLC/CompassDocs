@@ -36,7 +36,7 @@ export function routes(root = ".") {
 }
 
 /** Answer "not found" until someone turns them on, or has people to manage: right for a new install, wrong for the sample company. */
-const OFF_AT_FIRST = [/^\/public/, /^\/support/, /^\/todo\/team$/, /^\/training\/team$/, /^\/compliance\/team$/];
+const OFF_AT_FIRST = [/^\/public/, /^\/support/, /^\/todo\/team$/, /^\/training\/(team|archived)$/, /^\/compliance\/team$/];
 
 const pattern = (route) => new RegExp("^" + route.replace(/\[[^\]]+\]/g, "[^/?#]+") + "$");
 

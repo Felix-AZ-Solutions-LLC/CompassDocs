@@ -15,7 +15,7 @@ url="http://localhost:$port"
 # counts <folder> <port> <file>: what is there, files on disk included.
 counts() {
   rm -rf "$1.files" && mkdir "$1.files"
-  (cd "$1" && docker compose cp -q app:/uploads/. "$1.files")
+  (cd "$1" && docker compose cp app:/uploads/. "$1.files")
   "${tsx[@]}" test/sample/counts.ts --db "$(database "$1" "$2")" --uploads "$1.files" > "$3"
 }
 # version <folder> <port> <version>: the documented update, docker compose pull and up.
@@ -31,7 +31,7 @@ install "$dir" "$port" "$from"
 cd "$HERE"
 mkdir -p "$dir.sample"
 "${tsx[@]}" test/sample/load.ts --older --db "$(database "$dir" "$port")" --uploads "$dir.sample"
-(cd "$dir" && docker compose cp -q "$dir.sample/." app:/uploads && docker compose exec -T -u root app chown -R nextjs:nodejs /uploads && docker compose restart app)
+(cd "$dir" && docker compose cp "$dir.sample/." app:/uploads && docker compose exec -T -u root app chown -R nextjs:nodejs /uploads && docker compose restart app)
 ready "$dir" "$port"
 counts "$dir" "$port" before.json
 cat before.json
@@ -40,7 +40,7 @@ step "A backup, made by $from"
 node test/release/workspace.mjs backup "$url" "$ADMIN" "$ADMIN_PASSWORD" > backup-name.txt
 backup="$(tail -n1 backup-name.txt)"
 mkdir -p "$dir.backup"
-(cd "$dir" && docker compose cp -q app:/backups/. "$dir.backup" && docker compose exec -T app cat /uploads/.secret.key > "$dir.backup.key")
+(cd "$dir" && docker compose cp app:/backups/. "$dir.backup" && docker compose exec -T app cat /uploads/.secret.key > "$dir.backup.key")
 ls -l "$dir.backup"
 
 step "Updated to $to: everything is there, and every page opens"
@@ -69,7 +69,7 @@ step "The backup from $from on a clean server with $to"
 clean="$dir-clean"
 install "$clean" 3100 "$to" "${IMAGE:-}"
 # The key goes in first, as the docs say: without it no backup can be read.
-(cd "$clean" && docker compose cp -q "$dir.backup.key" app:/uploads/.secret.key && docker compose cp -q "$dir.backup/." app:/backups \
+(cd "$clean" && docker compose cp "$dir.backup.key" app:/uploads/.secret.key && docker compose cp "$dir.backup/." app:/backups \
   && docker compose exec -T -u root app chown -R nextjs:nodejs /uploads /backups && docker compose restart app)
 ready "$clean" 3100
 node test/release/workspace.mjs restore http://localhost:3100 "$ADMIN" "$ADMIN_PASSWORD" "$backup"
