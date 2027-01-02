@@ -234,6 +234,11 @@ describe("dark style tokens (globals.css)", () => {
     assert.deepEqual(failures, []);
   });
 
+  test("a link in a sentence has the accent's ink: the plain step is 3.4:1 on a dark page", () => {
+    assert.match(CSS, /^\.link \{\n  @apply text-compass-ink /m);
+    assert.doesNotMatch(CSS, /^\.link \{[^}]*text-compass-600/m);
+  });
+
   test("Slate is exactly the 1.20.34 ramp", () => {
     const want: Record<string, string> = {
       surface: "19 26 40", canvas: "9 13 22", "slate-50": "9 13 22", "slate-100": "30 39 56", "slate-200": "45 56 78",
