@@ -9,6 +9,7 @@ import { ACTORS, MARKER, endWorld, makeWorld, requestAs, tryPage, type Actor, ty
 import { PAGES } from "./support/access-grid";
 import { fill } from "./support/access-params";
 import { people } from "./support/access-run";
+import { edition } from "./support/ee-stub";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, globSync } from "node:fs";
@@ -61,4 +62,41 @@ test("every page opens for those it is for, and for nobody else", async () => {
     }
   }
   assert.deepEqual(wrong, []);
+});
+
+/** Pages inside a licensed section: who sees the section's "needs a license" page, and somebody who doesn't. */
+const INNER: [address: string, sees: Actor[], not: Actor[]][] = [
+  ["(app)/training/take/[id]", ["viewer", "admin"], ["nobody"]],
+  ["(app)/training/certificate/[id]", ["viewer", "admin"], ["nobody"]],
+  ["(app)/training/preview/[id]", ["trainer", "admin"], ["viewer", "nobody"]],
+  ["(app)/training/person/[id]", ["trainer", "admin"], ["viewer", "nobody"]],
+  ["(app)/training/archived", ["trainer", "admin"], ["viewer", "nobody"]],
+  ["(app)/(record)/compliance/person/[id]", ["viewer", "admin"], ["nobody"]],
+  ["(app)/doc/[id]/acknowledgements", ["approver", "admin"], ["viewer", "nobody"]],
+];
+
+test("without the license, a page inside a section says so, and the same whether its record is there or not", async () => {
+  const had = edition.features;
+  edition.features = [];
+  try {
+    for (const [address, sees, not] of INNER) {
+      // A document's record has three pages, and the layout answers for them.
+      const file = path.join("src/app", address, address.endsWith("/acknowledgements") ? "layout.tsx" : "page.tsx");
+      const open = async (who: Actor, id?: string) => {
+        const { url, params } = fill(w, address);
+        if (id && "id" in params) params.id = id;
+        return tryPage(await requestAs(w, who, "GET", url), load(file), { params });
+      };
+      for (const who of sees) {
+        const there = await open(who);
+        assert.equal(there.answer, "open", `${address}: ${who}`);
+        assert.match(there.text, /<(LicenseGate|TrainingUnlicensedPage)>/, `${address}: ${who}`);
+        assert.ok(!there.text.includes(MARKER), `${address}: ${who} is told something of the record`);
+        assert.deepEqual(await open(who, "987654321"), there, `${address}: ${who} can tell that there is none`);
+      }
+      for (const who of not) assert.notEqual((await open(who)).answer, "open", `${address}: ${who}`);
+    }
+  } finally {
+    edition.features = had;
+  }
 });

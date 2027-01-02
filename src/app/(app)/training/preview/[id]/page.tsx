@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { canAccessSection } from "@/lib/section-access";
 import { scopeAllows, spaceScopeFor } from "@/lib/access";
 import { featureEnabled } from "@/lib/ee";
+import { TrainingUnlicensedPage } from "@/components/training/TrainingUnlicensed";
 import { getTrainingDeck, getDocument } from "@/lib/db";
 import { parseDeck, publicQuiz, defaultComplianceText } from "@/lib/training";
 import { TrainingPlayer } from "@/components/TrainingPlayer";
@@ -16,8 +17,8 @@ export const metadata = { title: "Training preview" };
 
 export default async function TrainingPreviewPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
-  if (!(await featureEnabled("training"))) notFound();
   if (!(await canAccessSection(user, "training"))) notFound();
+  if (!(await featureEnabled("training"))) return <TrainingUnlicensedPage />;
   const { id } = await params;
   const deck = await getTrainingDeck(Number(id));
   if (!deck) notFound();

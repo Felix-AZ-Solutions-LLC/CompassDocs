@@ -1,11 +1,8 @@
 import { redirect } from "next/navigation";
-import { GraduationCap } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { canAccessSection } from "@/lib/section-access";
 import { featureEnabled } from "@/lib/ee";
-import { PageContainer } from "@/components/PageWidth";
-import { PageHeader } from "@/components/PageHeader";
-import { TrainingUnlicensed } from "@/components/training/TrainingUnlicensed";
+import { TrainingUnlicensedPage } from "@/components/training/TrainingUnlicensed";
 import { oldTrainingAddress, type SearchParams } from "@/lib/todo-redirects";
 
 export const dynamic = "force-dynamic";
@@ -18,10 +15,5 @@ export const metadata = { title: "Training" };
 export default async function TrainingPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requireUser();
   if (await featureEnabled("training")) redirect(oldTrainingAddress(await searchParams, await canAccessSection(user, "training")));
-  return (
-    <PageContainer>
-      <PageHeader icon={<GraduationCap />} title="Training" subtitle="Decks people work through, with a confirmation recorded at the end." className="mb-5" />
-      <TrainingUnlicensed />
-    </PageContainer>
-  );
+  return <TrainingUnlicensedPage />;
 }

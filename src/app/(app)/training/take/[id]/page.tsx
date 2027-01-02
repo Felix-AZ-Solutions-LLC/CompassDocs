@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { featureEnabled } from "@/lib/ee";
+import { TrainingUnlicensedPage } from "@/components/training/TrainingUnlicensed";
 import { getMyTrainingAssignment, getQuizDraft, getUserByUsername } from "@/lib/db";
 import { parseDeck, publicQuiz, defaultComplianceText, quizSha } from "@/lib/training";
 import { TrainingPlayer } from "@/components/TrainingPlayer";
@@ -13,7 +14,7 @@ export const metadata = { title: "Training" };
 
 export default async function TrainingTakePage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
-  if (!(await featureEnabled("training"))) notFound();
+  if (!(await featureEnabled("training"))) return <TrainingUnlicensedPage />;
   const { id } = await params;
   const assignment = await getMyTrainingAssignment(Number(id), user.id);
   if (!assignment) notFound();

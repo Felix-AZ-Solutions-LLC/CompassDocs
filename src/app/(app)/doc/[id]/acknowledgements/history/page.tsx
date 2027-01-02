@@ -6,7 +6,7 @@ import { listAckDecisions } from "@/lib/db";
 import type { AckDecision } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings-store";
 import { formatDateTime, settingsForUser } from "@/lib/format";
-import { ackPageContext } from "../data";
+import { ackPageContext, ackUnlicensed } from "../data";
 
 import type { Metadata } from "next";
 import { getCurrentUser } from "@/lib/auth";
@@ -54,6 +54,7 @@ const SOURCE: Record<string, string> = {
 
 export default async function AckHistoryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (await ackUnlicensed()) return null; // the layout says so
   const { user, doc } = await ackPageContext(Number(id));
   const [decisions, settings] = await Promise.all([listAckDecisions(doc.id), getAppSettings()]);
   const fmt = settingsForUser(settings, user);

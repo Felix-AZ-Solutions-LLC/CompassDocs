@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { requireUser } from "@/lib/auth";
 import { canAccessSection } from "@/lib/section-access";
 import { featureEnabled } from "@/lib/ee";
+import { TrainingUnlicensedPage } from "@/components/training/TrainingUnlicensed";
 import { listTrainingDecks } from "@/lib/db";
 import { ArchivedDecks } from "@/components/ArchivedDecks";
 import { PageContainer } from "@/components/PageWidth";
@@ -17,8 +18,8 @@ export const metadata = { title: "Archived training" };
 
 export default async function ArchivedTrainingPage() {
   const user = await requireUser();
-  if (!(await featureEnabled("training"))) notFound();
   if (!(await canAccessSection(user, "training"))) notFound();
+  if (!(await featureEnabled("training"))) return <TrainingUnlicensedPage />;
   const decks = await listTrainingDecks(true);
 
   return (
