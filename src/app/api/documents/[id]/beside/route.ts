@@ -11,7 +11,7 @@ import { NextResponse } from "next/server";
 import { canSeeDrafts, scopeAllows, spaceScopeFor, userHolds } from "@/lib/access";
 import { apiGuard } from "@/lib/api-auth";
 import { pdfsOnPage } from "@/lib/attached-pdf";
-import { withoutQuizzes, type BesideDocument } from "@/lib/beside";
+import { replacedIn, withoutQuizzes, type BesideDocument } from "@/lib/beside";
 import { getCurrentAck, getDocument, getMyAssignment, isTrainingDeckDoc, listAttachments, listVersions } from "@/lib/db";
 import { docFacts } from "@/lib/doc-facts";
 import { featureEnabled } from "@/lib/ee";
@@ -60,7 +60,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     summary: doc.summary,
     content,
     deck,
-    replaced: Object.fromEntries(files.flatMap((f) => (f.replaced ? [[f.id, f.replaced]] : []))),
+    replaced: replacedIn(files),
     pdfs: shown.filter((_, i) => real[i]).map((f) => ({ id: f.id, filename: f.filename })),
     facts: await docFacts(doc, settingsForUser(await getAppSettings(), user)),
     confirm,

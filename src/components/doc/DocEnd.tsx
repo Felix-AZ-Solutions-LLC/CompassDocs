@@ -1,7 +1,7 @@
 // What comes after a document's text (1.37.0), always in this order: its
-// files, the documents it is linked to, the ones that link to it, the pages
-// under it where the side panel's tree isn't on screen, and the way on. Then
-// the page's own: the confirmation card, feedback, comments.
+// files, the documents it is linked to, the ones that link to it and the pages
+// under it where the side panel's tree isn't on screen. Then the page's own:
+// the confirmation card, the way on, feedback, comments.
 
 import type { ReactNode } from "react";
 import Link from "next/link";

@@ -18,8 +18,8 @@
 
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
-import { ChevronDown, MoreHorizontal } from "lucide-react";
-import { buttonClass, iconButtonClass } from "@/components/Button";
+import { MoreHorizontal } from "lucide-react";
+import { iconButtonClass } from "@/components/Button";
 import { MenuItem, MenuSeparator, Popover } from "@/components/Popover";
 import { arrangeMenu, type MoreMenuEntry, type MoreMenuItem } from "./more-menu-items";
 
@@ -46,7 +46,6 @@ export function MoreMenu({
   size = "sm",
   width = "w-56",
   align = "end",
-  labeled = false,
   triggerRef,
   onOpen,
   children,
@@ -60,8 +59,6 @@ export function MoreMenu({
   size?: "sm" | "md";
   width?: string;
   align?: "start" | "end";
-  /** The word "More" with an arrow instead of ⋯, beside a page's labeled buttons (the document page). */
-  labeled?: boolean;
   /** The trigger, for a panel an item opens in the menu's place. */
   triggerRef?: RefObject<HTMLButtonElement | null>;
   /** The menu is opening: whatever hangs from the same trigger goes. */
@@ -100,7 +97,7 @@ export function MoreMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        data-tt={labeled ? undefined : "More"}
+        data-tt="More"
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={(e) => {
@@ -108,15 +105,9 @@ export function MoreMenu({
           e.preventDefault();
           show();
         }}
-        className={labeled ? buttonClass("secondary", size, "px-3!") : iconButtonClass(variant, size)}
+        className={iconButtonClass(variant, size)}
       >
-        {labeled ? (
-          <>
-            More <ChevronDown className={size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4"} aria-hidden />
-          </>
-        ) : (
-          <MoreHorizontal aria-hidden />
-        )}
+        <MoreHorizontal aria-hidden />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} triggerRef={btn} role="menu" label={label} align={align} width={width}>
         {children

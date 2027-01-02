@@ -11,6 +11,7 @@ import type { SessionUser } from "@/lib/types";
 import { currentVersion } from "@/lib/version";
 import { buttonClass } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
+import { LicenseGate } from "@/components/LicenseGate";
 import { PageContainer } from "@/components/PageWidth";
 import { PageHeader } from "@/components/PageHeader";
 import { PrintButton } from "@/components/PrintButton";
@@ -35,12 +36,16 @@ export const dynamic = "force-dynamic";
 // id, gets the shell's not-found page. The filter runs in SQL, so a lead's
 // page never carries a private-space title or IP, only a count.
 
-const loadRecord = cache(async (idParam: string): Promise<{ user: SessionUser; transcript: PolicyTranscript | null }> => {
+//
+// Without the license every id gets the section's own gate, before anything
+// is looked up: it says nothing about who is there.
+
+const loadRecord = cache(async (idParam: string): Promise<{ user: SessionUser; licensed: boolean; transcript: PolicyTranscript | null }> => {
   const user = await requireUser();
-  if (!(await featureEnabled("policy_ack"))) return { user, transcript: null };
+  const licensed = await featureEnabled("policy_ack");
   const userId = idParam === "me" ? user.id : Number(idParam);
-  if (!Number.isInteger(userId) || userId <= 0) return { user, transcript: null };
-  return { user, transcript: await userPolicyTranscript(userId, user) };
+  if (!licensed || !Number.isInteger(userId) || userId <= 0) return { user, licensed, transcript: null };
+  return { user, licensed, transcript: await userPolicyTranscript(userId, user) };
 });
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -80,7 +85,15 @@ function backFor(kind: PolicyTranscript["viewer_kind"]): { href: string; label: 
 
 export default async function CompliancePersonPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { user, transcript } = await loadRecord(id);
+  const { user, licensed, transcript } = await loadRecord(id);
+  if (!licensed) {
+    return (
+      <PageContainer>
+        <PageHeader icon={<ClipboardCheck />} title="Compliance record" subtitle="What a person was asked to confirm, and the evidence that they did." className="mb-5" />
+        <LicenseGate feature="Read confirmation" entitlement="policy_ack" canManage={await userHolds(user, "workspace.settings_read", { legacyMin: "admin" })} />
+      </PageContainer>
+    );
+  }
   if (!transcript) notFound();
   const { person } = transcript;
   const can = await abilities(user, person.id);

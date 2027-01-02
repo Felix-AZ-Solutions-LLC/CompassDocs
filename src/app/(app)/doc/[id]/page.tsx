@@ -61,7 +61,7 @@ import { relationsFor } from "@/lib/relations";
 import { SubPages } from "@/components/SubPages";
 import { ancestorsOf, childrenOf, depthOf, MAX_DEPTH } from "@/lib/doc-tree";
 import { backlinksFor } from "@/lib/backlinks";
-import type { UrlRewrite } from "@/lib/md-url-rewrite";
+import { replacedFiles, replacedIn } from "@/lib/beside";
 import { changedSinceRead } from "@/lib/since-read";
 import { readMinutes } from "@/lib/helpdesk/help-front-shared";
 import { readingNeighbors } from "@/lib/reading-order";
@@ -82,16 +82,6 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   // behind it (1.19.0): the tab never names a draft or a private document.
   const title = await documentTabTitle(Number(id), await getCurrentUser().catch(() => null));
   return { title: title ?? "Not found" };
-}
-
-/** Pictures and videos whose file was replaced, under an address a browser hasn't kept (`?v=`); nothing to do for a page without one. */
-function replacedPictures(files: { id: number; replaced?: number | null }[]): UrlRewrite | undefined {
-  const now = new Map(files.filter((f) => f.replaced).map((f) => [String(f.id), f.replaced]));
-  if (!now.size) return undefined;
-  return (url, at) => {
-    const id = /^\/api\/attachments\/(\d+)$/.exec(url)?.[1];
-    return at.attribute !== "href" && id && now.has(id) ? `${url}?v=${now.get(id)}` : url;
-  };
 }
 
 export default async function DocPage({ params }: { params: Promise<{ id: string }> }) {
@@ -422,12 +412,15 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
             canAddChild={depth < MAX_DEPTH}
           />
         )}
-        <PreviousNext {...around} />
       </DocEnd>
 
       {/* The reading comes first: the confirmation card sits after the
           text and before the feedback row (B1). */}
       {ack?.card && <AckCard docId={doc.id} {...ack.card} />}
+      {/* The way on comes after what this page asks for, as in a handbook. */}
+      <div className="mt-10 empty:hidden print:hidden">
+        <PreviousNext {...around} />
+      </div>
 
       <DocFeedback docId={doc.id} />
       <div className="mt-4 flex flex-wrap items-start gap-2 print:hidden">
@@ -528,7 +521,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           // Training decks use --- as slide breaks: invisible when the doc
           // is read as a page, meaningful only in the deck player.
           slideBreaks={isDeck ? "hidden" : undefined}
-          rewriteUrl={replacedPictures(attachments)}
+          rewriteUrl={replacedFiles(replacedIn(attachments))}
           reading
           sheet={({ index, last, text }) => (
             <Sheet

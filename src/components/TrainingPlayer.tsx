@@ -313,18 +313,26 @@ export function TrainingPlayer({
         </p>
       )}
 
-      {/* Progress dots */}
-      <div className="mb-4 flex items-center gap-1.5" aria-label={`Slide ${idx + 1} of ${total}`}>
-        {Array.from({ length: total }, (_, i) => (
+      {/* Progress: a piece for each slide, and the confirmation as its own mark, so the bar and "Slide 2 of 5" agree. */}
+      <div role="group" className="mb-4 flex items-center gap-1.5" aria-label={onGate ? "Confirmation" : `Slide ${idx + 1} of ${slides.length}`}>
+        {slides.map((_, i) => (
           <button
             key={i}
             onClick={() => go(i)}
-            aria-label={i === total - 1 ? "Confirmation" : `Slide ${i + 1}`}
-            className={`h-1.5 flex-1 rounded-full transition ${
-              i < idx ? "bg-compass-400" : i === idx ? "bg-compass-600" : "bg-slate-200"
-            }`}
+            aria-label={`Slide ${i + 1}`}
+            aria-current={i === idx ? "step" : undefined}
+            className={`h-1.5 flex-1 rounded-full transition ${i < idx ? "bg-compass-400" : i === idx ? "bg-compass-600" : "bg-slate-200"}`}
           />
         ))}
+        <button
+          onClick={() => go(slides.length)}
+          aria-label="Confirmation"
+          aria-current={onGate ? "step" : undefined}
+          data-tt="Confirmation"
+          className={`ml-0.5 shrink-0 rounded-full transition ${done || onGate ? "text-compass-600" : "text-slate-400 hover:text-slate-500"}`}
+        >
+          <ShieldCheck className="h-4 w-4" aria-hidden />
+        </button>
       </div>
 
       {/* Slide */}

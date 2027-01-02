@@ -16,7 +16,7 @@ import { getComplianceSettings } from "@/lib/compliance-settings";
 import { resolvePolicyDefaults, workspaceDueDefaults } from "@/lib/compliance";
 import { resolveDefaults } from "@/lib/ack-due";
 import { PolicySettingsPanel } from "@/components/PolicySettingsPanel";
-import { ackPageContext } from "../data";
+import { ackPageContext, ackUnlicensed } from "../data";
 import { listReplacementCandidates } from "./replacements";
 
 import type { Metadata } from "next";
@@ -60,6 +60,7 @@ function groupSource(source: string): string {
 
 export default async function AckSettingsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (await ackUnlicensed()) return null; // the layout says so
   const { user, doc } = await ackPageContext(Number(id));
   const [mayRequire, mayManage, scope] = await Promise.all([
     userHolds(user, "document.ack_require", { spaceId: doc.space_id, legacyMin: "approver" }),

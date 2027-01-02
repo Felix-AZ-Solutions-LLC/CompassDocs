@@ -6,6 +6,7 @@ import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { notifyWebhooks } from "@/lib/webhooks";
 import { notifySpaceSubscribers } from "@/lib/subscriptions";
 import { canPublishDirectly, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
+import { readFacts, setPolicyFacts } from "@/lib/document-details";
 import type { DocType, DocStatus, SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +61,11 @@ export async function POST(req: Request) {
   const canPublish = await canPublishDirectly(user, spaceId);
   const status: DocStatus = requested === "published" && !canPublish ? "draft" : requested;
 
+  // In short and Applies to, checked before anything is made, as in a save of
+  // one that exists: whoever may not publish made a draft just now.
+  const facts = readFacts(body, { status }, canPublish);
+  if (facts.refusal) return NextResponse.json({ error: facts.refusal.error }, { status: facts.refusal.status });
+
   const doc = await createDocument({
     space_id: spaceId,
     title,
@@ -72,6 +78,10 @@ export async function POST(req: Request) {
     category_id: Number.isInteger(body?.category_id) ? body.category_id : null,
     cover: body?.cover === true,
   });
+  if (Object.keys(facts.changes).length > 0) {
+    await setPolicyFacts(doc.id, facts.changes);
+    Object.assign(doc, facts.changes);
+  }
 
   // Nested pages: optional parent (validated — same space, depth cap, no
   // branches). Only honored when the feature is enabled. The doc is already
@@ -111,6 +121,7 @@ export async function POST(req: Request) {
     targetType: "document",
     targetId: doc.id,
     targetLabel: doc.title,
+    details: Object.keys(facts.changes).length > 0 ? { ...facts.changes } : undefined,
     ip: ipFrom(req),
   });
 

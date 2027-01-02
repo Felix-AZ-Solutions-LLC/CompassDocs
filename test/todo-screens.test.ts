@@ -198,6 +198,14 @@ describe("a quiz keeps its answers", () => {
     assert.equal(kept().length, 2, "without leaving");
   });
 
+  test("the bar has as many pieces as there are slides, and the confirmation beside them", async () => {
+    await arrive("/training/take/7", player({ initialSlide: 1 }));
+    const bar = document.querySelector('[role="group"][aria-label="Slide 2 of 3"]')!;
+    assert.deepEqual([...bar.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")), ["Slide 1", "Slide 2", "Slide 3", "Confirmation"]);
+    assert.equal(bar.querySelectorAll("button.flex-1").length, 3);
+    assert.match(text(), /Slide 2 of 3/);
+  });
+
   test("blanks are named with a way to their slide, and handing in asks first", async () => {
     await arrive("/training/take/7", player({ keptAnswers: [[0], [0, 1], []], initialSlide: 3 }));
     assert.match(text(), /1 not answered yet: ?Question 3, slide 3/);

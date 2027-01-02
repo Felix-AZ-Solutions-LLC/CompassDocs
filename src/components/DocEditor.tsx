@@ -388,6 +388,8 @@ export function DocEditor({
   const [saving, setSaving] = useState<"" | "stay" | "close">("");
   const [error, setError] = useState("");
   const [submittedDocId, setSubmittedDocId] = useState<number | null>(null);
+  /** What the request just sent doesn't carry ("the category"), as the server answered it. */
+  const [notSubmitted, setNotSubmitted] = useState<string[]>([]);
   // The doc we attach uploads to. In edit mode it's the doc being edited; in
   // create mode it starts empty and is filled by the silent draft-save that a
   // first image upload triggers (images need a document row to belong to).
@@ -1115,6 +1117,7 @@ export function DocEditor({
         // Editor's change to live content went to the review queue.
         markClean(snapshotOf(sent));
         draft.clear();
+        setNotSubmitted(data.not_changed ?? []);
         setSubmittedDocId(data.docId);
         setSaving("");
         return;
@@ -1336,6 +1339,12 @@ export function DocEditor({
           body="Your change was sent to the review queue. An approver or admin will publish it."
           action={{ href: "/", label: "Back to dashboard", icon: <House /> }}
         >
+          {notSubmitted.length > 0 && (
+            <p className="notice-warn mt-4 rounded-lg border px-3 py-2 text-left text-sm">
+              Not changed, because a review doesn&apos;t carry it: {new Intl.ListFormat("en").format(notSubmitted)}. Ask someone who can publish here to
+              change {notSubmitted.length === 1 ? "it" : "them"}.
+            </p>
+          )}
           <div className="mt-4">
             <Link href={`/doc/${submittedDocId}`} className="link font-medium">
               View document
@@ -1438,16 +1447,19 @@ export function DocEditor({
           ))}
         </Select>
       </Field>
-      <Field label="Summary" className={beside ? "" : "sm:col-span-2"}>
-        <TextInput
-          value={summary}
-          onChange={(e) => {
-            markDirty();
-            setSummary(e.target.value);
-          }}
-          placeholder="One-line description for cards & search"
-        />
-      </Field>
+      {/* On a cover it is written there, where readers see it. */}
+      {!(cover && coverShown) && (
+        <Field label="Summary" className={beside ? "" : "sm:col-span-2"}>
+          <TextInput
+            value={summary}
+            onChange={(e) => {
+              markDirty();
+              setSummary(e.target.value);
+            }}
+            placeholder="One-line description for cards & search"
+          />
+        </Field>
+      )}
       <Field label="Tags (comma separated)">
         <TagInput
           value={tags}

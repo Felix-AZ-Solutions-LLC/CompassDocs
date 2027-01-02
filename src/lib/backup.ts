@@ -258,6 +258,12 @@ export function backupPath(name: string): string | null {
   return join(backupDir(), name);
 }
 
+/** Whether a backup set's database dump is in the backups folder. */
+export async function backupExists(name: string): Promise<boolean> {
+  const p = isValidBackupName(name) ? backupPath(name) : null;
+  return p !== null && (await stat(p).then((s) => s.isFile(), () => false));
+}
+
 export function backupReadStream(name: string) {
   const p = backupPath(name);
   if (!p) return null;

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ClipboardCheck } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { PageContainer } from "@/components/PageWidth";
+import { LicenseGate } from "@/components/LicenseGate";
 import { ReconfirmButton } from "@/components/ReconfirmButton";
 import { AckExportMenu } from "@/components/AckRoster";
 import { getAckVersionInfo, lastAckDecision, listAckDecisions } from "@/lib/db";
@@ -12,7 +13,7 @@ import { userHolds } from "@/lib/access";
 import { recertCycleSubtitle } from "@/lib/ack-recert";
 import { AckSubnav } from "./AckSubnav";
 import { confirmationSentence } from "./ack-sentence";
-import { ackPageContext, cachedAckRows } from "./data";
+import { ackPageContext, ackUnlicensed, cachedAckRows } from "./data";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,15 @@ export default async function AcknowledgementsLayout({
   children: ReactNode;
 }) {
   const { id } = await params;
+  const unlicensed = await ackUnlicensed();
+  if (unlicensed) {
+    return (
+      <PageContainer>
+        <PageHeader icon={<ClipboardCheck />} title="Read confirmation" subtitle="Who has read and confirmed a document." className="mb-5" />
+        <LicenseGate feature="Read confirmation" entitlement="policy_ack" canManage={unlicensed.canManage} />
+      </PageContainer>
+    );
+  }
   const { user, doc } = await ackPageContext(Number(id));
   // The newest reset is the ask behind the current marker
   // (resetAcknowledgements is the only code that moves it); kept edits on

@@ -1703,7 +1703,8 @@ templates and newsletters.
   box are the reader's own components, so a change to how a document looks
   is made once. The title is typed where the reader sees it, in all three
   tabs (`SheetTitle`: a field that looks like the words it becomes, with a
-  line under it when it has the focus; Enter goes on to the text). What is
+  line under it when it has the focus; Enter goes on to the text), and so is
+  the summary when there is a cover: the details have no second field for it. What is
   only for writing is off the sheet: the tools in a box above it, which
   stays in reach while the page scrolls, and the details (space, type, tags,
   Cover …) beside it where there is room, or as one folded "Details" line
@@ -3347,7 +3348,9 @@ it is typed in; the AI answers when somebody asks.
   the last ten, for the person who asked, and goes at sign-out; the server
   keeps no answer. It shows while the box holds the question it answers;
   asking anew is **Ask again**, on the answer.
-- **An answer** (`AnswerCard`): the text, its sources, then one row: **Copy
+- **An answer** (`AnswerCard`): the text, its sources, each with its number,
+  which is also the small `sup` link where the text cites it (`MarkdownView
+  citations`, drawn like the Help Center's), then one row: **Copy
   answer** (without the [Doc 1] markers, with the sources' addresses), **Ask
   again**, and "Was this right?" with two bordered icon buttons
   (`ThumbsUp`/`ThumbsDown`, `aria-pressed`; pressed again takes it back). One
@@ -3366,6 +3369,8 @@ it is typed in; the AI answers when somebody asks.
   row's heading, then “vacation” also means “time off” when only another word
   matched, the snippet, where it is, and the type at the right. A file is a
   `Paperclip` row with two links: the file, and "in" its document.
+  The line over it counts what was found, not what is listed; with more,
+  "Showing 31 of 72" and Show more under it, as in a space's own search.
 - **Nothing found is a next step**: Search without filters, Create this
   document (the name filled in), Report it as missing (to the reviewers) and
   Send a request, each only for who may.
@@ -4140,8 +4145,9 @@ are in `components/doc/`, each its own, so another page can use one:
   a review that is due, changes waiting. An ordinary page has none, and
   what is done (a confirmation) is never one.
 - **After the text**, always in this order (`DocEnd`): files, related
-  documents, "Linked from", sub-pages, **Previous and Next**, then the
-  confirmation card, feedback and comments. Other documents are
+  documents, "Linked from", sub-pages, the confirmation card, **Previous and
+  Next**, then feedback and comments: what the page asks for comes before
+  the way on, as in a handbook. Other documents are
   `DocLinkCard`s (title, two lines of summary, how they belong together) in
   a `card-grid`, with `data-doc-link` naming the document. Nothing is listed
   twice: a page related by hand isn't under "Linked from" too, and the
@@ -4280,7 +4286,7 @@ words that changed are `<del class="word-del">` (a line through) and
 little in common are not compared word by word.
 
 **Checklists** (1.29.3, `components/Checklist`). A `- [ ]` is a box the
-reader ticks. A tick belongs to the step's words (`lib/checklist-steps`), is
+reader ticks, in the bullet's place (a numbered step keeps its number). A tick belongs to the step's words (`lib/checklist-steps`), is
 kept in the browser and never in the document. Above the first list one
 quiet line says "3 of 8 done, kept on this device" (`ListChecks`, at two
 steps or more) with **Start over** (ghost, small, `toastUndo`) once
@@ -4299,6 +4305,8 @@ the comparison (Re-confirm). It stays for as long as the page is open.
 public pages, a share link), or the row is itself a link, a tag is plain.
 
 **Comments** (1.29.3). One box writes and edits (`DocComments` CommentBox).
+"@" lists people **under** the box, in the page and never over it, so the
+comment being answered stays in sight.
 A person's own comment has a pencil; it opens the box in the comment's
 place, Escape closes it while nothing was changed, and focus returns to the
 pencil. An edited one says "edited 2 hours ago" beside its date. Admins can
@@ -4343,6 +4351,10 @@ Carried by what has a **shape of its own**: the table wrapper
 decision tree (`DecisionTreeBlock`), video (`VideoPlayer`) and embeds
 (`SiteEmbed`). A paragraph whose only child is an image gets the same
 treatment via `:has()` — markdown has nowhere else to put a figure.
+
+**GitHub's `> [!WARNING]`** (note, tip, important, warning, caution) is the
+matching callout, on the page and in the editor, which saves it as one
+(`lib/doc-blocks calloutInQuote`).
 
 **Callouts, accordions, tabs and code have the width of the text** (1.37.0;
 they spanned the column before). They are read as part of it, and on a wide
@@ -9106,9 +9118,9 @@ addresses 1.20.5 (`lib/helpdesk/send-addresses`).
   (`truncate`, an `aria-hidden` middle dot and an `sr-only` ", to "), and
   **Answer from** as a row of the Properties card: a `PickMenu` whose
   options are the address with its From name as the hint. An address is
-  longer than the card's other values, so that row's menu wrapper may
-  shrink (`flex min-w-0 flex-1 justify-end [&>div]:min-w-0`) and the
-  value truncates with the full address in `data-tt` and `aria-label`.
+  longer than the card's other values, so it goes under its label where
+  the two don't fit (`flex-wrap` on the row), and only an address longer
+  than the card truncates, with all of it in `data-tt` and `aria-label`.
   Without the capability the value is the same control, disabled and
   without its chevron, as the other properties are. The options are the
   agent's own: the default, addresses with no team and their teams'

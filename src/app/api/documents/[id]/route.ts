@@ -16,7 +16,7 @@ import { notifySpaceSubscribers } from "@/lib/subscriptions";
 import { getComplianceSettings } from "@/lib/compliance-settings";
 import { userHolds, canPublishDirectly, canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
 import type { DocType, DocStatus, SessionUser } from "@/lib/types";
-import { applySchedule, readFacts, readSchedule, setPolicyFacts } from "@/lib/document-details";
+import { applySchedule, notCarried, readFacts, readSchedule, setPolicyFacts } from "@/lib/document-details";
 import { textHash } from "@/lib/take-back";
 import type { DocumentsBefore } from "@/lib/take-back";
 import { sealUndo } from "@/lib/undo-token";
@@ -241,7 +241,15 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       spaceId: existing.space_id,
       spaceName: existing.space_name,
     });
-    return NextResponse.json({ pending: true, changeRequestId: crId, docId: existing.id });
+    // Setting these takes publish rights here, and a request has no place for them: said, not dropped in silence.
+    const { getAppSettings } = await import("@/lib/settings-store");
+    const notChanged = notCarried(body, existing, { moving, nested: (await getAppSettings()).nested_pages_enabled });
+    return NextResponse.json({
+      pending: true,
+      changeRequestId: crId,
+      docId: existing.id,
+      ...(notChanged.length ? { not_changed: notChanged } : {}),
+    });
   }
 
   const ackKeepReasonRequired = (await getComplianceSettings()).ack_defaults.keep_reason_required;

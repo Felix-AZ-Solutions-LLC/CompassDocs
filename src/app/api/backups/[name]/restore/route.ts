@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { apiGuard, cloudRefusal } from "@/lib/api-auth";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
-import { restoreBackup, isValidBackupName, RestoreError } from "@/lib/backup";
+import { backupExists, restoreBackup, isValidBackupName, RestoreError } from "@/lib/backup";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +17,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ name: s
   const { name } = await params;
   if (!isValidBackupName(name)) {
     return NextResponse.json({ error: "Invalid backup." }, { status: 400 });
+  }
+  // Nothing was tried, so nothing failed: no line in the audit log.
+  if (!(await backupExists(name))) {
+    return NextResponse.json({ error: "That backup is no longer on this server. Reload the page to see the ones that are." }, { status: 404 });
   }
   try {
     const r = await restoreBackup(name);

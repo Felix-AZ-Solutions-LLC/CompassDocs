@@ -337,6 +337,13 @@ describe("resolution order", () => {
     }
   });
 
+  test("only a report's own link is a report's drill-down", () => {
+    for (const q of ["from=filter&view=all&q=vpn", "q=vpn", "requester=7", "team=3&status=open"]) assert.equal(readSel(sp(q)).origin, "filter", q);
+    assert.equal(readSel(sp("from=reports&priority=high")).origin, "reports");
+    assert.equal(readSel(sp("team=3")).drill, null, "one team's list is no filter");
+    assert.match(apiQs(readSel(sp("requester=7"))), /^view=all&requester=7&/);
+  });
+
   test("status_group=parked (Reports' Parked now, a saved view) is Parked's order too", () => {
     assert.equal(startsFromParked({ status_group: "parked" }), true);
     assert.equal(startsFromParked({ status_group: "open", include_parked: "1" }), false, "open work with parked included is ordinary");

@@ -77,6 +77,7 @@ describe("dates", () => {
     const people = [
       person("New Hire", { hired: "2026-09-20" }),
       person("Five Years", { hired: "2021-09-03" }),
+      person("Not Here Yet", { hired: "2026-09-28" }),
       person("Next Year", { hired: "2027-09-03" }),
       person("Other Month", { hired: "2021-08-03" }),
       person("Birthday", { bday: "1990-09-12" }),

@@ -41,10 +41,10 @@ export const VIEW_EMPTY: Record<HdNamedView, string> = {
 export const SORTS = QUEUE_SORT_OPTIONS;
 
 /**
- * Report drill-down (agent K's report charts link into the queue): these
- * query parameters filter the list across every status, under a
- * "Filtered from Reports" bar. `team` alone is the ordinary team view; any
- * other key here (or from=reports) makes it a drill-down.
+ * These query parameters filter the list across every status, under a
+ * "Filtered" bar, or "Filtered from Reports" when a report's chart linked
+ * here (from=reports). `team` alone is the ordinary team view; any other key
+ * here (or a `from`) makes it a filtered list.
  */
 export const DRILL_KEYS = [
   "team",
@@ -91,9 +91,9 @@ export interface QueueSel {
    * else (the agent's preference, the default, Parked's own order) is resolved afresh on each page.
    */
   sortFrom?: QueueSortSource;
-  /** The drill-down filters, when the list came from Reports. */
+  /** The filters, when the list is a filtered one. */
   drill: Record<string, string> | null;
-  /** 1.19.1: where the filters came from: Reports (default) or the desk's Filter dialog (from=filter). */
+  /** 1.19.1: where the filters came from: Reports (from=reports), or anything else: the Filter dialog, a search, a link. */
   origin?: "reports" | "filter";
   /** 1.19.1: a saved view's id (?saved=12); its filters are the view's (components/helpdesk/desk/views). */
   saved?: number | null;
@@ -125,13 +125,15 @@ export function readSel(sp: URLSearchParams | null, pref: unknown = null): Queue
     if (!isCfFilterKey(k) || !v || k in drill || ++custom > CF_FILTER_MAX) continue;
     drill[k] = v.slice(0, CF_VALUE_MAX);
   }
-  const origin = sp?.get("from") === "filter" ? "filter" : "reports";
+  // Only Reports' own links say from=reports (analytics/shared drillHref). A search, the Filter dialog, a contact card's
+  // link or an address typed by hand is a filtered list, never "Report drill-down".
+  const origin = sp?.get("from") === "reports" ? "reports" : "filter";
   const saved = Number(sp?.get("saved"));
   if (Number.isSafeInteger(saved) && saved > 0) {
     // A saved view's own filters may start from Parked: fixSavedOrder, once the views are known.
     return { drill: null, team: null, view: null, saved, ...sortOf(false) };
   }
-  const isDrill = sp?.get("from") === "reports" || origin === "filter" || Object.keys(drill).some((k) => k !== "team" && k !== "view");
+  const isDrill = origin === "reports" || sp?.get("from") === "filter" || Object.keys(drill).some((k) => k !== "team" && k !== "view");
   if (isDrill && origin === "filter") {
     return { drill, origin, team: null, view: null, ...sortOf(startsFromParked(drill)) };
   }
@@ -139,6 +141,7 @@ export function readSel(sp: URLSearchParams | null, pref: unknown = null): Queue
   const named = teamSel ? null : VIEW_KEYS.has(view) ? (view as HdNamedView) : "mine";
   return {
     drill: isDrill ? drill : null,
+    ...(isDrill && { origin }),
     team: teamSel,
     view: named,
     ...sortOf(isDrill ? startsFromParked(drill) : named === "parked"),

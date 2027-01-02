@@ -4,6 +4,37 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.44.5] - 2027-01-02
+
+Small things found along the way, all put right at once.
+
+### Improved
+- **Answers from Ask link to their sources.** "[Doc 1]" in an answer is now a small number that opens that
+  document, and each source under the answer carries its number.
+- **Search says how many it found** and can show the rest. It used to stop at the first 25 without saying so.
+- **Ctrl K finds what you typed**: words in any order, without their spaces, by their first letters or with a
+  typing slip. It no longer lists names that only happen to contain the same letters.
+- On a policy, the confirmation comes before Previous and Next.
+- Checklists in a document have the box where the bullet was, and GitHub's `> [!WARNING]` notes are callouts.
+- Training's bar has one piece for each slide and a mark for the confirmation.
+- The list of people after "@" in a comment opens under the box, not over the comment you are answering.
+- In the desk, a long "Answer from" address goes under its label before it is cut.
+
+### Fixed
+- **A new document keeps its "In short" and "Applies to".** They were lost when filled in before the first save.
+- **A change sent for review says what it doesn't carry**: the category, parent page, cover or schedule. They
+  were left out without a word.
+- Links between documents made or removed on the page are in the audit log.
+- Without the license, a training or read confirmation page says so instead of "not found".
+- A file missing from the server's storage, and a backup that is no longer there, each say so.
+- An approval email writes a form's dates the way your workspace does.
+- "Started this month" in the directory leaves out a day still to come, and a start late last month.
+- A list opened from a search or a filter in the desk no longer says it came from Reports.
+- The single sign-on page no longer speaks of old versions, and permissions write AI, API and SSO in capitals.
+
+### API
+- `GET /api/v1/spaces` gives each space's `front_style`.
+
 ## [1.44.4] - 2027-01-02
 
 Found by opening every page as six kinds of people, in every size, in light and in dark.

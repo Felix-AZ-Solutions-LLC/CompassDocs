@@ -129,13 +129,12 @@ export async function documentsBy(user: SessionUser, person: { id: number; name:
   return listDocumentsByAuthor(aliases, await draftScopeFor(user), await spaceScopeFor(user), await findScopeFor(user));
 }
 
-/** "Since May 2020 · 6 years", or "Started this month" for a new hire. */
-function tenureLabel(y: number, m: number, d: number): string {
-  const now = new Date();
+/** "Since May 2020 · 6 years", or "Started this month" (or last month) for a new hire. */
+export function tenureLabel(y: number, m: number, d: number, now: Date = new Date()): string {
   const months = (now.getFullYear() - y) * 12 + (now.getMonth() + 1 - m) - (now.getDate() < d ? 1 : 0);
   if (months < 0) return "";
   const since = `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${y}`;
-  if (months < 1) return "Started this month";
+  if (months < 1) return m === now.getMonth() + 1 ? "Started this month" : "Started last month";
   const years = Math.floor(months / 12);
   return years >= 1 ? `Since ${since} · ${years} ${years === 1 ? "year" : "years"}` : `Since ${since} · ${months} ${months === 1 ? "month" : "months"}`;
 }

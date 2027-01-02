@@ -9,7 +9,7 @@ import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
 import { AckRoster, VersionCell, ReadTimeCell, ReachedEndCell, SignedCell } from "@/components/AckRoster";
 import type { AckLedgerViewRow } from "@/components/AckRoster";
 import { documentWordCount } from "@/lib/read-evidence";
-import { ackPageContext, cachedAckRows } from "./data";
+import { ackPageContext, ackUnlicensed, cachedAckRows } from "./data";
 
 import type { Metadata } from "next";
 import { getCurrentUser } from "@/lib/auth";
@@ -53,6 +53,7 @@ export default async function AcknowledgementsPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  if (await ackUnlicensed()) return null; // the layout says so
   const { user, doc } = await ackPageContext(Number(id));
 
   const [rows, former, ledger, settings, canSeeIp, mayRequire, mayManage, defaults] = await Promise.all([

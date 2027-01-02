@@ -31,6 +31,8 @@ export function v1Space(s: Space & { doc_count?: number }) {
     description: s.description,
     icon: s.icon,
     visibility: s.visibility,
+    // How its front page looks: blue, open, soft or halves (lib/space-front-shared).
+    front_style: s.front_style,
     doc_count: s.doc_count ?? undefined,
   };
 }

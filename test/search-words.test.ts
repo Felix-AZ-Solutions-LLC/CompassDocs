@@ -10,6 +10,9 @@ import { conceptsIn, conceptsOf, EVERYDAY_WORDS, lonelyLines, ownMeanings, parse
 import { filtersOf, parseSearchQuery, SEARCH_QUERY_MAX, searchHref, tagSearchHref, updatedSince, withFilter } from "../src/lib/search-query";
 import { starterQuestions } from "../src/lib/starter-questions";
 import { askedHere } from "../src/lib/asked-here";
+import { renderToStaticMarkup } from "react-dom/server";
+import React from "react";
+import { MarkdownView } from "../src/components/MarkdownView";
 import { answerToCopy } from "../src/components/search/AnswerCard";
 
 describe("everyday words", () => {
@@ -154,4 +157,15 @@ describe("a snippet as it is read", () => {
     for (const x of ["|".repeat(2000), "[".repeat(2000), "| --- ".repeat(330), "|".repeat(200_000)]) safeSnippet(x);
     assert.ok(Date.now() - t < 1000);
   });
+});
+
+test("a citation in an answer leads to the source it names, and nothing else becomes one", () => {
+  const citations = [{ href: "/doc/4", title: "Time Off" }, { href: "/doc/9", title: "Sick \"leave\"" }];
+  const html = (content: string) => renderToStaticMarkup(React.createElement(MarkdownView, { content, modelOutput: true, citations }));
+  const links = (s: string) => [...html(s).matchAll(/<sup><a [^>]*href="([^"]+)"[^>]*>/g)].map((m) => m[1]);
+  assert.deepEqual(links("You get **20 days [Doc 1]**. See [Doc 1, Doc 2] and [Doc 2]."), ["/doc/4", "/doc/4", "/doc/9", "/doc/9"]);
+  assert.match(html("20 days [Doc 1]."), /20 days<sup>.*Source 1: Time Off.*<\/sup>\./);
+  assert.match(html("Ask Ann [Doc 1, Directory]."), /<\/sup> \[Directory\]\./);
+  for (const other of ["Ask Ann [Directory].", "See [Doc 3].", "Type `[Doc 1]`.", "See [the [Doc 1] page](/doc/8).", '<a data-cite="1">x</a>']) assert.deepEqual(links(other), [], other);
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(MarkdownView, { content: "See [Doc 1]." })), /<sup>/);
 });

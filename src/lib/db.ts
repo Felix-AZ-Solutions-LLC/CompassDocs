@@ -6071,7 +6071,7 @@ export async function searchFiles(
   f?: SearchSqlFilters,
   find?: FindScope,
   own: string[][] = []
-): Promise<FileHit[]> {
+): Promise<(FileHit & { /** How many there are in all, the same on every row. */ found: number })[]> {
   const terms = fileTerms(conceptsIn(raw, own));
   if (!terms) return [];
   const params: unknown[] = [limit];
@@ -6081,8 +6081,8 @@ export async function searchFiles(
   const any = terms.map((t, i) => (t.also.length ? `(${typed[i]} OR x.words LIKE ANY(${p(t.also)}::text[]))` : typed[i]));
   const count = (cond: string[]) => cond.map((c) => `(${c})::int`).join(" + ") || "0";
   const finds = any.filter((_, i) => !terms[i].ending);
-  return q<FileHit>(
-    `SELECT id, filename, mime_type, size, document_id, document_title, space_name
+  return q<FileHit & { found: number }>(
+    `SELECT id, filename, mime_type, size, document_id, document_title, space_name, (count(*) OVER ())::int AS found
      FROM (
        SELECT x.*, ${count(finds)} AS hits, max(${count(finds)}) OVER () AS best, ${count(typed)} AS typed, ${count(any)} AS words_found
        FROM (

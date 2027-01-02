@@ -3,7 +3,7 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
 import { featureEnabled } from "@/lib/ee";
-import { spaceScopeFor, scopeAllows } from "@/lib/access";
+import { spaceScopeFor, scopeAllows, userHolds } from "@/lib/access";
 import { ackStatusForDocument } from "@/lib/db";
 import { cachedDocument } from "@/lib/page-data";
 
@@ -11,6 +11,17 @@ import { cachedDocument } from "@/lib/page-data";
 // roster. React's cache() is per request, so the layout and the page it
 // wraps check the permission once and read the roster once, and a later
 // write is never served stale.
+
+/**
+ * Without the policy_ack license: what the layout's gate shows in place of
+ * these pages, which render nothing themselves. Null with it. For whoever may
+ * read rosters, and the same for every document: nothing is looked up yet.
+ */
+export const ackUnlicensed = cache(async (): Promise<{ canManage: boolean } | null> => {
+  const user = await requirePermission("approver", "document.ack_roster_read");
+  if (await featureEnabled("policy_ack")) return null;
+  return { canManage: await userHolds(user, "workspace.settings_read", { legacyMin: "admin" }) };
+});
 
 /**
  * The guards today's roster page had, in one place: the roster permission,

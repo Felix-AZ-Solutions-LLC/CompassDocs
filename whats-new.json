@@ -2,6 +2,38 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.44.5",
+      "date": "2027-01-02",
+      "title": "Small things put right",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Answers link to their sources",
+          "text": "In an answer from Ask, a small number opens the document it came from. Each source below the answer has its number too."
+        },
+        {
+          "for": "everyone",
+          "title": "Search shows everything it found",
+          "text": "Search says how many documents match and can show the rest. Ctrl K also finds names when you mix up the words or make a typing slip."
+        },
+        {
+          "for": "everyone",
+          "title": "Nothing left out in silence",
+          "text": "A new document keeps its In short and Applies to. When a change goes to review, you are told if something can't go with it, such as the category."
+        },
+        {
+          "for": "agents",
+          "title": "Addresses you can read",
+          "text": "A long Answer from address on a ticket goes under its label instead of being cut off."
+        },
+        {
+          "for": "admins",
+          "title": "Clear words instead of \"not found\"",
+          "text": "A page that needs a license says so, and so does a backup or file that is no longer on the server. Links between documents are in the audit log."
+        }
+      ]
+    },
+    {
       "version": "1.44.4",
       "date": "2027-01-02",
       "title": "Easier to read",

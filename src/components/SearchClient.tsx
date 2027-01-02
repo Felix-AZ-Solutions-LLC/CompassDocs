@@ -10,6 +10,7 @@ import { Clock, Flame, Lightbulb, Search, Sparkles, X } from "lucide-react";
 import { flag, text as typedText, useListParam } from "@/lib/use-list-state";
 import { Button, iconButtonClass } from "@/components/Button";
 import { TextInput } from "./form";
+import { MoreRows } from "./space/MoreRows";
 import { PageContainer } from "./PageWidth";
 import { PageHeader } from "@/components/PageHeader";
 import { TypeBadge } from "./Badges";
@@ -57,10 +58,24 @@ interface Found {
   q: string;
   hits: SearchHit[];
   files: FileHit[];
+  /** How many there are in all: the list may be shorter. */
+  total: number;
+  filesTotal: number;
+  /** How many documents were asked for. */
+  limit: number;
   failure?: AskFailure;
+  /** "Show more" didn't go through. */
+  moreFailed?: boolean;
   /** Words only (while typing): the search by meaning has not run. */
   wordsOnly?: boolean;
 }
+
+/** A list's first length and what "Show more" adds, as in a space's own search; the search goes no further than LAST (api/search). */
+const FIRST = 25;
+const STEP = 50;
+const LAST = 500;
+
+const NOTHING = { hits: [], files: [], total: 0, filesTotal: 0, limit: FIRST };
 
 const QUERY = typedText(SEARCH_QUERY_MAX);
 const EYEBROW_ROW = "mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500";
@@ -111,25 +126,33 @@ export function SearchClient({
     setRecent(next);
   };
 
-  const search = useCallback(async (q: string, wordsOnly: boolean) => {
+  const search = useCallback(async (q: string, wordsOnly: boolean, limit = FIRST) => {
     inFlight.current?.abort();
     const ac = new AbortController();
     inFlight.current = ac;
     setSearching(true);
-    const params = new URLSearchParams({ q, files: "1", ...(wordsOnly && { typed: "1" }) });
+    const params = new URLSearchParams({ q, files: "1", total: "1", limit: String(limit), ...(wordsOnly && { typed: "1" }) });
     let next: Found;
     try {
       const res = await fetch(`/api/search?${params}`, { signal: ac.signal });
       if (res.ok) {
         const data = await res.json();
-        next = { q, hits: data.hits ?? [], files: data.files ?? [], wordsOnly };
-      } else next = { q, hits: [], files: [], failure: await failureOf(res, "The search didn't go through. Try again in a moment.") };
+        const hits: SearchHit[] = data.hits ?? [];
+        const files: FileHit[] = data.files ?? [];
+        next = { q, hits, files, total: Math.max(data.total ?? 0, hits.length), filesTotal: Math.max(data.files_total ?? 0, files.length), limit, wordsOnly };
+      } else next = { ...NOTHING, q, failure: await failureOf(res, "The search didn't go through. Try again in a moment.") };
     } catch {
-      next = { q, hits: [], files: [], failure: { message: "The search didn't go through. Check your connection and try again." } };
+      next = { ...NOTHING, q, failure: { message: "The search didn't go through. Check your connection and try again." } };
     }
     // A slow answer never replaces a newer search's.
     if (inFlight.current !== ac) return;
-    setFound(next);
+    setFound((was) => {
+      if (limit === FIRST || was?.q !== q) return next;
+      // More of the same search: what is on screen keeps its place, also when the rest didn't come.
+      if (next.failure) return { ...was, moreFailed: true };
+      const have = new Set(was.hits.map((h) => h.id));
+      return { ...next, hits: [...was.hits, ...next.hits.filter((h) => !have.has(h.id))] };
+    });
     setSearching(false);
   }, []);
 
@@ -187,7 +210,8 @@ export function SearchClient({
   }
 
   const shown = found?.q === q || searching ? found : null;
-  const total = (shown?.hits.length ?? 0) + (shown?.files.length ?? 0);
+  const listed = (shown?.hits.length ?? 0) + (shown?.files.length ?? 0);
+  const total = (shown?.total ?? 0) + (shown?.filesTotal ?? 0);
 
   return (
     <PageContainer>
@@ -333,12 +357,19 @@ export function SearchClient({
       {q && (
         <div onClick={(e) => (e.target as Element).closest("a") && remember(q)}>
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500" aria-live="polite">
-            {!shown ? "Searching…" : shown.failure ? "Matching documents" : countLine(shown.hits.length, shown.files.length)}
+            {!shown ? "Searching…" : shown.failure ? "Matching documents" : countLine(shown.total, shown.filesTotal)}
           </h2>
           {shown && (
             <div aria-busy={searching}>
               {shown.failure && !searching && <Failed failure={shown.failure} back={{ q }} onRetry={() => void search(q, false)} />}
               <ResultList query={shown.q} hits={shown.hits} files={shown.files} />
+              {listed < total &&
+                shown.q === q &&
+                (shown.limit < LAST ? (
+                  <MoreRows onMore={() => void search(q, shown.wordsOnly === true, Math.min(LAST, shown.limit + STEP))} busy={searching} failed={shown.moreFailed} shown={listed} total={total} auto={false} />
+                ) : (
+                  <p className="py-4 text-center text-sm text-slate-500">Add a word to the search to find the rest.</p>
+                ))}
               {!searching && !shown.failure && total === 0 && <NothingFound key={q} query={q} may={may} onChange={go} />}
             </div>
           )}

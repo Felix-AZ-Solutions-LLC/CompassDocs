@@ -53,6 +53,10 @@ export function docAddress(href: string, here: string): BesideStop | null {
   return { id: Number(id), hash };
 }
 
+/** The files of a document that were replaced, each with the number of its latest version. */
+export const replacedIn = (files: { id: number; replaced?: number | null }[]): Record<number, number> =>
+  Object.fromEntries(files.flatMap((f) => (f.replaced ? [[f.id, f.replaced]] : [])));
+
 /** A picture or a video whose file was replaced, under an address a browser hasn't kept. */
 export function replacedFiles(replaced: Record<number, number>): UrlRewrite | undefined {
   if (Object.keys(replaced).length === 0) return undefined;

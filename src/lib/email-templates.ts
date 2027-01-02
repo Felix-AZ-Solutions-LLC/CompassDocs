@@ -246,8 +246,8 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       T("change_note", "What changed (blank unless the document changed)"),
       T("reason", "Why you are asked again (blank unless someone gave a reason)"),
       T("due_date", "Confirm-by date (blank when there is none)"),
-      T("due_line", 'The sentence "Please confirm by 29 Oct 2026." (blank when there is no due date)'),
-      T("due_suffix", 'Subject ending " by 29 Oct 2026" (blank when there is no due date)'),
+      T("due_line", 'The sentence "Please confirm by Oct 29, 2026." (blank when there is no due date)'),
+      T("due_suffix", 'Subject ending " by Oct 29, 2026" (blank when there is no due date)'),
       T("days_left", "Days until the due date (blank when there is none)"),
       T("handbook_title", "The handbook the person reads the policy in (blank unless they read it only through a handbook)"),
       T("handbook_line", 'The sentence "It\'s in Employee Handbook." (blank unless they read it only through a handbook)'),
@@ -283,7 +283,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       T("doc_title", "Policy title"),
       T("doc_url", "Link to the policy"),
       T("due_date", "Due date (blank when the policy has no deadline)"),
-      T("due_line", 'The sentence "Please confirm by 29 Oct 2026." (blank when there is no due date)'),
+      T("due_line", 'The sentence "Please confirm by Oct 29, 2026." (blank when there is no due date)'),
       T("status_label", "Due soon / Overdue / Reminder"),
       T("handbook_title", "The handbook the person reads the policy in (blank unless they read it only through a handbook)"),
       T("handbook_line", 'The sentence "It\'s in Employee Handbook." (blank unless they read it only through a handbook)'),
@@ -626,7 +626,7 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
       T("subject", "Task subject"),
       T("parent_number", "The request the task belongs to"),
       T("team_name", "Team"),
-      T("due_line", 'The sentence "Due by Fri 14 Nov." (blank when there is no due date)'),
+      T("due_line", 'The sentence "Due by Nov 14, 2026." (blank when there is no due date)'),
       T("ticket_url", "Link to the task in the desk"),
       T("thread_ref", "Thread reference for email replies"),
       T("org_name", "Workspace name"),
@@ -992,7 +992,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     summary: "**Training**\n- **Support**: 14 done · 3 open · **2 overdue**\n- **Field ops**: 9 done · 1 open",
     policy_summary:
       "**Policies**\n- **Support**: 38 confirmed · 6 open · **2 overdue**\n- **Field ops**: 12 confirmed · 1 open\n\n" +
-      "Most overdue:\n- Ana Ruiz · Code of conduct · due 3 Oct 2026\n- Ben Lo · Acceptable use · due 9 Oct 2026",
+      "Most overdue:\n- Ana Ruiz · Code of conduct · due Oct 3, 2026\n- Ben Lo · Acceptable use · due Oct 9, 2026",
     team_url: "https://docs.example.com/compliance/team",
   },
   doc_update: {
@@ -1054,9 +1054,9 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     request_label: "Updated",
     change_note: "Section 4 now covers contractors as well as employees.",
     reason: "",
-    due_date: "29 Oct 2026",
-    due_line: "Please confirm by 29 Oct 2026.",
-    due_suffix: " by 29 Oct 2026",
+    due_date: "Oct 29, 2026",
+    due_line: "Please confirm by Oct 29, 2026.",
+    due_suffix: " by Oct 29, 2026",
     days_left: "9",
     handbook_title: "",
     handbook_line: "",
@@ -1064,8 +1064,8 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
   ack_due: {
     doc_title: "Acceptable Use Policy",
     doc_url: "/handbooks/7/42",
-    due_date: "29 Oct 2026",
-    due_line: "Please confirm by 29 Oct 2026.",
+    due_date: "Oct 29, 2026",
+    due_line: "Please confirm by Oct 29, 2026.",
     status_label: "Due soon",
     handbook_title: "Employee Handbook",
     handbook_line: HANDBOOK_LINE,
@@ -1073,18 +1073,18 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
   ack_due_bundle: {
     count: "5",
     policy_list:
-      "- Acceptable Use Policy (due 29 Oct 2026)\n- Code of Conduct (overdue)\n- Expense policy (due 3 Nov 2026)\n- Remote Work Policy (due 3 Nov 2026)\n- Travel policy (due 10 Nov 2026)",
+      "- Acceptable Use Policy (due Oct 29, 2026)\n- Code of Conduct (overdue)\n- Expense policy (due Nov 3, 2026)\n- Remote Work Policy (due Nov 3, 2026)\n- Travel policy (due Nov 10, 2026)",
     portal_url: "/compliance",
   },
   ack_escalation: {
     policy_title: "Acceptable Use Policy",
     overdue_count: "7",
-    overdue_list: "- Ana Ruiz (due 1 Oct 2026)\n- Ben Lo (due 1 Oct 2026)\n- Chloe Park (due 3 Oct 2026)",
+    overdue_list: "- Ana Ruiz (due Oct 1, 2026)\n- Ben Lo (due Oct 1, 2026)\n- Chloe Park (due Oct 3, 2026)",
     portal_url: "/compliance/policies?policy=42",
   },
   ack_welcome: {
     count: "3",
-    policy_list: "- Code of Conduct (due 3 Nov 2026)\n- Acceptable Use Policy (due 3 Nov 2026)\n- Remote Work Policy (due 3 Nov 2026)",
+    policy_list: "- Code of Conduct (due Nov 3, 2026)\n- Acceptable Use Policy (due Nov 3, 2026)\n- Remote Work Policy (due Nov 3, 2026)",
     portal_url: "/compliance",
   },
   ack_program_report: {
@@ -1093,7 +1093,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
       "- **28** policies · **94%** compliance (1,412 confirmed, 61 pending, 23 overdue, 9 exempt)\n" +
       "- **17** people overdue · **4** escalations this period · **6** new joiners enrolled · **3** exemptions granted · **4** standing exemptions older than a year\n\n" +
       "Lowest compliance:\n- Travel policy: 71% (12 overdue)\n- Expense policy: 82% (6 overdue)\n\n" +
-      "Deadlines in the next 14 days:\n- Acceptable Use Policy: 40 people due by 29 Oct 2026",
+      "Deadlines in the next 14 days:\n- Acceptable Use Policy: 40 people due by Oct 29, 2026",
     snapshot_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
     snapshot_label: "2026-09",
     portal_url: "/compliance/evidence",
@@ -1144,7 +1144,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     requester_name: "Daniel Okafor",
     request_type: "New laptop or device",
     step_title: "Manager approves",
-    answers: "- What do you need?: Developer laptop\n- Needed by: 14 Nov 2026",
+    answers: "- What do you need?: Developer laptop\n- Needed by: Nov 14, 2026",
     approvals_url: "/help/approvals",
     reminder_prefix: "",
   },
@@ -1164,7 +1164,7 @@ export const SAMPLE_VARS: Record<string, Record<string, string>> = {
     subject: "Laptop and accounts: New starter Ana Ruiz",
     parent_number: "1050",
     team_name: "IT",
-    due_line: "Due by Fri 14 Nov 2026.",
+    due_line: "Due by Nov 14, 2026.",
     ticket_url: "/desk/tickets/1053",
     thread_ref: "[#1053 ref:h4n7cx1b8zqa1b2c]",
   },

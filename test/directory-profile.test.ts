@@ -125,3 +125,13 @@ describe("back to the list it was opened from", () => {
     assert.equal(s(undefined, "https://a.test"), 0);
   });
 });
+
+test("how long someone has been here: a start late last month is not this month", async () => {
+  const { tenureLabel } = await import("../src/lib/directory-profile");
+  const now = new Date(2026, 10, 14);
+  assert.equal(tenureLabel(2026, 11, 2, now), "Started this month");
+  assert.equal(tenureLabel(2026, 10, 28, now), "Started last month");
+  assert.equal(tenureLabel(2026, 11, 20, now), "", "not here yet");
+  assert.equal(tenureLabel(2025, 12, 28, new Date(2026, 0, 3)), "Started last month");
+  assert.equal(tenureLabel(2024, 11, 14, now), "Since Nov 2024 · 2 years");
+});

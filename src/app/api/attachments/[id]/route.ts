@@ -8,13 +8,25 @@ import { recordDownload } from "@/lib/analytics";
 import { isPublicDocument } from "@/lib/public-doc";
 import { getPublicSiteConfig } from "@/lib/public-site";
 import { documentReadVia } from "@/lib/handbooks";
-import { deleteUpload, isInlineImage, isInlineVideo } from "@/lib/uploads";
+import { deleteUpload, isInlineImage, isInlineVideo, uploadExists } from "@/lib/uploads";
 import { earlierStoredNames, fileAsOf, refusalResponse, renameAttachment, serveFile, showOnPage, type ServedFile } from "@/lib/attachment-files";
 import { previewAsked, servePreview } from "@/lib/file-preview";
 import { actorFrom, audit, ipFrom } from "@/lib/audit";
 import type { SessionUser } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+/** Files found missing since the server started: each is one line in the log, however often its page is opened. */
+const saidMissing = new Set<string>();
+
+/** An attachment whose bytes are gone from the server's storage (a lost disk, a restore without its files). */
+function fileMissing(attachmentId: number, file: ServedFile, documentId: number): NextResponse {
+  if (!saidMissing.has(file.stored_name)) {
+    saidMissing.add(file.stored_name);
+    console.warn(`[uploads] the file of attachment ${attachmentId} (document ${documentId}) is missing from the server's storage: ${file.stored_name}`);
+  }
+  return NextResponse.json({ error: "This file is missing from the server's storage. An administrator can put it back from a backup." }, { status: 404 });
+}
 
 // Serve an attachment. Signed-in users follow their space scope (drafts are
 // editors+ only). Anonymous requests are allowed exactly when the public site
@@ -35,7 +47,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!doc) {
     // The preview in the Trash shows the pictures of what it previews (1.29.5), to whoever may see that preview.
     const trashed = user && (await getTrashedDocument(att.document_id));
-    const shown = trashed && (await mayPreview(user, trashed.space_id)) ? serveFile(req, att) : null;
+    const may = trashed && (await mayPreview(user, trashed.space_id));
+    if (may && !(await uploadExists(att.stored_name))) return fileMissing(att.id, att, att.document_id);
+    const shown = may ? serveFile(req, att) : null;
     return shown?.res ?? NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 
@@ -74,6 +88,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (at && user && /^[1-9]\d{0,9}$/.test(at) && Number(at) <= 2_147_483_647 && scopeAllows(await spaceScopeFor(user), doc.space_id)) {
     file = (await fileAsOf(att.id, Number(at))) ?? att;
   }
+  if (!(await uploadExists(file.stored_name))) return fileMissing(att.id, file, doc.id);
   // 1.29.8: ?preview=1 shows the file in a tab (lib/file-preview), for whoever may download it. A page that shows
   // what a click used to download counts as that download did; what the page itself loads doesn't count again.
   const ask = previewAsked(req);

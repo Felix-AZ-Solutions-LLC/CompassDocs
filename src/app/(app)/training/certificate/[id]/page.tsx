@@ -6,6 +6,7 @@ import { BackLink } from "@/components/BackLink";
 import { requireUser } from "@/lib/auth";
 import { canAccessSection } from "@/lib/section-access";
 import { featureEnabled } from "@/lib/ee";
+import { TrainingUnlicensedPage } from "@/components/training/TrainingUnlicensed";
 import { getTrainingAssignment } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings-store";
 import { formatDate, settingsForUser } from "@/lib/format";
@@ -23,7 +24,7 @@ export default async function TrainingCertificatePage({
   params: Promise<{ id: string }>;
 }) {
   const user = await requireUser();
-  if (!(await featureEnabled("training"))) notFound();
+  if (!(await featureEnabled("training"))) return <TrainingUnlicensedPage />;
   const { id } = await params;
   const a = await getTrainingAssignment(Number(id));
   if (!a || !a.completed_at || a.source === "waived") notFound();

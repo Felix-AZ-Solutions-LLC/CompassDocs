@@ -195,10 +195,10 @@ export function SidePanel({
         <TicketCategoryRows category={t.category} subcategory={t.subcategory ?? ""} can={can} onPatch={onPatch} rowClass={ROW} valueClass={VALUE_BTN} />
         {/* The address replies go out under (1.20.2, lib/helpdesk/mailboxes): shown while more than one is listed. */}
         {d.mailboxes && d.mailbox && (
-          <div className={ROW}>
+          <div className={`${ROW} flex-wrap gap-y-0`}>
             <span className="shrink-0 text-sm text-slate-500">Answer from</span>
-            {/* An address is longer than the other values: the menu's wrapper may shrink, and the value truncates. */}
-            <div className="flex min-w-0 flex-1 justify-end [&>div]:min-w-0">
+            {/* An address is longer than the other values: it goes under its label before it is cut. */}
+            <div className="ml-auto flex min-w-0 justify-end [&>div]:min-w-0">
               <PickMenu
                 label="Answer from"
                 value={d.mailbox.id}

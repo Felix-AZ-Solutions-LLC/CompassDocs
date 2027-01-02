@@ -706,7 +706,7 @@ export const Composer = forwardRef<
         </p>
       )}
       {macro && (
-        <p className="px-3 pb-1 text-xs text-slate-500">
+        <p className="px-3 pb-2 text-xs text-slate-500">
           Macro: <span className="font-medium text-slate-700">{macro.title}</span>
           {macroChanges(macro) && <> · on send it also {macroChanges(macro)}</>}{" "}
           <button type="button" className="link" onClick={() => setMacro(null)}>

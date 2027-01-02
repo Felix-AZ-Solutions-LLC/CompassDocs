@@ -139,9 +139,8 @@ test("a renamed file keeps its ending and stays one plain name", () => {
   assert.equal(renamed("n".repeat(400), "x.pdf")!.length, 255);
 });
 
-test("the document's More menu says More, and is named after its page", () => {
-  const html = renderToStaticMarkup(React.createElement(MoreMenu, { name: "Runbook", labeled: true, items: [{ key: "a", label: "A" }] }));
-  assert.match(html, />More /);
+test("the document's More menu is named after its page", () => {
+  const html = renderToStaticMarkup(React.createElement(MoreMenu, { name: "Runbook", items: [{ key: "a", label: "A" }] }));
+  assert.match(html, /data-tt="More"/);
   assert.match(html, /aria-label="More actions for Runbook"/);
-  assert.ok(!html.includes("data-tt="), "a button with words has no tooltip");
 });

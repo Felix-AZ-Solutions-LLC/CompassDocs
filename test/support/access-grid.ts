@@ -192,7 +192,7 @@ export const ROUTES: Record<string, string> = {
   "api/auth/lookup": "POST open",
   "api/backups": "GET,POST admin",
   "api/backups/[name]": "GET,DELETE none (there is no backup)",
-  "api/backups/[name]/restore": "POST admin=500 (there is no backup of that name)",
+  "api/backups/[name]/restore": "POST admin=404 (there is no backup of that name)",
   "api/brand/artwork": "GET none (no picture is set)",
   "api/brand/logo": "GET none (no logo is set)",
   "api/change-requests/[id]": "PATCH approvers",

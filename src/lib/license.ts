@@ -278,13 +278,6 @@ export async function licenseGrants(feature: EntitlementFeature): Promise<boolea
   return effectiveFeatures(s.license).includes(feature);
 }
 
-/** Seat check. Returns { ok, limit } — limit 0 means unlimited. */
-export async function withinSeatLimit(activeUsers: number): Promise<{ ok: boolean; limit: number }> {
-  const s = await licenseState();
-  const limit = s.status === "active" || s.status === "grace" ? s.license.seats : 0;
-  return { ok: limit === 0 || activeUsers <= limit, limit };
-}
-
 // --- Helpdesk agents ----------------------------------------------------------
 
 /** Helpdesk agents every licence with the helpdesk includes (client-safe, in lib/agent-allowance). */

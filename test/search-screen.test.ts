@@ -27,6 +27,8 @@ const hit = (id: number, title: string, extra = {}) => ({ id, title, slug: "s", 
 let sent: { url: string; body?: any }[] = [];
 let hits: unknown[] = [];
 let files: unknown[] = [];
+/** What a search found in all, where that is more than it lists. */
+let totals: object = {};
 /** The next question's answer waits for this. */
 let hold: Promise<void> | null = null;
 let failAsk = 0;
@@ -37,6 +39,7 @@ beforeEach(() => {
   sent = [];
   hits = [hit(1, "Paid Time Off Policy", { also: { word: "vacation", found: "time off" } })];
   files = [];
+  totals = {};
   hold = null;
   failAsk = 0;
   forgetAnswers();
@@ -45,7 +48,7 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(init.body) : undefined;
     sent.push({ url, body });
     const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
-    if (url.startsWith("/api/search?")) return json({ hits, files });
+    if (url.startsWith("/api/search?")) return json({ hits, files, ...totals });
     if (url === "/api/search/filters") return json({ types: ["policy", "sop"], tags: ["on call"], authors: Array.from({ length: 12 }, (_, i) => `Person ${i}`) });
     if (url === "/api/ai-search") {
       const n = asks().length;
@@ -117,6 +120,21 @@ describe("one box", () => {
     assert.doesNotMatch(page(), /Answer 1/);
     await wait(400);
     assert.equal(asks().length, 1);
+  });
+
+  test("the count is what was found, and the rest can be listed", async () => {
+    totals = { total: 1060, files_total: 8 };
+    files = [{ id: 5, filename: "rota.xlsx", mime_type: "", size: 1, document_id: 1, document_title: "Paid Time Off Policy", space_name: "People" }];
+    await open("/search?q=vacation");
+    assert.match(page(), /1,060 matching documents and 8 files/);
+    assert.match(page(), /Showing 2 of 1,068/);
+    hits = [hit(2, "Holidays"), ...hits];
+    await press("Show more");
+    assert.deepEqual(searches().map((s) => [s.get("limit"), s.get("total")]).slice(-1), [["75", "1"]]);
+    assert.match(page(), /Paid Time Off Policy.*Holidays/, "what was on screen keeps its place");
+    totals = {};
+    await press("Show more");
+    assert.doesNotMatch(page(), /Show more|Showing/);
   });
 
   test("a link, a reload and a link that says ask: nothing is spent", async () => {

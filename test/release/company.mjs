@@ -88,10 +88,10 @@ export async function open(browser, base, who, { database, ...context } = {}) {
   const { username } = WHO[who];
   if (username) {
     const page = await signIn(c, base, username, PASSWORD);
-    // The account's own choice of theme wins over the browser's: make it this one.
-    await page.evaluate((theme) => fetch("/api/account/preferences", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme }) }).then((r) => r.ok || Promise.reject(new Error(`theme: ${r.status}`))), context.colorScheme ?? "light");
     // What's new opens once, by itself, on the site and on the desk. Seen here, it is out of every check's way.
     for (const first of ["/", "/desk"]) await page.goto(base + first);
+    // The account's own choice of theme wins over the browser's: make it this one.
+    await page.evaluate((theme) => fetch("/api/account/preferences", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme }) }).then((r) => r.ok || Promise.reject(new Error(`theme: ${r.status}`))), context.colorScheme ?? "light");
     return page;
   }
   if (who === "customer") {

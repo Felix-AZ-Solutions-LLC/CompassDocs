@@ -304,7 +304,7 @@ export function SsoSettings({ initial, users = [], viewerId }: { initial: SsoSta
                   pollUrl: "/api/ee/sso/setup/poll",
                   refreshUrl: "/api/admin/sso",
                   blurb:
-                    "Signs you in once as a tenant admin and creates the app registration, secret, and settings below — nothing to copy by hand. Since 1.20.27 the app is made from Entra's non-gallery template, so SCIM provisioning (below) can use it too.",
+                    "Signs you in once as a tenant admin and creates the app registration, secret, and settings below — nothing to copy by hand. SCIM provisioning (below) can use the same app.",
                   doneMessage: "Done — the Entra app was created and the settings below were filled in and enabled.",
                   onDone: (state) => {
                     markClean();
@@ -464,7 +464,7 @@ export function SsoSettings({ initial, users = [], viewerId }: { initial: SsoSta
             help={
               picker === "google"
                 ? "Only accounts at these domains sign in, Google is asked to offer only them (hd), and someone who types an email at one of them goes straight to Google."
-                : "Since 1.16.0 these domains also route sign-in: someone who types an email at one of them goes straight to single sign-on, new colleagues included."
+                : "Someone who types an email at one of these domains goes straight to single sign-on, new colleagues included."
             }
           >
             <TextInput

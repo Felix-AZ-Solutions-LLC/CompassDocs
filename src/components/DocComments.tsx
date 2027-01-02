@@ -119,6 +119,7 @@ function CommentBox({
   const [picker, setPicker] = useState<{ query: string; at: number } | null>(null);
   const [pickerIndex, setPickerIndex] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
     if (!autoFocus || !el) return;
@@ -151,6 +152,12 @@ function CommentBox({
           )
           .slice(0, 6)
       : [];
+
+  // It opens below the box, which may be the end of the screen.
+  const offered = suggestions.length;
+  useEffect(() => {
+    if (offered > 0) list.current?.scrollIntoView?.({ block: "nearest" });
+  }, [offered]);
 
   function pick(u: MentionableUser) {
     if (!picker) return;
@@ -219,30 +226,30 @@ function CommentBox({
         placeholder={placeholder}
         className={controlClass(false, "rounded-xl")}
       />
-      {picker && suggestions.length > 0 && (
-        <ul className="absolute bottom-full left-0 z-20 mb-1 w-72 max-w-full overflow-hidden rounded-lg border border-slate-200 bg-surface shadow-float">
+      {/* Under the box and in the page, not over it: the box is the last thing on the page, so a floating list covered the comment being answered. */}
+      {suggestions.length > 0 && (
+        <div ref={list} role="listbox" aria-label="People to mention" className="mt-1 w-72 max-w-full scroll-mb-4 rounded-lg border border-slate-200 bg-surface p-1">
           {suggestions.map((u, i) => (
-            <li key={u.id}>
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pick(u);
-                }}
-                className={`block w-full px-3 py-1.5 text-left text-sm ${
-                  // 700, not 800: only .text-compass-600/700 get a dark-mode
-                  // lightening in globals.css, so 800 is unreadable in dark.
-                  i === pickerIndex
-                    ? "bg-compass-50 text-compass-700"
-                    : "text-slate-700 hover:bg-slate-50"
-                }`}
-              >
-                {u.name || u.username}
-                {u.name && <span className="ml-2 text-xs text-slate-500">{u.username}</span>}
-              </button>
-            </li>
+            <button
+              key={u.id}
+              type="button"
+              role="option"
+              aria-selected={i === pickerIndex}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(u);
+              }}
+              className={`block w-full rounded-sm px-2 py-1.5 text-left text-sm ${
+                // 700, not 800: only .text-compass-600/700 get a dark-mode
+                // lightening in globals.css, so 800 is unreadable in dark.
+                i === pickerIndex ? "bg-compass-50 text-compass-700" : "text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {u.name || u.username}
+              {u.name && <span className="ml-2 text-xs text-slate-500">{u.username}</span>}
+            </button>
           ))}
-        </ul>
+        </div>
       )}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-slate-500">

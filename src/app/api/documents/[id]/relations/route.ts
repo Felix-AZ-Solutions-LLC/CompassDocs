@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
 import { draftScopeFor, spaceScopeFor, canEditSpace } from "@/lib/access";
 import { visibleDoc } from "@/lib/visible-doc";
+import { actorFrom, audit, ipFrom } from "@/lib/audit";
 import { relationsFor, addRelation, removeRelation, RELATION_KINDS } from "@/lib/relations";
-import type { RelationKind } from "@/lib/relations";
+import type { LinkRecord, RelationKind } from "@/lib/relations";
 import { findScopeFor } from "@/lib/handbook-visibility";
 import type { NextRequest } from "next/server";
 import type { SessionUser } from "@/lib/types";
@@ -17,6 +18,19 @@ export const dynamic = "force-dynamic";
 // "in"  = target → this doc (the target is a procedure for this doc).
 // Handbooks 1.18.0 (H6): the list leaves out handbook-only documents the
 // caller does not look after, as the document page's Related does.
+
+/** The audit row of a link made or taken away here, in the connector's words (lib/mcp/link-tool). */
+function record(req: NextRequest, user: SessionUser, doc: { id: number; title: string }, change: "link_added" | "link_removed", link: LinkRecord) {
+  return audit({
+    actor: actorFrom(user),
+    action: "document.update",
+    targetType: "document",
+    targetId: doc.id,
+    targetLabel: doc.title,
+    details: { [change]: link },
+    ip: ipFrom(req),
+  });
+}
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const gate = await apiGuard("viewer", "document.relation_read");
@@ -62,11 +76,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   // Directional kinds can be authored from either side.
-  const [from, to] = body?.direction === "in" ? [target.id, doc.id] : [doc.id, target.id];
+  const direction = body?.direction === "in" ? "in" : "out";
+  const [from, to] = direction === "in" ? [target.id, doc.id] : [doc.id, target.id];
   const created = await addRelation(from, to, kind, user.id);
   if (!created) {
     return NextResponse.json({ error: "These documents are already linked this way." }, { status: 409 });
   }
+  await record(req, user, doc, "link_added", { kind, target_id: target.id, target: target.title, direction });
   const relations = await relationsFor(
     doc.id,
     await spaceScopeFor(user),
@@ -88,9 +104,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   }
 
   const rid = Number(req.nextUrl.searchParams.get("rid"));
-  if (!rid || !(await removeRelation(rid, doc.id))) {
-    return NextResponse.json({ error: "Link not found." }, { status: 404 });
-  }
+  const was = rid ? await removeRelation(rid, doc.id) : null;
+  if (!was) return NextResponse.json({ error: "Link not found." }, { status: 404 });
+  await record(req, user, doc, "link_removed", was);
   const relations = await relationsFor(
     doc.id,
     await spaceScopeFor(user),

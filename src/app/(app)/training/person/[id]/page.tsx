@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { requireUser } from "@/lib/auth";
 import { canAccessSection } from "@/lib/section-access";
 import { featureEnabled } from "@/lib/ee";
+import { TrainingUnlicensedPage } from "@/components/training/TrainingUnlicensed";
 import { getUserById, userTrainingTranscript } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings-store";
 import { formatDate, formatDue, settingsForUser } from "@/lib/format";
@@ -21,8 +22,8 @@ export const metadata = { title: "Training record" };
 
 export default async function TrainingPersonPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
-  if (!(await featureEnabled("training"))) notFound();
   if (!(await canAccessSection(user, "training"))) notFound();
+  if (!(await featureEnabled("training"))) return <TrainingUnlicensedPage />;
   const { id } = await params;
   const person = await getUserById(Number(id));
   if (!person) notFound();

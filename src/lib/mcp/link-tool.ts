@@ -57,7 +57,7 @@ export async function callLinkTool(user: User, args: any, ctx: { ip: string | nu
   );
   let changed = false;
   if (args?.remove === true) {
-    for (const r of mine) changed = (await removeRelation(r.relation_id, doc.id)) || changed;
+    for (const r of mine) changed = (await removeRelation(r.relation_id, doc.id)) !== null || changed;
   } else if (mine.length === 0) {
     changed = await addRelation(doc.id, target.id, kind.kind as RelationKind, user.id);
   }

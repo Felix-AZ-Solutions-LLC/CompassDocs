@@ -22,7 +22,7 @@ import { MermaidBlock, PlantUmlBlock, DecisionTreeBlock } from "./DocBlocks";
 import { VideoBlock, SiteEmbed, CALLOUT_STYLE } from "./DocBlocksStatic";
 import { promptDialog, formDialog } from "@/components/Dialog";
 import { PageBreakNode, TrainingBlockNode, pageBlockRules, trainingColons } from "./editor/page-blocks";
-import { videoEmbedUrl } from "@/lib/doc-blocks";
+import { calloutInQuote, videoEmbedUrl } from "@/lib/doc-blocks";
 
 const CALLOUT_KINDS = ["note", "info", "tip", "warning", "danger"] as const;
 
@@ -67,6 +67,21 @@ function markdownItSetup(md: any) {
   registerContainer(md, "tab", (title) => `<div class="md-tab" data-title="${esc(title)}">\n`);
 
   pageBlockRules(md);
+
+  // GitHub's "> [!WARNING]": the callout it is on the page, and saved as one (lib/doc-blocks).
+  md.core.ruler.after("block", "cd_alerts", (state: any) => {
+    const tokens: any[] = state.tokens;
+    for (let i = 0; i + 2 < tokens.length; i++) {
+      const alert = tokens[i].type === "blockquote_open" && tokens[i + 2].type === "inline" ? calloutInQuote(tokens[i + 2].content) : null;
+      if (!alert) continue;
+      const end = tokens.findIndex((t, k) => k > i && t.type === "blockquote_close" && t.level === tokens[i].level);
+      const html = (at: number, content: string) => Object.assign(tokens[at], { type: "html_block", tag: "", nesting: 0, content });
+      html(i, `<div class="md-callout md-callout-${alert.kind}" data-title="${esc(alert.title)}">\n`);
+      html(end, "</div>\n");
+      if (alert.rest) tokens[i + 2].content = alert.rest;
+      else tokens.splice(i + 1, 3);
+    }
+  });
 
   // Leaf directives: ::video{...} / ::embed{...} on their own line.
   md.block.ruler.before(

@@ -151,7 +151,7 @@ const workflowIds: number[] = [];
 const typeIds: number[] = [];
 const ticketIds: number[] = [];
 const runIds: number[] = [];
-const agentDeliveries: { userId: number; event: string; title: string }[] = [];
+const agentDeliveries: { userId: number; event: string; title: string; answers?: string }[] = [];
 
 async function person(key: string, name: string): Promise<Person> {
   const r = await fixtureQuery(
@@ -292,7 +292,7 @@ before(async () => {
   );
   ownerlessSpaceId = sp2.rows[0].id;
 
-  notify.setAgentDeliverySpyForTests((userId, event, payload) => agentDeliveries.push({ userId, event, title: payload.title }));
+  notify.setAgentDeliverySpyForTests((userId, event, payload) => agentDeliveries.push({ userId, event, title: payload.title, answers: payload.email?.vars.answers }));
   email.setHelpdeskTransportForTests(async () => {});
 });
 
@@ -425,7 +425,9 @@ describe("lifecycle", () => {
     const a = await approvalOf(t.id);
     assert.equal(a.approver_kind, "manager");
     assert.equal(a.approver_user_id, people.mgr.id);
-    assert.ok(agentDeliveries.some((d) => d.userId === people.mgr.id && d.event === "approval_needed"));
+    const asked = agentDeliveries.find((d) => d.userId === people.mgr.id && d.event === "approval_needed");
+    assert.ok(asked);
+    assert.match(asked.answers ?? "", /^- Start date: Dec 1, 2026$/m, "a date as the workspace writes it, not as the form stores it");
     const listed = await call(approvalsRoute.GET, req("/approvals", people.mgr.session));
     assert.equal(listed.status, 200);
     const card = listed.body.approvals.find((x: any) => x.id === a.id);
