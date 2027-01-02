@@ -2,7 +2,7 @@
 
 What has to pass before a release goes out. RELEASING.md says how to release; this says when it is ready.
 
-79 lines: 50 run every time, 17 in the release check, 4 partly or by hand, 8 not yet. Change a line's state in the same PR that builds its test.
+79 lines: 50 run every time, 25 in the release check, 3 partly or by hand, 1 not yet. Change a line's state in the same PR that builds its test.
 
 The last column is read by the release check (`test/release/answer.mjs`), so it starts with one of these: **Every time** (the tests of every change), **Release check:** or **After publishing:** and the name of the job in `release-check.yml`, **Partly** or **Not yet**. The release check passes or fails the first three, and names the rest as not checked.
 
@@ -177,11 +177,11 @@ How it looks and where it runs.
 
 | | Has to work | Today |
 |---|---|---|
-| 13.1 | Each changed page at phone, laptop and wide size, light and dark | Partly. Chosen pages |
-| 13.2 | The ten most-used pages in Safari and Firefox | Not yet |
-| 13.3 | Keyboard only, and an automatic accessibility check, on those ten pages | Not yet |
-| 13.4 | Pictures compared with the last release, so a change nobody meant shows up | Not yet |
-| 13.5 | No errors in the browser on any page with the sample company loaded | Not yet |
+| 13.1 | Each page at phone, laptop and wide size, light and dark | Release check: Layout. What a rule can find: too wide, cut off, on top of each other, can't be read |
+| 13.2 | The ten most-used pages in Safari and Firefox | Release check: Ten pages in another browser |
+| 13.3 | Keyboard only, and an automatic accessibility check, on those ten pages | Release check: Ten pages by keyboard and with axe |
+| 13.4 | Pictures compared with the last release, so a change nobody meant shows up | Release check: Pictures. It lists what looks different; a person looks |
+| 13.5 | No errors in the browser on any page with the sample company loaded | Release check: Every page |
 
 ### 14. Speed and resources
 
@@ -189,9 +189,9 @@ So it does not slow down with use.
 
 | | Has to work | Today |
 |---|---|---|
-| 14.1 | The ten most-used pages open within a set time with the sample company | Not yet |
-| 14.2 | 6 agents working at once for 10 minutes: no slowdown, no errors | Not yet |
-| 14.3 | Memory and database connections level off instead of climbing | Not yet |
+| 14.1 | The ten most-used pages open within a set time with the sample company | Release check: Ten pages in time |
+| 14.2 | 6 agents working at once for 10 minutes: no slowdown, no errors | Release check: Six agents at once |
+| 14.3 | Memory and database connections level off instead of climbing | Release check: Six agents at once |
 | 14.4 | Large uploads, big exports and heavy emails stay inside their limits | Every time |
 
 ### 15. After it is published

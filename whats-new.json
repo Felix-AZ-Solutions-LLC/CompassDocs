@@ -2,6 +2,23 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.44.4",
+      "date": "2027-01-02",
+      "title": "Easier to read",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Clearer words and links",
+          "text": "Links are easier to see on dark pages, and the palest grey words are darker. Screen readers name more of the editor."
+        },
+        {
+          "for": "agents",
+          "title": "Your teams in macros",
+          "text": "When you edit a macro, you can now choose your teams in \"Who can use it\" and \"Move to team\". Those lists were empty for agents."
+        }
+      ]
+    },
+    {
       "version": "1.44.3",
       "date": "2027-01-02",
       "title": "Safer uploads and imports",
