@@ -585,3 +585,24 @@ describe("the form", () => {
     assert.match(text(), /“zebra” is a new tag/);
   });
 });
+
+describe("a change that was sent back (1.44.6)", () => {
+  const sentBack = { title: "Runbook, mine", content: "My own words.", summary: "In short", tags: ["deploy"], type: "knowledge" as const, space_id: null, by: "Mara", at: "2026-03-03T10:00:00Z", note: "The dates are old.", changedSince: true };
+  test("opens with the person's own text and the reviewer's words, and can be sent again as it is", async () => {
+    await open(5, { sentBack, canPublish: false, initial: { ...docs.get(5)!, status: "published", author: "" } as never });
+    assert.match(rich().getText(), /My own words\./);
+    const notice = document.querySelector('[data-testid="sent-back"]')!.textContent!;
+    assert.match(notice, /Mara sent it back on .*“The dates are old\.”/);
+    assert.match(notice, /The document has changed since you sent it/);
+    assert.match(text(), /Unsaved changes/);
+    refuse = (c) => (c.method === "PUT" ? [200, { pending: true, docId: 5 }] : null);
+    await click(button("Submit for review"));
+    const sent = writes().at(-1)!.body!;
+    assert.deepEqual([sent.title, sent.content, sent.summary], ["Runbook, mine", "My own words.", "In short"]);
+  });
+  test("any other visit is the document as it is saved", async () => {
+    await open(5);
+    assert.match(rich().getText(), /First\./);
+    assert.equal(document.querySelector('[data-testid="sent-back"]'), null);
+  });
+});

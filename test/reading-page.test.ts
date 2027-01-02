@@ -73,6 +73,12 @@ describe("the quiet line", () => {
 
 describe("notices", () => {
   const none = { docId: 7, isDraft: false, branchCount: 0, pendingCount: 0 };
+  test("one's own change that was sent back says who, when and why, and opens one's text", () => {
+    const t = html(h(DocNotices, { ...none, sentBack: { id: 12, by: "Mara", at: "2026-03-03T10:00:00Z", note: "Old dates." } }));
+    assert.match(t, /Mara sent your change back on [^<]*: “Old dates\.”/);
+    assert.match(t, /href="\/doc\/7\/edit\?change=12"/);
+    assert.match(html(h(DocNotices, { ...none, sentBack: { id: 12, by: "", at: "2026-03-03T10:00:00Z", note: "" } })), /Your change was sent back on [^<]*\d\./);
+  });
   test("an ordinary page has none", () => assert.equal(html(h(DocNotices, none)), ""));
   test("what changed since the last visit is a row of them", () => {
     const t = html(h(DocNotices, { ...none, since: { count: 2, from: 31 } }));

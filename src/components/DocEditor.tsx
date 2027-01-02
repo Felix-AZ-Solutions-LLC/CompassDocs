@@ -108,6 +108,23 @@ export interface EditorAck {
   };
 }
 
+/** A change this person sent for review that was sent back (1.44.6): their text, and what the reviewer said. */
+export interface SentBack {
+  title: string;
+  content: string;
+  summary: string;
+  tags: string[];
+  type: DocType;
+  /** Where it was to move, if anywhere. */
+  space_id: number | null;
+  /** "" when the account is gone. */
+  by: string;
+  at: string;
+  note: string;
+  /** Somebody saved the document after this was sent. */
+  changedSince: boolean;
+}
+
 interface Initial {
   id?: number;
   space_id?: number;
@@ -310,6 +327,7 @@ export function DocEditor({
   spaces,
   categories = [],
   initial,
+  sentBack = null,
   mode,
   canPublish,
   nestedEnabled = false,
@@ -321,6 +339,8 @@ export function DocEditor({
   /** Categories across the offered spaces; filtered by the selected space. */
   categories?: Category[];
   initial: Initial;
+  /** Opens with this in the fields, not saved yet; `initial` is still what is saved. */
+  sentBack?: SentBack | null;
   mode: "create" | "edit";
   canPublish: boolean;
   /** Nested pages toggle (admin-gated): shows the parent-page selector. */
@@ -347,10 +367,12 @@ export function DocEditor({
   /** Something was saved since this editor opened, so "Cancel" would not be true. */
   const [savedHere, setSavedHere] = useState(false);
   const ownId = mode === "edit" ? initial.id : (address ?? undefined);
-  const [spaceId, setSpaceId] = useState(homeSpace);
-  const [categoryId, setCategoryId] = useState<number | null>(initial.category_id ?? null);
-  const [title, setTitle] = useState(initial.title);
-  const [type, setType] = useState<DocType>(initial.type);
+  const start = sentBack ?? initial;
+  const moves = sentBack !== null && sentBack.space_id !== null && sentBack.space_id !== homeSpace && spaces.some((s) => s.id === sentBack.space_id);
+  const [spaceId, setSpaceId] = useState(moves ? sentBack.space_id! : homeSpace);
+  const [categoryId, setCategoryId] = useState<number | null>(moves ? null : (initial.category_id ?? null));
+  const [title, setTitle] = useState(start.title);
+  const [type, setType] = useState<DocType>(start.type);
   // The SAVED status (1.9.0): what the document is right now, shown as a chip
   // beside the title. Null until a first save creates the row. Nobody picks
   // a status from a select any more — Publish, Unpublish and Submit for
@@ -359,13 +381,13 @@ export function DocEditor({
   // Scheduled publish / auto-unpublish (datetime-local strings, "" = off).
   const [publishAt, setPublishAt] = useState<string>(toLocal(initial.publish_at));
   const [archiveAt, setArchiveAt] = useState<string>(toLocal(initial.archive_at));
-  const [summary, setSummary] = useState(initial.summary);
-  const [tags, setTags] = useState(initial.tags.join(", "));
+  const [summary, setSummary] = useState(start.summary);
+  const [tags, setTags] = useState(start.tags.join(", "));
   // Handbooks 1.18.0 (H6): the policy page's facts, saved with the document.
   const [points, setPoints] = useState<string[]>(initial.summary_points ?? []);
   const [appliesTo, setAppliesTo] = useState(initial.applies_to ?? "");
   const [cover, setCover] = useState(initial.cover === true);
-  const [content, setContent] = useState(initial.content);
+  const [content, setContent] = useState(start.content);
   const [changeNote, setChangeNote] = useState("");
   // Field-level validation for the change note: under the 'reset' edit
   // default a text save needs one, and the field says so inline.
@@ -483,7 +505,7 @@ export function DocEditor({
   // Nested pages: optional parent within the selected space. It is cleared by
   // choosing another space (the Space field), never by the list below: that
   // holds 50 pages, and a parent that is not among them is still the parent.
-  const [parentId, setParentId] = useState<number | null>(initial.parent_id ?? null);
+  const [parentId, setParentId] = useState<number | null>(moves ? null : (initial.parent_id ?? null));
   const [parentOptions, setParentOptions] = useState<{ id: number; title: string }[]>([]);
   useEffect(() => {
     if (!nestedEnabled || !spaceId) return;
@@ -534,6 +556,15 @@ export function DocEditor({
   // browser's own on purpose; editor-safety.spec listens for it.
   const rootRef = useRef<HTMLDivElement>(null);
   const { dirty, markDirty, markClean, hasUnsavedChanges } = useUnsavedChanges(snapshot);
+
+  // Text that was sent back is there but not saved: it can be sent again as it is, and leaving asks first.
+  useEffect(() => {
+    if (!sentBack || !savedRef.current) return;
+    markClean(snapshotOf({ ...fieldsOf(savedRef.current), change_note: "" }));
+    markDirty();
+    // Once, as it opens: the page gives a change an editor of its own (its key).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 1.29.0: what is typed is kept in this browser and offered back on return
   // (components/drafts). A new document's draft is not tied to a document
@@ -1878,6 +1909,20 @@ export function DocEditor({
             </div>
           )}
 
+          {sentBack && (
+            <div role="status" data-testid="sent-back" className="notice-warn mb-4 rounded-lg border px-3 py-2 text-sm print:hidden">
+              <p className="whitespace-pre-wrap break-words">
+                This is the text you sent for review. {sentBack.by ? `${sentBack.by} sent it back` : "It was sent back"} on {fmt.date(sentBack.at)}
+                {sentBack.note ? `: “${sentBack.note}”` : "."}
+              </p>
+              <p className="mt-1">
+                {sentBack.changedSince ? "The document has changed since you sent it, and your text doesn't have that. " : "The document itself is as it was. "}
+                <a href={`/doc/${ownId}`} target="_blank" rel="noreferrer" className="link font-medium">
+                  See the document<span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </p>
+            </div>
+          )}
           <DraftNotice draft={draft} latest={ownId ? `/doc/${ownId}` : undefined} focusRef={titleRef} className="mb-4" />
 
           {clash && (
