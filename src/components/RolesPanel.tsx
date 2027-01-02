@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { EntityPicker } from "@/components/EntityPicker";
 import { Table, Th, Td, TABLE_HEAD_ROW, TR } from "@/components/Table";
+import { humanise } from "@/lib/audit-labels";
 import { toast } from "@/components/Toasts";
 import { DangerAction, DangerZone, Field, SectionEmpty, TextInput, controlClass, SELECT_EXTRA } from "@/components/form";
 
@@ -98,12 +99,6 @@ const SECTION_SHORTCUTS = [
 
 function family(key: string): string {
   return key.split(".")[0];
-}
-
-/** "change_request" → "Change request" — the family headings in the matrix. */
-function familyLabel(f: string): string {
-  const words = f.replace(/_/g, " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function RolesPanel({
@@ -503,7 +498,7 @@ function RolesTab({
                             className={`h-4 w-4 shrink-0 text-slate-400 transition ${open ? "rotate-90" : ""}`}
                             aria-hidden
                           />
-                          {familyLabel(f)}
+                          {humanise(f)}
                           <span className="text-xs font-normal text-slate-500">
                             {on}/{perms.length}
                           </span>

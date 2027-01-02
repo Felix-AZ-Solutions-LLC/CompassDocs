@@ -66,7 +66,7 @@ describe("audit labels", () => {
     assert.equal(actionLabel("widget"), "Widget");
     assert.equal(actionLabel("widget."), "Widget");
     assert.equal(actionLabel(""), "Unknown action");
-    assert.equal(humanise("ai_key_set"), "Ai key set");
+    assert.equal(humanise("ai_key_set"), "AI key set");
     assert.equal(humanise("Already Cased"), "Already cased");
   });
 

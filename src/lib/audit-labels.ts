@@ -780,10 +780,10 @@ export const AUDIT_LABELS: Record<string, string> = {
   "plan.upgrade_requested": "Asked CompassDocs about an upgrade",
 };
 
-/** "person_updated" → "Person updated"; "ai_key_set" → "Ai key set". */
+/** "person_updated" → "Person updated"; "ai_key_set" → "AI key set". */
 export function humanise(key: string): string {
-  const words = key.replace(/[_\s]+/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1).toLowerCase() : "";
+  const words = key.replace(/[_\s]+/g, " ").trim().toLowerCase();
+  return (words.charAt(0).toUpperCase() + words.slice(1)).replace(/\b(?:ai|api|dms|mcp|saml|scim|smtp|sso|ui)\b/gi, (w) => w.toUpperCase());
 }
 
 /** True when the key has its own label; false when actionLabel() would fall back. */

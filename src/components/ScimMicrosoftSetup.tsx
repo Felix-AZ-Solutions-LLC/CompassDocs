@@ -173,8 +173,8 @@ export function ScimMicrosoftSetup({ status, onState }: { status: ScimStatus; on
           </p>
           <p>
             {status.sso_app === "provisioning"
-              ? "Your single sign-on app was made that way (single sign-on set up with Microsoft from 1.20.27), so sign-on and provisioning share one app."
-              : `Single sign-on set up with Microsoft before 1.20.27 (or by hand in App registrations) made an app Entra can't provision, so sign-on and provisioning are two apps: your sign-on app and "${PROVISIONING_APP_NAME}". Both are fine to keep; people sign in through the first.`}
+              ? "Your single sign-on app was made that way, so sign-on and provisioning share one app."
+              : `Entra can't provision an app made in App registrations, by hand or by an older version of the single sign-on setup. So sign-on and provisioning are two apps: your sign-on app and "${PROVISIONING_APP_NAME}". Both are fine to keep; people sign in through the first.`}
           </p>
         </div>
       </details>

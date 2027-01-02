@@ -777,7 +777,7 @@ export function milestonesFor<P extends PersonLike>(people: P[], fields: FieldLi
     for (const f of starts) {
       const d = parseDateValue(p.custom?.[f.key] ?? "");
       if (!d || d.m !== mo || !d.y) continue;
-      if (d.y === y) out.started.push({ person: p, years: 0, day: d.d });
+      if (d.y === y && d.d <= now.getDate()) out.started.push({ person: p, years: 0, day: d.d });
       else if (d.y < y) out.anniversaries.push({ person: p, years: y - d.y, day: d.d });
     }
     for (const f of bdays) {
