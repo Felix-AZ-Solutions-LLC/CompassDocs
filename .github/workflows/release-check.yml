@@ -1,0 +1,212 @@
+name: Release check
+
+# Is this build ready for customers? One answer, from the list in
+# RELEASE-TESTING.md: the last job says "Ready" or "Not ready" and what each
+# line of the list was checked by.
+#
+#   Before a release   docker-publish.yml calls this for every build of main,
+#                      and :latest moves only when it says ready. release.yml
+#                      refuses to release a build without it.
+#   After a release    run it by hand (Actions, "Release check", Run workflow)
+#                      with "published": the download customers get, from the
+#                      public addresses. The release script does this for both
+#                      editions before anyone is told a release is live.
+#   On a pull request  that changes these checks: with the PR's own image.
+#
+# No secrets. Everything runs on GitHub's own machines and is thrown away.
+
+on:
+  workflow_call:
+    inputs:
+      version: { type: string, required: true, description: "Image tag to check (main-<sha>)" }
+  workflow_dispatch:
+    inputs:
+      round:
+        description: "published: what customers download now. candidate: the newest build of main"
+        type: choice
+        options: [published, candidate]
+        default: published
+      edition:
+        type: choice
+        options: [community, enterprise]
+        default: community
+  pull_request:
+    paths:
+      - ".github/workflows/release-check.yml"
+      - "test/release/**"
+      - "test/sample/**"
+      - "Dockerfile"
+      - "install.sh"
+      - "deploy/docker-compose*.yml"
+      - "scripts/start.cjs"
+      - "src/lib/backup*.ts"
+
+permissions:
+  contents: read
+  actions: read # the answer reads how this run's jobs went
+  checks: read # ...and the checks of the pull request the build came from
+  pull-requests: read
+
+concurrency:
+  group: release-check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: What to check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
+      older: ${{ steps.plan.outputs.older }}
+      source: ${{ steps.plan.outputs.source }}
+      edition: ${{ inputs.edition || 'community' }}
+      round: ${{ steps.plan.outputs.round }}
+      tested: ${{ steps.plan.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - id: plan
+        env:
+          ROUND: ${{ github.event_name == 'pull_request' && 'pull-request' || inputs.round || 'candidate' }}
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Releases, newest first.
+          mapfile -t tags < <(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed s/^v// | sort -rV)
+          mine="$(node -p "require('./package.json').version")"
+          if [ "$ROUND" = published ]; then version=latest; else version="${VERSION:-main-${GITHUB_SHA:0:7}}"; fi
+          # A candidate isn't tagged yet; what is published now is not "the last one" to itself.
+          previous="$(printf '%s\n' "${tags[@]}" | { [ "$ROUND" = published ] && grep -vx "$mine" || cat; } | head -n1)"
+          {
+            echo "round=$ROUND"
+            echo "version=$version"
+            echo "previous=$previous"
+            # The oldest release the sample company loads into.
+            echo "older=1.30.0"
+            # Was exactly this code tested on its pull request? If main had moved on meanwhile, no: then test it now.
+            if [ "$ROUND" = candidate ]; then echo "tested=$(node test/release/answer.mjs tested)"; else echo "tested=true"; fi
+            echo "source=$([ "$ROUND" = published ] && echo main || echo "${{ github.event.pull_request.head.sha || github.sha }}")"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  # A pull request has no published image: build the one it would make.
+  image:
+    name: The pull request's own image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t localhost:5000/compassdocs:check .
+      - run: docker save localhost:5000/compassdocs:check | zstd -T0 -q -o "$RUNNER_TEMP/image.tar.zst"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  fresh:
+    name: Fresh install (${{ matrix.machine }})
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result != 'failure' }}
+    runs-on: ${{ matrix.machine == 'ARM' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The PR's own image is for Intel only.
+        machine: ${{ fromJSON(github.event_name == 'pull_request' && '["Intel"]' || '["Intel", "ARM"]') }}
+    env:
+      EDITION: ${{ needs.plan.outputs.edition }}
+      SOURCE: ${{ needs.plan.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/release-check
+      - run: test/release/fresh.sh "$RUNNER_TEMP/compassdocs" "${{ needs.plan.outputs.version }}"
+
+  https:
+    name: HTTPS and a domain
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.round == 'candidate' }}
+    uses: ./.github/workflows/tls-smoke.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
+  update:
+    name: Update from ${{ matrix.from }} release
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [the last, a much older]
+    env:
+      EDITION: ${{ needs.plan.outputs.edition }}
+      SOURCE: ${{ needs.plan.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/release-check
+      - run: test/release/update.sh "$RUNNER_TEMP/compassdocs" "${{ matrix.from == 'the last' && needs.plan.outputs.previous || needs.plan.outputs.older }}" "${{ needs.plan.outputs.version }}"
+
+  clock:
+    name: Another date (${{ matrix.when.name }}, ${{ matrix.part }} of 2)
+    needs: plan
+    if: needs.plan.outputs.round != 'published'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+        when:
+          - { name: New Year's Eve, at: "2027-12-31 23:50" } # the year turns during the run
+          - { name: leap day, at: "2028-02-29 11:00" }
+          - { name: clock change, at: "2027-03-14 06:50" } # New York's clocks jump ten minutes in
+          - { name: late evening, at: "2027-07-01 02:30" } # still June 30 in the Americas
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Data tests on that date
+        run: |
+          set -o pipefail
+          test/release/clock.sh "${{ matrix.when.at }}" --test-reporter=tap --test-shard=${{ matrix.part }}/2 | tee "$RUNNER_TEMP/clock.log" | grep -E '^(not ok|# )'
+      - name: Failures
+        if: failure()
+        run: grep -n -A45 -E '^\s*not ok ' "$RUNNER_TEMP/clock.log" | head -n 2000 || true
+
+  everything:
+    name: Every test on the combined code
+    needs: plan
+    if: needs.plan.outputs.tested == 'false'
+    uses: ./.github/workflows/e2e.yml
+
+  sites:
+    name: Our website, docs and services
+    needs: plan
+    if: needs.plan.outputs.round == 'published' && needs.plan.outputs.edition == 'community'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: node test/release/sites.mjs
+
+  answer:
+    name: Ready or not
+    if: always()
+    needs: [plan, image, fresh, https, update, clock, everything, sites]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+          ROUND: ${{ needs.plan.outputs.round }}
+          EDITION: ${{ needs.plan.outputs.edition }}
+        run: node test/release/answer.mjs answer

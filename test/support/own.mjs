@@ -28,4 +28,6 @@ if (template && server && dir && process.env.NODE_TEST_CONTEXT && !process.env.C
   if (process.env.COMPASSDOCS_DB_URL) process.env.COMPASSDOCS_DB_URL = process.env.DATABASE_URL;
   process.env.COMPASSDOCS_UPLOAD_DIR = join(dir, String(process.pid));
   mkdirSync(process.env.COMPASSDOCS_UPLOAD_DIR, { recursive: true });
+  // The app's own default, /backups, is a container's: nobody else may write there.
+  process.env.COMPASSDOCS_BACKUP_DIR = join(dir, `${process.pid}-backups`);
 }

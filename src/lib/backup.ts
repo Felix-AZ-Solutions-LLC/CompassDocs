@@ -5,7 +5,7 @@ import { createReadStream } from "fs";
 import { mkdir, readdir, stat, unlink } from "fs/promises";
 import { join, basename } from "path";
 import { activeDestinations } from "./backup-destinations";
-import { getAllSettings, pool } from "./db";
+import { getAllSettings, pool, schemaReplaced } from "./db";
 import { encryptFile, decryptFile, isEncryptedFile } from "./secretbox";
 
 // Full backups. The database is dumped with pg_dump (custom format) and,
@@ -92,16 +92,19 @@ export function onlyUnknownSettingErrors(stderr: string): boolean {
   return commands.every((l) => /^\s*Command was:\s*SET\s+[a-z_.]+\s*(=|TO)/i.test(l));
 }
 
-async function run(cmd: string, args: string[], tolerate?: (stderr: string) => boolean): Promise<void> {
+/** Runs it to the end and answers what it printed. */
+async function run(cmd: string, args: string[], tolerate?: (stderr: string) => boolean): Promise<string> {
   const env = await pgEnv();
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { env });
+    let stdout = "";
     let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d.toString()));
     child.stderr.on("data", (d) => (stderr += d.toString()));
     child.on("error", reject);
     child.on("close", (code) =>
       code === 0 || (code === 1 && tolerate?.(stderr))
-        ? resolve()
+        ? resolve(stdout)
         : reject(new Error(`${basename(cmd)} exited ${code}: ${stderr.trim().slice(-500)}`))
     );
   });
@@ -331,6 +334,35 @@ async function plainCopy(src: string): Promise<{ path: string; scratch: string |
 }
 
 /**
+ * Clears this workspace's tables for the ones in the dump (1.44.2).
+ *
+ * pg_restore --clean drops only what the dump knows. A table or a column that
+ * a later release added, and that points at people or documents, kept `users`
+ * from being dropped, so its rows never came back: a backup from before such a
+ * release could not be restored after it. Every table of ours goes first, each
+ * on its own (one transaction would need more locks than a small server has).
+ * Left alone: tables of an extension or of another owner, and the audit rows
+ * an earlier restore put aside (saveKeptAuditRows).
+ *
+ * The dump's own list is read before anything is dropped: a file that can't be
+ * read, or that holds no workspace, changes nothing.
+ */
+async function makeWay(client: import("pg").PoolClient, dump: string): Promise<void> {
+  const list = await run(pgBin("pg_restore"), ["--list", dump]);
+  for (const table of ["users", "documents"]) {
+    if (!new RegExp(`^\\d+;.* TABLE DATA public ${table} `, "m").test(list)) throw new Error(`This file holds no CompassDocs workspace (no ${table}), so the database was not touched.`);
+  }
+  const { rows } = await client.query<{ name: string }>(
+    `SELECT c.relname AS name FROM pg_class c
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+        AND pg_has_role(c.relowner, 'USAGE') AND c.relname NOT LIKE 'audit\\_log\\_kept\\_%'
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+      ORDER BY 1`
+  );
+  for (const { name } of rows) await client.query(`DROP TABLE IF EXISTS public.${client.escapeIdentifier(name)} CASCADE`);
+}
+
+/**
  * Restore the workspace from a local backup set (DESTRUCTIVE for the
  * database — pg_restore --clean; the uploads are added back, never removed).
  *
@@ -387,6 +419,7 @@ export async function restoreBackup(name: string): Promise<RestoreResult> {
     await keeper.query("CREATE TEMP TABLE audit_keep AS SELECT * FROM audit_log");
     try {
       const env = await pgEnv();
+      await makeWay(keeper, dump.path);
       await run(pgBin("pg_restore"), [
         "--clean",
         "--if-exists",
@@ -419,6 +452,16 @@ export async function restoreBackup(name: string): Promise<RestoreResult> {
     const filesPart = files === null ? "" : `The attachments were already put back (${files} file${files === 1 ? "" : "s"}). `;
     const auditPart = audit_rows_saved_in ? ` The audit log's rows were saved in the table ${audit_rows_saved_in}.` : "";
     throw new RestoreError(`${filesPart}The database restore failed: ${reason}${auditPart}`, "database", files);
+  }
+  try {
+    await schemaReplaced();
+  } catch (e) {
+    // The next query tries again (lib/db ready), and so does a restart.
+    throw new RestoreError(
+      `The backup is back, but it could not be updated to this version of CompassDocs: ${e instanceof Error ? e.message : String(e)}. Restart CompassDocs to try again.`,
+      "database",
+      files
+    );
   }
   return { files, audit_rows_kept, audit_rows_saved_in };
 }

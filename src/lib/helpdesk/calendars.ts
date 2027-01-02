@@ -421,7 +421,14 @@ type RetimeTicket = Pick<
 > & {
   /** Business time spent paused (lib/helpdesk/sla-pause-schema); NULL or absent = not tracked. */
   sla_paused_business_ms?: number | string | null;
+  source_ref?: Record<string, unknown> | null;
 };
+
+/**
+ * Due on a day its workflow step or its recurring schedule says (engine startTask, recurring openOccurrence), not by a
+ * target for its priority: another priority, team or calendar leaves that day alone.
+ */
+const ownDue = (t: RetimeTicket) => t.source_ref?.own_due === true;
 
 /**
  * The time a ticket's clocks spent paused, before `anchor`, in each kind of
@@ -491,7 +498,7 @@ function retimeTicket(t: RetimeTicket, now: number, old: ClockSide, neu: ClockSi
   const pausedTime = pausedMinutes(t, anchor, old.hours);
   const open = HD_OPEN_STATUSES.includes(t.status);
   const fr = !t.first_replied_at && open ? retimeClock(t.first_reply_due, "first_reply", anchor, created, pausedTime, old, neu) : { due: t.first_reply_due, breached: false };
-  const rs = open ? retimeClock(t.resolve_due, "resolve", anchor, created, pausedTime, old, neu) : { due: t.resolve_due, breached: false };
+  const rs = open && !ownDue(t) ? retimeClock(t.resolve_due, "resolve", anchor, created, pausedTime, old, neu) : { due: t.resolve_due, breached: false };
   return {
     first_reply_due: fr.due,
     resolve_due: rs.due,
@@ -608,11 +615,11 @@ export async function reprioritisedDues(
   const createdFrom = Date.parse(ticket.created_at);
   const open = HD_OPEN_STATUSES.includes(ticket.status);
   const sla_policy_id = neu.policy ? neu.policy.policy_id : null;
-  if (!neu.policy) return { first_reply_due: null, resolve_due: null, sla_policy_id };
+  if (!neu.policy) return { first_reply_due: null, resolve_due: ownDue(ticket) ? ticket.resolve_due : null, sla_policy_id };
   return {
     first_reply_due:
       open && !ticket.first_replied_at ? rescaleClock(ticket.first_reply_due, "first_reply", anchor, createdFrom, old, neu) : ticket.first_reply_due,
-    resolve_due: open ? rescaleClock(ticket.resolve_due, "resolve", anchor, createdFrom, old, neu) : ticket.resolve_due,
+    resolve_due: open && !ownDue(ticket) ? rescaleClock(ticket.resolve_due, "resolve", anchor, createdFrom, old, neu) : ticket.resolve_due,
     sla_policy_id,
   };
 }
@@ -652,7 +659,7 @@ async function recompute(scope: Scope, before: CalendarSnapshot | null, now = Da
       await client.query("SELECT pg_advisory_xact_lock($1)", [CALENDAR_RECOMPUTE_LOCK]);
       const rows = (
         await client.query<RetimeTicket>(
-          `SELECT id, team_id, priority, status, created_at, first_reply_due, resolve_due, first_replied_at, sla_paused_at, sla_paused_ms, sla_paused_business_ms, sla_policy_id
+          `SELECT id, team_id, priority, status, created_at, first_reply_due, resolve_due, first_replied_at, sla_paused_at, sla_paused_ms, sla_paused_business_ms, sla_policy_id, source_ref
              FROM hd_tickets
             WHERE id > $1 AND status IN ('new', 'open', 'pending', 'on_hold') AND sla_paused_at IS NULL
               AND (team_id = ANY($2::int[]) ${scope.noTeam ? "OR team_id IS NULL" : ""})
@@ -681,7 +688,7 @@ async function recompute(scope: Scope, before: CalendarSnapshot | null, now = Da
           const old: ClockSide = { hours: neu.hours, policy: undefined };
           r = retimeTicket({ ...t, first_reply_due: null, resolve_due: null }, now, old, neu);
           const keep = (due: string | null, next: string | null) => (due && Date.parse(due) <= now ? due : next);
-          r = { ...r, first_reply_due: t.first_replied_at ? t.first_reply_due : keep(t.first_reply_due, r.first_reply_due), resolve_due: keep(t.resolve_due, r.resolve_due) };
+          r = { ...r, first_reply_due: t.first_replied_at ? t.first_reply_due : keep(t.first_reply_due, r.first_reply_due), resolve_due: ownDue(t) ? t.resolve_due : keep(t.resolve_due, r.resolve_due) };
           r.changed = r.first_reply_due !== t.first_reply_due || r.resolve_due !== t.resolve_due;
         }
         if (!r.changed) continue;

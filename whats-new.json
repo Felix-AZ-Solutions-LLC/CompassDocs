@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.44.2",
+      "date": "2027-01-02",
+      "title": "Checked the way you install it",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Newsletter buttons stay buttons",
+          "text": "A button in a newsletter stays a button when you open and save the newsletter again, and its words are easy to read on a dark page."
+        },
+        {
+          "for": "admins",
+          "title": "Updates are tried out before you get them",
+          "text": "Each release is now installed, updated from older versions and restored from a backup on clean servers first. You are offered it only if nothing was lost."
+        },
+        {
+          "for": "admins",
+          "title": "Backups from older versions",
+          "text": "A backup made by an older version can now always be restored on a newer server, and works right away without a restart."
+        },
+        {
+          "for": "agents",
+          "title": "Due days stay put",
+          "text": "A due day set by a workflow step or a recurring ticket no longer changes when you change the ticket's priority or team."
+        }
+      ]
+    },
+    {
       "version": "1.44.1",
       "date": "2027-01-01",
       "title": "A security fix",

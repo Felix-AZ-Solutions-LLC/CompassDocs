@@ -1,0 +1,26 @@
+name: Ready to check a release
+description: Node, the browser and, on a pull request, its own image in a registry on this machine.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+    - run: npm ci
+      shell: bash
+    - run: npx playwright install --with-deps chromium
+      shell: bash
+    - uses: actions/download-artifact@v8
+      if: github.event_name == 'pull_request'
+      with:
+        name: image
+        path: ${{ runner.temp }}/image
+    # `docker compose pull` needs somewhere to pull from.
+    - if: github.event_name == 'pull_request'
+      shell: bash
+      run: |
+        docker run -d -p 5000:5000 --name registry registry:2
+        zstd -dc "$RUNNER_TEMP/image/image.tar.zst" | docker load
+        docker push -q localhost:5000/compassdocs:check
+        echo "IMAGE=localhost:5000/compassdocs:check" >> "$GITHUB_ENV"

@@ -482,7 +482,8 @@ describe("upgrade: one General department holds everything, and a second boot ch
 describe("a team is in exactly one desk department", () => {
   test("never NULL, never a department that is gone; a new team without one is in the default", async () => {
     await assert.rejects(pool().query("UPDATE hd_teams SET desk_department_id = NULL WHERE id = $1", [T.A]), /null value/);
-    await assert.rejects(pool().query("DELETE FROM hd_desk_departments WHERE id = $1", [D.IT]), (e: { code?: string }) => e.code === "23503", "RESTRICT");
+    // PostgreSQL 18 has a code of its own for RESTRICT (23001); before it, the foreign key's.
+    await assert.rejects(pool().query("DELETE FROM hd_desk_departments WHERE id = $1", [D.IT]), (e: { code?: string }) => e.code === "23503" || e.code === "23001", "RESTRICT");
     const r = await call(teamsRoute.POST, "admin", "/admin/teams", "POST", { name: `${STAMP} New` });
     assert.equal(r.status, 201);
     assert.equal(r.body.team.desk_department_id, generalId);

@@ -107,6 +107,41 @@ test("a backup holds the database and the uploads, encrypted; a restore brings b
   assert.deepEqual(await readdir(backupDir), []);
 });
 
+test("a backup from an older release is brought up to this one by the restore, with no restart", async () => {
+  const has = () => count("SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'spaces' AND column_name = 'front_style'");
+  assert.equal(await has(), 1, "this release has the column");
+  // The database as it was before the release that added it.
+  await db.pool().query("ALTER TABLE spaces DROP COLUMN front_style");
+  const made = await backup.createBackup(new Date("2026-11-17T12:00:00Z"));
+  await db.schemaReplaced();
+  assert.equal(await has(), 1);
+  await backup.restoreBackup(made.name);
+  assert.equal(await has(), 1, "the restore added it again");
+  assert.ok(db.schemaReady(), "the server says it is ready");
+});
+
+test("a backup from before tables and columns that now point at its people and documents restores whole", async () => {
+  await db.pool().query("INSERT INTO users (username, name) VALUES ('in-the-backup', 'In The Backup')");
+  const made = await backup.createBackup(new Date("2026-11-17T12:30:00Z"));
+  // What a later release adds: a table of its own, and a column of an old table, both with a reference to what the backup holds.
+  await db.pool().query("CREATE TABLE later_release (id serial PRIMARY KEY, user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE)");
+  await db.pool().query("INSERT INTO later_release (user_id) SELECT id FROM users");
+  await db.pool().query("ALTER TABLE spaces ADD COLUMN later_by integer REFERENCES users(id)");
+  await db.pool().query("CREATE TABLE audit_log_kept_1 AS SELECT * FROM audit_log LIMIT 1");
+  await db.pool().query("DELETE FROM users WHERE username = 'in-the-backup'");
+  try {
+    await backup.restoreBackup(made.name);
+    assert.equal(await count("SELECT count(*) AS n FROM users WHERE username = 'in-the-backup'"), 1, "the people are back");
+    assert.equal(await count("SELECT count(*) AS n FROM information_schema.tables WHERE table_name = 'later_release'"), 0, "a table the backup doesn't know is gone, as the release's own start makes it");
+    assert.equal(await count("SELECT count(*) AS n FROM information_schema.tables WHERE table_name = 'audit_log_kept_1'"), 1, "audit rows an earlier restore saved stay");
+    assert.ok((await count("SELECT count(*) AS n FROM pg_constraint WHERE contype = 'f' AND confrelid = 'users'::regclass")) > 100, "every reference is back");
+    assert.ok(db.schemaReady());
+  } finally {
+    await db.pool().query("DROP TABLE IF EXISTS later_release, audit_log_kept_1");
+    await db.pool().query("DELETE FROM users WHERE username = 'in-the-backup'");
+  }
+});
+
 test("a database-only backup from before 1.20.27 still restores", async () => {
   const made = await backup.createBackup(new Date("2026-11-17T11:00:00Z"));
   await unlink(join(backupDir, made.files!.name));

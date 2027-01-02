@@ -20,6 +20,7 @@ on:
 permissions:
   contents: write
   packages: write
+  checks: read
 
 # bash -eo pipefail for every run step (GitHub's default, bash -e, would let
 # a failing `git ls-remote` early in a pipeline go unnoticed).
@@ -93,6 +94,23 @@ jobs:
           ' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then echo "Release $TAG." > notes.md; fi
           echo "----- notes -----"; cat notes.md
+
+      # RELEASE-TESTING.md: a build goes out only after its release check said
+      # ready. A release that exists already (this run only repairs its tags or
+      # notes) was judged when it was made.
+      - name: The release check said ready
+        if: ${{ !inputs.notes_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          source .github/scripts/release-check.sh
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2>/dev/null; then
+            echo "$TAG is released already."
+          elif ! is_ready "$GITHUB_SHA"; then
+            echo "::error title=Not ready::$TAG isn't released. See the docker-publish run of ${GITHUB_SHA:0:7}: its last job, Ready or not, says what failed."
+            exit 1
+          fi
 
       - name: Create tag + GitHub Release
         env:

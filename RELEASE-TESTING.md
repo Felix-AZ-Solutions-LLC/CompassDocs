@@ -2,7 +2,9 @@
 
 What has to pass before a release goes out. RELEASING.md says how to release; this says when it is ready.
 
-79 lines: 28 run every time, 22 partly or by hand, 29 not yet (January 1, 2027). Change a line's state in the same PR that builds its test.
+79 lines: 45 run every time, 17 in the release check, 9 partly or by hand, 8 not yet. Change a line's state in the same PR that builds its test.
+
+The last column is read by the release check (`test/release/answer.mjs`), so it starts with one of these: **Every time** (the tests of every change), **Release check:** or **After publishing:** and the name of the job in `release-check.yml`, **Partly** or **Not yet**. The release check passes or fails the first three, and names the rest as not checked.
 
 ## When it runs
 
@@ -29,9 +31,9 @@ The release is complete and is one thing.
 |---|---|---|
 | 1.1 | Version number, changelog and What's new all name the same release | Every time |
 | 1.2 | Style guide, type check, dependency audit, secret and code scans pass | Every time |
-| 1.3 | The licence check still uses the real CompassDocs key | Partly. Checked by hand today |
-| 1.4 | Everything going into the release is combined with the newest main before it is tested | Partly. Parts pass alone, then clash when combined |
-| 1.5 | Every new page, setting and database table is named in this list's tests | Not yet. New tables were forgotten three times |
+| 1.3 | The licence check still uses the real CompassDocs key | Every time |
+| 1.4 | Everything going into the release is combined with the newest main before it is tested | Every time. If main moved on meanwhile, the release check runs every test again on the two combined |
+| 1.5 | Every new page, setting and database table is named in this list's tests | Partly. A new table fails until it is in the sample company or named with a reason; pages and settings not yet |
 
 ### 2. Fresh install
 
@@ -39,12 +41,12 @@ A new customer, from nothing to a first document.
 
 | | Has to work | Today |
 |---|---|---|
-| 2.1 | The one-line installer on a clean Linux machine, standard edition | Not yet |
-| 2.2 | The same with HTTPS and a domain | Partly. Runs only when install files change, and skips the installer script itself |
-| 2.3 | The Enterprise edition, then adding a licence | Not yet |
-| 2.4 | Setup page, first administrator, sign in, first space, first document, first ticket | Partly. Setup and sign-in only, and only with the HTTPS check |
-| 2.5 | Every page opens with no data and says what to do next | Partly. Many pages, not all |
-| 2.6 | The finished download starts, on both Intel and ARM machines | Not yet. We build it, and never start it |
+| 2.1 | The one-line installer on a clean Linux machine, standard edition | Release check: Fresh install |
+| 2.2 | The same with HTTPS and a domain | Release check: HTTPS and a domain |
+| 2.3 | The Enterprise edition, then adding a licence | Partly. Installed and started after publishing; a licence is added on a licensed copy every time, not on that install |
+| 2.4 | Setup page, first administrator, sign in, first space, first document, first ticket | Release check: Fresh install |
+| 2.5 | Every page opens with no data and says what to do next | Release check: Fresh install |
+| 2.6 | The finished download starts, on both Intel and ARM machines | Release check: Fresh install |
 
 ### 3. Updating
 
@@ -52,25 +54,25 @@ An existing customer, with their own data in it.
 
 | | Has to work | Today |
 |---|---|---|
-| 3.1 | Last release to this one, with the full sample company inside | Partly. Done for single tables, not a whole workspace |
-| 3.2 | A much older release to this one, in one step | Not yet |
+| 3.1 | Last release to this one, with the full sample company inside | Release check: Update from the last |
+| 3.2 | A much older release to this one, in one step | Release check: Update from a much older |
 | 3.3 | Restarting a second time changes nothing more | Every time |
 | 3.4 | Two copies starting at the same moment | Every time |
-| 3.5 | The last release still runs after the update, so going back is safe | Not yet |
-| 3.6 | A backup from the last release restores on a clean server, files included | Partly. Same version, same server |
-| 3.7 | Counts before and after match: documents, files, people, tickets, confirmations | Not yet |
+| 3.5 | The last release still runs after the update, so going back is safe | Release check: Update from |
+| 3.6 | A backup from the last release restores on a clean server, files included | Release check: Update from |
+| 3.7 | Counts before and after match: documents, files, people, tickets, confirmations | Release check: Update from |
 
 ### 4. The sample company: documents
 
-One fixed set of made-up data that every check loads, so results can be compared.
+One fixed set of made-up data that every check loads, so results can be compared. `test/sample/company.ts` says what is in it, and `test/sample/load.ts` puts it into a new, empty workspace.
 
 | | Has to work | Today |
 |---|---|---|
-| 4.1 | 10 spaces and 500 documents: public, private and space-only, sub-pages five deep | Not yet |
-| 4.2 | Every editor block at least once, and one very long document | Not yet |
-| 4.3 | Drafts, scheduled, published, sent back, retired and deleted documents | Not yet |
-| 4.4 | Files of every kind we accept, one at the size limit and one over it | Not yet |
-| 4.5 | 3 handbooks, 20 policies with people who confirmed, are due and are late | Not yet |
+| 4.1 | 10 spaces and 500 documents: public, private and space-only, sub-pages five deep | Every time |
+| 4.2 | Every editor block at least once, and one very long document | Every time |
+| 4.3 | Drafts, scheduled, published, sent back, retired and deleted documents | Every time |
+| 4.4 | Files of every kind we accept, one at the size limit and one over it | Every time |
+| 4.5 | 3 handbooks, 20 policies with people who confirmed, are due and are late | Every time |
 
 ### 5. The sample company: helpdesk
 
@@ -78,10 +80,10 @@ Big enough to show what a real desk looks like.
 
 | | Has to work | Today |
 |---|---|---|
-| 5.1 | 5 teams with 12 agents, covering each way of sharing tickets out, one person away | Not yet |
-| 5.2 | 2,000 tickets in every status, with long threads, pictures, zips and merged tickets | Not yet |
-| 5.3 | A 16-step workflow partly done, a 40-item checklist, 25 rules, recurring tickets | Not yet |
-| 5.4 | Request types, custom fields, approvals, assets, calendar events, saved replies | Not yet |
+| 5.1 | 5 teams with 12 agents, covering each way of sharing tickets out, one person away | Every time |
+| 5.2 | 2,000 tickets in every status, with long threads, pictures, zips and merged tickets | Every time |
+| 5.3 | A 16-step workflow partly done, a 40-item checklist, 25 rules, recurring tickets | Every time |
+| 5.4 | Request types, custom fields, approvals, assets, calendar events, saved replies | Every time |
 
 ### 6. The sample company: people and resources
 
@@ -89,9 +91,9 @@ Who is there, and what the server has.
 
 | | Has to work | Today |
 |---|---|---|
-| 6.1 | 200 people: every role, a manager chain, someone disabled, a customer portal user | Not yet |
-| 6.2 | Holidays, two time zones, a clock change and a year end | Not yet |
-| 6.3 | The smallest server we recommend, and a nearly full disk | Not yet |
+| 6.1 | 200 people: every role, a manager chain, someone disabled, a customer portal user | Every time |
+| 6.2 | Holidays, two time zones, a clock change and a year end | Release check: Another date |
+| 6.3 | The smallest server we recommend, and a nearly full disk | Release check: Fresh install |
 
 ### 7. Documents
 
@@ -128,11 +130,11 @@ Tested with a licence on every change since January 1, 2027.
 | 9.1 | A ticket from each way in: form, email, portal, phone log, Claude | Every time |
 | 9.2 | Reply, note, undo, pop-out, attachments, merge, split and solve | Every time |
 | 9.3 | Queue groups, counts, filters, saved views, and two agents on one ticket | Every time |
-| 9.4 | Sharing out: every team setting gives each ticket and step an owner, or says why not | Partly. The main settings every time, not yet every combination |
-| 9.5 | A 16-step workflow run to the end: skip, late, away, sent back, stopped | Partly. Short workflows every time, not yet a long one |
-| 9.6 | Checklists, rules, approvals and recurring tickets, alone and together | Partly. Each alone every time, not yet together |
-| 9.7 | Response times count office hours and holidays correctly | Partly. By date today; it broke at New Year |
-| 9.8 | Reports add up to the tickets in the sample company | Partly. Every time, but with no fixed numbers yet |
+| 9.4 | Sharing out: every team setting gives each ticket and step an owner, or says why not | Every time |
+| 9.5 | A 16-step workflow run to the end: skip, late, away, sent back, stopped | Every time |
+| 9.6 | Checklists, rules, approvals and recurring tickets, alone and together | Every time |
+| 9.7 | Response times count office hours and holidays correctly | Every time |
+| 9.8 | Reports add up to the tickets in the sample company | Every time |
 | 9.9 | Customers see their own tickets and nobody else's | Every time |
 
 ### 10. Email and connected services
@@ -154,7 +156,7 @@ Who can do what.
 |---|---|---|
 | 11.1 | Local sign-in, two-step, lockout and reset | Every time |
 | 11.2 | Microsoft, Google and SAML sign-in, and automatic accounts | Partly. Pretend services; Enterprise only |
-| 11.3 | Every role against every page and every action, allowed and refused | Partly. Most, not as one full grid |
+| 11.3 | Every role against every page and every action, allowed and refused | Every time |
 | 11.4 | Downloads, links and uploads can't be used by the wrong person | Every time |
 | 11.5 | Licence added, expired, over its limit and removed: nothing is lost | Partly. Part by hand |
 
@@ -199,17 +201,17 @@ Check the thing customers actually get.
 | | Has to work | Today |
 |---|---|---|
 | 15.1 | Both download addresses give the same finished build | Every time |
-| 15.2 | Download it as a customer would, start it, sign in and open a page | Not yet |
-| 15.3 | Update the last release with it, using the published files | Not yet |
-| 15.4 | The website's What's new shows the release | Every time |
-| 15.5 | The docs site has the new pages and no broken links | Partly. Checked before merging, not after |
-| 15.6 | Our own sites and services answer | Partly. By hand |
+| 15.2 | Download it as a customer would, start it, sign in and open a page | After publishing: Fresh install |
+| 15.3 | Update the last release with it, using the published files | After publishing: Update from the last |
+| 15.4 | The website's What's new shows the release | After publishing: Our website, docs and services |
+| 15.5 | The docs site has the new pages and no broken links | After publishing: Our website, docs and services |
+| 15.6 | Our own sites and services answer | After publishing: Our website, docs and services |
 
 ## Building it, in order
 
 1. **Each test file gets its own clean database.** Built January 1, 2027. 7 of our 22 failed checks were tests tripping over each other's data.
 2. **GitHub also tests a licensed copy.** Built January 1, 2027. It used to skip 271 browser tests each time, 191 of them helpdesk. Now 636 run on a licensed copy. Their first run found a real fault: a search box too wide for phones.
 3. **The checks run side by side.** Built January 1, 2027. One round shows every fault, in about 19 minutes instead of about 40.
-4. **Every release is also tested on a moved clock.** New Year, a leap day, a clock change and a late evening. Dates caused 3 failures, and part of a fourth.
-5. **The finished download is started before you are told it is live.** Fresh install and update, both editions, both kinds of machine.
-6. **One button runs it all and gives one answer.** Ready or not ready, with each line of this list passed or failed. The release script refuses to go on without it.
+4. **Every release is also tested on a moved clock.** Built January 2, 2027. New Year's Eve, a leap day, a clock change and a late evening. Dates caused 3 failures, and part of a fourth.
+5. **The finished download is started before you are told it is live.** Built January 2, 2027. Fresh install and update, both editions, both kinds of machine.
+6. **It runs by itself and gives one answer.** Built January 2, 2027. Ready or not ready, with each line of this list passed or failed. Nobody's update gets a build that isn't ready, and the release refuses to go on.

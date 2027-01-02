@@ -45,6 +45,10 @@ on:
       - "install.sh"
       - ".github/workflows/tls-smoke.yml"
   workflow_dispatch:
+  # The release check (release-check.yml) runs it on the build about to be released.
+  workflow_call:
+    inputs:
+      version: { type: string, required: true, description: "Image tag to use in place of building one" }
 
 # Checkout only; the stack is built and tested locally on the runner.
 permissions:
@@ -60,9 +64,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build the app image from this ref
+      - name: The app image, built from this ref or the published one asked for
         working-directory: ${{ github.workspace }}
-        run: docker build -t compassdocs-test:local .
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$VERSION" ]; then
+            docker pull -q "ghcr.io/mattny20/compassdocs:$VERSION"
+            docker tag "ghcr.io/mattny20/compassdocs:$VERSION" compassdocs-test:local
+          else
+            docker build -t compassdocs-test:local .
+          fi
 
       - name: Assemble the TLS stack (compose + Caddyfile from this ref)
         working-directory: ${{ github.workspace }}

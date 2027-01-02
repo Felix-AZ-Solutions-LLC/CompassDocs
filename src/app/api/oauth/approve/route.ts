@@ -27,7 +27,8 @@ export async function POST(req: Request) {
   }
   const user = session.user;
 
-  const form = await req.formData();
+  const form = await req.formData().catch(() => null);
+  if (!form) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   const get = (k: string) => String(form.get(k) ?? "");
 
   const client = await getOAuthClient(get("client_id"));

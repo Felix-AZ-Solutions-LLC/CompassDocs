@@ -254,6 +254,17 @@ export function schemaReady(): boolean {
 }
 
 /**
+ * A restore put another database in place of this one (lib/backup): one from
+ * an older release lacks the tables and columns added since, so the schema
+ * steps run again, now and not at the next restart. Queries wait for them.
+ */
+export function schemaReplaced(): Promise<void> {
+  global.__compassInit = undefined;
+  global.__compassInitDone = undefined;
+  return ready();
+}
+
+/**
  * 1.21.0 (review of #334): the last boot failed and none is running now,
  * so /readyz reports that failure instead of starting the whole boot again
  * on every probe: until `retryAt` (5 s after the first failure, doubling to
