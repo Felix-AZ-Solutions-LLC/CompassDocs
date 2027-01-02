@@ -90,7 +90,7 @@ export function AvailabilityMenu({
         className="flex h-9 items-center gap-2 rounded-lg px-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
       >
         <span className="relative grid h-7 w-7 shrink-0 place-items-center rounded-full bg-compass-100 text-2xs font-bold text-compass-700">
-          {initialsOf(name)}
+          <span aria-hidden>{initialsOf(name)}</span>
           <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface ${DOT[status]}`} aria-hidden />
         </span>
         <span className="hidden sm:inline">{HD_AVAILABILITY_LABEL[status]}</span>
