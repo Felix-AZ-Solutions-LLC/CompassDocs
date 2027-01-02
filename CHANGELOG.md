@@ -4,6 +4,16 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.44.1] - 2027-01-01
+
+A security fix. Update soon if people outside your company can reach your CompassDocs address.
+
+### Security
+- **Page titles no longer give names away.** Without signing in, someone who knew how could see the
+  titles of documents, drafts and private spaces included, and the names of people in the directory.
+  They could not open the documents or see anything else about those people. These pages now check who
+  is asking first, and a test covers every page like them, so a new one can't bring this back.
+
 ## [1.44.0] - 2027-01-01
 
 Every rule on one page, written as a plain sentence.
