@@ -101,6 +101,25 @@ test("the pages open with it and say so; for everyone else they stay Not found",
   assert.match(words(await open("requests/", cookie)), /No requests yet/);
 });
 
+test("the logo shows in its settings card while the portal is off, and nowhere else", async () => {
+  const { saveUpload, deleteUpload } = await import("../src/lib/uploads");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const stored = await saveUpload(png, ".png");
+  try {
+    await setSetting(KEY, JSON.stringify({ enabled: false, brand_name: S, brand_logo: stored, types: [{ id: typeId, team_id: null }] }));
+    const card = await import("../src/app/api/helpdesk/admin/portal/logo/route");
+    const get = async (who: Person | null) => call(card.GET, "/api/helpdesk/admin/portal/logo", { cookie: who?.cookie });
+    const r = await get(admin);
+    assert.deepEqual([r.status, r.headers.get("content-type"), r.headers.get("cache-control")], [200, "image/png", "private, no-store"]);
+    assert.deepEqual([(await get(null)).status, (await get(plain)).status, (await get(manager)).status], [401, 403, 403]);
+    const open = await import("../src/app/(portal)/support/api/logo/route");
+    assert.equal((await call(open.GET, "/support/api/logo", { cookie: admin.cookie })).status, 404, "the portal itself stays shut");
+  } finally {
+    await setSetting(KEY, JSON.stringify({ enabled: false, brand_name: S, types: [{ id: typeId, team_id: null }] }));
+    await deleteUpload(stored);
+  }
+});
+
 test("a preview only reads: nothing is sent, raised or signed in to", async () => {
   const cookie = previewCookie((await ask(admin)).headers);
   const before = (await q("SELECT count(*)::int AS n FROM hd_tickets WHERE request_type_id = $1 OR requester_email LIKE $2", [typeId, `%${S}%`]))[0].n;
