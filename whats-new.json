@@ -9,7 +9,7 @@
         {
           "for": "admins",
           "title": "Page titles are private again",
-          "text": "Without signing in, someone who knew how could see document titles and names from your directory, but not open them. That is closed."
+          "text": "Without signing in, someone who knew how could see document titles and names from your directory, but not open them. That is closed. So are two smaller gaps for people who are signed in: unsent newsletters, and another team's macros."
         }
       ]
     },

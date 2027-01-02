@@ -13,6 +13,9 @@ A security fix. Update soon if people outside your company can reach your Compas
   titles of documents, drafts and private spaces included, and the names of people in the directory.
   They could not open the documents or see anything else about those people. These pages now check who
   is asking first, and a test covers every page like them, so a new one can't bring this back.
+- **A newsletter that isn't sent yet is only for those who work on it.** Anyone signed in who knew how
+  could read one, drafts included. They could not change it.
+- **Another team's macro is no longer readable by its number.** An agent's list already left it out.
 
 ## [1.44.0] - 2027-01-01
 
