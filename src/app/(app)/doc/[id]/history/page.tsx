@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { notFound } from "next/navigation";
 import { getDocument, listVersions, listBranches, getApprovalMode, listAckDecisions } from "@/lib/db";
 import type { AckDecision } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { getCurrentUser, requireUser } from "@/lib/auth";
 import { canPublishDirectly, canSeeDrafts, spaceScopeFor, scopeAllows, canEditSpace } from "@/lib/access";
 import { replacedFiles } from "@/lib/attachment-files";
 import { getAppSettings } from "@/lib/settings-store";
@@ -15,13 +15,14 @@ import { NavPlace } from "@/components/nav/NavPlace";
 import { VersionHistory } from "@/components/VersionHistory";
 
 import type { Metadata } from "next";
-import { cachedDocument } from "@/lib/page-data";
+import { cachedDocument, documentTabTitle } from "@/lib/page-data";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const doc = await cachedDocument(Number(id)).catch(() => undefined);
-  return { title: doc?.title ? `History · ${doc.title}` : "Version history" };
+  // The plain page name unless the reader may open the document, as on the document itself.
+  const title = await documentTabTitle(Number(id), await getCurrentUser().catch(() => null));
+  return { title: title ? `History · ${title}` : "Version history" };
 }
 
 export default async function HistoryPage({

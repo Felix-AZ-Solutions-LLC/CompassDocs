@@ -801,6 +801,15 @@ describe("who manages a department's content", () => {
     const personal = await call(adminMacrosRoute.POST, "alice", "/admin/macros", "POST", { title: `${STAMP} alice own`, body: "Mine.", personal: true });
     assert.equal(personal.status, 201);
     assert.equal(personal.body.macro.desk_department_id, null);
+    // A team's macro is there for the team, and by its number for nobody the list hides it from.
+    const team = (await pool().query("INSERT INTO hd_teams (name, desk_department_id) VALUES ($1, $2) RETURNING id", [`${STAMP} night shift`, D.IT])).rows[0].id as number;
+    const theirs = await call(adminMacrosRoute.POST, "admin", "/admin/macros", "POST", { title: `${STAMP} night`, body: "Night.", team_id: team });
+    const read = (who: string) => call(macroIdRoute.GET, who, `/admin/macros/${theirs.body.macro.id}`, "GET", undefined, { id: String(theirs.body.macro.id) });
+    assert.equal((await read("alice")).status, 404, "another team's");
+    assert.equal((await read("admin")).status, 200);
+    await pool().query("INSERT INTO hd_team_members (team_id, user_id, role) SELECT $1, id, 'agent' FROM users WHERE id = $2", [team, P.alice.id]);
+    assert.equal((await read("alice")).status, 200, "their own team's");
+    await pool().query("DELETE FROM hd_team_members WHERE team_id = $1", [team]);
   });
 
   test("request types: a workflow of another department is refused; an automation's macro too", async () => {

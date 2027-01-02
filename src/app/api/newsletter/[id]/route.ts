@@ -74,9 +74,13 @@ export async function PATCH(req: Request, { params }: Params) {
   const user = gate as SessionUser;
 
   const { id } = await params;
-  const n = await getNewsletter(Number(id));
-  if (!n) return NextResponse.json({ error: "Newsletter not found." }, { status: 404 });
-  const approverIds = await getNewsletterApproverIds(n.id);
+  // The answer carries the whole newsletter, so only those who work on it get one.
+  const got = await newsletterFor(user, Number(id));
+  if (!got) return NextResponse.json({ error: "Newsletter not found." }, { status: 404 });
+  const { n, approverIds } = got;
+  if (!canUseNewsletter(user) && !isAuthor(user, n)) {
+    return NextResponse.json({ error: "You can't edit this newsletter." }, { status: 403 });
+  }
 
   let body: any;
   try {

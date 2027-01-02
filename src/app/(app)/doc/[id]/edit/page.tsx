@@ -7,7 +7,7 @@ import {
   isTrainingDeckDoc,
   ackSummary,
 } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { getCurrentUser, requireUser } from "@/lib/auth";
 import { canPublishDirectly, spaceScopeFor, scopeAllows, canEditSpace, editableScopeFor, userHolds } from "@/lib/access";
 import { getAppSettings } from "@/lib/settings-store";
 import { featureEnabled } from "@/lib/ee";
@@ -16,14 +16,15 @@ import { settingsForUser } from "@/lib/format";
 import { DocEditor } from "@/components/DocEditor";
 
 import type { Metadata } from "next";
-import { cachedDocument } from "@/lib/page-data";
+import { cachedDocument, documentTabTitle } from "@/lib/page-data";
 import { NavPlace } from "@/components/nav/NavPlace";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const doc = await cachedDocument(Number(id)).catch(() => undefined);
-  return { title: doc?.title ? `Edit · ${doc.title}` : "Edit document" };
+  // The plain page name unless the reader may open the document, as on the document itself.
+  const title = await documentTabTitle(Number(id), await getCurrentUser().catch(() => null));
+  return { title: title ? `Edit · ${title}` : "Edit document" };
 }
 
 export default async function EditDocPage({ params }: { params: Promise<{ id: string }> }) {

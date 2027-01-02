@@ -41,10 +41,11 @@ const HEADERS_STUB = path.join(__dirname, "stubs", "next-headers.newsletter-conf
 }
 
 const STAMP = `nlconf-${Date.now()}`;
-const who: Record<"author" | "approver", { id: number; session: string }> = { author: { id: 0, session: "" }, approver: { id: 0, session: "" } };
+type Who = "author" | "approver" | "contributor" | "reader";
+const who = {} as Record<Who, { id: number; session: string }>;
 let id = 0;
 
-async function save(as: "author" | "approver", body: object): Promise<{ status: number; body: any }> {
+async function save(as: Who, body: object): Promise<{ status: number; body: any }> {
   const { PATCH } = await import("../src/app/api/newsletter/[id]/route");
   currentRequest = new Request(`http://localhost/api/newsletter/${id}`, {
     method: "PATCH",
@@ -60,10 +61,10 @@ async function save(as: "author" | "approver", body: object): Promise<{ status: 
 }
 
 before(async () => {
-  for (const name of ["author", "approver"] as const) {
+  for (const name of ["author", "approver", "contributor", "reader"] as const) {
     const { hash, salt } = await hashPassword("Conflict!12345");
     const u = await createUser({ username: `${STAMP}-${name}`, name: `${name} ${STAMP}`, email: `${STAMP}-${name}@example.test`, role: "viewer", passwordHash: hash, passwordSalt: salt });
-    await setUserNewsletterRole(u.id, name === "author" ? "contributor" : "approver");
+    if (name !== "reader") await setUserNewsletterRole(u.id, name === "approver" ? "approver" : "contributor");
     const session = newToken();
     await createSession(session, u.id, new Date(Date.now() + 3_600_000).toISOString());
     who[name] = { id: u.id, session };
@@ -72,7 +73,7 @@ before(async () => {
 });
 
 after(async () => {
-  const ids = [who.author.id, who.approver.id];
+  const ids = Object.values(who).map((w) => w.id);
   if (id) await deleteNewsletter(id);
   await fixtureQuery("DELETE FROM sessions WHERE user_id = ANY($1)", [ids]);
   await fixtureQuery("DELETE FROM users WHERE id = ANY($1)", [ids]);
@@ -119,5 +120,18 @@ describe("two people on one newsletter", () => {
     assert.equal(other.status, 403);
     assert.equal((await getNewsletter(id))!.body, "Fixed a typo", "a refused save writes nothing");
     assert.deepEqual(await getNewsletterApproverIds(id), [who.approver.id]);
+  });
+
+  test("somebody who doesn't work on it is told nothing of it, also when they change nothing", async () => {
+    for (const as of ["contributor", "reader"] as const) {
+      for (const body of [{}, { subject: "Mine" }]) {
+        const r = await save(as, body);
+        assert.equal(r.status, 404, `${as} ${JSON.stringify(body)}`);
+        assert.equal(r.body.newsletter, undefined);
+      }
+    }
+    // Once sent, its readers may read it; the answer to a change is still no.
+    await fixtureQuery("UPDATE newsletters SET status = 'sent', audience = 'everyone' WHERE id = $1", [id]);
+    assert.equal((await save("reader", {})).status, 403);
   });
 });
