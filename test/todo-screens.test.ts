@@ -353,16 +353,18 @@ describe("running training", () => {
   });
 
   test("assigning takes a due date and a note", async () => {
+    // Counted from today: the box takes no day that has passed.
+    const day = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
     await arrive("/training/decks?deck=2", React.createElement(TrainingDecks));
     await button("Assign");
     assert.match(dialog()!.textContent!, /due 14 days from today/);
     await click(dialog()!.querySelector<HTMLElement>('[role="switch"]')!);
-    await type(dialog()!.querySelector('input[type="date"]')!, "2027-02-01");
+    await type(dialog()!.querySelector('input[type="date"]')!, day);
     await type(dialog()!.querySelector("textarea")!, "Before the audit");
     await button("Assign to everyone");
     const sent = calls.find((c) => c.method === "POST")!;
     assert.equal(sent.url, "/api/training/decks/2");
-    assert.deepEqual(sent.body, { everyone: true, due_date: "2027-02-01", note: "Before the audit" });
+    assert.deepEqual(sent.body, { everyone: true, due_date: day, note: "Before the audit" });
     assert.equal(dialog(), null);
   });
 });

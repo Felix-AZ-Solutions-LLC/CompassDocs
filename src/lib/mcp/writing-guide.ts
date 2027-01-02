@@ -385,7 +385,7 @@ I confirm that I have completed this training and understood the material.
  * Insert entries by key; a key ending in ":" stands for all that start so.
  */
 export const NOT_IN_GUIDE: Readonly<Record<string, string>> = {
-  button: "newsletters only, and no tool writes a newsletter; in a document the editor turns it into a link",
+  button: "newsletters only, and no tool writes a newsletter",
   spacer: "newsletters only, and no tool writes a newsletter",
   "tag:": "placeholders of templates and newsletters: create_doc fills a template's by itself",
 };

@@ -388,6 +388,8 @@ const EmailButton = Node.create({
     return [
       {
         tag: "a.email-btn",
+        // Before the link mark's own rule, which takes any link: a saved newsletter opened again keeps its button.
+        priority: 60,
         getAttrs: (el) => ({
           label: (el as HTMLElement).textContent?.trim() || "Open",
           href: (el as HTMLElement).getAttribute("href") || "",

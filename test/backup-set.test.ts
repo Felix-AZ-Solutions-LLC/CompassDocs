@@ -107,6 +107,19 @@ test("a backup holds the database and the uploads, encrypted; a restore brings b
   assert.deepEqual(await readdir(backupDir), []);
 });
 
+test("a backup from an older release is brought up to this one by the restore, with no restart", async () => {
+  const has = () => count("SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'spaces' AND column_name = 'front_style'");
+  assert.equal(await has(), 1, "this release has the column");
+  // The database as it was before the release that added it.
+  await db.pool().query("ALTER TABLE spaces DROP COLUMN front_style");
+  const made = await backup.createBackup(new Date("2026-11-17T12:00:00Z"));
+  await db.schemaReplaced();
+  assert.equal(await has(), 1);
+  await backup.restoreBackup(made.name);
+  assert.equal(await has(), 1, "the restore added it again");
+  assert.ok(db.schemaReady(), "the server says it is ready");
+});
+
 test("a database-only backup from before 1.20.27 still restores", async () => {
   const made = await backup.createBackup(new Date("2026-11-17T11:00:00Z"));
   await unlink(join(backupDir, made.files!.name));

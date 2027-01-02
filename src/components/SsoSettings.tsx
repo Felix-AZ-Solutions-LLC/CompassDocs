@@ -16,6 +16,7 @@
 
 import { useState } from "react";
 import { SaveRow } from "@/components/SaveRow";
+import { useOrigin } from "@/lib/use-origin";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { Check, ShieldAlert, UserX } from "lucide-react";
 import { EntityPicker, type PickerOption } from "@/components/EntityPicker";
@@ -99,6 +100,8 @@ export function SsoSettings({ initial, users = [], viewerId }: { initial: SsoSta
       </p>
     </div>
   );
+
+  const origin = useOrigin("…");
 
   if (!s.bundled) {
     return (
@@ -193,8 +196,7 @@ export function SsoSettings({ initial, users = [], viewerId }: { initial: SsoSta
     toast("ok", `Removed ${data.removed ?? 0} local password${data.removed === 1 ? "" : "s"}.`);
   }
 
-  const redirectUri =
-    typeof window !== "undefined" ? `${window.location.origin}/api/ee/sso/callback` : "…/api/ee/sso/callback";
+  const redirectUri = `${origin}/api/ee/sso/callback`;
   const hasSecret = Boolean(s.has_secret || secret);
   // What the login flow needs for the provider on screen (lib/sso-config ssoConfigured).
   const configured = Boolean(s.client_id && hasSecret && (picker === "google" ? true : picker === "microsoft" ? s.tenant : s.authority));

@@ -29,12 +29,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   // The same checks a replacement goes through (lib/attachment-files).
   let file: IncomingFile;
+  let stored: string;
   try {
     file = await readIncomingFile(req);
+    stored = await saveUpload(file.buf, file.ext);
   } catch (e) {
     return refusalResponse(e);
   }
-  const stored = await saveUpload(file.buf, file.ext);
   const att = await createAttachment({
     document_id: doc.id,
     filename: file.filename,

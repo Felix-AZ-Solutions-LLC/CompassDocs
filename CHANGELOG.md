@@ -4,6 +4,27 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.44.2] - 2027-01-02
+
+Every release is now installed, updated and restored the way you would do it, before you can get it.
+
+### Releases
+- **No update reaches you until it has passed.** The finished download is installed on clean Intel and
+  ARM machines, started with HTTPS, and updated from the last release and from a much older one with a
+  made-up company of 500 documents and 2,000 tickets inside. Nothing may be lost, going back has to
+  work, and a backup has to restore on a clean server. Only then does `latest` move to it.
+- All data tests also run at New Year, on a leap day, over a clock change and late in the evening.
+- Every role is tried against every page and every address the app answers, allowed and refused.
+
+### Fixed
+- **A backup from an older version works as soon as it is restored.** The server brings it up to date
+  right away; before, some pages could fail until the next restart.
+- **A full disk says so.** Adding a file when the server's disk is full now tells you that, and the room
+  the unfinished file took is given back.
+- A newsletter's button stayed a button only until the newsletter was opened and saved again, and its
+  words were hard to read on a dark page.
+- The API tokens and single sign-on settings pages no longer draw twice when they open.
+
 ## [1.44.1] - 2027-01-01
 
 A security fix. Update soon if people outside your company can reach your CompassDocs address.

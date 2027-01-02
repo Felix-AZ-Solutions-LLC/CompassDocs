@@ -3,7 +3,9 @@ name: Publish Docker image
 # Build and push a container image to GitHub Container Registry (GHCR) on
 # every push to main:
 #   - merge:  tags the build :main-<sha>
-#   - latest: then points :latest at main's head build (whichever that is)
+#   - check:  starts that build as customers do (release-check.yml)
+#   - latest: then points :latest at main's head build (whichever that is),
+#             once its check says ready
 # Version tags (:X.Y.Z, :X.Y) come only from release.yml, which retags an
 # existing main-<sha>; this workflow never builds a tag ref.
 # Users then install/update by pulling ghcr.io/<owner>/compassdocs.
@@ -252,11 +254,27 @@ jobs:
           source .github/scripts/legacy-ghcr.sh
           check_public_pull "$TAG"
 
+  # Is it ready for customers? RELEASE-TESTING.md's list, on the image just
+  # pushed: fresh install, update, HTTPS, other dates. Re-run its failed jobs
+  # only after finding out why they failed.
+  check:
+    name: Release check
+    needs: [merge]
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+    uses: ./.github/workflows/release-check.yml
+    with:
+      version: ${{ needs.merge.outputs.tag }}
+
   # Points :latest at both paths to main's head build — the head's, not
   # necessarily this run's: merge jobs can finish in any order, so each run
   # copies whatever main is at now. Whichever latest job runs last leaves
   # both paths on the head. If the head's main-<sha> isn't at both paths yet
-  # (its merge job is still running or failed), this run changes nothing;
+  # (its merge job is still running or failed), or its release check hasn't
+  # said ready, this run changes nothing;
   # the head's own run moves :latest once its merge job is done. A head with
   # no run of its own ([skip ci]) needs docker-publish run by hand on main.
   # No cancel-in-progress: a running job always finishes its pair of copies,
@@ -266,7 +284,7 @@ jobs:
   latest:
     name: Move :latest to main's head
     runs-on: ubuntu-latest
-    needs: [merge]
+    needs: [merge, check]
     environment: ghcr-legacy
     concurrency:
       group: ghcr-latest
@@ -274,6 +292,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      checks: read
     env:
       RERUN: "Re-running this job is safe: it points :latest at main's current head build."
     steps:
@@ -299,6 +318,12 @@ jobs:
           fi
           tag="main-${head:0:7}"
           echo "main is at $head ($tag)."
+          source .github/scripts/release-check.sh
+          if ! is_ready "$head"; then
+            echo "::notice::$tag isn't checked and ready yet; :latest stays where it is. That commit's own run moves it once its release check says ready."
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if [ "$IMAGE" = "$LEGACY_IMAGE" ]; then
             org_login   # not under the org yet: one path, GITHUB_TOKEN writes it

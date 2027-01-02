@@ -14,6 +14,7 @@
 import { NextResponse } from "next/server";
 import { helpdeskGate, tooMany, uploadLimited } from "@/lib/helpdesk/access";
 import { quotaRefusal } from "@/lib/helpdesk/attachment-parts";
+import { refusalResponse } from "@/lib/attachment-files";
 import { AttachmentRejectedError, attachmentMaxBytes, saveHelpdeskAttachment, tooLargeSentence } from "@/lib/helpdesk/attachments";
 import { badRequest } from "@/lib/helpdesk/routes";
 
@@ -48,6 +49,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ attachment }, { status: 201 });
   } catch (e) {
     if (e instanceof AttachmentRejectedError) return NextResponse.json({ error: e.message }, { status: 415 });
-    throw e;
+    return refusalResponse(e);
   }
 }

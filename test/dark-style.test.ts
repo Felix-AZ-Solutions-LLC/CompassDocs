@@ -338,6 +338,10 @@ describe("the accent on every dark style", () => {
     assert.deepEqual(failures, []);
   });
 
+  test("a newsletter's button keeps its white words on a dark page", () => {
+    assert.match(block(':root[data-theme="dark"] .doc-prose a.email-btn'), /color: #fff;/);
+  });
+
   // 1.38.0: a document's cover is compass-100 with the title, the summary (slate-700) and the quiet line (slate-600).
   test("the words on a cover are readable on every accent, light and dark", () => {
     const failures: string[] = [];

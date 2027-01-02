@@ -6,9 +6,9 @@ it.
 
 ## 0. Preconditions
 
-- Every line of [RELEASE-TESTING.md](RELEASE-TESTING.md) that has a test
-  passes. It lists what has to work before a release, and what nothing
-  tests yet.
+- Nothing to look up by hand for [RELEASE-TESTING.md](RELEASE-TESTING.md):
+  the release check (step 2) goes through that list on the finished build and
+  says ready or not ready. It also names the lines nothing tests yet.
 - `main` is green (e2e, security, tls-smoke workflows). PRs to `main` need
   the checks in the **Protect main** ruleset (`.github/rulesets/`; the
   same holds in compassdocs-ee and compassdocs-licensing).
@@ -142,7 +142,8 @@ follow the builds:
   waiting; runs for different commits write different tags.
 - **Move :latest to main's head** then reads the commit `main` is at *now*
   and, if that commit's `main-<sha>` is at both paths with one digest,
-  points `:latest` at both to it and checks them. It copies the head, not
+  points `:latest` at both to it and checks them, if that commit's release check
+  said ready. It copies the head, not
   necessarily its own build, because merge jobs can finish in any order:
   whichever of these jobs runs last leaves both paths on the head. If the
   head's `main-<sha>` isn't at both paths yet (its merge job is still
@@ -170,6 +171,24 @@ build is then. Don't use **Re-run all jobs**, or a new dispatch, for a
 commit whose `main-<sha>` already exists: that rebuilds it with new digests,
 and the merge job refuses to overwrite the existing build (`:latest` and
 version tags may point at it). After 14 days, push again instead.
+
+### The release check (automatic)
+
+Between the two jobs above, docker-publish runs `release-check.yml` on the
+`main-<sha>` it just pushed, as customers get it: the installer on a clean
+machine (Intel and ARM) and the first day on it, HTTPS with a domain, an update
+from the last release and from a much older one with the sample company inside
+(`test/sample`), going back, a backup restored on a clean server, and the data
+tests on other dates. Every server has the 2 cores and 4 GB we recommend as the
+smallest. Its last job, **Ready or not**, lists every line of
+RELEASE-TESTING.md with what happened to it.
+
+- **Ready**: **Move :latest** follows, and release.yml (step 3) goes ahead.
+- **Not ready**: `:latest` stays where it was, so nobody's update gets this
+  build, and release.yml refuses. Fix the cause in a new PR. Re-run failed jobs
+  only when the log shows it was the machine or GitHub, not us.
+
+The scripts are in `test/release` and run on any machine with Docker.
 
 ## 3. GitHub release (manual dispatch)
 
@@ -215,6 +234,15 @@ In `Felix-AZ-Solutions-LLC/compassdocs-ee`, run **build-ee.yml** with input:
 It overlays `ee/` onto that core tag and pushes the enterprise image to
 public GHCR packages (its features unlock only with a license key). The
 core tag must exist first — step 3 before step 4, always.
+
+### Check what was published
+
+Run **Release check** (`release-check.yml`, on `main`) twice with round
+`published`: once for `community`, once for `enterprise`. Each downloads what
+customers download now, installs it on a clean machine, and updates the last
+release to it with the sample company inside; the community one also checks the
+website, every link of the docs site, and that our own addresses answer. Tell
+people a release is live when both say ready.
 
 ## 5. Cloud (nothing to do yet)
 

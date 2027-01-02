@@ -16,6 +16,8 @@ name: e2e
 on:
   pull_request:
   workflow_dispatch:
+  # release-check.yml, when main moved on after a pull request's tests: the combined code.
+  workflow_call:
 
 # Checkout and artifacts only; nothing writes to the repository.
 permissions:

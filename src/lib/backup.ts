@@ -5,7 +5,7 @@ import { createReadStream } from "fs";
 import { mkdir, readdir, stat, unlink } from "fs/promises";
 import { join, basename } from "path";
 import { activeDestinations } from "./backup-destinations";
-import { getAllSettings, pool } from "./db";
+import { getAllSettings, pool, schemaReplaced } from "./db";
 import { encryptFile, decryptFile, isEncryptedFile } from "./secretbox";
 
 // Full backups. The database is dumped with pg_dump (custom format) and,
@@ -419,6 +419,16 @@ export async function restoreBackup(name: string): Promise<RestoreResult> {
     const filesPart = files === null ? "" : `The attachments were already put back (${files} file${files === 1 ? "" : "s"}). `;
     const auditPart = audit_rows_saved_in ? ` The audit log's rows were saved in the table ${audit_rows_saved_in}.` : "";
     throw new RestoreError(`${filesPart}The database restore failed: ${reason}${auditPart}`, "database", files);
+  }
+  try {
+    await schemaReplaced();
+  } catch (e) {
+    // The next query tries again (lib/db ready), and so does a restart.
+    throw new RestoreError(
+      `The backup is back, but it could not be updated to this version of CompassDocs: ${e instanceof Error ? e.message : String(e)}. Restart CompassDocs to try again.`,
+      "database",
+      files
+    );
   }
   return { files, audit_rows_kept, audit_rows_saved_in };
 }

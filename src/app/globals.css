@@ -1461,6 +1461,10 @@ th[style*="right"] .md-sort {
   text-decoration: none;
   cursor: pointer;
 }
+/* Over the link ink of a dark page (.doc-prose a above), which is the button's own blue. */
+:root[data-theme="dark"] .doc-prose a.email-btn {
+  color: #fff;
+}
 .doc-prose a.email-btn:hover {
   background: rgb(var(--compass-700));
 }

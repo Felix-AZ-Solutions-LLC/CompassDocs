@@ -12,6 +12,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { controlClass, SectionEmpty, Select } from "@/components/form";
 import { chipClass } from "@/components/Chip";
 import type { ApiToken } from "@/lib/db";
+import { useOrigin } from "@/lib/use-origin";
 import { useFormatDate } from "./SettingsProvider";
 
 interface Connection {
@@ -87,7 +88,7 @@ export function ApiTokens({
     if (res.ok) setTokens(tokens.filter((t) => t.id !== id));
   }
 
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://your-compassdocs";
+  const origin = useOrigin("https://your-compassdocs");
   const claudeConfig = fresh
     ? JSON.stringify(
         {

@@ -379,8 +379,12 @@ export function serveFile(req: Request, file: ServedFile, extra: Record<string, 
   return { res: new Response(Readable.toWeb(stream) as unknown as ReadableStream, { headers: { ...headers, "Content-Length": String(file.size) } }), whole: true };
 }
 
-/** A FileChangeRefused as the route's answer; anything else goes on up. */
+/** A FileChangeRefused, or a server with no room left for files, as the route's answer; anything else goes on up. */
 export function refusalResponse(e: unknown): NextResponse {
   if (e instanceof FileChangeRefused) return NextResponse.json({ error: e.message }, { status: e.status });
+  if (["ENOSPC", "EDQUOT"].includes((e as { code?: string } | null)?.code ?? "")) {
+    console.warn("[uploads] the disk for uploaded files is full");
+    return NextResponse.json({ error: "The server's disk for files is full, so this file wasn't saved. Ask your administrator to make room." }, { status: 507 });
+  }
   throw e;
 }
