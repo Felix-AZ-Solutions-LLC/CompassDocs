@@ -2,7 +2,7 @@
 
 What has to pass before a release goes out. RELEASING.md says how to release; this says when it is ready.
 
-79 lines: 41 run every time, 17 in the release check, 13 partly or by hand, 8 not yet. Change a line's state in the same PR that builds its test.
+79 lines: 45 run every time, 17 in the release check, 9 partly or by hand, 8 not yet. Change a line's state in the same PR that builds its test.
 
 The last column is read by the release check (`test/release/answer.mjs`), so it starts with one of these: **Every time** (the tests of every change), **Release check:** or **After publishing:** and the name of the job in `release-check.yml`, **Partly** or **Not yet**. The release check passes or fails the first three, and names the rest as not checked.
 
@@ -130,10 +130,10 @@ Tested with a licence on every change since January 1, 2027.
 | 9.1 | A ticket from each way in: form, email, portal, phone log, Claude | Every time |
 | 9.2 | Reply, note, undo, pop-out, attachments, merge, split and solve | Every time |
 | 9.3 | Queue groups, counts, filters, saved views, and two agents on one ticket | Every time |
-| 9.4 | Sharing out: every team setting gives each ticket and step an owner, or says why not | Partly. The main settings every time, not yet every combination |
-| 9.5 | A 16-step workflow run to the end: skip, late, away, sent back, stopped | Partly. Short workflows every time, not yet a long one |
-| 9.6 | Checklists, rules, approvals and recurring tickets, alone and together | Partly. Each alone every time, not yet together |
-| 9.7 | Response times count office hours and holidays correctly | Partly. By date today; it broke at New Year |
+| 9.4 | Sharing out: every team setting gives each ticket and step an owner, or says why not | Every time |
+| 9.5 | A 16-step workflow run to the end: skip, late, away, sent back, stopped | Every time |
+| 9.6 | Checklists, rules, approvals and recurring tickets, alone and together | Every time |
+| 9.7 | Response times count office hours and holidays correctly | Every time |
 | 9.8 | Reports add up to the tickets in the sample company | Every time |
 | 9.9 | Customers see their own tickets and nobody else's | Every time |
 

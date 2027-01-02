@@ -19,7 +19,12 @@
         {
           "for": "admins",
           "title": "Backups from older versions",
-          "text": "Restoring a backup made by an older version works right away, without a restart."
+          "text": "A backup made by an older version can now always be restored on a newer server, and works right away without a restart."
+        },
+        {
+          "for": "agents",
+          "title": "Due days stay put",
+          "text": "A due day set by a workflow step or a recurring ticket no longer changes when you change the ticket's priority or team."
         }
       ]
     },

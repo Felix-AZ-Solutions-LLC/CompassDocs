@@ -17,8 +17,14 @@ Every release is now installed, updated and restored the way you would do it, be
 - Every role is tried against every page and every address the app answers, allowed and refused.
 
 ### Fixed
-- **A backup from an older version works as soon as it is restored.** The server brings it up to date
-  right away; before, some pages could fail until the next restart.
+- **A backup from an older version can be restored on a newer server.** The restore stopped with an
+  error when a later version had added something that points at people or documents. It now clears the
+  way first, and only after checking that the file holds a workspace.
+- **And it works as soon as it is restored.** The server brings it up to date right away; before, some
+  pages could fail until the next restart.
+- **A due day set by a workflow step or a recurring ticket stays** when someone changes the priority, the
+  team or the office hours. It used to become due at once, or lose its day. Tickets opened before this
+  version behave as before.
 - **A full disk says so.** Adding a file when the server's disk is full now tells you that, and the room
   the unfinished file took is given back.
 - A newsletter's button stayed a button only until the newsletter was opened and saved again, and its
