@@ -118,6 +118,9 @@ after(async () => {
   lock?.release();
 });
 
+/** A date a form would send, that many days ahead of whenever this runs: a written-out one runs out. */
+const dayFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
 describe("a due date and a note with an assignment", () => {
   test("the parser: today or later in the workspace's day, at most two years, a bounded plain note", () => {
     const now = new Date("2026-12-29T03:00:00Z"); // still the 28th in New York
@@ -142,14 +145,15 @@ describe("a due date and a note with an assignment", () => {
     assert.equal((await post(s.lead, { user_ids: [ana] })).status, 403, "a lead doesn't");
     assert.equal((await post(s.manager, { user_ids: [ana], due_date: "2020-01-01" })).status, 400);
     const note = "Before the audit <b>Friday</b>";
-    const res = await post(s.manager, { user_ids: [ana, ben], due_date: "2027-06-01", note });
+    const chosen = dayFromNow(150);
+    const res = await post(s.manager, { user_ids: [ana, ben], due_date: chosen, note });
     assert.equal(res.status, 200, res.text);
     assert.equal(res.body.assigned, 2);
     const row = await assignment(deckId, ana);
     assert.equal(row.note, note, "stored as typed: it is escaped where it shows");
-    assert.ok(new Date(row.due_at!).toISOString() >= "2027-06-01", "the end of the chosen day");
+    assert.ok(new Date(row.due_at!).toISOString() >= chosen, "the end of the chosen day");
 
-    const again = await post(s.manager, { user_ids: [ana], due_date: "2027-01-01", note: "other" });
+    const again = await post(s.manager, { user_ids: [ana], due_date: dayFromNow(30), note: "other" });
     assert.equal(again.body.assigned, 0);
     assert.equal((await assignment(deckId, ana)).note, note);
 
@@ -164,7 +168,7 @@ describe("a due date and a note with an assignment", () => {
   test("a program takes one date and note for all its decks", async () => {
     const id = await db().createTrainingProgram(`${STAMP} Onboarding`, [deck2], admin);
     try {
-      const res = await call(programRoute().POST, request("POST", `/api/training/programs/${id}`, s.manager, { user_ids: [ben], due_date: "2027-06-01", note: "Week one" }), { id: String(id) });
+      const res = await call(programRoute().POST, request("POST", `/api/training/programs/${id}`, s.manager, { user_ids: [ben], due_date: dayFromNow(150), note: "Week one" }), { id: String(id) });
       assert.equal(res.status, 200, res.text);
       const row = await assignment(deck2, ben);
       assert.equal(row.note, "Week one");
