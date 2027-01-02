@@ -8,13 +8,13 @@
 // Folded into the list title's menu (under xl) the rows are plain menu
 // items; saving and editing live on the list's own controls there.
 
-import Link from "next/link";
 import { Bookmark, Filter, ListRestart, Pencil, Plus, Trash2 } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { SectionEmpty } from "@/components/form";
 import { MoreMenu } from "@/components/MoreMenu";
 import { railIconClass, railRowClass, RAIL_GROUP_TEXT } from "@/components/RailLink";
 import type { HdSavedView } from "@/lib/helpdesk/saved-views-shared";
+import { DeskLink } from "../DeskLink";
 import { selQs, type QueueSel } from "../queue/views";
 import { filtersFromSel, type SavedViews } from "./saved";
 import { LiveCount } from "../LiveCount"; // 1.20.19: a count that changes live rolls and pulses
@@ -78,7 +78,7 @@ function ViewRow({ v, sv, sel, onPick, asMenu }: { v: HdSavedView; sv: SavedView
   const menu = v.can_edit && !asMenu;
   return (
     <div className="group relative">
-      <Link
+      <DeskLink
         href={`/desk${selQs({ view: null, team: null, drill: null, saved: v.id, sort: sel.sort })}`}
         onClick={onPick}
         role={asMenu ? "menuitem" : undefined}
@@ -94,7 +94,7 @@ function ViewRow({ v, sv, sel, onPick, asMenu }: { v: HdSavedView; sv: SavedView
             <span className="sr-only"> tickets</span>
           </span>
         )}
-      </Link>
+      </DeskLink>
       {menu && <ViewRowMenu v={v} sv={sv} sel={sel} />}
     </div>
   );

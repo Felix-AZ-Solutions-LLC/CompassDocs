@@ -6,11 +6,11 @@
 // the condition in words ("Device type: Laptop, Phone") with the CC chip's
 // round quiet X, a link to the same list without that condition.
 
-import Link from "next/link";
 import { X } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { iconButtonClass } from "@/components/Button";
 import { cfSummaryParts, isCfFilterKey } from "@/lib/helpdesk/custom-field-filters-shared";
+import { DeskLink } from "../DeskLink";
 import { selQs, type QueueSel } from "../queue/views";
 import type { DeskFilterField } from "../custom-fields/filters";
 
@@ -44,14 +44,14 @@ export function CustomFieldChips({
             <span className="min-w-0 truncate" title={text}>
               {text}
             </span>
-            <Link
+            <DeskLink
               href={`${basePath}${selQs({ ...sel, drill: rest })}`}
               aria-label={`Remove the condition ${text}`}
               data-tt="Remove"
               className={iconButtonClass("quiet", "sm", "!h-5 !w-5 shrink-0 rounded-full [&>svg]:!h-3 [&>svg]:!w-3")}
             >
               <X aria-hidden />
-            </Link>
+            </DeskLink>
           </li>
         );
       })}

@@ -526,7 +526,7 @@ async function putBackTx(client: PoolClient, t: HdTicketRow, now: Date): Promise
     await client.query("UPDATE hd_tickets SET deleted_at = NULL, deleted_by = NULL, deleted_by_name = '' WHERE id = $1", [t.id]);
     return;
   }
-  const [{ bankPausedBusiness, hoursForTeam, slaPolicyForTeam }, { resumedDues }] = await Promise.all([import("./calendars"), import("./sla")]);
+  const [{ bankPausedBusiness, hoursForTeam, slaPolicyForTeam }, { ownDue, resumedDues }] = await Promise.all([import("./calendars"), import("./sla")]);
   // Bank the binned span as paused business time, the way a pause that ends does.
   await client.query("UPDATE hd_tickets SET sla_paused_at = $2 WHERE id = $1", [t.id, new Date(binnedAt)]);
   await bankPausedBusiness(client, t.id, now);
@@ -542,7 +542,7 @@ async function putBackTx(client: PoolClient, t: HdTicketRow, now: Date): Promise
     const span = now.getTime() - binnedAt;
     const shift = (due: string | null, live: boolean) => (due && live && Date.parse(due) > binnedAt ? new Date(Date.parse(due) + span).toISOString() : due);
     first = shift(first, !t.first_replied_at);
-    resolve = shift(resolve, true);
+    resolve = shift(resolve, !ownDue(t));
   }
   await client.query(
     `UPDATE hd_tickets SET deleted_at = NULL, deleted_by = NULL, deleted_by_name = '', sla_paused_at = NULL,

@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import type { HdContactCard, HdTicketContacts } from "@/lib/helpdesk/contact-cards-shared";
+import type { HdTicketDetail } from "@/lib/helpdesk/types";
 
 const TTL = 60_000;
 const cache = new Map<string, { at: number; p: Promise<HdContactCard | null> }>();
@@ -49,6 +50,9 @@ function sharedTicketContacts(ticket: number, refreshKey: unknown): Promise<HdTi
   p.catch(() => shared.delete(key));
   return p;
 }
+
+/** Their one refresh key: a new message, or another requester. Two keys would be two requests for the same answer. */
+export const contactsKey = (d: HdTicketDetail) => `${d.messages.length}:${d.ticket.requester_id ?? ""}:${d.ticket.requester_email}`;
 
 /** The ticket's cards: `undefined` while loading, `null` when there are none to see (404). */
 export function useTicketContacts(ticket: number, refreshKey?: unknown): { data: HdTicketContacts | null | undefined; error: string } {

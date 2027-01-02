@@ -127,10 +127,11 @@ interface ParkRow {
   park_reason: string;
   park_prep_days: number | null;
   park_wake_failures: number;
+  source_ref: Record<string, unknown>;
 }
 
 const ROW = `id, number, step_ref, subject, status, priority, team_id, assignee_id, merged_into, deleted_at, sla_paused_at, sla_paused_ms,
-  first_reply_due, resolve_due, first_replied_at, parked_until, parked_at, park_reason, park_prep_days, park_wake_failures`;
+  first_reply_due, resolve_due, first_replied_at, parked_until, parked_at, park_reason, park_prep_days, park_wake_failures, source_ref`;
 
 export const PARKABLE: readonly HdStatus[] = ["new", "open", "pending", "on_hold"];
 
@@ -384,7 +385,7 @@ export async function wakeTicket(ticketId: number, actor: ParkActor, opts: WakeO
         set("sla_paused_ms", Number(t.sla_paused_ms ?? 0) + Math.max(0, now.getTime() - pausedAt));
         const policy = await slaPolicyForTeam(t.priority, t.team_id, client);
         if (policy) {
-          const d = resumedDues({ first_reply_due: t.first_reply_due, resolve_due: t.resolve_due, first_replied_at: t.first_replied_at }, pausedAt, now.getTime(), policy, hours);
+          const d = resumedDues(t, pausedAt, now.getTime(), policy, hours);
           set("first_reply_due", d.first_reply_due);
           set("resolve_due", d.resolve_due);
           set("sla_warned_at", null);

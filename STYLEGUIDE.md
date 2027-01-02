@@ -5028,7 +5028,8 @@ Components live in `components/helpdesk/help`; the agents' side is
 - **Approvals** (`ApprovalsClient`): one card open at a time (who and what
   in the header with a `warn` **Needs your decision** chip, the answers in
   a three-column `dl`, long ones across the row, and since 1.29.7 the
-  files on the request's public messages, `AttachmentLinks`), then one note
+  files on the request's public messages, `AttachmentLinks`; the desk's
+  Approvals list them on its cards too), then one note
   box and **Ask a question** (secondary), **Decline** (danger, `X`) and
   **Approve** (primary, `Check`). Declining and asking require the note;
   the error is inline under the box and focus goes to it. The others wait
@@ -5299,6 +5300,12 @@ open in its own tab beside CompassDocs. Components live in
   Nothing is pinned inside a column: the composer grows with the reply and
   `r` / `n` reach it from anywhere. Print turns every pane back to plain
   flow.
+- **A ticket asks for what it shows** (1.44.6). On the shell, the queue and
+  the ticket a link is `DeskLink`, never `next/link`: there are dozens on
+  the screen, and the page behind one is asked for when the pointer or the
+  focus reaches it. A window or a menu asks for its list when it is opened
+  or about to be (`usePeople(open)`), and two cards with the same answer
+  share one request (`test/desk-ticket-screen.test.ts`).
 - **Gate and guard.** Unlicensed is `DeskLicenceGate` (a bare top bar, the
   page's `PageHeader` and the house `LicenseGate`); signed in without a
   desk permission (`helpdesk.agent`, `agent_all`, `admin`, `reports`) is
@@ -6373,7 +6380,10 @@ ticket and on the read-only request.
   one state chip: **Later** (`neutral`), **In progress** / **Waiting** / **To
   approve** (`accent`), **Late** and **Can't be done** (`error`), **Done**
   (`ok`), **Skipped** and **Stopped** (`neutral`). On a phone who and when go
-  under the name and the chip. The circle is a button only when the viewer can
+  under the name and the chip. A step whose ticket waits for the asker or is
+  on hold reads **Waiting**, and says for whom or until when under its name;
+  opened, every step that waits says for what: an approval, a day, the step
+  before it. The circle is a button only when the viewer can
   finish the step; otherwise it is the state's picture and hidden from screen
   readers, which read the chip.
 - **The circle finishes it.** A step that hands something over, or has a

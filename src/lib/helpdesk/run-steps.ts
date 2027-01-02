@@ -302,7 +302,7 @@ export async function assignStep(user: SessionUser, step: StepRef, patch: HdStep
       }
     }
     if (patch.due !== undefined) {
-      await hq("UPDATE hd_tickets SET resolve_due = $2, sla_warned_at = NULL, resolve_breached_at = NULL, updated_at = now() WHERE id = $1", [step.ticket_id, due.at]);
+      await hq(`UPDATE hd_tickets SET resolve_due = $2, source_ref = source_ref || '{"own_due": true}', sla_warned_at = NULL, resolve_breached_at = NULL, updated_at = now() WHERE id = $1`, [step.ticket_id, due.at]);
       await hq("UPDATE hd_workflow_steps SET due_soon_at = NULL, late_at = NULL, owner_late_at = NULL, result = (result - 'day_zone') || $2::jsonb WHERE id = $1", [step.id, JSON.stringify(due.zone ? { day_zone: due.zone } : {})]);
     }
     return { ok: true, changed };

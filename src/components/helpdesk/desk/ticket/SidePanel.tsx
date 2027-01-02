@@ -7,7 +7,6 @@
 // button"), so a change is one click and one PATCH.
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { BookOpen, Check, ChevronDown, Plus, Sparkles, X } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { chipClass } from "@/components/Chip";
@@ -18,6 +17,7 @@ import { RelativeTime } from "@/components/RelativeTime";
 import { initialsOf } from "@/components/UserAvatar";
 import { promptDialog } from "@/components/Dialog";
 import { SectionEmpty } from "@/components/form";
+import { LoadingRow } from "@/components/Spinner";
 import {
   HD_PRIORITIES,
   HD_PRIORITY_LABEL,
@@ -27,11 +27,13 @@ import {
   type HdTicketDetail,
   type HdTicketPatch,
 } from "@/lib/helpdesk/types";
+import { DeskLink } from "../DeskLink";
 import { getJson, listOf } from "../api";
 import { useDeskCounts } from "../counts";
 import { useCan, useDeskMe } from "../me";
 import { LegalHoldCard } from "./LegalHoldCard";
 import { PickMenu } from "../PickMenu";
+import { contactsKey } from "@/components/helpdesk/contacts/api";
 import { TicketContacts } from "@/components/helpdesk/contacts/TicketContacts";
 import { AlertDetails } from "../intake/AlertDetails";
 import { PRIORITY_DOT, slaInk, statusChip, ticketHref } from "../ui";
@@ -77,8 +79,12 @@ export function SidePanel({
   const can$ = useCan();
   const { counts } = useDeskCounts();
   const [agents, setAgents] = useState<Agent[] | null>(null);
+  // What the Owner and Category menus offer is asked for once the pointer, a finger or the focus is among the properties.
+  const [near, setNear] = useState(false);
+  const atProperties = () => setNear(true);
 
   useEffect(() => {
+    if (!near) return;
     let live = true;
     getJson(`/api/helpdesk/agents${t.team_id ? `?team=${t.team_id}` : ""}`)
       .then((r) => live && setAgents(listOf<Agent>(r, "agents").map((a) => ({ ...a, user_id: a.user_id ?? (a as unknown as { id: number }).id }))))
@@ -86,7 +92,7 @@ export function SidePanel({
     return () => {
       live = false;
     };
-  }, [t.team_id]);
+  }, [t.team_id, near]);
 
   const teams = counts?.teams ?? [];
   const teamOptions = [
@@ -131,7 +137,7 @@ export function SidePanel({
       {d.can_work && <IncidentSideCards number={t.number} refreshKey={t.updated_at} />}
 
       {/* Everyone else on the ticket (agent O). 1.20.3: the requester is the strip under the header (RequesterStrip). */}
-      <TicketContacts ticket={t.number} onReply={onReply} refreshKey={d.messages.length} requester={false} />
+      <TicketContacts ticket={t.number} onReply={onReply} refreshKey={contactsKey(d)} requester={false} />
 
       {/* Linked assets from Snipe-IT and "+ Link", next to the requester (1.19.3, assets/TicketAssets). */}
       <TicketAssetsCard number={t.number} canWork={d.can_work} refreshKey={t.updated_at} />
@@ -139,7 +145,7 @@ export function SidePanel({
       {/* 1.20.27: Properties and Due come first, right under the requester's people and assets (STYLEGUIDE
           §Helpdesk: the desk, the side column): they were below a 900px fold behind the event, checklists and time. */}
       {/* Properties */}
-      <section aria-label="Properties" className={`${CARD_CLASS} px-4 py-1`}>
+      <section aria-label="Properties" className={`${CARD_CLASS} px-4 py-1`} onPointerEnter={atProperties} onFocus={atProperties}>
         <div className={ROW}>
           <span className="text-sm text-slate-500">Priority</span>
           <PickMenu
@@ -177,6 +183,7 @@ export function SidePanel({
             label="Owner"
             value={t.assignee_id ?? 0}
             options={agentOptions}
+            footer={() => !agents && <LoadingRow className="px-2 py-1.5" />}
             onPick={(id) => onPatch({ assignee_id: id || null }, id ? (id === me.id ? "Assigned to you." : "Owner changed.") : "Unassigned.")}
             trigger={(p) => (
               <button {...p} type="button" disabled={!canOwner} aria-label={`Owner: ${t.assignee_id === me.id ? "You" : t.assignee_name || "Unassigned"}`} className={VALUE_BTN}>
@@ -192,7 +199,7 @@ export function SidePanel({
           />
         </div>
         {/* Category and sub-category, picked from the desk admin's list (1.20.6, categories/TicketCategoryRows). */}
-        <TicketCategoryRows category={t.category} subcategory={t.subcategory ?? ""} can={can} onPatch={onPatch} rowClass={ROW} valueClass={VALUE_BTN} />
+        <TicketCategoryRows category={t.category} subcategory={t.subcategory ?? ""} can={can} near={near} onPatch={onPatch} rowClass={ROW} valueClass={VALUE_BTN} />
         {/* The address replies go out under (1.20.2, lib/helpdesk/mailboxes): shown while more than one is listed. */}
         {d.mailboxes && d.mailbox && (
           <div className={`${ROW} flex-wrap gap-y-0`}>
@@ -328,12 +335,12 @@ export function SidePanel({
               const chip = statusChip(c, true);
               return (
                 <li key={c.id}>
-                  <Link href={ticketHref(c.number)} className="flex items-center gap-2 rounded-md text-sm hover:underline">
+                  <DeskLink href={ticketHref(c.number)} className="flex items-center gap-2 rounded-md text-sm hover:underline">
                     <span className="min-w-0 flex-1 truncate font-medium text-slate-800">
                       {ticketRef(c)} {c.subject}
                     </span>
                     <span className={chipClass(chip.tone, "sm")}>{chip.label}</span>
-                  </Link>
+                  </DeskLink>
                   {c.team_name && <p className="text-xs text-slate-500">{c.team_name}{c.assignee_name ? ` · ${c.assignee_name}` : ""}</p>}
                 </li>
               );

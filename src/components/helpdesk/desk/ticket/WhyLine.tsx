@@ -7,8 +7,8 @@
 // Asked for when it is opened, once per ticket.
 
 import { useState } from "react";
-import Link from "next/link";
 import { ruleHref, type TicketWhy } from "@/lib/helpdesk/rules-page-shared";
+import { DeskLink } from "../DeskLink";
 import { getJson } from "../api";
 
 const asked = new Map<number, { at: number; runs: Promise<TicketWhy[]> }>();
@@ -65,9 +65,9 @@ export function WhyLine({ number, rule, at }: { number: number; rule: string; at
             <>
               The rule{" "}
               {run.key ? (
-                <Link href={ruleHref(run.key)} className="font-medium text-compass-700 hover:underline">
+                <DeskLink href={ruleHref(run.key)} className="font-medium text-compass-700 hover:underline">
                   {run.now}
-                </Link>
+                </DeskLink>
               ) : (
                 <span className="font-medium">{run.now}</span>
               )}{" "}

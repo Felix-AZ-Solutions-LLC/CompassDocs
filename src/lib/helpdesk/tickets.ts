@@ -830,7 +830,7 @@ export async function updateTicket(
         if (HD_OPEN_STATUSES.includes(to)) {
           const policy = await slaPolicyForTeam(priority, teamId, client);
           if (policy) {
-            const d = resumedDues({ first_reply_due: firstDue, resolve_due: resolveDue, first_replied_at: before.first_replied_at }, pausedAt, now.getTime(), policy, hours);
+            const d = resumedDues({ first_reply_due: firstDue, resolve_due: resolveDue, first_replied_at: before.first_replied_at, source_ref: before.source_ref }, pausedAt, now.getTime(), policy, hours);
             firstDue = d.first_reply_due?.toISOString() ?? null;
             resolveDue = d.resolve_due?.toISOString() ?? null;
             duesMoved = true;
@@ -872,6 +872,7 @@ export async function updateTicket(
         ]
       );
     }
+    if (before.source === "workflow" && patch.status === "pending" && changed.includes("status")) await (await import("./engine")).noteStepWaits(client, ticketId);
     return { before, changed, assigneeChangedTo, ownerCleared, solved, setupCompleted };
   });
   if (!tx) return undefined;

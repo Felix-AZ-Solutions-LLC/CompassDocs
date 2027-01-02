@@ -13,7 +13,7 @@ import { ASKER_LINE } from "./run-steps-shared";
 import { getHelpdeskSettings } from "./settings";
 import { listMessages } from "./messages";
 import { clockNote, hoursForTicket, slaPolicyForTicket, slaTargetNote } from "./calendars";
-import { clockState, formatDuration, HD_NO_OPEN_HOURS_DUE, resolveElapsedPercent } from "./sla";
+import { clockState, formatDuration, HD_NO_OPEN_HOURS_DUE, ownDue, resolveElapsedPercent } from "./sla";
 import { getTicketById, listChildTickets, requesterHistory, taskPlaces } from "./tickets";
 import { suggestArticles } from "./suggest";
 import { HD_ACTIVE_RUN_STATES, HD_OPEN_STATUSES, HD_PAUSED_STATUSES } from "./types";
@@ -128,7 +128,7 @@ export async function ticketDetail(user: { id: number; role: Role }, t: HdTicket
   const paused = !!t.sla_paused_at && HD_PAUSED_STATUSES.includes(t.status);
   const closed = !HD_OPEN_STATUSES.includes(t.status);
   const fr = clockState(t.first_reply_due, t.first_replied_at, t.created_at, paused, now);
-  const rs = clockState(t.resolve_due, closed ? t.solved_at : null, t.created_at, paused, now);
+  const rs = clockState(t.resolve_due, closed ? t.solved_at : null, t.created_at, paused && !ownDue(t), now);
   const label = (c: typeof fr): string => {
     if (!c.due) return "";
     const d = Date.parse(c.due);

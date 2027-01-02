@@ -299,6 +299,21 @@ async function solveRequest(c: Ctx): Promise<boolean> {
   return (r.rowCount ?? 0) > 0;
 }
 
+/**
+ * 1.44.6: a step's own ticket waits (for the asker, or until a day somebody chose): the request says so, and for what,
+ * as it does for the approvals and waits of the workflow itself. Inside the change's transaction.
+ */
+export async function noteStepWaits(client: PoolClient, ticketId: number, why: { until?: string } = {}): Promise<void> {
+  const s = await hqOne<{ request_id: number; title: string; requester: string }>(
+    `SELECT r.ticket_id AS request_id, coalesce(s.result ->> 'title', s.step_key) AS title, q.requester_name AS requester
+       FROM hd_workflow_steps s JOIN hd_workflow_runs r ON r.id = s.run_id JOIN hd_tickets q ON q.id = r.ticket_id
+      WHERE s.task_ticket_id = $1 AND s.state = 'active' AND r.state = ANY($2)`,
+    [ticketId, LIVE_STATES],
+    client
+  );
+  if (s) await sysMsg(client, s.request_id, `${why.until ? `On hold until ${why.until}` : `Waiting for ${mdInline(s.requester) || "the requester"}`}: ${mdInline(s.title)}.`, "internal");
+}
+
 async function endRun(c: Ctx, state: RunState): Promise<void> {
   c.state = state;
   await c.client.query(
@@ -2092,7 +2107,7 @@ export async function getWorkflowProgress(ticketId: number, audience: "requester
       if (row.state === "failed") return [team, agent ? "can't be done" : "delayed"].filter(Boolean).join(" · ");
       if (row.state === "cancelled") return [team, "stopped"].filter(Boolean).join(" · ");
       const due = child?.resolve_due ?? (row.is_line && !row.task_ticket_id ? row.due_at : null);
-      return [team, due ? `due ${day.text(new Date(due), zoneOf(row))}` : "", agent && row.result?.late_start ? "started late" : ""].filter(Boolean).join(" · ");
+      return [team, due ? `due ${day.text(new Date(due), zoneOf(row))}` : "", agent && row.result?.late_start ? "started late" : "", agent && child?.status === "pending" ? "waiting for the requester" : ""].filter(Boolean).join(" · ");
     });
     if (!r) return out;
     out.team_id = (r.result?.team_id as number | null | undefined) ?? null;

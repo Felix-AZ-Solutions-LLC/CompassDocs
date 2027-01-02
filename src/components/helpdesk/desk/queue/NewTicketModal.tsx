@@ -78,7 +78,7 @@ function parseTicketDraft(raw: unknown): TicketDraft | null {
 
 export function NewTicketModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (number: number, href?: string | null) => void }) {
   const titleId = useId();
-  const people = usePeople();
+  const people = usePeople(open);
   const me = useDeskMe();
   const can = useCan();
   const { counts } = useDeskCounts();

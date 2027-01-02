@@ -11,7 +11,6 @@
 // a assign to me, Shift+O pop the reply out (1.20.18).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { ArrowDownUp, ArrowLeft, ChevronDown, ChevronUp, CircleCheck, Inbox, PanelTop, PhoneCall, ShieldOff, Trash2, TriangleAlert } from "lucide-react";
 import { MenuItem, MenuSeparator } from "@/components/Popover";
 import { MoreMenu } from "@/components/MoreMenu";
@@ -34,6 +33,7 @@ import {
   type HdTicketDetail,
   type HdTicketPatch,
 } from "@/lib/helpdesk/types";
+import { DeskLink } from "../DeskLink";
 import { ApiError, getJson, itemOf, sendJson } from "../api";
 import { useDeskKeys, useSingleKeyOn } from "../hotkeys";
 import { useCan, useDeskMe } from "../me";
@@ -58,6 +58,7 @@ import { FollowButton, TicketCcRow, useTicketPeople } from "./TicketPeople";
 import { SidePanel } from "./SidePanel";
 // 1.20.3: who asked, as a strip under the header (it was the side panel's Requester card).
 import { RequesterStrip } from "./RequesterStrip";
+import { contactsKey } from "@/components/helpdesk/contacts/api";
 import { VipChip } from "@/components/helpdesk/contacts/VipChip";
 import { AutomatedChip } from "../intake/AutomatedChip";
 import { OutsideCustomerChip, isPortalTicket } from "../OutsideCustomerChip";
@@ -349,10 +350,10 @@ export function TicketPane({ number }: { number: number }) {
   );
 
   const back = (
-    <Link href={`/desk${qs}`} className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 lg:hidden">
+    <DeskLink href={`/desk${qs}`} className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 lg:hidden">
       <ArrowLeft className="h-4 w-4" aria-hidden />
       {title}
-    </Link>
+    </DeskLink>
   );
 
   // 1.19.4 (C7): a ticket in the recycle bin answers 410; it opens read-only with the bin's banner (mock-up v3).
@@ -500,9 +501,9 @@ export function TicketPane({ number }: { number: number }) {
                   {d.parent.deleted ? (
                     "a deleted ticket"
                   ) : (
-                    <Link href={d.step && !d.step.can_work_request ? requestViewHref(d.parent.number, t.number) : `/desk/tickets/${d.parent.number}${qs}`} className="link">
+                    <DeskLink href={d.step && !d.step.can_work_request ? requestViewHref(d.parent.number, t.number) : `/desk/tickets/${d.parent.number}${qs}`} className="link">
                       {ticketRef(d.parent)} {d.parent.subject}
-                    </Link>
+                    </DeskLink>
                   )}
                 </>
               )}
@@ -637,7 +638,7 @@ export function TicketPane({ number }: { number: number }) {
         <RequesterStrip
           number={t.number}
           canWork={can}
-          refreshKey={`${d.messages.length}:${t.requester_id ?? ""}:${t.requester_email}`}
+          refreshKey={contactsKey(d)}
           onReply={can && !merged ? () => (elsewhere.away ? elsewhere.show() : toReply("public")) : undefined}
           onRequesterChanged={can && !merged && !t.deleted_at ? () => void load(true).then(() => { refreshQueue(); people.reload(); }) : undefined}
         />
@@ -859,8 +860,8 @@ function StepLink({ to, qs, label, hotkey, children }: { to: number | null; qs: 
     );
   }
   return (
-    <Link href={`/desk/tickets/${to}${qs}`} aria-label={label} aria-keyshortcuts={keys ? hotkey : undefined} data-tt={keys ? `${label} (${hotkey})` : label} className={cls}>
+    <DeskLink href={`/desk/tickets/${to}${qs}`} aria-label={label} aria-keyshortcuts={keys ? hotkey : undefined} data-tt={keys ? `${label} (${hotkey})` : label} className={cls}>
       {children}
-    </Link>
+    </DeskLink>
   );
 }

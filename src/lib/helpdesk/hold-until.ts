@@ -64,6 +64,7 @@ export async function holdUntil(ticketId: number, actor: ParkActor, until: Date,
     await client.query("INSERT INTO hd_ticket_parkings (ticket_id, parked_at, reason) VALUES ($1, $2, 'until')", [ticketId, now]);
     const when = mdInline(`${holdWhen(until.getTime(), tz, now.getTime())} (${zoneLabel(tz)})`);
     await line(client, ticketId, actor, `${mdInline(actor.name) || "Someone"} ${t.parked_until ? "changed the day this ticket comes back to" : "put the ticket on hold until"} ${when}`, now);
+    await (await import("./engine")).noteStepWaits(client, ticketId, { until: when });
     return t;
   });
   if (!res) return false;

@@ -28,16 +28,17 @@ function load(): Promise<DeskFilterField[]> {
   return cache;
 }
 
-/** Every custom field, archived ones marked; undefined until loaded. */
-export function useDeskFilterFields(): DeskFilterField[] | undefined {
+/** Every custom field, archived ones marked; undefined until loaded (read once `on`). */
+export function useDeskFilterFields(on = true): DeskFilterField[] | undefined {
   const [fields, setFields] = useState<DeskFilterField[] | undefined>(undefined);
   useEffect(() => {
+    if (!on) return;
     let live = true;
     void load().then((f) => live && setFields(f));
     return () => {
       live = false;
     };
-  }, []);
+  }, [on]);
   return fields;
 }
 
