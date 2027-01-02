@@ -29,7 +29,7 @@ try {
     const doc = await write(me);
     const before = await attach(me, doc, "small.txt", 1024);
     must(before.status === 200, "A small file fits", before);
-    const big = await attach(me, doc, "big.pdf", 30 * 1024 * 1024);
+    const big = await attach(me, doc, "big.pdf", 9 * 1024 * 1024);
     must(big.status === 507 && /disk for files is full/.test(big.body.error), "A file bigger than what is left is refused, and says why", big);
     const again = await attach(me, doc, "small-2.txt", 1024);
     must(again.status === 200, "The room it had begun to use is free again", again);

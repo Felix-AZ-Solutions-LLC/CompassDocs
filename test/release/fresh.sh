@@ -24,8 +24,8 @@ install "$dir" "$port" "$version" "${IMAGE:-}"
 node test/release/first-day.mjs "http://localhost:$port" "$ADMIN" "$ADMIN_PASSWORD" still-there "$EDITION"
 
 step "A full disk: an upload is refused in words, and writing goes on"
-# A second install beside it whose files are on a 24 MB disk.
+# A second install beside it whose files are on an 8 MB disk (a new server takes files of up to 10 MB).
 small="$dir-small"
 (cd "$dir" && docker compose stop)
-COMPASSDOCS_ADMIN_USER="$ADMIN" COMPASSDOCS_ADMIN_PASSWORD="$ADMIN_PASSWORD" FILES_DISK=24m install "$small" 3100 "$version" "${IMAGE:-}"
+COMPASSDOCS_ADMIN_USER="$ADMIN" COMPASSDOCS_ADMIN_PASSWORD="$ADMIN_PASSWORD" FILES_DISK=8m install "$small" 3100 "$version" "${IMAGE:-}"
 node test/release/first-day.mjs http://localhost:3100 "$ADMIN" "$ADMIN_PASSWORD" full-disk "$EDITION"
