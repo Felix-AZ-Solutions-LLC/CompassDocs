@@ -7,6 +7,8 @@ import remarkStringify from "remark-stringify";
 import { toHtml } from "hast-util-to-html";
 import { visit } from "unist-util-visit";
 import type { ParsedExport, ParsedPage, ParsedAsset } from "./types";
+import { isZipDebris } from "../zip-limits";
+import { decodeName, localRefs } from "./types";
 
 // Confluence "Export space > HTML" adapter.
 //
@@ -74,7 +76,7 @@ function parseTree(ul: any, parentHref: string | null, out: Map<string, string |
 
 export async function parseConfluence(zip: JSZip): Promise<ParsedExport> {
   const warnings: string[] = [];
-  const all = Object.values(zip.files).filter((f) => !f.dir);
+  const all = Object.values(zip.files).filter((f) => !f.dir && !isZipDebris(f.name));
   const zipPaths = new Set(all.map((f) => f.name));
 
   // Page HTML files live at the export root (not under styles/ or attachments/).
@@ -142,17 +144,9 @@ export async function parseConfluence(zip: JSZip): Promise<ParsedExport> {
 
       // Assets: local refs (attachments/…, images/…) that exist in the zip.
       const assets: ParsedAsset[] = [];
-      const seen = new Set<string>();
-      const refRe = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
-      let m: RegExpExecArray | null;
-      while ((m = refRe.exec(md))) {
-        const ref = m[1];
-        if (/^[a-z]+:\/\//i.test(ref) || ref.startsWith("#") || ref.startsWith("mailto:")) continue;
-        const resolved = decodeURIComponent(ref.split("#")[0].split("?")[0]).replace(/^\.?\//, "");
-        if (zipPaths.has(resolved) && !seen.has(ref)) {
-          seen.add(ref);
-          assets.push({ ref, zipPath: resolved, filename: decodeURIComponent(baseName(resolved)) });
-        }
+      for (const { ref, target } of localRefs(md)) {
+        const resolved = decodeName(target.split("#")[0].split("?")[0]).replace(/^\.?\//, "");
+        if (zipPaths.has(resolved)) assets.push({ ref, zipPath: resolved, filename: decodeName(baseName(resolved)) });
       }
 
       pages.push({

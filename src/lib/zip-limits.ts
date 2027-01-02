@@ -107,3 +107,16 @@ export async function loadZipCapped(buffer: Buffer, limits: ZipLimits): Promise<
   }
   return zip;
 }
+
+/** What a Mac puts in every zip beside the files themselves ("__MACOSX/._Plan.md"), and what a folder keeps for the computer: nobody's pages. */
+export function isZipDebris(path: string): boolean {
+  return /(^|\/)(__MACOSX\/|\._|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/i.test(path);
+}
+
+/** The files of an upload that no page came from and no page uses, as one line for the person who sent them; null when there are none. */
+export function leftOutLine(paths: string[]): string | null {
+  if (!paths.length) return null;
+  const named = paths.slice(0, 50).join(", ");
+  const more = paths.length > 50 ? ` and ${paths.length - 50} more` : "";
+  return `${paths.length} file${paths.length === 1 ? " was" : "s were"} not brought in: ${named}${more}.`;
+}

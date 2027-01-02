@@ -5,6 +5,35 @@
 // ./index.ts turns that tree into CompassDocs spaces, documents, nested-page
 // parenting, and attachments — reusing the same db primitives the app uses.
 
+/** A name or a link as it reads: "Plan%20B" is "Plan B", and a "%" that is only a percent sign stays one. */
+export function decodeName(s: string): string {
+  return s.replace(/(%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+}
+
+/**
+ * What a page links to or shows, as the page writes it (`ref`) and as an
+ * address (`target`): "(a.png)", "(a%20(1).png)" and "(<a 1.png>)". Links out
+ * of the export are left out.
+ */
+export function localRefs(markdown: string): { ref: string; target: string }[] {
+  const out: { ref: string; target: string }[] = [];
+  const seen = new Set<string>();
+  const re = /!?\[[^\]]*\]\((<[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g;
+  for (const [, ref] of markdown.matchAll(re)) {
+    const target = ref.replace(/^<|>$/g, "");
+    if (seen.has(ref) || /^[a-z]+:\/\//i.test(target) || target.startsWith("#") || target.startsWith("mailto:")) continue;
+    seen.add(ref);
+    out.push({ ref, target });
+  }
+  return out;
+}
+
 export type ImportSource = "notion" | "confluence";
 
 /** A binary asset referenced by a page (image or file attachment). */

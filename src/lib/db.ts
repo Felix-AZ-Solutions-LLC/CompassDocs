@@ -4514,6 +4514,11 @@ export async function getDocumentBySpaceAndSlug(
   return rows[0] ? mapDoc(rows[0]) : undefined;
 }
 
+/** Every live document of a space at this slug, the oldest first: titles may repeat. */
+export async function documentIdsBySpaceAndSlug(spaceId: number, slug: string): Promise<number[]> {
+  return (await q<{ id: number }>("SELECT id FROM documents WHERE space_id = $1 AND slug = $2 AND deleted_at IS NULL AND branch_of IS NULL ORDER BY id", [spaceId, slug])).map((r) => r.id);
+}
+
 /** Live documents credited to an author display name (directory profiles). */
 /** Display names of accounts linked to a directory person (byline aliases). */
 export async function listLinkedUserNames(personId: number): Promise<string[]> {
@@ -4552,7 +4557,7 @@ export async function listDocumentsByAuthor(
 /** All live documents (incl. drafts) with their space, for a full export. */
 export async function exportDocuments(): Promise<DocumentWithSpace[]> {
   const rows = await q(
-    `${DOC_SELECT} WHERE d.deleted_at IS NULL AND d.branch_of IS NULL ORDER BY s.slug, d.slug`
+    `${DOC_SELECT} WHERE d.deleted_at IS NULL AND d.branch_of IS NULL ORDER BY s.slug, d.slug, d.id`
   );
   return rows.map(mapDoc);
 }

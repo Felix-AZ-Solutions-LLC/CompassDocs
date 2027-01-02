@@ -5,7 +5,8 @@ import {
   listSpaces,
   getSpaceBySlug,
   createSpace,
-  getDocumentBySpaceAndSlug,
+  getDocument,
+  documentIdsBySpaceAndSlug,
   createDocument,
   updateDocument,
   slugify,
@@ -13,7 +14,7 @@ import {
 import type { DocType, DocStatus } from "./types";
 import { EVERY_SPACE_UNFILTERED } from "./space-scope";
 import { auditAckDecision, type AuditActor } from "./audit";
-import { CONTENT_ZIP_LIMITS, loadZipCapped } from "./zip-limits";
+import { CONTENT_ZIP_LIMITS, isZipDebris, leftOutLine, loadZipCapped } from "./zip-limits";
 
 // Content-level import/export: the knowledge base as a zip of Markdown files
 // with YAML front-matter, plus a manifest.json describing the spaces. This is a
@@ -253,9 +254,12 @@ export async function importFromZip(
     return sp.id;
   }
 
-  const mdFiles = Object.values(zip.files).filter(
-    (f) => !f.dir && f.name.toLowerCase().endsWith(".md")
-  );
+  const files = Object.values(zip.files).filter((f) => !f.dir && !isZipDebris(f.name));
+  const mdFiles = files.filter((f) => f.name.toLowerCase().endsWith(".md"));
+  // Only Markdown is brought in; what else is in the zip is said, not passed over.
+  const others = files.filter((f) => !mdFiles.includes(f) && f.name !== "manifest.json").map((f) => f.name);
+  /** The documents this zip has written: a second file with the same title is another document, not a newer text of the first. */
+  const written = new Set<number>();
 
   for (const f of mdFiles) {
     try {
@@ -287,7 +291,9 @@ export async function importFromZip(
 
       // Match how createDocument slugs, so re-importing updates in place.
       const docSlug = slugify(title) || "untitled";
-      const existing = await getDocumentBySpaceAndSlug(spaceId, docSlug);
+      const match = (await documentIdsBySpaceAndSlug(spaceId, docSlug)).find((id) => !written.has(id));
+      const existing = match ? await getDocument(match) : undefined;
+      if (existing) written.add(existing.id);
 
       if (existing) {
         // A policy is never overwritten by accident: nobody is there to say
@@ -331,7 +337,7 @@ export async function importFromZip(
         await auditAckDecision(existing, updated, opts.audit ?? {});
         res.updated++;
       } else {
-        await createDocument({
+        const made = await createDocument({
           space_id: spaceId,
           title,
           type,
@@ -342,6 +348,7 @@ export async function importFromZip(
           cover,
           author,
         });
+        written.add(made.id);
         res.created++;
       }
     } catch (e: any) {
@@ -350,5 +357,10 @@ export async function importFromZip(
     }
   }
 
+  const left = leftOutLine(others);
+  if (left) {
+    res.skipped += others.length;
+    res.errors.push(left);
+  }
   return res;
 }
