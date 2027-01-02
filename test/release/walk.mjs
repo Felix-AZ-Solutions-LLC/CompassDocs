@@ -48,7 +48,11 @@ const OFF_AT_FIRST = [/^\/public/, /^\/support/, /^\/todo\/team$/, /^\/training\
 
 const pattern = (route) => new RegExp("^" + route.replace(/\[[^\]]+\]/g, "[^/?#]+") + "$");
 
-/** Signs in on a fresh page of `context`; past the change-password and What's new stops. */
+/**
+ * Signs in and gives a fresh page of `context`, signed in. Not the page it was
+ * done on: the app goes on from there by itself (What's new, a password to
+ * change), and Firefox stops at an address asked for meanwhile.
+ */
 export async function signIn(context, base, username, password) {
   const page = await context.newPage();
   await page.goto(`${base}/login`);
@@ -56,7 +60,8 @@ export async function signIn(context, base, username, password) {
   await page.fill('input[autocomplete="current-password"]', password);
   await page.click('button[type="submit"]');
   await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 });
-  return page;
+  await page.close();
+  return context.newPage();
 }
 
 /**
