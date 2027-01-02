@@ -20,8 +20,8 @@ import { planStep, sendBackTo, skipStepNow } from "../src/lib/helpdesk/run-chang
 import { completeStep, openStepsFor, stepFor } from "../src/lib/helpdesk/run-steps";
 import { stepSweep } from "../src/lib/helpdesk/step-chase";
 import { assignmentReady, getTeamAssignment, saveTeamAssignment } from "../src/lib/helpdesk/assignment/store";
-import { invalidateCalendarCache } from "../src/lib/helpdesk/calendars";
-import { createTicket } from "../src/lib/helpdesk/tickets";
+import { invalidateCalendarCache, recomputeDuesForCalendar } from "../src/lib/helpdesk/calendars";
+import { createTicket, updateTicket } from "../src/lib/helpdesk/tickets";
 import * as workflows from "../src/lib/helpdesk/workflows";
 import * as requestTypes from "../src/lib/helpdesk/request-types";
 import * as email from "../src/lib/helpdesk/email";
@@ -327,6 +327,28 @@ test("16 steps to the end, with everything that happens on the way", async () =>
   const again = await r.say("firstday", P.hana, at(30, 11), {});
   assert.ok(!again.ok && again.status === 409, JSON.stringify(again));
   assert.equal((await sendBackTo(su(P.hana), r.runId, "laptop", "", { now: at(30, 11) })).ok, false);
+});
+
+test("a step's day is its own: another priority, team hours or target doesn't move it", async () => {
+  const r = await request();
+  await r.decide("approve", P.hana, "approved", at(1, 11));
+  await r.done("laptop", P.ann, at(2, 10), { outputs: { serial: "LT-1" } });
+  const build = (await r.step("build")).task_ticket_id!;
+  const due = async () => new Date((await q<{ resolve_due: string }>("SELECT resolve_due FROM hd_tickets WHERE id = $1", [build]))[0].resolve_due).toISOString();
+  assert.equal(await due(), at(17, 17).toISOString(), "three working days before the 22nd, at the close");
+  const target = await q<{ id: number }>("INSERT INTO hd_sla_policies (name, priority, first_reply_minutes, resolve_minutes, business_hours) SELECT $1, 'urgent', 30, 240, 1 WHERE NOT EXISTS (SELECT 1 FROM hd_sla_policies WHERE priority = 'urgent') RETURNING id", [STAMP]);
+  try {
+    for (const priority of ["urgent", "low"] as const) {
+      await updateTicket(build, { priority }, { id: P.ann.id, name: P.ann.name }, { silent: true });
+      assert.equal(await due(), at(17, 17).toISOString(), priority);
+    }
+    await recomputeDuesForCalendar(calendar);
+    assert.equal(await due(), at(17, 17).toISOString(), "its team's hours changed");
+    await updateTicket(build, { team_id: T.fac }, { id: P.ann.id, name: P.ann.name }, { silent: true });
+    assert.equal(await due(), at(17, 17).toISOString(), "with another team");
+  } finally {
+    await q("DELETE FROM hd_sla_policies WHERE id = ANY($1)", [target.map((t) => t.id)]);
+  }
 });
 
 test("stopped halfway: everything open is called off, whoever had it hears, and nothing starts again", async () => {

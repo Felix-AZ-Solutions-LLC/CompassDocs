@@ -701,7 +701,7 @@ async function startTask(c: Ctx, t: HdTaskStepDefB, retryRow?: Row): Promise<voi
     subcategory: c.ticket.subcategory ?? "",
     ...(person.id ? { assignee_id: person.id, status: "new" as const } : {}),
     source: "workflow",
-    source_ref: { parent_number: c.ticket.number, run_id: c.run.id, step_key: t.key },
+    source_ref: { parent_number: c.ticket.number, run_id: c.run.id, step_key: t.key, ...(due ? { own_due: true } : {}) },
     parent_ticket_id: c.ticket.id,
     created_at: c.now,
   });

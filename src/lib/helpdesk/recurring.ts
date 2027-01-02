@@ -753,7 +753,7 @@ async function openOccurrence(client: PoolClient, s: DbSchedule, key: string, fo
     via: "system",
     first_message_kind: "public",
     source: "recurring",
-    source_ref: { recurring_id: s.id, occurrence: key },
+    source_ref: { recurring_id: s.id, occurrence: key, ...(s.due_business_days ? { own_due: true } : {}) },
     team_id: s.team_id,
     assignee_id: assignee,
     priority: isPriorityValue(s.priority) ? s.priority : "normal",
