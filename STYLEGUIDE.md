@@ -5288,6 +5288,12 @@ open in its own tab beside CompassDocs. Components live in
   Nothing is pinned inside a column: the composer grows with the reply and
   `r` / `n` reach it from anywhere. Print turns every pane back to plain
   flow.
+- **A ticket asks for what it shows** (1.44.6). On the shell, the queue and
+  the ticket a link is `DeskLink`, never `next/link`: there are dozens on
+  the screen, and the page behind one is asked for when the pointer or the
+  focus reaches it. A window or a menu asks for its list when it is opened
+  or about to be (`usePeople(open)`), and two cards with the same answer
+  share one request (`test/desk-ticket-screen.test.ts`).
 - **Gate and guard.** Unlicensed is `DeskLicenceGate` (a bare top bar, the
   page's `PageHeader` and the house `LicenseGate`); signed in without a
   desk permission (`helpdesk.agent`, `agent_all`, `admin`, `reports`) is

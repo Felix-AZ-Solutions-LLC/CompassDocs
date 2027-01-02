@@ -28,15 +28,17 @@ export function loadPeople(): Promise<PersonLite[]> {
   return cache;
 }
 
-export function usePeople(): PersonLite[] | null {
+/** Everyone, once `on` (a window that is mounted closed passes whether it is open). */
+export function usePeople(on = true): PersonLite[] | null {
   const [people, setPeople] = useState<PersonLite[] | null>(null);
   useEffect(() => {
+    if (!on) return;
     let live = true;
     void loadPeople().then((p) => live && setPeople(p));
     return () => {
       live = false;
     };
-  }, []);
+  }, [on]);
   return people;
 }
 

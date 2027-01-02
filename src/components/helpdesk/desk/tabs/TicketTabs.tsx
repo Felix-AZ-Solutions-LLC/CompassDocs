@@ -13,11 +13,11 @@
 // 1.29.8 and not updated yet, or Safari's) gets them at the strip's start.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, LifeBuoy, RotateCw, X } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { toast } from "@/components/Toasts";
+import { DeskLink } from "../DeskLink";
 import { appMode, readPlatform, type AppMode } from "../pwa/platform";
 import { MAX_TABS, afterClose, readTabs, seen, tabsKey, ticketOf, withTab, writeTabs, type TicketTab } from "./desk-tabs";
 
@@ -209,17 +209,17 @@ function Strip({ userId, buttons }: { userId: number; buttons: boolean }) {
         <nav aria-label="Open tickets" className="min-w-0 flex-1">
           <ul ref={strip} className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             <li className="shrink-0">
-              <Link href={active === null ? here : home} data-tab="0" aria-current={active === null ? "page" : undefined} className={`${tab(active === null)} pr-2.5`}>
+              <DeskLink href={active === null ? here : home} data-tab="0" aria-current={active === null ? "page" : undefined} className={`${tab(active === null)} pr-2.5`}>
                 <LifeBuoy className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 Desk
-              </Link>
+              </DeskLink>
             </li>
             {tabs.map((t) => (
               <li
                 key={t.n}
                 className={`${tab(t.n === active)} max-w-56 shrink-0 pr-0.5`}
               >
-                <Link
+                <DeskLink
                   href={t.href}
                   data-tab={t.n}
                   aria-current={t.n === active ? "page" : undefined}
@@ -234,7 +234,7 @@ function Strip({ userId, buttons }: { userId: number; buttons: boolean }) {
                   className="min-w-0 flex-1 truncate"
                 >
                   <span className="tabular-nums">#{t.ref ?? t.n}</span> {t.title}
-                </Link>
+                </DeskLink>
                 <button type="button" onClick={() => close(t.n, true)} aria-label={`Close #${t.ref ?? t.n}`} data-tt="Close" data-tt-pos="bottom" className={iconButtonClass("quiet", "sm", "scale-90")}>
                   <X aria-hidden />
                 </button>

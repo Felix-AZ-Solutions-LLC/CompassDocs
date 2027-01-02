@@ -22,7 +22,6 @@
 // gets the same card, opening the request read-only.
 
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { CalendarDays, Inbox, ListChecks } from "lucide-react";
 import { chipClass } from "@/components/Chip";
 import { LoadingRow } from "@/components/Spinner";
@@ -32,6 +31,7 @@ import type { HdChecklistProgress } from "@/lib/helpdesk/checklists-shared";
 import { HD_PRIORITY_LABEL, HD_STATUS_LABEL, type HdQueueGroups, type HdTicketListRow } from "@/lib/helpdesk/types";
 import { VipChip } from "@/components/helpdesk/contacts/VipChip";
 import { stepPlaceLabel } from "@/lib/helpdesk/workflow-steps-shared";
+import { DeskLink } from "../DeskLink";
 import { AutomatedChip } from "../intake/AutomatedChip";
 import { OutsideCustomerChip } from "../OutsideCustomerChip";
 import { ContactHoverCard } from "@/components/helpdesk/contacts/ContactHoverCard";
@@ -160,7 +160,7 @@ export function TicketList({
         }`;
         const holdsSteps = !!t.steps?.items.length;
         const card = (
-            <Link
+            <DeskLink
               data-row
               data-ticket-name={t.subject}
               href={
@@ -247,7 +247,7 @@ export function TicketList({
                 {t.reply && <ReplyPreview text={t.reply.preview} quiet={!!lock} />}
               </span>
               {lock && <ReplyLockCardBar lock={lock} />}
-            </Link>
+            </DeskLink>
         );
         return (
           <li

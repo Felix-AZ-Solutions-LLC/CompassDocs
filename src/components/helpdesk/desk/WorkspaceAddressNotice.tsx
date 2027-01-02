@@ -28,7 +28,7 @@ function WhereToSet({ canSet }: { canSet: boolean }) {
   return canSet ? (
     <>
       Set it under{" "}
-      <Link href={DOMAIN_SETTINGS_HREF} className="link font-medium">
+      <Link href={DOMAIN_SETTINGS_HREF} prefetch={false} className="link font-medium">
         Settings → Domain &amp; HTTPS
       </Link>
       , or with {env} on the server.

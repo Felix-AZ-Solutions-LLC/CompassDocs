@@ -7,12 +7,12 @@
 // the request with its reply box ready. An agent who may read the request
 // but not work it gets the read-only request instead.
 
-import Link from "next/link";
 import { Eye, MessageSquareReply } from "lucide-react";
 import { buttonClass } from "@/components/Button";
 import { CARD_CLASS } from "@/components/Card";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { HdTicketDetail } from "@/lib/helpdesk/types";
+import { DeskLink } from "../DeskLink";
 import { requestViewHref } from "./RequestPanels";
 
 /** Opening a ticket with this at the end puts the cursor in its reply (ticket/TicketPane). */
@@ -28,13 +28,13 @@ export function TaskRequester({ number, step }: { number: number; step: NonNulla
         <p className="text-xs text-slate-500">Asked for this in #{step.parent}. Notes here stay with the team.</p>
       </div>
       {step.can_work_request ? (
-        <Link href={`/desk/tickets/${step.parent}${REPLY_HASH}`} className={buttonClass("secondary", "sm", "print:hidden")}>
+        <DeskLink href={`/desk/tickets/${step.parent}${REPLY_HASH}`} className={buttonClass("secondary", "sm", "print:hidden")}>
           <MessageSquareReply aria-hidden className="h-3.5 w-3.5" /> Ask the requester
-        </Link>
+        </DeskLink>
       ) : (
-        <Link href={requestViewHref(step.parent, number)} className={buttonClass("secondary", "sm", "print:hidden")}>
+        <DeskLink href={requestViewHref(step.parent, number)} className={buttonClass("secondary", "sm", "print:hidden")}>
           <Eye aria-hidden className="h-3.5 w-3.5" /> See the request
-        </Link>
+        </DeskLink>
       )}
     </section>
   );

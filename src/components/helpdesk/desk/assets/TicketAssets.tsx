@@ -28,7 +28,6 @@
 // DELETE …/assets/[assetId].
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import Link from "next/link";
 import { Computer, ExternalLink, History, Laptop, Monitor, Package, Plus, Printer, Search, Smartphone, Tablet, X } from "lucide-react";
 import { iconButtonClass } from "@/components/Button";
 import { CARD_CLASS } from "@/components/Card";
@@ -55,6 +54,7 @@ import {
   type HdLinkedAsset,
   type HdTicketAssetsView,
 } from "@/lib/helpdesk/assets-shared";
+import { DeskLink } from "../DeskLink";
 import { getJson, sendJson } from "../api";
 
 const ICONS: Record<HdAssetIcon, typeof Laptop> = {
@@ -170,9 +170,9 @@ export function TicketAssetsCard({ number, canWork, refreshKey }: { number: numb
               <div className="flex items-start gap-2.5">
                 <AssetGlyph a={a} />
                 <div className="min-w-0 flex-1">
-                  <Link href={assetHref(a.id)} className="block break-words text-sm font-semibold text-slate-900 hover:underline">
+                  <DeskLink href={assetHref(a.id)} className="block break-words text-sm font-semibold text-slate-900 hover:underline">
                     {a.name}
-                  </Link>
+                  </DeskLink>
                   <p className="break-all text-xs text-slate-500">
                     {[a.tag || a.serial, a.provider_label].filter(Boolean).join(" · ")}
                     {a.gone ? " · no longer in the source" : ""}
@@ -211,10 +211,10 @@ export function TicketAssetsCard({ number, canWork, refreshKey }: { number: numb
                 )}
               </dl>
               <div className="mt-2 flex flex-col gap-1 border-t border-slate-100 pt-2 text-xs">
-                <Link href={assetHref(a.id)} className="inline-flex items-center gap-1.5 text-slate-600 hover:text-slate-900 hover:underline">
+                <DeskLink href={assetHref(a.id)} className="inline-flex items-center gap-1.5 text-slate-600 hover:text-slate-900 hover:underline">
                   <History className="h-3.5 w-3.5" aria-hidden />
                   {a.earlier_tickets ? earlierTicketsLabel(a.earlier_tickets) : "No earlier tickets on this asset"}
-                </Link>
+                </DeskLink>
                 {a.url && (
                   <a href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-slate-600 hover:text-slate-900 hover:underline">
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden />

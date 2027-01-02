@@ -9,7 +9,6 @@
 // checklist item) opens with it instead.
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Ticket } from "lucide-react";
 import { chipClass } from "@/components/Chip";
@@ -20,6 +19,7 @@ import { monthDay } from "@/lib/helpdesk/business-waits-shared";
 import { dayOf } from "@/lib/helpdesk/desk-calendar-shared";
 import type { HdOpenStep } from "@/lib/helpdesk/run-steps-shared";
 import type { HdTicketListRow } from "@/lib/helpdesk/types";
+import { DeskLink } from "../DeskLink";
 import { ApiError, sendJson } from "../api";
 import { requestViewHref } from "../workflow-multi/RequestPanels";
 import type { RowSelection } from "../merge/selection";
@@ -197,7 +197,7 @@ export function CardSteps({
                     <Ticket className="h-4 w-4 text-slate-400" aria-hidden />
                   )}
                 </span>
-                <Link
+                <DeskLink
                   data-row
                   href={stepHref(t, s, qs)}
                   aria-current={on ? "page" : undefined}
@@ -231,7 +231,7 @@ export function CardSteps({
                         <span className="sr-only">, assigned to {s.assignee_name ?? "an agent"}</span>
                       </span>
                     ))}
-                </Link>
+                </DeskLink>
               </li>
             );
           })}

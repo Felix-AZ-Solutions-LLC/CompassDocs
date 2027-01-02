@@ -27,10 +27,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useScrollMemory } from "@/lib/scroll-memory";
-import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDownUp, ArrowUp, Check, ChevronDown, Filter, MessageSquareText, Plus, Workflow } from "lucide-react";
 import { chipClass } from "@/components/Chip";
+import { DeskLink } from "../DeskLink";
 import { useCan, useDeskMe } from "../me";
 import { buttonClass, iconButtonClass } from "@/components/Button";
 import { railIconClass, railRowClass, RAIL_GROUP_TEXT } from "@/components/RailLink";
@@ -59,6 +59,7 @@ import { IncidentsNav } from "../incidents/IncidentsNav";
 import { TeamStatusBanner } from "../team-status/TeamStatusBanner";
 import { RecycleBinNav } from "../recycle-bin/RecycleBinNav";
 import { filterSummary } from "@/lib/helpdesk/saved-views-shared";
+import { isCfFilterKey } from "@/lib/helpdesk/custom-field-filters-shared";
 import { useDeskFilterFields, useFilterPeopleNames } from "../custom-fields/filters";
 import { ExportCsvButton } from "../views/ExportCsvButton";
 import { CustomFieldChips, withoutCustom } from "../views/CustomFieldChips";
@@ -120,7 +121,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
   const grouped = !fixedOrder(sel);
   const savedGone = !!sel.saved && !!sv.list && !listQs;
   // 1.20.8: custom field conditions as chips under the filter strip.
-  const cfFields = useDeskFilterFields();
+  const cfFields = useDeskFilterFields(!!sel.drill && Object.keys(sel.drill).some(isCfFilterKey));
   const cfNames = useFilterPeopleNames(sel.drill, cfFields);
 
   const load = useCallback((): void => {
@@ -259,7 +260,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
         const n = counts?.views?.[v.key];
         const Icon = v.icon;
         return (
-          <Link
+          <DeskLink
             key={v.key}
             href={`/desk${selQs({ ...sel, drill: null, team: null, view: v.key, sortFrom: undefined })}`}
             onClick={onPick}
@@ -275,11 +276,11 @@ export function QueueLayout({ children }: { children: ReactNode }) {
                 <span className="sr-only"> tickets</span>
               </span>
             )}
-          </Link>
+          </DeskLink>
         );
       })}
       {reviewer && (
-        <Link
+        <DeskLink
           href="/desk/reviews"
           onClick={onPick}
           role={asMenu ? "menuitem" : undefined}
@@ -293,7 +294,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
               <span className="sr-only"> replies to review</span>
             </span>
           )}
-        </Link>
+        </DeskLink>
       )}
       <SavedViewsNav sv={sv} sel={sel} onPick={onPick} asMenu={asMenu} />
       {/* Open major incidents (1.19.2, agent W1, ../incidents). */}
@@ -306,7 +307,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
           {counts.teams.map((t) => {
             const on = !binPage && !sel.drill && sel.team === t.team_id;
             return (
-              <Link
+              <DeskLink
                 key={t.team_id}
                 href={`/desk${selQs({ ...sel, drill: null, view: null, team: t.team_id, sortFrom: undefined })}`}
                 onClick={onPick}
@@ -322,7 +323,7 @@ export function QueueLayout({ children }: { children: ReactNode }) {
                   <LiveCount value={t.open} />
                   <span className="sr-only"> open tickets</span>
                 </span>
-              </Link>
+              </DeskLink>
             );
           })}
         </>
@@ -430,9 +431,9 @@ export function QueueLayout({ children }: { children: ReactNode }) {
                   )}
                 </span>
                 <SaveViewButton sv={sv} sel={sel} />
-                <Link href="/desk" className="link shrink-0 font-medium">
+                <DeskLink href="/desk" className="link shrink-0 font-medium">
                   Clear
-                </Link>
+                </DeskLink>
               </div>
               {/* 1.20.8: custom field conditions as chips under the line (../views/CustomFieldChips). */}
               {sel.origin === "filter" && (

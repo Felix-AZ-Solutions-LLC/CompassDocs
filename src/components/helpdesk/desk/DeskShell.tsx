@@ -9,7 +9,6 @@
 // width for the page.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BarChart3, CalendarDays, ExternalLink, Inbox, LifeBuoy, ListTodo, Menu, Settings, Stamp, Workflow } from "lucide-react";
 import { Popover } from "@/components/Popover";
@@ -20,6 +19,7 @@ import type { HdEmailView } from "@/lib/helpdesk/email-html-shared";
 import type { HdTicketOrder } from "@/lib/helpdesk/conversation-shared";
 import type { HdAfterSolve, HdQueueSteps } from "@/lib/helpdesk/notify-prefs-shared";
 import type { HdQueueSort } from "@/lib/helpdesk/queue-sort-shared";
+import { DeskLink } from "./DeskLink";
 import { useQueueSortSync } from "./queue/queue-sort";
 import { TicketTabs } from "./tabs/TicketTabs";
 import { DeskBell } from "./DeskBell";
@@ -275,7 +275,7 @@ export function DeskShell({
             </button>
             <Popover open={menuOpen} onClose={() => setMenuOpen(false)} triggerRef={menuBtn} role="menu" label="Desk menu" width="w-60" className="mt-1">
               {dests.map((d) => (
-                <Link
+                <DeskLink
                   key={d.href}
                   href={d.href}
                   role="menuitem"
@@ -290,20 +290,20 @@ export function DeskShell({
                       <span className="sr-only"> {d.badgeLabel}</span>
                     </span>
                   ) : null}
-                </Link>
+                </DeskLink>
               ))}
-              <Link href="/" target="_blank" role="menuitem" className={railRowClass(false, { dense: true })}>
+              <DeskLink href="/" target="_blank" role="menuitem" className={railRowClass(false, { dense: true })}>
                 <ExternalLink className="h-5 w-5 text-slate-400" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">CompassDocs</span>
-              </Link>
+              </DeskLink>
             </Popover>
           </div>
-          <Link href={caps.agent ? "/desk" : "/desk/approvals"} className="flex shrink-0 items-center gap-2 text-base font-bold text-slate-900">
+          <DeskLink href={caps.agent ? "/desk" : "/desk/approvals"} className="flex shrink-0 items-center gap-2 text-base font-bold text-slate-900">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-compass-600 text-white">
               <LifeBuoy className="h-4.5 w-4.5" aria-hidden />
             </span>
             <span className="hidden sm:inline">Desk</span>
-          </Link>
+          </DeskLink>
           {/* 1.20.27: under sm the search is an icon at the end of this slot that opens a full-width bar. */}
           <div className="flex min-w-0 flex-1 justify-end sm:ml-3 sm:justify-start">
             <DeskSearch />
@@ -348,7 +348,7 @@ export function DeskShell({
             {dests.map((d) => {
               const on = d.match(pathname);
               return (
-                <Link
+                <DeskLink
                   key={d.href}
                   href={d.href}
                   data-tt={d.label}
@@ -368,7 +368,7 @@ export function DeskShell({
                       {badgeText(d.badge, d.badgeMore)}
                     </span>
                   ) : null}
-                </Link>
+                </DeskLink>
               );
             })}
           </nav>

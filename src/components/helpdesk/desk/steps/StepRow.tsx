@@ -4,7 +4,6 @@
 // when it is due and how it stands; opened, everything about it.
 
 import { useEffect, useId, useRef, useState } from "react";
-import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, CircleCheck, CircleSlash, CornerDownRight, ListChecks, Minus, Plus, SkipForward, Split, Undo2, X } from "lucide-react";
 import { Button, buttonClass } from "@/components/Button";
 import { Chip, type ChipTone } from "@/components/Chip";
@@ -12,6 +11,7 @@ import { Field, FormError, Select, TextInput, Textarea } from "@/components/form
 import { MarkdownView } from "@/components/MarkdownView";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { HdStepLine, HdStepPatch, HdStepsView } from "@/lib/helpdesk/run-steps-shared";
+import { DeskLink } from "../DeskLink";
 import { useCan, useDeskMe } from "../me";
 import { PickMenu } from "../PickMenu";
 import { OutputInput, outputError, postOutcome, toValue } from "../workflow-multi/TaskOutcome";
@@ -256,9 +256,9 @@ function Details({ s, v, number, teams, finishing, busy, act }: { s: HdStepLine;
             </Button>
           )}
           {s.can_open && !own && (
-            <Link href={`/desk/tickets/${s.ticket_number}`} className={buttonClass("secondary", "sm")}>
+            <DeskLink href={`/desk/tickets/${s.ticket_number}`} className={buttonClass("secondary", "sm")}>
               <ArrowUpRight aria-hidden /> Open #{s.ref}
-            </Link>
+            </DeskLink>
           )}
           {s.can_finish && (
             <Button variant="secondary" size="sm" icon={<CircleSlash />} disabled={busy} onClick={() => act.cantDo(s)}>

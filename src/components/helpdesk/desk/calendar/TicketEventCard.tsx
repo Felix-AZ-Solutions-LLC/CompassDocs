@@ -13,7 +13,6 @@
 // calendar days, whatever the zone.
 
 import { useCallback, useEffect, useId, useState } from "react";
-import Link from "next/link";
 import { CalendarDays, Check, Hourglass, MapPin, Pencil, Plus, Repeat, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { Button, iconButtonClass } from "@/components/Button";
 import { CARD_CLASS } from "@/components/Card";
@@ -24,6 +23,7 @@ import { RelativeTime } from "@/components/RelativeTime";
 import { useAppSettings } from "@/components/SettingsProvider";
 import { toast } from "@/components/Toasts";
 import { eventWhen, leadLabel, readyByLabel, type HdEventConflict, type HdTicketEvent, type HdTicketEventView } from "@/lib/helpdesk/desk-calendar-shared";
+import { DeskLink } from "../DeskLink";
 import { getJson, sendJson } from "../api";
 import { ticketHref } from "../ui";
 import { EventDialog } from "./EventDialog";
@@ -267,9 +267,9 @@ export function Conflicts({ place, conflicts, tz, h12 }: { place: string; confli
         {conflicts.map((c, i) => (
           <li key={c.number ?? `x${i}`}>
             {c.number ? (
-              <Link href={ticketHref(c.number)} className="font-medium underline">
+              <DeskLink href={ticketHref(c.number)} className="font-medium underline">
                 {ticketRef({ number: c.number, step_ref: c.step_ref })} {c.subject}
-              </Link>
+              </DeskLink>
             ) : (
               <span className="font-medium">An event of {c.team_name ?? "another team"}</span>
             )}

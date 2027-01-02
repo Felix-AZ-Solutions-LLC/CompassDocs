@@ -6,12 +6,12 @@
 // notice above its conversation, each a link to the other ticket in the
 // same queue view.
 
-import Link from "next/link";
 import { ArrowUpRight, GitMerge, Lock } from "lucide-react";
 import { Button } from "@/components/Button";
 import { CARD_CLASS } from "@/components/Card";
 import { EYEBROW_TEXT } from "@/components/Heading";
 import type { HdTicketDetail } from "@/lib/helpdesk/types";
+import { DeskLink } from "../DeskLink";
 import { useQueue } from "../queue/QueueLayout";
 
 export function RelatedCard({ d }: { d: HdTicketDetail }) {
@@ -33,9 +33,9 @@ export function RelatedCard({ d }: { d: HdTicketDetail }) {
               {m.into.deleted ? (
                 "a deleted ticket"
               ) : (
-                <Link href={`/desk/tickets/${m.into.number}${qs}`} className="link" data-tt={m.into.subject}>
+                <DeskLink href={`/desk/tickets/${m.into.number}${qs}`} className="link" data-tt={m.into.subject}>
                   #{m.into.number}
-                </Link>
+                </DeskLink>
               )}
             </span>
           </li>
@@ -48,9 +48,9 @@ export function RelatedCard({ d }: { d: HdTicketDetail }) {
               {m.merged_in.map((x, i) => (
                 <span key={x.number}>
                   {i > 0 && ", "}
-                  <Link href={`/desk/tickets/${x.number}${qs}`} className="link" data-tt={x.subject}>
+                  <DeskLink href={`/desk/tickets/${x.number}${qs}`} className="link" data-tt={x.subject}>
                     #{x.number}
-                  </Link>
+                  </DeskLink>
                 </span>
               ))}
             </span>
@@ -75,9 +75,9 @@ export function MergedNotice({ d }: { d: HdTicketDetail }) {
           <>a ticket that has since been deleted. Its messages and people moved there.</>
         ) : (
           <>
-            <Link href={`/desk/tickets/${into.number}${qs}`} className="link font-medium">
+            <DeskLink href={`/desk/tickets/${into.number}${qs}`} className="link font-medium">
               #{into.number} {into.subject}
-            </Link>
+            </DeskLink>
             . Its messages and people moved there; reply on #{into.number}.
           </>
         )}

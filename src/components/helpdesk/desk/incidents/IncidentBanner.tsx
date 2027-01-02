@@ -7,13 +7,13 @@
 // strip naming the incident (a link when the agent works its ticket), that
 // its requester hears the updates, and Unlink.
 
-import Link from "next/link";
 import { useState } from "react";
 import { Link2, Siren, Unlink } from "lucide-react";
 import { Button } from "@/components/Button";
 import { RelativeTime } from "@/components/RelativeTime";
 import { confirmDialog } from "@/components/Dialog";
 import { toast } from "@/components/Toasts";
+import { DeskLink } from "../DeskLink";
 import { sendJson } from "../api";
 import { useQueue } from "../queue/QueueLayout";
 import { incidentsChanged, useTicketIncident } from "./data";
@@ -74,9 +74,9 @@ export function IncidentBanner({ number, refreshKey }: { number: number; refresh
       <p className="min-w-0 flex-1">
         Linked to major incident{" "}
         {l.can_open ? (
-          <Link href={`/desk/tickets/${l.incident.number}${qs}`} className="link font-medium">
+          <DeskLink href={`/desk/tickets/${l.incident.number}${qs}`} className="link font-medium">
             {name}
-          </Link>
+          </DeskLink>
         ) : (
           <b className="font-medium">{name}</b>
         )}
