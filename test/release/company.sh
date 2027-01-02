@@ -27,11 +27,13 @@ stop() {
 start() {
   local build="$1" port="$2" at; at="$(run "$2")"
   [ ! -f "$build/test-licence" ] || export COMPASSDOCS_LICENSE_KEY="$(cat "$build/test-licence")"
-  # The same as the browser tests: nothing from the website, and checks are quicker than people are.
+  # Nothing goes out (offline.cjs), through a proxy neither. The rest as for the browser tests: nothing from the
+  # website, and checks are quicker than people are.
+  unset HTTPS_PROXY https_proxy HTTP_PROXY http_proxy
   DATABASE_URL="$server/company_$port" COMPASSDOCS_UPLOAD_DIR="$at/uploads" PORT="$port" HOSTNAME=127.0.0.1 \
     COMPASSDOCS_ADMIN_USER=check_admin COMPASSDOCS_ADMIN_PASSWORD='Check-Admin!2468' \
     COMPASSDOCS_WHATS_NEW_URL=off COMPASSDOCS_TEST_REQUEST_LIMIT_SCALE=100 COMPASSDOCS_LOG_FORMAT=json \
-    node "$build/start.cjs" >> "$at/server.log" 2>&1 &
+    node --require "$PWD/test/release/offline.cjs" "$build/start.cjs" >> "$at/server.log" 2>&1 &
   echo $! > "$at/pid"
   for _ in $(seq 1 120); do
     curl -sf -o /dev/null "http://127.0.0.1:$port/readyz" && return 0

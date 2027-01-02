@@ -106,9 +106,11 @@ export async function look(page, base, path, { slow = 0, fresh = false, theirs, 
 export async function walk(page, base, { skip = [], slow = 0, fresh = false, root = ".", tabs = 3, named = [], only = () => true, may = () => undefined, inspect } = {}) {
   const every = routes(root);
   const all = every.filter((r) => ![...SKIP, ...skip].some((s) => s.test(r)));
-  const routeOf = (path) => every.find((r) => r === path) ?? every.find((r) => pattern(r).test(path)) ?? path;
+  // ("/handbooks/1/edit" is the page of that name, not the document "edit".)
+  const ids = (route) => route.split("[").length;
+  const routeOf = (path) => every.filter((r) => pattern(r).test(path)).sort((a, b) => ids(a) - ids(b))[0] ?? path;
   const todo = [...new Set([...all.filter((r) => !r.includes("[")), ...named])].filter((path) => only(path, routeOf(path.split("?")[0])));
-  const waiting = new Map(all.filter((r) => r.includes("[")).map((r) => [r, pattern(r)]));
+  const waiting = new Set(all.filter((r) => r.includes("[")));
   for (const path of named) waiting.delete(routeOf(path.split("?")[0]));
   const report = [];
   const open = async (page, path) => {
@@ -117,12 +119,7 @@ export async function walk(page, base, { skip = [], slow = 0, fresh = false, roo
     const links = await page.$$eval("a[href^='/']", (as) => as.map((a) => a.getAttribute("href").split(/[?#]/)[0])).catch(() => []);
     for (const href of new Set(links)) {
       if (all.includes(href)) continue;
-      for (const [route, re] of waiting) {
-        if (!re.test(href)) continue;
-        waiting.delete(route);
-        todo.push(href);
-        break;
-      }
+      if (waiting.delete(routeOf(href))) todo.push(href);
     }
   };
   let busy = 0;
@@ -138,7 +135,7 @@ export async function walk(page, base, { skip = [], slow = 0, fresh = false, roo
     }
   };
   await Promise.all([page, ...(await Promise.all(Array.from({ length: tabs - 1 }, () => page.context().newPage())))].map(tab));
-  return { pages: report, withoutLink: [...waiting.keys()] };
+  return { pages: report, withoutLink: [...waiting] };
 }
 
 /** What a walk found, in words. */
