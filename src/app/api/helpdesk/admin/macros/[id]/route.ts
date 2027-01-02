@@ -17,8 +17,8 @@
 import { NextResponse } from "next/server";
 import { checklistDeptRefusal } from "@/lib/helpdesk/checklist-auto";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
-import { readJson } from "@/lib/helpdesk/access";
-import { HD_FORBIDDEN, hdAnyCapGate } from "@/lib/helpdesk/roles";
+import { memberTeamIds, readJson } from "@/lib/helpdesk/access";
+import { HD_FORBIDDEN, hdAnyCapGate, hdCan } from "@/lib/helpdesk/roles";
 import { MACRO_MOVED_MEANWHILE, deleteMacro, getMacro, macroManageable, updateMacro, validateMacroInput, type HdMacroRow } from "@/lib/helpdesk/macros";
 import {
   auditItemDeskDepartment,
@@ -44,6 +44,9 @@ async function load(ctx: Ctx, user: SessionUser, access: DeskDepartmentAccess): 
   const m = await getMacro(n);
   if (!m || (m.owner_id && m.owner_id !== user.id)) return null;
   if (!m.owner_id && !maySeeDept(access, m.desk_department_id)) return null;
+  // Another team's macro is not there for somebody whose list (../route.ts) leaves it out.
+  const wide = !m.team_id || access.admin || access.departmentManager || (await hdCan(user, "macros.manage_all"));
+  if (!wide && !(await memberTeamIds(user.id)).includes(m.team_id!)) return null;
   return m;
 }
 
