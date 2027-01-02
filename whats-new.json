@@ -2,6 +2,38 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.44.6",
+      "date": "2027-01-02",
+      "title": "The faults that were left",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Pick up a change that was sent back",
+          "text": "When a reviewer sends your change back, the document tells you why and has a button that opens your own text, so you can go on from there."
+        },
+        {
+          "for": "everyone",
+          "title": "Pages that say why",
+          "text": "A page that isn't for your account now says so and names the permission it needs. It used to take you to the dashboard without a word."
+        },
+        {
+          "for": "agents",
+          "title": "Lighter tickets, clearer steps",
+          "text": "A ticket asks the server for about half as much as it opens. A workflow step that waits says for what, and its due day stays when its ticket is on hold."
+        },
+        {
+          "for": "agents",
+          "title": "Files with your approvals",
+          "text": "An approval in the desk shows the files that came with the request."
+        },
+        {
+          "for": "admins",
+          "title": "A tighter public site",
+          "text": "Visitors without an account no longer see retired documents, or policies people read only in a handbook. Share links work as before."
+        }
+      ]
+    },
+    {
       "version": "1.44.5",
       "date": "2027-01-02",
       "title": "Small things put right",

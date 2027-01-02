@@ -47,6 +47,7 @@ const FILE_CSP = {
   "/support/api/logo": "default-src 'none'; sandbox",
   "/support/api/hero": "default-src 'none'; sandbox",
   "/api/directory/:id/photo": "default-src 'none'",
+  "/api/helpdesk/admin/portal/logo": "default-src 'none'; sandbox",
 };
 
 /** @type {import('next').NextConfig} */
