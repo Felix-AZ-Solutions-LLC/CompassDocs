@@ -6,9 +6,9 @@
 // opens the incident's ticket in the current list. Nothing shows while no
 // incident is open.
 
-import Link from "next/link";
 import { Siren } from "lucide-react";
 import { railIconClass, railRowClass, RAIL_GROUP_TEXT } from "@/components/RailLink";
+import { DeskLink } from "../DeskLink";
 import { useOpenIncidents } from "./data";
 
 export function IncidentsNav({ selected, qs, onPick, asMenu = false }: { selected: number | null; qs: string; onPick?: () => void; asMenu?: boolean }) {
@@ -20,7 +20,7 @@ export function IncidentsNav({ selected, qs, onPick, asMenu = false }: { selecte
       {list.map((i) => {
         const on = selected === i.number;
         return (
-          <Link
+          <DeskLink
             key={i.id}
             href={`/desk/tickets/${i.number}${qs}`}
             onClick={onPick}
@@ -35,7 +35,7 @@ export function IncidentsNav({ selected, qs, onPick, asMenu = false }: { selecte
               {i.linked_open}
               <span className="sr-only"> open linked tickets</span>
             </span>
-          </Link>
+          </DeskLink>
         );
       })}
     </div>

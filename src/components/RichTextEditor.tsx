@@ -15,13 +15,14 @@ import { TextStyle, FontFamily } from "@tiptap/extension-text-style";
 import { Editor, Node, Extension, mergeAttributes, getHTMLFromFragment } from "@tiptap/core";
 import { Fragment } from "@tiptap/pm/model";
 import { Markdown, type MarkdownStorage } from "tiptap-markdown";
-import { TaskList, TaskItem } from "@tiptap/extension-list";
+import { TaskItem } from "@tiptap/extension-list";
 import { EDITOR_BLOCK_EXTENSIONS, PreviewCodeBlock } from "./EditorBlocks";
 import { VideoInsertDialog } from "./VideoInsertDialog";
 import { DropVeil, FileChips } from "./files/FileChips";
 import { useFileIntake } from "./files/use-file-intake";
 import { EditorToolbar, INDENT_MAX } from "./editor/EditorToolbar";
 import { richInsertItems, type InsertItem } from "./editor/insert-items";
+import { MIXED_LISTS } from "./editor/mixed-lists";
 import { pasteAsFormatting } from "./editor/paste-markdown";
 import { FILE_PLACED, placeFile } from "./editor/place-file";
 import { SlashMenu } from "./editor/SlashMenu";
@@ -436,6 +437,8 @@ export function richTextExtensions() {
       heading: false,
       paragraph: false,
       codeBlock: false,
+      bulletList: false,
+      orderedList: false,
       // Tiptap 3's kit also bundles these. Link and Underline are registered
       // below in their Tiptap 2 positions (extension order is schema order,
       // which decides how stacked marks serialize); the trailing empty
@@ -450,7 +453,7 @@ export function richTextExtensions() {
     PreviewCodeBlock,
     // Rich blocks (callouts, accordions, tabs, embeds) + directive parsing.
     ...EDITOR_BLOCK_EXTENSIONS,
-    TaskList,
+    ...MIXED_LISTS,
     TaskItem.configure({ nested: true }),
     MdParagraph,
     // All six: a document may have been written in Markdown, and a level the

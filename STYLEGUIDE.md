@@ -2696,6 +2696,14 @@ bottom while that reply is out of sight.
   `(app)/support/not-allowed` at the page's own address, a `PageHeader`
   (`ShieldOff`, "Not available in a support session") over an `EmptyState`
   saying what support can't open, with **Go to the dashboard**.
+- **A page that isn't for this person** (1.44.6): a page's own guard
+  (`lib/auth` `requirePermission`, `requireSettingsSection`,
+  `requireSettingsArea`, or `noAccess` where a page asks by itself) sends
+  them to `(app)/no-access`, a `PageHeader` (`ShieldOff`, "No access") over
+  an `EmptyState` that names the permission the page needs, with **Back to
+  dashboard**. Never to the dashboard without a word. Somebody who can't
+  edit a document still gets the document, and a record that must not be
+  confirmed stays "Page not found".
 - **Plan notices** (1.22.0, CompassDocs Cloud with a plan;
   `components/plan/PlanBanner`, mounted by `PlanBannerSlot`). The plan's
   thresholds, for whoever can open Plan & usage
@@ -4141,8 +4149,11 @@ are in `components/doc/`, each its own, so another page can use one:
   is no box. Last reviewed then isn't in the quiet line. The owner is only
   who the product already calls so; never a guess such as who wrote it.
 - **Notices are one box or nothing** (`DocNotices`, a compact row each):
-  please confirm, retired, changed since you last read it, a draft, branches,
-  a review that is due, changes waiting. An ordinary page has none, and
+  please confirm, retired, changed since you last read it, your own change
+  sent back (who, when, their words, and **Open your text**, 1.44.6: the
+  editor at `?change=12`, with that text not saved yet and the same words in
+  a `notice-warn` above it), a draft, branches, a review that is due, changes
+  waiting. An ordinary page has none, and
   what is done (a confirmation) is never one.
 - **After the text**, always in this order (`DocEnd`): files, related
   documents, "Linked from", sub-pages, the confirmation card, **Previous and
@@ -5017,7 +5028,8 @@ Components live in `components/helpdesk/help`; the agents' side is
 - **Approvals** (`ApprovalsClient`): one card open at a time (who and what
   in the header with a `warn` **Needs your decision** chip, the answers in
   a three-column `dl`, long ones across the row, and since 1.29.7 the
-  files on the request's public messages, `AttachmentLinks`), then one note
+  files on the request's public messages, `AttachmentLinks`; the desk's
+  Approvals list them on its cards too), then one note
   box and **Ask a question** (secondary), **Decline** (danger, `X`) and
   **Approve** (primary, `Check`). Declining and asking require the note;
   the error is inline under the box and focus goes to it. The others wait
@@ -5288,6 +5300,12 @@ open in its own tab beside CompassDocs. Components live in
   Nothing is pinned inside a column: the composer grows with the reply and
   `r` / `n` reach it from anywhere. Print turns every pane back to plain
   flow.
+- **A ticket asks for what it shows** (1.44.6). On the shell, the queue and
+  the ticket a link is `DeskLink`, never `next/link`: there are dozens on
+  the screen, and the page behind one is asked for when the pointer or the
+  focus reaches it. A window or a menu asks for its list when it is opened
+  or about to be (`usePeople(open)`), and two cards with the same answer
+  share one request (`test/desk-ticket-screen.test.ts`).
 - **Gate and guard.** Unlicensed is `DeskLicenceGate` (a bare top bar, the
   page's `PageHeader` and the house `LicenseGate`); signed in without a
   desk permission (`helpdesk.agent`, `agent_all`, `admin`, `reports`) is
@@ -6362,7 +6380,10 @@ ticket and on the read-only request.
   one state chip: **Later** (`neutral`), **In progress** / **Waiting** / **To
   approve** (`accent`), **Late** and **Can't be done** (`error`), **Done**
   (`ok`), **Skipped** and **Stopped** (`neutral`). On a phone who and when go
-  under the name and the chip. The circle is a button only when the viewer can
+  under the name and the chip. A step whose ticket waits for the asker or is
+  on hold reads **Waiting**, and says for whom or until when under its name;
+  opened, every step that waits says for what: an approval, a day, the step
+  before it. The circle is a button only when the viewer can
   finish the step; otherwise it is the state's picture and hidden from screen
   readers, which read the chip.
 - **The circle finishes it.** A step that hands something over, or has a

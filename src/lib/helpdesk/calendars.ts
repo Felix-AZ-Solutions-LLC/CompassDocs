@@ -43,7 +43,7 @@ import type {
   HdTeamSlaView,
   HdWeekSchedule,
 } from "./calendars-shared";
-import { addBusinessMinutes, addPolicyMinutes, businessMinutesBetween, policyMinutesBetween } from "./sla";
+import { addBusinessMinutes, addPolicyMinutes, businessMinutesBetween, ownDue, policyMinutesBetween } from "./sla";
 import { HD_OPEN_STATUSES, HD_PAUSED_STATUSES, HD_PRIORITIES } from "./types";
 import type { HdBusinessHours, HdPriority, HdSlaPolicy, HdTicketRow } from "./types";
 
@@ -423,12 +423,6 @@ type RetimeTicket = Pick<
   sla_paused_business_ms?: number | string | null;
   source_ref?: Record<string, unknown> | null;
 };
-
-/**
- * Due on a day its workflow step or its recurring schedule says (engine startTask, recurring openOccurrence), not by a
- * target for its priority: another priority, team or calendar leaves that day alone.
- */
-const ownDue = (t: RetimeTicket) => t.source_ref?.own_due === true;
 
 /**
  * The time a ticket's clocks spent paused, before `anchor`, in each kind of

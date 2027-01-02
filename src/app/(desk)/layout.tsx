@@ -134,7 +134,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
     const mailHold = access.agent ? await deskMailHold((cap) => role.can(cap)) : null;
     body = (
       <DeskShell
-        user={{ id: user.id, name: user.name || user.username }}
+        user={{ id: user.id, name: user.name || user.username, theme: user.theme }}
         caps={{
           agent: access.agent,
           admin: access.admin,

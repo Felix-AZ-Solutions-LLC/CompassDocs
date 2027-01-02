@@ -23,6 +23,7 @@ export function TicketCategoryRows({
   category,
   subcategory,
   can,
+  near,
   onPatch,
   rowClass,
   valueClass,
@@ -31,12 +32,15 @@ export function TicketCategoryRows({
   subcategory: string;
   /** The viewer may change the ticket. */
   can: boolean;
+  /** Someone is at the properties, so a menu may open next. */
+  near: boolean;
   onPatch: (patch: HdTicketPatch, ok?: string) => void;
   /** The properties card's row and value-button recipes (SidePanel's ROW and VALUE_BTN). */
   rowClass: string;
   valueClass: string;
 }) {
-  const { list, canManage } = useDeskCategories();
+  // Before that, the list only decides whether a category with no sub-category chosen has any to choose.
+  const { list, canManage } = useDeskCategories(near || (!!category && !subcategory));
   const loaded = list !== null;
   const offered = pickable(list);
   const current = findCategory(list ?? [], category);

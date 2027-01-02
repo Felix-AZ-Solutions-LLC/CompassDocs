@@ -328,6 +328,15 @@ describe("workspace settings", () => {
     assert.equal(all('[data-testid="logo-drop"] img[src="/api/brand/logo?v=1"]').length, 2);
   });
 
+  test("the customer portal's logo is asked for where it is there with the portal off", async () => {
+    const { PortalSettings } = await import("../src/components/helpdesk/desk/settings/PortalSettings");
+    const { DEFAULT_PORTAL_SETTINGS } = await import("../src/lib/helpdesk/portal-shared");
+    answer = (c) => (c.url === "/api/helpdesk/admin/portal" ? { body: { settings: { ...DEFAULT_PORTAL_SETTINGS, enabled: false, brand_logo: "0123456789abcdef.png" }, types: [], teams: [], custom_domain: "", path: "/support" } } : undefined);
+    await arrive("/desk/settings/portal", React.createElement(PortalSettings));
+    // What that address answers, and to whom: test/portal-preview.test.ts.
+    assert.ok(all('img[src^="/api/helpdesk/admin/portal/logo?v=0123456789ab"]').length === 1, all("img").map((i) => i.getAttribute("src")).join());
+  });
+
   test("the looks: without a word logo its two wait; with one they can be chosen, and what is stored shows", async () => {
     const { LogoLookPicker } = await import("../src/components/LogoLookPicker");
     const chosen: string[] = [];

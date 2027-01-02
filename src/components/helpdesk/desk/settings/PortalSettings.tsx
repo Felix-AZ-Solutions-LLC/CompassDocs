@@ -193,7 +193,7 @@ export function PortalSettings() {
   }
 
   const brandName = s.brand_name || "Support";
-  const logoSrc = s.brand_logo ? `/support/api/logo?v=${s.brand_logo.slice(0, 12)}` : null;
+  const logoSrc = s.brand_logo ? `/api/helpdesk/admin/portal/logo?v=${s.brand_logo.slice(0, 12)}` : null;
 
   return (
     <>

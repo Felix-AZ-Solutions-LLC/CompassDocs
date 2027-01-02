@@ -445,6 +445,22 @@ test("GitHub's alerts open as callouts and are saved as ours; any other quote st
   assert.match(roundTrip("> [!OTHER]\n> Text").once, /^> /);
 });
 
+// 1.44.6: an empty checkbox appeared in front of such a list, and its plain items left it.
+test("a list that mixes bullets and checkboxes comes back as it was, and so does a numbered one with checkboxes", () => {
+  for (const text of [
+    "- a\n- [ ] b\n- c",
+    "- [ ] b\n- c\n- d\n- [x] e",
+    "Before.\n\n- a\n  - [ ] n\n  - m\n- [x] z\n\nAfter.",
+    "- [ ] b\n  - c\n  - d\n- e",
+    "- a\n\n- [ ] b\n\n  second\n\n- c",
+    "> - a\n> - [ ] b",
+    "1. [ ] one\n2. [x] two\n3. three",
+  ]) {
+    const got = roundTrip(text);
+    assert.deepEqual(got, { once: text, viaSetContent: text, twice: text });
+  }
+});
+
 // --- Stored content -----------------------------------------------------------
 
 describe("rich editor Markdown round-trip (stored content)", { skip: process.env.ROUNDTRIP_DB !== "1" }, () => {

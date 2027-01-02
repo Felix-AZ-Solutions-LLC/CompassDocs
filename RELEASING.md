@@ -241,7 +241,9 @@ In `Felix-AZ-Solutions-LLC/compassdocs-ee`, run **build-ee.yml** with input:
 
 It overlays `ee/` onto that core tag and pushes the enterprise image to
 public GHCR packages (its features unlock only with a license key). The
-core tag must exist first — step 3 before step 4, always.
+core tag must exist first — step 3 before step 4, always. The image goes out
+under its version; `:latest` moves to it only after that image passed a fresh
+install on a clean machine (`test/release/fresh.sh`, in the same run).
 
 ### Check what was published
 

@@ -82,6 +82,7 @@ const stepRoute = require("../src/app/api/helpdesk/steps/[id]/route") as typeof 
 const completeRoute = require("../src/app/api/helpdesk/steps/[id]/complete/route") as typeof import("../src/app/api/helpdesk/steps/[id]/complete/route");
 const reopenRoute = require("../src/app/api/helpdesk/steps/[id]/reopen/route") as typeof import("../src/app/api/helpdesk/steps/[id]/reopen/route");
 const checklists = require("../src/lib/helpdesk/checklists") as typeof import("../src/lib/helpdesk/checklists");
+const hold = require("../src/lib/helpdesk/hold-until") as typeof import("../src/lib/helpdesk/hold-until");
 const viewOf = require("../src/lib/helpdesk/steps-view") as typeof import("../src/lib/helpdesk/steps-view");
 const context = require("../src/lib/helpdesk/task-context") as typeof import("../src/lib/helpdesk/task-context");
 const stepsRoute = require("../src/app/api/helpdesk/tickets/[number]/steps/route") as typeof import("../src/app/api/helpdesk/tickets/[number]/steps/route");
@@ -493,6 +494,40 @@ describe("the Steps tab", () => {
     assert.equal(own.body.here, "b");
     assert.equal(own.body.request.number, t.number);
     assert.equal(own.body.steps[0].done_by, "Ann Lee");
+  });
+
+  test("a step that waits says for what: the step before it, an approval, a day, the asker", async () => {
+    const { t } = await start(
+      [
+        task("a", "it"),
+        { key: "both", kind: "parallel", title: "Together", steps: [line("b", "it"), line("c", "it")] } as never,
+        { key: "ok", kind: "approval", title: "Ready to go", approver: { kind: "user", user_id: p.hana.id }, on_decline: "close" } as never,
+        { key: "day", kind: "wait", title: "Two days before", until: { field: "start_date", offset_days: -2 } } as never,
+        line("d", "it"),
+      ],
+      { start_date: "2040-06-20" }
+    );
+    const run = await runOf(t.id);
+    const waits = async () => Object.fromEntries((await viewOf.getStepsView(su(p.hana), t.number))!.steps.map((x) => [x.key, x.detail]));
+    assert.deepEqual(await waits(), { a: "", b: 'Waits for "Do a"', c: 'Waits for "Do a"', ok: 'Waits for "Do b" and "Do c"', day: 'Waits for the approval "Ready to go"', d: "Waits until Jun 18, 2040", done: 'Waits for "Do d"' });
+
+    // Its own ticket waits for the asker, then until a day: the list and the request's history say so.
+    const a = (await kids(t.id))[0];
+    await tickets.updateTicket(a.id, { status: "pending" }, actor(p.ann), { silent: true });
+    assert.equal((await waits()).a, "Waiting for Rhea Requester");
+    assert.ok((await lines(t.id, "internal")).includes("Waiting for Rhea Requester: Do a."));
+    assert.match((await engine.getWorkflowProgress(t.id, "agent"))!.steps[0].detail, /waiting for the requester/);
+    assert.doesNotMatch((await engine.getWorkflowProgress(t.id))!.steps[0].detail, /waiting/);
+    await hold.holdUntil(a.id, actor(p.ann), new Date("2040-06-01T09:00:00Z"));
+    assert.equal((await waits()).a, "On hold until Jun 1, 2040");
+    assert.match((await lines(t.id, "internal")).at(-1)!, /^On hold until .*Jun 2040.*: Do a\.$/);
+
+    assert.equal((await outcome(p.ann, a.number, { outcome: "done" })).status, 200);
+    for (const k of ["b", "c"]) assert.equal((await complete(p.ann, (await stepOf(run.id, k)).id)).status, 200);
+    assert.equal((await waits()).ok, "Waiting for approval from Hana HR Lead");
+    const ask = (await pool().query("SELECT id FROM hd_approvals WHERE run_id = $1", [run.id])).rows[0].id;
+    assert.ok((await engine.decide(ask, su(p.hana), "approved", "", async () => true)).ok);
+    assert.equal((await waits()).day, "Waiting until Jun 18, 2040");
   });
 
   test("changes to one request need the right to work it", async () => {

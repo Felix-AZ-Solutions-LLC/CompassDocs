@@ -3,7 +3,7 @@
 // workspace branding, the public spaces, search, and a sign-in link. Every
 // page under here is reachable without authentication, so this layout (plus
 // the pages' own checks) IS the security boundary: the master switch 404s
-// everything, and pages only ever query visibility='public' + published.
+// everything, and pages only ever show what publicDocumentSql allows.
 
 import Link from "next/link";
 import { notFound } from "next/navigation";

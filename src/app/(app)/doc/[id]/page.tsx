@@ -5,6 +5,7 @@ import {
   listVersions,
   listBranches,
   listPendingForDocument,
+  sentBackChange,
   listAttachments,
   listDmsLinks,
   listSpaces,
@@ -123,6 +124,8 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
       canEditSpace(user, doc.space_id),
     ]);
   const fmtSettings = settingsForUser(settings, user);
+  // 1.44.6: their own text, when a reviewer sent it back, for as long as they may write here.
+  const sentBack = hasEditRights && (await userHolds(user, "document.update", { spaceId: doc.space_id })) ? await sentBackChange(doc.id, user.id) : null;
   // Who is named under the title: whoever made the newest version. Who wrote
   // it first is after the text, when that is somebody else.
   const byline = async (name: string): Promise<Byline> => {
@@ -361,6 +364,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           isDraft={doc.status === "draft" && isStaff}
           branchCount={branchCount}
           pendingCount={pending.length}
+          sentBack={sentBack && { id: sentBack.id, by: sentBack.reviewer_name, at: sentBack.reviewed_at, note: sentBack.review_note }}
           retired={retired}
           reviewOverdue={reviewOverdue && isStaff ? { dueDateLabel: reviewDueLabel, canEdit: hasEditRights } : undefined}
           since={since}

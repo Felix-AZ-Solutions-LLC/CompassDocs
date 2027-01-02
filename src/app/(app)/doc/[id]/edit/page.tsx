@@ -6,6 +6,7 @@ import {
   listAllSpaceCategories,
   isTrainingDeckDoc,
   ackSummary,
+  sentBackChange,
 } from "@/lib/db";
 import { getCurrentUser, requireUser } from "@/lib/auth";
 import { canPublishDirectly, spaceScopeFor, scopeAllows, canEditSpace, editableScopeFor, userHolds } from "@/lib/access";
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: title ? `Edit · ${title}` : "Edit document" };
 }
 
-export default async function EditDocPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EditDocPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ change?: string | string[] }> }) {
   const user = await requireUser();
   const { id } = await params;
   const doc = await cachedDocument(Number(id));
@@ -54,11 +55,30 @@ export default async function EditDocPage({ params }: { params: Promise<{ id: st
   // The rest of the facts box, as the page has it (1.38.0). Whatever its type is now: it can become a policy here.
   const facts = (await docFacts({ ...doc, type: "policy" }, settingsForUser(settings, user))) ?? undefined;
 
+  // ?change=12 (1.44.6): the text they sent for review, which was sent back, to go on from. Their own only.
+  const change = Number((await searchParams)?.change);
+  const sentBack = Number.isInteger(change) && change > 0 ? await sentBackChange(doc.id, user.id, change) : null;
+
   return (
     <>
     <NavPlace user={user} doc={doc} />
     <DocEditor
+      key={sentBack ? `change-${sentBack.id}` : "saved"}
       mode="edit"
+      sentBack={
+        sentBack && {
+          title: sentBack.title,
+          content: sentBack.content,
+          summary: sentBack.summary,
+          tags: sentBack.tags.split(",").filter(Boolean),
+          type: sentBack.type,
+          space_id: sentBack.space_id,
+          by: sentBack.reviewer_name,
+          at: sentBack.reviewed_at,
+          note: sentBack.review_note,
+          changedSince: sentBack.changed_since,
+        }
+      }
       canPublish={canPublish}
       spaces={spaces}
       categories={categories}

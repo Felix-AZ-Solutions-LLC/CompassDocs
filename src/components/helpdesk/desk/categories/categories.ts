@@ -41,10 +41,11 @@ export function forgetDeskCategories(): void {
   for (const l of listeners) l();
 }
 
-/** The list (`list` is null until it has loaded). */
-export function useDeskCategories(): DeskCategories {
+/** The list (`list` is null until it has loaded; it is read once `on`). */
+export function useDeskCategories(on = true): DeskCategories {
   const [state, setState] = useState<DeskCategories>(EMPTY);
   useEffect(() => {
+    if (!on) return;
     let live = true;
     const read = () => void load().then((d) => live && setState(d));
     read();
@@ -53,7 +54,7 @@ export function useDeskCategories(): DeskCategories {
       live = false;
       listeners.delete(read);
     };
-  }, []);
+  }, [on]);
   return state;
 }
 

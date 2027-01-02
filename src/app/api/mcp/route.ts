@@ -1044,12 +1044,13 @@ async function callTool(user: User, name: string, args: any, origin: string, ip:
     }
 
     case "add_image": {
-      if (!(await userHolds(user, "document.update"))) {
-        return toolText("You don't have permission to upload images — ask an admin for authoring access.", true);
-      }
       const doc = await getDocument(Number(args?.doc_id));
       if (!doc || !scopeAllows(scope, doc.space_id)) {
         return toolText(`No document with id ${args?.doc_id}.`, true);
+      }
+      // Asked in the document's own space, and refused in add_file's words (lib/file-intake documentTarget).
+      if (!(await userHolds(user, "document.update", { spaceId: doc.space_id }))) {
+        return toolText("You don't have permission to upload files to this document. Ask an admin for authoring access.", true);
       }
       if (!(await canEditSpace(user, doc.space_id))) {
         return toolText("You don't have edit access to this document's space.", true);

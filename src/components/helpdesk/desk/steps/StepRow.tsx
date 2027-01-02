@@ -4,7 +4,6 @@
 // when it is due and how it stands; opened, everything about it.
 
 import { useEffect, useId, useRef, useState } from "react";
-import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, CircleCheck, CircleSlash, CornerDownRight, ListChecks, Minus, Plus, SkipForward, Split, Undo2, X } from "lucide-react";
 import { Button, buttonClass } from "@/components/Button";
 import { Chip, type ChipTone } from "@/components/Chip";
@@ -12,6 +11,7 @@ import { Field, FormError, Select, TextInput, Textarea } from "@/components/form
 import { MarkdownView } from "@/components/MarkdownView";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { HdStepLine, HdStepPatch, HdStepsView } from "@/lib/helpdesk/run-steps-shared";
+import { DeskLink } from "../DeskLink";
 import { useCan, useDeskMe } from "../me";
 import { PickMenu } from "../PickMenu";
 import { OutputInput, outputError, postOutcome, toValue } from "../workflow-multi/TaskOutcome";
@@ -37,7 +37,7 @@ type Team = { id: number; name: string };
 function stateChip(s: HdStepLine): { tone: ChipTone; label: string } {
   if (s.state === "failed") return { tone: "error", label: "Can't be done" };
   if (s.late) return { tone: "error", label: "Late" };
-  if (s.state === "active") return { tone: "accent", label: s.kind === "wait" ? "Waiting" : s.kind === "approval" ? "To approve" : "In progress" };
+  if (s.state === "active") return { tone: "accent", label: s.kind === "wait" || (s.kind === "task" && s.detail) ? "Waiting" : s.kind === "approval" ? "To approve" : "In progress" };
   if (s.state === "done") return { tone: "ok", label: "Done" };
   if (s.state === "declined") return { tone: "error", label: "Declined" };
   if (s.state === "skipped") return { tone: "neutral", label: "Skipped" };
@@ -132,6 +132,7 @@ export function StepRow({
               </Chip>
             )}
           </button>
+          {!open && s.kind === "task" && s.state === "active" && s.detail && <p className="truncate text-xs text-slate-500">{s.detail}</p>}
           {!open && s.state === "done" && handed && <p className="truncate text-xs text-slate-500">{handed}</p>}
         </div>
         <div className="col-start-2 row-start-2 min-w-0 @2xl:col-start-3 @2xl:row-start-1">
@@ -256,9 +257,9 @@ function Details({ s, v, number, teams, finishing, busy, act }: { s: HdStepLine;
             </Button>
           )}
           {s.can_open && !own && (
-            <Link href={`/desk/tickets/${s.ticket_number}`} className={buttonClass("secondary", "sm")}>
+            <DeskLink href={`/desk/tickets/${s.ticket_number}`} className={buttonClass("secondary", "sm")}>
               <ArrowUpRight aria-hidden /> Open #{s.ref}
-            </Link>
+            </DeskLink>
           )}
           {s.can_finish && (
             <Button variant="secondary" size="sm" icon={<CircleSlash />} disabled={busy} onClick={() => act.cantDo(s)}>

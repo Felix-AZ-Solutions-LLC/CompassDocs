@@ -2,8 +2,8 @@
 
 // One place for everything that used to be a stack of colored banners on the
 // doc page: read-confirmation (the reader's pointer), retired, what changed
-// since the last visit (1.37.0: it was a line of its own), draft, branches in
-// progress, a review that is due, and pending changes. A single neutral
+// since the last visit (1.37.0: it was a line of its own), a change of the
+// reader's own that was sent back (1.44.6), draft, branches in progress, a review that is due, and pending changes. A single neutral
 // container with one compact row per notice, so document workflow state stops
 // competing with the content. A page with none of them starts with its text:
 // a confirmation that is done is on the quiet line under the title
@@ -37,6 +37,7 @@ import {
   GitCompare,
   Hourglass,
   SquarePen,
+  Undo2,
 } from "lucide-react";
 import { useFormatDate } from "./SettingsProvider";
 import { useAction } from "@/lib/use-action";
@@ -92,6 +93,7 @@ export function DocNotices({
   isDraft = false,
   branchCount = 0,
   pendingCount = 0,
+  sentBack = null,
   reviewOverdue,
   retired,
   since = null,
@@ -105,6 +107,8 @@ export function DocNotices({
   isDraft?: boolean;
   branchCount?: number;
   pendingCount?: number;
+  /** This reader's own change, sent back by a reviewer: their text is a click away (1.44.6). */
+  sentBack?: { id: number; by: string; at: string; note: string } | null;
   /** Content review overdue (staff): server-formatted due date + edit rights. */
   reviewOverdue?: { dueDateLabel: string; canEdit: boolean } | null;
   /**
@@ -139,6 +143,7 @@ export function DocNotices({
     (isDraft ? 1 : 0) +
     (branchCount > 0 ? 1 : 0) +
     (pendingCount > 0 ? 1 : 0) +
+    (sentBack ? 1 : 0) +
     (hasReviewRow ? 1 : 0);
   if (rows === 0) return null;
 
@@ -209,6 +214,19 @@ export function DocNotices({
             See what changed
           </Link>
         </p>
+      )}
+
+      {sentBack && (
+        <div className={`${ROW} text-slate-600`}>
+          <Undo2 className={`${ICON} text-amber-600`} aria-hidden />
+          <span className="line-clamp-4 min-w-0 flex-1">
+            {sentBack.by ? `${sentBack.by} sent your change back` : "Your change was sent back"} on {fmt.date(sentBack.at)}
+            {sentBack.note ? `: “${sentBack.note}”` : "."}
+          </span>
+          <Link href={`/doc/${docId}/edit?change=${sentBack.id}`} className="shrink-0 font-medium text-compass-700 hover:underline">
+            Open your text
+          </Link>
+        </div>
       )}
 
       {isDraft && (

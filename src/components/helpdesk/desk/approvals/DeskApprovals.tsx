@@ -30,6 +30,7 @@ import { getJson, listOf, sendJson } from "../api";
 import { useDeskCounts } from "../counts";
 import { useDeskMe } from "../me";
 import { ScrollPane } from "@/components/ScrollPane";
+import { AttachmentLinks } from "../../help/attachments";
 import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
 const TABS = ["pending", "desk", "decided"] as const;
@@ -200,7 +201,7 @@ function ApprovalCard({ a, linkToTicket, onDone }: { a: HdApprovalCard; linkToTi
           <Chip tone="neutral">Canceled</Chip>
         )}
       </div>
-      {(a.answers.length > 0 || a.body) && (
+      {(a.answers.length > 0 || a.body || a.attachments?.length > 0) && (
         <div className="border-t border-slate-100 p-4">
           {a.answers.length > 0 && (
             <dl className="card-grid gap-x-6 gap-y-3 [--card-min:12rem]">
@@ -213,6 +214,14 @@ function ApprovalCard({ a, linkToTicket, onDone }: { a: HdApprovalCard; linkToTi
             </dl>
           )}
           {a.body && <p className={`whitespace-pre-wrap text-sm text-slate-700 ${a.answers.length ? "mt-3" : ""}`}>{a.body}</p>}
+          {a.attachments?.length > 0 && (
+            <div data-testid="approval-files" className={a.answers.length || a.body ? "mt-3" : ""}>
+              <p className="text-xs text-slate-500">{a.attachments.length === 1 ? "File" : "Files"}</p>
+              <div className="-mt-1">
+                <AttachmentLinks files={a.attachments} />
+              </div>
+            </div>
+          )}
         </div>
       )}
       {a.decision !== "pending" && (a.note || a.decided_by_name) && (

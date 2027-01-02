@@ -39,7 +39,7 @@ import { LoadingRow } from "@/components/Spinner";
 import { toast } from "@/components/Toasts";
 import { useLeaveGuard, useUnsavedChanges } from "@/lib/use-unsaved";
 import { HC_DEFAULT_GREETING, HC_LIMITS, articleCount, type HelpCentreSettings, type HelpCentreStats } from "@/lib/helpdesk/help-centre-shared";
-import { FRONT_LIMITS, TOPIC_ICON_NAMES, heroImageUrl, type SetupItem, type TopicMeta } from "@/lib/helpdesk/help-front-shared";
+import { FRONT_LIMITS, TOPIC_ICON_NAMES, type SetupItem, type TopicMeta } from "@/lib/helpdesk/help-front-shared";
 import { topicIcon } from "@/components/helpdesk/portal/help/topic-icon";
 import { getJson, sendJson } from "../api";
 
@@ -215,7 +215,7 @@ export function PortalHelpCentre() {
   const visible = cats.filter((c) => !c.hidden);
   const articleName = (id: number) => data.articles.find((a) => a.id === id);
   const addableArticles = data.articles.filter((a) => !s.featured.includes(a.id));
-  const heroSrc = heroImageUrl(s.hero_image);
+  const heroSrc = s.hero_image ? `/api/helpdesk/admin/portal/hero?v=${s.hero_image.slice(0, 12)}` : null;
   const votes = data.feedback.yes + data.feedback.no;
   const shownArticles = visible.reduce((n, c) => n + c.count, 0);
 

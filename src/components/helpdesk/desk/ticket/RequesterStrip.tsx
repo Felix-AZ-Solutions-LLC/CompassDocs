@@ -26,7 +26,6 @@
 // under "Also on this ticket" (contacts/TicketContacts).
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
 import {
   Briefcase,
   CalendarPlus,
@@ -62,6 +61,7 @@ import { useTicketContacts } from "@/components/helpdesk/contacts/api";
 import { mailtoHref, type HdCardPhone, type HdContactCard } from "@/lib/helpdesk/contact-cards-shared";
 import { assetIcon, complianceLabel, complianceTone, intuneOs, seenAgo, type HdAsset, type HdRequesterDevices } from "@/lib/helpdesk/assets-shared";
 import { HD_AVAILABILITY_LABEL, HD_STATUS_LABEL, type HdStatus } from "@/lib/helpdesk/types";
+import { DeskLink } from "../DeskLink";
 import { getJson } from "../api";
 import { AssetGlyph, assetHref } from "../assets/TicketAssets";
 import { useDeskMe } from "../me";
@@ -282,12 +282,12 @@ function Strip({ card, number, canWork, onReply, onRequesterChanged }: { card: H
           {e.count === 0 ? (
             <span className="text-slate-500">First ticket from {firstName(card.name)}</span>
           ) : (
-            <Link href={e.link} className="min-w-0 truncate hover:underline" data-testid="requester-tickets">
+            <DeskLink href={e.link} className="min-w-0 truncate hover:underline" data-testid="requester-tickets">
               {openCount > 0 && <span className="font-semibold text-slate-800">{openCount} open</span>}
               {openCount > 0 && earlierCount > 0 && <span className="text-slate-500"> · </span>}
               {earlierCount > 0 && <span className={openCount > 0 ? "text-slate-500" : "font-semibold text-slate-800"}>{earlierCount} earlier</span>}
               <span className="sr-only"> {e.count === 1 ? "ticket" : "tickets"}</span>
-            </Link>
+            </DeskLink>
           )}
         </>
       ),
@@ -636,9 +636,9 @@ export function DeviceFact({ a }: { a: HdAsset }) {
   return (
     <>
       <AssetGlyph a={a} size="sm" />
-      <Link href={assetHref(a.id)} className="min-w-0 truncate font-semibold text-slate-800 hover:underline">
+      <DeskLink href={assetHref(a.id)} className="min-w-0 truncate font-semibold text-slate-800 hover:underline">
         {a.name}
-      </Link>
+      </DeskLink>
       {c && c.tone !== "neutral" && (
         <>
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_TONE[c.tone]}`} data-compliance={c.tone} aria-hidden />
@@ -664,9 +664,9 @@ export function DeviceRow({ a }: { a: HdAsset }) {
       </span>
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-x-2 text-[0.8125rem]">
-          <Link href={assetHref(a.id)} className="min-w-0 break-words font-semibold text-slate-800 hover:underline">
+          <DeskLink href={assetHref(a.id)} className="min-w-0 break-words font-semibold text-slate-800 hover:underline">
             {a.name}
-          </Link>
+          </DeskLink>
           {c && (
             <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_TONE[c.tone]}`} data-compliance={c.tone} aria-hidden />
@@ -711,14 +711,14 @@ function History({ card }: { card: HdContactCard }) {
           <Row label="Open">
             <span className="flex flex-wrap gap-x-2">
               {openRecent.map((r) => (
-                <Link key={r.number} href={ticketHref(r.number)} className="max-w-full truncate hover:underline">
+                <DeskLink key={r.number} href={ticketHref(r.number)} className="max-w-full truncate hover:underline">
                   <span className="font-semibold tabular-nums text-compass-700">{ticketRef(r)}</span> {r.subject}
-                </Link>
+                </DeskLink>
               ))}
               {openCount > openRecent.length && (
-                <Link href={e.link} className="link font-medium">
+                <DeskLink href={e.link} className="link font-medium">
                   +{openCount - openRecent.length} more
-                </Link>
+                </DeskLink>
               )}
             </span>
           </Row>
@@ -745,26 +745,26 @@ function History({ card }: { card: HdContactCard }) {
                 <ul id={listId} hidden={!list} className="mb-1 mt-0.5 flex flex-col gap-0.5">
                   {earlier.map((r) => (
                     <li key={r.number} className="flex min-w-0 items-baseline gap-2">
-                      <Link href={ticketHref(r.number)} className="min-w-0 flex-1 truncate hover:underline">
+                      <DeskLink href={ticketHref(r.number)} className="min-w-0 flex-1 truncate hover:underline">
                         <span className="tabular-nums text-slate-500">{ticketRef(r)}</span> {r.subject}
-                      </Link>
+                      </DeskLink>
                       <span className="shrink-0 text-xs text-slate-500">{HD_STATUS_LABEL[r.status as HdStatus] ?? r.status}</span>
                     </li>
                   ))}
                   {e.count > earlier.length && (
                     <li>
-                      <Link href={e.link} className="link text-xs font-medium">
+                      <DeskLink href={e.link} className="link text-xs font-medium">
                         All {e.count} tickets
-                      </Link>
+                      </DeskLink>
                     </li>
                   )}
                 </ul>
               )
             }
           >
-            <Link href={e.link} className={VALUE_LINK}>
+            <DeskLink href={e.link} className={VALUE_LINK}>
               {earlierCount} earlier {earlierCount === 1 ? "ticket" : "tickets"}
-            </Link>
+            </DeskLink>
             {lastAt && (
               <span className="text-slate-500">
                 {" "}· last one <RelativeTime value={lastAt} />
