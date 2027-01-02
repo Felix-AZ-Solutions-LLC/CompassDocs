@@ -5,7 +5,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileLinkProps, opensInTab, previewHref } from "../src/lib/file-preview-shared";
@@ -143,5 +143,26 @@ test("next.config.js, whose headers win on a built server, states the same polic
       const at = rules.findIndex((r) => r.source === source && r.has?.length === 1 && r.has[0].type === "query" && r.has[0].key === "preview" && r.has[0].value === value);
       assert.ok(at > general, `${source} ${value}`);
       assert.equal(rules[at].headers.find((h) => h.key === "Content-Security-Policy")?.value, csp);
+      const plain = rules.findIndex((r) => r.source === source && !r.has);
+      assert.ok(plain < at, `${source}: its preview's policy comes after its own`);
     }
+});
+
+test("next.config.js states the policy of every route that answers with a file or a picture, as the route does", async () => {
+  type Rule = { source: string; has?: unknown[]; headers: { key: string; value: string }[] };
+  const config = createRequire(import.meta.url)("../next.config.js") as { headers: () => Promise<Rule[]> };
+  const rules = await config.headers();
+  const general = rules.findIndex((r) => r.source === "/((?!addin).*)");
+  const app = new URL("../src/app/", import.meta.url).pathname;
+  const routes = readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith("/route.ts"));
+  const stated = routes.flatMap((f) => {
+    const csp = /"Content-Security-Policy": "([^"]+)"/.exec(readFileSync(`${app}${f}`, "utf8"))?.[1];
+    return csp ? [{ source: `/${f.replace(/\/route\.ts$/, "").replace(/\(\w+\)\//g, "").replace(/\[(\w+)\]/g, ":$1")}`, csp }] : [];
+  });
+  assert.ok(stated.length >= 6, `${stated.length} routes found`);
+  for (const { source, csp } of stated) {
+    const at = rules.findIndex((r) => r.source === source && !r.has);
+    assert.ok(at > general, `${source} has no rule after the general one`);
+    assert.equal(rules[at].headers.find((h) => h.key === "Content-Security-Policy")?.value, csp, source);
+  }
 });

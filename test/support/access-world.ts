@@ -310,8 +310,11 @@ export async function makeWorld(): Promise<World> {
   return { ids, hidden, people, again, token, deskToken: desk.token, q };
 }
 
-/** Lets the test's process end: the live queue's listener, and the pool. */
+/** Lets the test's process end: a workspace export somebody was allowed to start, the live queue's listener, and the pool. */
 export async function endWorld(): Promise<void> {
+  await (await import("../../src/lib/workspace-export")).abortWorkspaceExports();
+  const exports = (globalThis as { __compassExports?: Map<string, unknown> }).__compassExports;
+  for (let i = 0; exports?.size && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
   await (await import("../../src/lib/helpdesk/live")).stopLive();
   await db().pool().end();
 }

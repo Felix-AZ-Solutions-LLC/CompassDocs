@@ -39,6 +39,16 @@ const PREVIEW_CSP = {
   media: "default-src 'none'; sandbox",
 };
 
+/** 1.44.6: the addresses that answer with a file or a picture somebody sent, and the policy each route states itself. */
+const FILE_CSP = {
+  "/api/helpdesk/attachments/:id": "default-src 'none'; sandbox",
+  "/support/api/files/:id": "default-src 'none'; sandbox",
+  "/support/api/help/files/:id": "default-src 'none'; sandbox",
+  "/support/api/logo": "default-src 'none'; sandbox",
+  "/support/api/hero": "default-src 'none'; sandbox",
+  "/api/directory/:id/photo": "default-src 'none'",
+};
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Emit a self-contained server (.next/standalone) for small Docker images and
@@ -197,8 +207,10 @@ const nextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
         ],
       },
+      // 1.44.6: the general rule replaced these routes' own, stricter policy on a built server.
+      ...Object.entries(FILE_CSP).map(([source, value]) => ({ source, headers: [{ key: "Content-Security-Policy", value }] })),
       // 1.29.8: a file's preview in a new tab (lib/file-preview), on every address that serves one. After the
-      // general rule, so these win; the plain address (the download) keeps what it had.
+      // general rule and the plain address's, so these win.
       ...["/api/attachments/:id", "/api/helpdesk/attachments/:id", "/support/api/files/:id", "/support/api/help/files/:id"].flatMap((source) =>
         Object.entries(PREVIEW_CSP).map(([value, csp]) => ({
           source,
