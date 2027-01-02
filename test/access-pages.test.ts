@@ -64,6 +64,33 @@ test("every page opens for those it is for, and for nobody else", async () => {
   assert.deepEqual(wrong, []);
 });
 
+test("a page that asks for a permission says which one is missing, and never just opens the Dashboard", async () => {
+  const silent: string[] = [];
+  const named = new Set<string>();
+  for (const f of pages) {
+    const address = addressOf(f);
+    if (!PAGES[address] || !address.startsWith("(app)/")) continue;
+    const { url, params } = fill(w, address);
+    const asked = [{ file: f, layout: false }, ...(address.startsWith("(app)/admin") ? [{ file: "src/app/(app)/admin/layout.tsx", layout: true }] : [])];
+    for (const { file, layout } of asked) {
+      const { answer } = await tryPage(await requestAs(w, "viewer", "GET", url), load(file), { params, layout });
+      if (answer === "to /") silent.push(`${address}${layout ? " (its layout)" : ""}`);
+      if (answer.startsWith("to /no-access")) named.add(answer.slice(3));
+    }
+  }
+  assert.deepEqual(silent, []);
+  assert.ok(named.has("/no-access?needs=analytics.read"), [...named].join(" "));
+
+  const { permission } = await import("../src/lib/permissions");
+  const say = async (needs?: string) =>
+    (await tryPage(await requestAs(w, "viewer", "GET", "/no-access"), load("src/app/(app)/no-access/page.tsx"), { params: {}, searchParams: needs === undefined ? {} : { needs } })).text;
+  for (const to of named) {
+    const needs = new URL(to, "http://x").searchParams.get("needs");
+    if (needs) assert.ok((await say(needs)).includes(`“${permission(needs as Parameters<typeof permission>[0]).label}”`), to);
+  }
+  assert.ok(!(await say("call 555-0100")).includes("555"), "the address can't put words on the page");
+});
+
 /** Pages inside a licensed section: who sees the section's "needs a license" page, and somebody who doesn't. */
 const INNER: [address: string, sees: Actor[], not: Actor[]][] = [
   ["(app)/training/take/[id]", ["viewer", "admin"], ["nobody"]],

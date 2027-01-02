@@ -203,7 +203,7 @@ test("every setting the search can jump to is an id some component renders", () 
   assert.deepEqual(missing, []);
 });
 
-test("the front page sends someone with no settings page home, and opens for everyone else", async () => {
+test("the front page tells someone with no settings page so, and opens for everyone else", async () => {
   const { default: Page } = await import("../src/app/(app)/admin/page");
   await assert.rejects(asRequest("/admin", { cookie: plain.cookie, method: "GET" }, () => Page()), /NEXT_REDIRECT/);
   const el = (await asRequest("/admin", { cookie: spacesOnly.cookie, method: "GET" }, () => Page())) as { props: { attention: unknown[]; recent: unknown[]; askUpdate: boolean; reach: SettingsReach } };

@@ -1,5 +1,5 @@
-import { notFound, redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { notFound } from "next/navigation";
+import { noAccess, requireUser } from "@/lib/auth";
 import { settingsMetadata } from "@/lib/settings-sections";
 import { templatesAccess } from "@/components/email-templates/access";
 import { LibraryPage, libraryTitle } from "@/components/email-templates/LibraryPage";
@@ -20,6 +20,6 @@ export default async function EmailPartsPage({ params, searchParams }: Props) {
   if (!kind) notFound();
   const user = await requireUser();
   const access = await templatesAccess(user);
-  if (!access.read) redirect("/");
+  if (!access.read) noAccess("integration.email_template_read");
   return <LibraryPage surface={SURFACE} kind={kind} canEdit={access.manage} searchParams={await searchParams} />;
 }

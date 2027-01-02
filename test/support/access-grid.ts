@@ -761,6 +761,7 @@ export const PAGES: Record<string, string> = {
   "(app)/news/[id]": "owner",
   "(app)/newsletter": "admin+writer+publisher",
   "(app)/newsletter/[id]": "owner+admin+publisher",
+  "(app)/no-access": "signed-in",
   "(app)/notifications": "signed-in",
   "(app)/review": "approvers",
   "(app)/search": "signed-in",

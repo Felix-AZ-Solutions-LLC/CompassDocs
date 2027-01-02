@@ -1,5 +1,4 @@
-import { requireUser } from "@/lib/auth";
-import { redirect } from "next/navigation";
+import { noAccess, requireUser } from "@/lib/auth";
 import { templatesAccess } from "@/components/email-templates/access";
 import { TemplatesSubNav } from "@/components/email-templates/TemplatesSubNav";
 
@@ -13,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function EmailTemplatesLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const access = await templatesAccess(user);
-  if (!access.read) redirect("/");
+  if (!access.read) noAccess("integration.email_template_read");
   return (
     <>
       <TemplatesSubNav base="/admin/notifications/templates" className="-mt-2" />

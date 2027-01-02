@@ -2696,6 +2696,14 @@ bottom while that reply is out of sight.
   `(app)/support/not-allowed` at the page's own address, a `PageHeader`
   (`ShieldOff`, "Not available in a support session") over an `EmptyState`
   saying what support can't open, with **Go to the dashboard**.
+- **A page that isn't for this person** (1.44.6): a page's own guard
+  (`lib/auth` `requirePermission`, `requireSettingsSection`,
+  `requireSettingsArea`, or `noAccess` where a page asks by itself) sends
+  them to `(app)/no-access`, a `PageHeader` (`ShieldOff`, "No access") over
+  an `EmptyState` that names the permission the page needs, with **Back to
+  dashboard**. Never to the dashboard without a word. Somebody who can't
+  edit a document still gets the document, and a record that must not be
+  confirmed stays "Page not found".
 - **Plan notices** (1.22.0, CompassDocs Cloud with a plan;
   `components/plan/PlanBanner`, mounted by `PlanBannerSlot`). The plan's
   thresholds, for whoever can open Plan & usage
