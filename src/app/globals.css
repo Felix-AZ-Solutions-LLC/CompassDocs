@@ -372,6 +372,10 @@ body {
 .link {
   @apply text-compass-600 underline decoration-compass-300 underline-offset-2 hover:decoration-current;
 }
+/* On the accent's own tint the same ink is a hair under 4.5:1. */
+.bg-compass-50 .link {
+  @apply text-compass-700;
+}
 
 /* Native form controls follow the workspace accent. The --compass-* vars
  * hold raw "R G B" triplets, so they must be wrapped in rgb() here — the

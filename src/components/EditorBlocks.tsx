@@ -147,17 +147,20 @@ function CalloutNodeView({ node, updateAttributes }: NodeViewProps) {
     <NodeViewWrapper className={`my-4 rounded-lg border border-l-4 px-4 py-3 ${v.box}`}>
       <div contentEditable={false} className="mb-1 flex items-center gap-1.5 text-sm">
         <v.Icon className={`h-4 w-4 shrink-0 ${v.title}`} aria-hidden />
-        <select
-          value={kind}
-          onChange={(e) => updateAttributes({ kind: e.target.value })}
-          className="rounded-sm border border-transparent bg-transparent text-xs font-semibold text-slate-600 hover:border-slate-300"
-        >
-          {CALLOUT_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {k}
-            </option>
-          ))}
-        </select>
+        <label>
+          <span className="sr-only">Kind of callout</span>
+          <select
+            value={kind}
+            onChange={(e) => updateAttributes({ kind: e.target.value })}
+            className="rounded-sm border border-transparent bg-transparent text-xs font-semibold text-slate-600 hover:border-slate-300"
+          >
+            {CALLOUT_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+        </label>
         <input
           value={String(node.attrs.title ?? "")}
           onChange={(e) => updateAttributes({ title: e.target.value })}
