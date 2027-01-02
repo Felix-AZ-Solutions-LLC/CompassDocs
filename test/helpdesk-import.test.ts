@@ -415,6 +415,8 @@ describe("Zoho Desk export", () => {
     const csvAsZoho = await call((await routes.root()).POST, fileReq("/api/helpdesk/admin/import?source=zoho", s("admin"), Buffer.from("a,b\n1,2\n"), "x.csv"));
     assert.equal(csvAsZoho.status, 400);
     assert.match(csvAsZoho.body.error, /zip/);
+    const unclosed = await call((await routes.root()).POST, fileReq("/api/helpdesk/admin/import?source=csv", s("admin"), Buffer.from('Id,Subject\n1,"never closed\n2,Printer\n'), "x.csv"));
+    assert.deepEqual([unclosed.status, unclosed.body.error], [400, "Line 2: The file ends inside a quoted field."]);
   });
 
   test("upload scans the export and guesses the mapping", async () => {
