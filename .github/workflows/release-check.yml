@@ -274,6 +274,60 @@ jobs:
       - uses: ./.github/actions/sample-company
       - run: node test/release/ten.mjs "$BASE" --database "$DATABASE" --keyboard
 
+  before:
+    name: A licensed build of the last release
+    needs: plan
+    if: needs.plan.outputs.round != 'published'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: test/release/build.sh "$RUNNER_TEMP/build.tgz" "${{ needs.plan.outputs.previous }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licensed-build-before
+          path: ${{ runner.temp }}/build.tgz
+          compression-level: 0
+          retention-days: 1
+
+  pictures:
+    name: Pictures (${{ matrix.part }} of 2)
+    needs: [licensed, before]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+      - id: now
+        run: echo "now=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/sample-company
+        with: { now: "${{ steps.now.outputs.now }}" }
+      - uses: actions/download-artifact@v8
+        with:
+          name: licensed-build-before
+          path: ${{ runner.temp }}/build-before
+      - name: The last release, with the same company
+        run: |
+          mkdir -p "$RUNNER_TEMP/last" && tar -xzf "$RUNNER_TEMP/build-before/build.tgz" -C "$RUNNER_TEMP/last"
+          test/release/company.sh start "$RUNNER_TEMP/last/.next/standalone" 4401 "${{ steps.now.outputs.now }}"
+      - name: Take them
+        run: |
+          take() { node test/release/pictures.mjs take "http://127.0.0.1:$1" "$RUNNER_TEMP/$2" --database "postgresql://postgres:postgres@127.0.0.1:5432/company_$1" --part ${{ matrix.part }}/2; }
+          take 4401 before & before=$!
+          take 4400 after & after=$!
+          wait $before; wait $after
+      - run: node test/release/pictures.mjs compare "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pictures-${{ matrix.part }}
+          path: ${{ runner.temp }}/pictures
+          retention-days: 14
+
   speed:
     name: Ten pages in time
     needs: licensed
@@ -299,7 +353,7 @@ jobs:
   answer:
     name: Ready or not
     if: always()
-    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout, browsers, keyboard, speed, six]
+    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout, browsers, keyboard, before, pictures, speed, six]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

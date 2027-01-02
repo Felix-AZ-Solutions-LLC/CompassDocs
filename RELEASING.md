@@ -179,9 +179,17 @@ Between the two jobs above, docker-publish runs `release-check.yml` on the
 machine (Intel and ARM) and the first day on it, HTTPS with a domain, an update
 from the last release and from a much older one with the sample company inside
 (`test/sample`), going back, a backup restored on a clean server, and the data
-tests on other dates. Every server has the 2 cores and 4 GB we recommend as the
+tests on other dates. On a licensed test build it opens every page as six kinds
+of people and in every size and theme, tries the ten most used ones in other
+browsers, by keyboard and against the clock, and lets six agents work for ten
+minutes. Every server has the 2 cores and 4 GB we recommend as the
 smallest. Its last job, **Ready or not**, lists every line of
 RELEASE-TESTING.md with what happened to it.
+
+The **Pictures** jobs list the pages that look different from the last release
+in the run's summary, and keep the pictures (`pictures-1`, `pictures-2`: open
+`index.html`). They never say "not ready" over a difference: look through them
+before you release, for a change nobody meant.
 
 - **Ready**: **Move :latest** follows, and release.yml (step 3) goes ahead.
 - **Not ready**: `:latest` stays where it was, so nobody's update gets this
