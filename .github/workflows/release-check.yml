@@ -249,10 +249,25 @@ jobs:
       - uses: ./.github/actions/sample-company
       - run: node test/release/walk.mjs "$BASE" --company admin,customer --database "$DATABASE" --layout --at ${{ matrix.at }} ${{ matrix.theme == 'dark' && '--dark' || '' }}
 
+  browsers:
+    name: Ten pages in another browser (${{ matrix.browser }})
+    needs: licensed
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, firefox] # Safari is made of the first
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sample-company
+        with: { browser: "${{ matrix.browser }}" }
+      - run: node test/release/ten.mjs "$BASE" --database "$DATABASE" --browser ${{ matrix.browser }}
+
   answer:
     name: Ready or not
     if: always()
-    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout]
+    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout, browsers]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
