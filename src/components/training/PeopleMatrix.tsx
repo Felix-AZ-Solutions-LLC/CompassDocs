@@ -111,7 +111,7 @@ export function PeopleMatrix() {
                           {CELL_SHORT[c]}
                         </span>
                       ) : (
-                        <span className="text-xs text-slate-300">—</span>
+                        <span className="text-xs text-slate-500">—</span>
                       )}
                     </td>
                   ))}

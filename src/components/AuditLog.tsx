@@ -194,7 +194,7 @@ export function AuditLog({
           ) : (
             <span
               data-tt="Audit-log export is an enterprise feature."
-              className="cursor-not-allowed rounded-lg border border-dashed border-slate-200 px-3 py-2 text-sm font-medium text-slate-300"
+              className="cursor-not-allowed rounded-lg border border-dashed border-slate-200 px-3 py-2 text-sm font-medium text-slate-500"
             >
               Export · Enterprise
             </span>

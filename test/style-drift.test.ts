@@ -47,12 +47,12 @@ describe("style drift guard", () => {
     assert.deepEqual(hits, [], `compass-950 is not in @theme:\n${hits.join("\n")}`);
   });
 
-  test("slate-400 never carries text (2.5:1 fails AA; §Accessibility)", () => {
-    // A className that sets a text size AND slate-400 ink is a run of words.
+  test("slate-400 and slate-300 never carry text (2.5:1 and 1.5:1 fail AA; §Accessibility)", () => {
+    // A className that sets a text size AND slate-400 (or slate-300) ink is a run of words.
     // Icons (h-4 w-4 text-slate-400), dividers and placeholder: are fine.
     const size = /\btext-(?:xs|sm|base|lg|xl|2xl|2xs|3xs|\[[0-9.]+rem\])\b/;
-    const hits = offenders(/(?<![:\w-])text-slate-400\b/, (_f, line) => size.test(line));
-    assert.deepEqual(hits, [], `text in slate-400 — use slate-500 or darker:\n${hits.join("\n")}`);
+    const hits = offenders(/(?<![:\w-])text-slate-[34]00\b/, (_f, line) => size.test(line));
+    assert.deepEqual(hits, [], `text in slate-400 or lighter — use slate-500 or darker:\n${hits.join("\n")}`);
   });
 
   test("primary-button recipes live in components/Button only (§Buttons)", () => {
