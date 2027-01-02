@@ -4,7 +4,9 @@
 
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import { requireUser } from "@/lib/auth";
 import { RecycleBinSplit } from "@/components/helpdesk/desk/recycle-bin/RecycleBinSplit";
+import { deskRoleCaps } from "../../../../desk-access";
 import { pageTicketNumber, pageTicketRef } from "@/lib/helpdesk/ticket-page";
 
 export const dynamic = "force-dynamic";
@@ -19,5 +21,5 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function BinnedTicketPage({ params }: Props) {
   const n = pageTicketNumber((await params).number);
   if (!n) notFound();
-  return <RecycleBinSplit number={n} />;
+  return <RecycleBinSplit number={n} list={(await deskRoleCaps(await requireUser())).can("tickets.delete")} />;
 }
