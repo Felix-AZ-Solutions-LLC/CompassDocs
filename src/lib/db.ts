@@ -15501,10 +15501,10 @@ export async function trainingOverview(): Promise<TrainingOverview> {
 
 /** Every assignment row across unarchived decks (org CSV). */
 export async function trainingOrgRows(): Promise<
-  (TrainingStatusRow & { deck: string })[]
+  (TrainingStatusRow & { deck: string; deck_id: number })[]
 > {
   return q(
-    `SELECT d.title AS deck, a.id AS assignment_id, a.user_id, u.name, u.username, u.email, a.assigned_at, a.due_at,
+    `SELECT d.title AS deck, a.deck_id, a.id AS assignment_id, a.user_id, u.name, u.username, u.email, a.assigned_at, a.due_at,
             a.last_slide, a.completed_at, a.confirmed_version, a.source,
             a.quiz_score, a.quiz_total, a.signed_name, a.content_sha256,
             (SELECT COUNT(*)::int FROM training_completion_history h
