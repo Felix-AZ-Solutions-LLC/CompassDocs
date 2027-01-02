@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { ADMIN, login, api } from "./helpers";
 
 // 1.9.1 (item D2), 1.38.0: the editor's details sit beside the sheet where
@@ -113,27 +113,33 @@ test("the toolbar keeps its height as the caret moves, and the Markdown pane gro
 // most of the menu on a phone.
 test("nothing of the sidebar is behind the Save bar, on a wide screen or a phone", async ({ page }) => {
   await login(page, ADMIN);
-  const inFront = (name: string) =>
-    page.getByRole("button", { name, exact: true }).evaluate((el) => {
+  // What is seen there: behind the open menu the page is inert, which hides it from elementFromPoint and not from the eye.
+  const inFront = (control: Locator) =>
+    control.evaluate((el) => {
+      const off = [...document.querySelectorAll("[inert]")];
+      for (const e of off) e.removeAttribute("inert");
       const r = el.getBoundingClientRect();
-      return [0.2, 0.5, 0.8].every((part) => el.contains(document.elementFromPoint(r.left + r.width * part, r.bottom - r.height * 0.2)));
+      const seen = [0.2, 0.5, 0.8].every((part) => el.contains(document.elementFromPoint(r.left + r.width * part, r.top + r.height * 0.7)));
+      for (const e of off) e.setAttribute("inert", "");
+      return seen;
     });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/doc/new");
-  await expect(page.getByRole("heading", { name: "New document" })).toBeVisible();
-  const handle = page.getByRole("button", { name: /^(Open|Close) the side panel$/ });
-  if ((await handle.getAttribute("aria-label")) === "Open the side panel") await handle.click();
-  await expect.poll(() => inFront("Close the side panel")).toBe(true);
-  await handle.click();
-  await expect.poll(() => inFront("Open the side panel")).toBe(true);
+  const made = await api(page, "/api/documents", { method: "POST", body: { space_id: 1, title: `E2E editor sidebar ${Date.now()}`, type: "knowledge", status: "draft", content: CONTENT, tags: [] } });
+  const docId = made.body?.doc?.id;
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/doc/${docId}/edit`);
+    await page.locator(".tiptap").first().waitFor({ state: "visible", timeout: 15000 });
+    const handle = page.getByRole("button", { name: /^(Open|Close) the side panel$/ });
+    for (let i = 0; i < 2; i++) {
+      await expect.poll(() => inFront(handle), { message: await handle.getAttribute("aria-label") }).toBe(true);
+      await handle.click();
+    }
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Open the menu" }).click();
-  const menu = page.getByRole("dialog", { name: "Main navigation" });
-  await expect(menu).toBeVisible();
-  const link = menu.getByRole("link", { name: "Dashboard" }).first();
-  await expect.poll(() => link.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-  })).toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Open the menu" }).click();
+    const menu = page.getByRole("dialog", { name: "Main navigation" });
+    await expect.poll(() => inFront(menu.getByRole("link", { name: "Dashboard" }).first())).toBe(true);
+  } finally {
+    await api(page, `/api/documents/${docId}`, { method: "DELETE" });
+  }
 });
