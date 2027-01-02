@@ -191,5 +191,5 @@ export function runGrid(mine: (address: string) => boolean): void {
 const CLOUD = /^api\/(admin\/(plan|workspace-export|support)|plan|support)(\/|$)/;
 /** Addresses of a document, a space or what hangs from one. */
 const HIDDEN = /^api\/(documents|spaces|attachments|comments|change-requests|suggestions|analytics\/doc|v1\/documents)\/\[/;
-/** The update check asks GitHub for the newest version; it is told the network is down. */
-const KNOWN_OUTSIDE = ["api.github.com"];
+/** The update check asks GitHub for the newest version, and diagnostics its status page whether the internet is there (lib/diagnostics.ts). Both are told the network is down. */
+const KNOWN_OUTSIDE = ["api.github.com", "www.githubstatus.com"];
