@@ -28,7 +28,7 @@ The faults that were left.
 ### Fixed
 - **A list with bullets and checkboxes mixed** keeps its shape in the editor. It got an empty checkbox in front.
 - **A workflow step's own due day stays** while its ticket waits or is on hold. It used to move.
-- The portal's logo shows in its settings card while the portal is off.
+- The portal's logo and the Help Center's picture show in their settings cards while the portal is off.
 - Training without a license shows the same notice as every other licensed section.
 
 ## [1.44.5] - 2027-01-02

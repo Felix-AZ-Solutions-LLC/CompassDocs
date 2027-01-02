@@ -360,7 +360,7 @@ export const ROUTES: Record<string, string> = {
   "api/helpdesk/admin/portal/contacts/[id]": "PATCH desk-admins",
   "api/helpdesk/admin/portal/front": "GET,PUT desk-admins",
   "api/helpdesk/admin/portal/help-centre": "GET,PUT,POST desk-admins",
-  "api/helpdesk/admin/portal/hero": "POST,DELETE desk-admins",
+  "api/helpdesk/admin/portal/hero": "GET desk-admins=404 (no picture is set); POST,DELETE desk-admins",
   "api/helpdesk/admin/portal/logo": "GET desk-admins=404 (no logo is set); POST,DELETE desk-admins",
   "api/helpdesk/admin/portal/notices": "GET,POST desk-admins",
   "api/helpdesk/admin/portal/notices/[id]": "PATCH,DELETE desk-admins",

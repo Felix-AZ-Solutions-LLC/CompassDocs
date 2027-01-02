@@ -101,6 +101,27 @@ test("the pages open with it and say so; for everyone else they stay Not found",
   assert.match(words(await open("requests/", cookie)), /No requests yet/);
 });
 
+test("the Help Center's picture shows in its settings card while the Help Center is closed, and nowhere else", async () => {
+  const { saveUpload, deleteUpload } = await import("../src/lib/uploads");
+  const { getHelpCentreSettings, saveHelpCentreSettings } = await import("../src/lib/helpdesk/help-centre");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const stored = await saveUpload(png, ".png");
+  const before = await getHelpCentreSettings();
+  try {
+    await saveHelpCentreSettings({ ...before, enabled: false, hero_image: stored });
+    const card = await import("../src/app/api/helpdesk/admin/portal/hero/route");
+    const get = async (who: Person | null) => call(card.GET, "/api/helpdesk/admin/portal/hero", { cookie: who?.cookie });
+    const r = await get(admin);
+    assert.deepEqual([r.status, r.headers.get("content-type"), r.headers.get("cache-control")], [200, "image/png", "private, no-store"]);
+    assert.deepEqual([(await get(null)).status, (await get(plain)).status, (await get(manager)).status], [401, 403, 403]);
+    const open = await import("../src/app/(portal)/support/api/hero/route");
+    assert.equal((await call(open.GET, "/support/api/hero", { cookie: admin.cookie })).status, 404, "the Help Center itself stays shut");
+  } finally {
+    await saveHelpCentreSettings(before);
+    await deleteUpload(stored);
+  }
+});
+
 test("the logo shows in its settings card while the portal is off, and nowhere else", async () => {
   const { saveUpload, deleteUpload } = await import("../src/lib/uploads");
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");

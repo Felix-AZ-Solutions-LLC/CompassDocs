@@ -1,5 +1,6 @@
 // POST   /api/helpdesk/admin/portal/hero  multipart { file } → { settings }
 // DELETE /api/helpdesk/admin/portal/hero                   → { settings }
+// GET    /api/helpdesk/admin/portal/hero                   → the picture, Help Center open or not (1.44.6, as the logo's)
 //
 // The Help Center's hero image (1.23.0, the front door), as the portal's
 // logo works (/api/helpdesk/admin/portal/logo): the existing uploads store
@@ -11,8 +12,8 @@
 import { NextResponse } from "next/server";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { hdCapGate } from "@/lib/helpdesk/roles";
-import { badRequest } from "@/lib/helpdesk/routes";
-import { deleteUpload, saveUpload, sniffImage } from "@/lib/uploads";
+import { badRequest, notFound } from "@/lib/helpdesk/routes";
+import { deleteUpload, isValidStoredName, readUpload, saveUpload, sniffImage } from "@/lib/uploads";
 import { getHelpCentreSettings, saveHelpCentreSettings } from "@/lib/helpdesk/help-centre";
 import type { SessionUser } from "@/lib/types";
 
@@ -28,6 +29,18 @@ async function record(req: Request, gate: SessionUser, removed: boolean) {
     targetLabel: "Customer portal Help Center",
     details: { changed: ["hero_image"], removed },
     ip: ipFrom(req),
+  });
+}
+
+export async function GET() {
+  const gate = await hdCapGate("settings.manage");
+  if (gate instanceof NextResponse) return gate;
+  const { hero_image: stored } = await getHelpCentreSettings();
+  const buf = isValidStoredName(stored) ? await readUpload(stored).catch(() => null) : null;
+  const img = buf && sniffImage(buf);
+  if (!buf || !img) return notFound();
+  return new Response(new Uint8Array(buf), {
+    headers: { "Content-Type": img.mime, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "private, no-store" },
   });
 }
 
