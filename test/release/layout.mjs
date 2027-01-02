@@ -1,7 +1,8 @@
 // What a rule can find wrong with how a page is laid out (RELEASE-TESTING.md
 // 13.1): something wider than the screen, words cut off, words on top of other
-// words, words nobody can read on what is behind them. walk.mjs runs it on
-// every page (--layout), at one size and in one theme a run.
+// words, a button half behind something, words nobody can read on what is behind
+// them. walk.mjs runs it on every page (--layout), at one size and in one theme
+// a run.
 
 /** In the page. Each finding says what it is and where, so a hundred rows with the same fault are one line. */
 function find() {
@@ -103,6 +104,21 @@ function find() {
       const between = stack.slice(Math.min(x, y), Math.max(x, y));
       if (between.some(solid)) continue;
       say("on top of other words", stack[Math.min(x, y)], ` (over "${stack[Math.max(x, y)].innerText.trim().slice(0, 30)}")`);
+    }
+  }
+
+  // A button partly behind something else, where scrolling can't bring it out (what scrolls may pass under a bar).
+  for (const el of document.querySelectorAll("button, a[href]")) {
+    const r = el.getBoundingClientRect();
+    const y = (r.top + r.bottom) / 2;
+    if (r.width < 8 || r.height < 8 || r.left < 0 || r.right > W || y < 0 || y > H || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || css(el).pointerEvents === "none") continue;
+    if ([...up(el)].some((e) => e !== el && e.scrollHeight > e.clientHeight + 1 && (e === document.documentElement || ["auto", "scroll"].includes(css(e).overflowY)))) continue;
+    for (const x of [r.left + r.width * 0.2, r.right - r.width * 0.2]) {
+      const top = document.elementFromPoint(x, y);
+      if (top && !el.contains(top) && !top.contains(el)) {
+        say("partly hidden", el, ` (behind ${where(top)}) ${el.getAttribute("aria-label") ?? ""}`);
+        break;
+      }
     }
   }
 

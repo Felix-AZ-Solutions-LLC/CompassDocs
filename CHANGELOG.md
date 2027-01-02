@@ -4,6 +4,18 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.44.7] - 2027-01-02
+
+### Improved
+- The corner where the top bar and the side rail meet is rounded.
+
+### Fixed
+- **The button that opens and closes the sidebar shows in full while you edit a document.** The Save bar covered half
+  of it, and on a phone most of the open menu.
+
+### Checks
+- The release check finds buttons that are partly hidden behind something.
+
 ## [1.44.6] - 2027-01-02
 
 The faults that were left.

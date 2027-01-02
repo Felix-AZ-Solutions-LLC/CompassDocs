@@ -2,6 +2,18 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.44.7",
+      "date": "2027-01-02",
+      "title": "The sidebar button while you edit",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Open and close the sidebar as you write",
+          "text": "The round button on the sidebar's edge shows in full while you edit a document. The Save bar used to cover half of it, and the menu on a phone."
+        }
+      ]
+    },
+    {
       "version": "1.44.6",
       "date": "2027-01-02",
       "title": "The faults that were left",

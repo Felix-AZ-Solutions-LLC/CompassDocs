@@ -242,7 +242,7 @@ export function SidebarClient({
       {overlay && (
         // .cmd-scrim, not a slate tint: the slate ramp inverts in dark mode, so
         // bg-slate-900/40 paints a near-white wash over the page there.
-        <div className="cmd-scrim fixed inset-0 z-30 print:hidden" aria-hidden onClick={() => setDrawer(null)} />
+        <div className="cmd-scrim fixed inset-0 z-41 print:hidden" aria-hidden onClick={() => setDrawer(null)} />
       )}
       <aside
         ref={asideRef}
