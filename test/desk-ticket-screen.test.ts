@@ -15,6 +15,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PathParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { DeskShell } from "../src/components/helpdesk/desk/DeskShell";
 import { QueueLayout } from "../src/components/helpdesk/desk/queue/QueueLayout";
+import { DeskApprovals } from "../src/components/helpdesk/desk/approvals/DeskApprovals";
 import { TicketPane } from "../src/components/helpdesk/desk/ticket/TicketPane";
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -43,6 +44,10 @@ const DETAIL = {
   ticket: TICKET, messages: [], requester: { id: 9, name: "Ada", email: "ada@example.com" }, form: [], workflow: null, children: [], parent: null, suggested_articles: [], can_work: true,
   sla: { policy: null, first_reply: { due: null, met_at: null, state: null, label: "" }, resolve: { due: null, met_at: null, state: null, label: "" }, resolve_elapsed_percent: null },
 };
+const APPROVAL = {
+  id: 5, decision: "pending", step_title: "Manager agrees", reason: "", ticket_number: 1045, ticket_ref: "", subject: "Standing desk", request_type_title: null, requester_id: 9, requester_name: "Ada",
+  created_at: T, decided_at: null, decided_by_name: "", note: "", answers: [], body: "", attachments: [{ id: 31, name: "Quote.pdf", size: 2048, type: "application/pdf" }], can_decide: true,
+};
 const ANSWERS: [RegExp, unknown][] = [
   [/^\/api\/helpdesk\/tickets\/1047$/, DETAIL],
   [/^\/api\/helpdesk\/tickets\?/, { tickets: [{ ...TICKET, number: 1048, subject: "New badge" }], total: 1 }],
@@ -50,6 +55,7 @@ const ANSWERS: [RegExp, unknown][] = [
   [/^\/api\/helpdesk\/agents/, { agents: [{ user_id: 1, name: "Sam" }, { user_id: 2, name: "Lucía" }] }],
   [/^\/api\/helpdesk\/categories/, { categories: [] }],
   [/^\/api\/helpdesk\/recycle-bin/, { count: 2 }],
+  [/^\/api\/helpdesk\/approvals\?state=pending/, { approvals: [APPROVAL, { ...APPROVAL, id: 6, ticket_number: 1046, attachments: [] }] }],
 ];
 let asked: string[] = [];
 g.fetch = async (url: string) => {
@@ -63,9 +69,13 @@ const router = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}
 let root: Root | null = null;
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 60))));
 async function openTicket() {
+  await openDesk("/desk/tickets/1047", React.createElement(QueueLayout, null, React.createElement(TicketPane, { number: 1047 })));
+  assert.match(document.body.textContent ?? "", /Laptop is slow.*New badge|New badge.*Laptop is slow/s);
+}
+async function openDesk(path: string, page: React.ReactNode) {
   asked = [];
   ahead.clear();
-  visit("/desk/tickets/1047");
+  visit(path);
   document.body.innerHTML = "<div></div>";
   root = createRoot(document.body.firstElementChild!);
   const h = React.createElement;
@@ -79,12 +89,11 @@ async function openTicket() {
       role: { key: "admin", label: "Admin" },
       roleCaps: ["tickets.assign_any", "tickets.change_priority", "tickets.reply_public", "tickets.internal_note", "tickets.delete"],
     } as never,
-    h(QueueLayout, null, h(TicketPane, { number: 1047 }))
+    page
   );
   act(() => root!.render(h(AppRouterContext.Provider, { value: router as never }, h(PathParamsContext.Provider, { value: { number: "1047" } }, h(Address, null, shell)))));
   await settle();
   await settle();
-  assert.match(document.body.textContent ?? "", /Laptop is slow.*New badge|New badge.*Laptop is slow/s);
 }
 afterEach(async () => {
   act(() => root?.unmount());
@@ -117,4 +126,13 @@ describe("an open ticket", () => {
     act(() => document.querySelector<HTMLAnchorElement>('a[href^="/desk/tickets/1048"]')!.focus());
     assert.equal(ahead.size, 1);
   });
+});
+
+// Which files an approver gets, and that they open: test/asking-for-help.test.ts.
+test("an approval lists the request's files, each a link that opens it", async () => {
+  await openDesk("/desk/approvals", React.createElement(DeskApprovals));
+  const files = [...document.querySelectorAll('[data-testid="approval-files"]')];
+  assert.equal(files.length, 1, "nothing where there are none");
+  assert.match(files[0].textContent ?? "", /File.*Quote\.pdf/);
+  assert.ok(files[0].querySelector('a[href^="/api/helpdesk/attachments/31"]'));
 });

@@ -5017,7 +5017,8 @@ Components live in `components/helpdesk/help`; the agents' side is
 - **Approvals** (`ApprovalsClient`): one card open at a time (who and what
   in the header with a `warn` **Needs your decision** chip, the answers in
   a three-column `dl`, long ones across the row, and since 1.29.7 the
-  files on the request's public messages, `AttachmentLinks`), then one note
+  files on the request's public messages, `AttachmentLinks`; the desk's
+  Approvals list them on its cards too), then one note
   box and **Ask a question** (secondary), **Decline** (danger, `X`) and
   **Approve** (primary, `Check`). Declining and asking require the note;
   the error is inline under the box and focus goes to it. The others wait
