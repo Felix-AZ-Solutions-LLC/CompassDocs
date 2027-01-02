@@ -53,10 +53,9 @@ test("editor edit queues a change request; approval notifies the author", async 
   const after = await api(adminPage, `/api/documents/${docId}`);
   expect(JSON.stringify(after.body)).toContain("Edited by the e2e editor.");
 
-  // The author hears about the decision in their inbox.
-  const inbox = await api(editorPage, "/api/notifications");
-  expect(inbox.status).toBe(200);
-  expect(JSON.stringify(inbox.body.items)).toContain("cr_resolved");
+  // The author hears about the decision in their inbox, a moment after the
+  // approval answers: it doesn't wait for the notice.
+  await expect.poll(async () => JSON.stringify((await api(editorPage, "/api/notifications")).body.items)).toContain("cr_resolved");
 
   await api(adminPage, `/api/documents/${docId}`, { method: "DELETE" });
   await adminCtx.close();

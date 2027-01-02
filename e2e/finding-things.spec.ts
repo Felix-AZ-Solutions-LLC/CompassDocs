@@ -66,7 +66,9 @@ test.describe("finding things", () => {
     await expect(answer(page)).toContainText("Answer number 1.");
     expect(asked).toEqual([{ question: `vacation space:${space.slug}` }]);
 
-    await answer(page).getByRole("link", { name: TITLE }).click();
+    // The small number in the text leads to the source it stands for, as the source itself does.
+    await expect(answer(page).getByRole("link", { name: `Source 1: ${TITLE}` })).toHaveAttribute("href", `/doc/${doc}`);
+    await answer(page).getByRole("link", { name: TITLE, exact: true }).click();
     await page.waitForURL(`**/doc/${doc}`);
     await page.goBack();
     await expect(answer(page)).toContainText("Answer number 1.");
