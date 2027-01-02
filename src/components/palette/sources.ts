@@ -77,7 +77,7 @@ function take(items: PaletteItem[]): PaletteItem[] {
     .slice(0, LIMIT_PER_GROUP);
 }
 
-/** A match on whole letters in a row, not on letters scattered through it: what fuzzy scores 500 and up. */
+/** A match on letters in a row, as typed: what fuzzy scores 500 and up. */
 const SOLID = 500;
 
 /** What this page can do (usePageCommands), then what any page can. In the page's own order. */

@@ -61,7 +61,7 @@ export const GROUP_ORDER: PaletteKind[] = [
   "fallback",
 ];
 
-/** Below this, a match is only letters in the right order: a word of a name scores 650 (lib/palette-score), one of its keywords 0.55 of that. */
+/** Below this, a match is a guess at what was meant (first letters, a slip of the fingers): a word of a name scores 650 (lib/palette-score), one of its keywords 0.55 of that. */
 export const LOOSE_BELOW = 350;
 
 /**
