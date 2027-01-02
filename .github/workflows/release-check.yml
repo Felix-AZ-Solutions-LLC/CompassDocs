@@ -274,10 +274,20 @@ jobs:
       - uses: ./.github/actions/sample-company
       - run: node test/release/ten.mjs "$BASE" --database "$DATABASE" --keyboard
 
+  speed:
+    name: Ten pages in time
+    needs: licensed
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sample-company
+      - run: node test/release/ten.mjs "$BASE" --database "$DATABASE" --time
+
   answer:
     name: Ready or not
     if: always()
-    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout, browsers, keyboard]
+    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout, browsers, keyboard, speed]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
