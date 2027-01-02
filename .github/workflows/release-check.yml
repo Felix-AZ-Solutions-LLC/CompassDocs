@@ -284,10 +284,22 @@ jobs:
       - uses: ./.github/actions/sample-company
       - run: node test/release/ten.mjs "$BASE" --database "$DATABASE" --time
 
+  six:
+    name: Six agents at once
+    needs: licensed
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/sample-company
+      - run: node test/release/six.mjs "$BASE" --database "$DATABASE" --pid "$RUNNER_TEMP/company-4400/pid"
+      - if: ${{ !cancelled() }}
+        run: test/release/company.sh errors 4400
+
   answer:
     name: Ready or not
     if: always()
-    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout, browsers, keyboard, speed]
+    needs: [plan, image, fresh, https, update, clock, everything, sites, licensed, pages, layout, browsers, keyboard, speed, six]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
