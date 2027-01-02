@@ -872,6 +872,7 @@ export async function updateTicket(
         ]
       );
     }
+    if (before.source === "workflow" && patch.status === "pending" && changed.includes("status")) await (await import("./engine")).noteStepWaits(client, ticketId);
     return { before, changed, assigneeChangedTo, ownerCleared, solved, setupCompleted };
   });
   if (!tx) return undefined;

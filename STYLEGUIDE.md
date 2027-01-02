@@ -6368,7 +6368,10 @@ ticket and on the read-only request.
   one state chip: **Later** (`neutral`), **In progress** / **Waiting** / **To
   approve** (`accent`), **Late** and **Can't be done** (`error`), **Done**
   (`ok`), **Skipped** and **Stopped** (`neutral`). On a phone who and when go
-  under the name and the chip. The circle is a button only when the viewer can
+  under the name and the chip. A step whose ticket waits for the asker or is
+  on hold reads **Waiting**, and says for whom or until when under its name;
+  opened, every step that waits says for what: an approval, a day, the step
+  before it. The circle is a button only when the viewer can
   finish the step; otherwise it is the state's picture and hidden from screen
   readers, which read the chip.
 - **The circle finishes it.** A step that hands something over, or has a

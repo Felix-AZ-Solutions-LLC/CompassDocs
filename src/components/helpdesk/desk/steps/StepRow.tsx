@@ -37,7 +37,7 @@ type Team = { id: number; name: string };
 function stateChip(s: HdStepLine): { tone: ChipTone; label: string } {
   if (s.state === "failed") return { tone: "error", label: "Can't be done" };
   if (s.late) return { tone: "error", label: "Late" };
-  if (s.state === "active") return { tone: "accent", label: s.kind === "wait" ? "Waiting" : s.kind === "approval" ? "To approve" : "In progress" };
+  if (s.state === "active") return { tone: "accent", label: s.kind === "wait" || (s.kind === "task" && s.detail) ? "Waiting" : s.kind === "approval" ? "To approve" : "In progress" };
   if (s.state === "done") return { tone: "ok", label: "Done" };
   if (s.state === "declined") return { tone: "error", label: "Declined" };
   if (s.state === "skipped") return { tone: "neutral", label: "Skipped" };
@@ -132,6 +132,7 @@ export function StepRow({
               </Chip>
             )}
           </button>
+          {!open && s.kind === "task" && s.state === "active" && s.detail && <p className="truncate text-xs text-slate-500">{s.detail}</p>}
           {!open && s.state === "done" && handed && <p className="truncate text-xs text-slate-500">{handed}</p>}
         </div>
         <div className="col-start-2 row-start-2 min-w-0 @2xl:col-start-3 @2xl:row-start-1">

@@ -27,7 +27,7 @@ import { stageCounts } from "./run-steps-shared";
 import type { HdStepLine, HdStepsView } from "./run-steps-shared";
 import { stepRefOf } from "./ticket-ref";
 import { getTicketById, getTicketByNumber } from "./tickets";
-import type { HdBusinessHours, HdRunStepState, HdTaskStepDefB, HdTicket, HdWorkflowStepB } from "./types";
+import type { HdBusinessHours, HdRunStepState, HdStatus, HdTaskStepDefB, HdTicket, HdWorkflowStepB } from "./types";
 import { outputText } from "./workflows";
 import { assignText, stepPlaces } from "./workflow-steps-shared";
 
@@ -37,6 +37,8 @@ interface StepTicket {
   team_id: number | null;
   assignee_id: number | null;
   resolve_due: string | null;
+  status: HdStatus;
+  parked_until: string | null;
   deleted: boolean;
 }
 
@@ -56,13 +58,13 @@ export async function getStepsView(user: { id: number; role: Role }, ticketNumbe
   const rows = new Map(all.map((r) => [r.step_key, r]));
   const ticketIds = all.flatMap((r) => (r.task_ticket_id ? [r.task_ticket_id] : []));
   const [tickets, approvals, earlier] = await Promise.all([
-    hq<StepTicket>("SELECT id, number, team_id, assignee_id, resolve_due, deleted_at IS NOT NULL AS deleted FROM hd_tickets WHERE id = ANY($1::int[])", [ticketIds]),
+    hq<StepTicket>("SELECT id, number, team_id, assignee_id, resolve_due, status, parked_until, deleted_at IS NOT NULL AS deleted FROM hd_tickets WHERE id = ANY($1::int[])", [ticketIds]),
     hq<{ step_id: number; decision: string; decided_by_name: string; decided_at: string | null; note: string; approver_user_id: number | null }>(
       "SELECT step_id, decision, decided_by_name, decided_at, note, approver_user_id FROM hd_approvals WHERE run_id = $1 ORDER BY id",
       [run.id]
     ),
     // A retry's earlier tickets: their teams may read the request too.
-    hq<StepTicket>("SELECT id, number, team_id, assignee_id, resolve_due, false AS deleted FROM hd_tickets WHERE parent_ticket_id = $1 AND source = 'workflow' AND deleted_at IS NULL LIMIT 200", [request.id]),
+    hq<StepTicket>("SELECT id, number, team_id, assignee_id, resolve_due, status, parked_until, false AS deleted FROM hd_tickets WHERE parent_ticket_id = $1 AND source = 'workflow' AND deleted_at IS NULL LIMIT 200", [request.id]),
   ]);
   const ticketOf = (r: Row | undefined) => (r?.task_ticket_id ? tickets.find((x) => x.id === r.task_ticket_id) : undefined);
 
@@ -228,6 +230,10 @@ export async function getStepsView(user: { id: number; role: Role }, ticketNumbe
     out.late = Boolean(open && due && lateFrom(due, (r.result?.day_zone as string | undefined) ?? null, await hoursOf(at.team_id)) < now.getTime());
     out.late_start = r.result?.late_start === true && open;
     out.queued = Boolean(line && open && r.queued_since);
+    if (open && own && !own.deleted) {
+      if (own.status === "pending") out.detail = `Waiting for ${request.requester_name || "the requester"}`;
+      else if (own.status === "on_hold") out.detail = own.parked_until ? `On hold until ${day(own.parked_until, (await hoursOf(at.team_id)).timezone)}` : "On hold";
+    }
     out.note = can || finished || r.state === "failed" ? String(r.result?.note ?? "") : "";
     const values = (r.result?.outputs ?? {}) as Record<string, unknown>;
     out.handoff = (s.outputs ?? []).filter((d) => values[d.key] !== undefined && values[d.key] !== null && values[d.key] !== "").map((d) => ({ key: d.key, label: d.label, value: outputText(d, values[d.key]) }));
@@ -270,7 +276,8 @@ export async function getStepsView(user: { id: number; role: Role }, ticketNumbe
       l.assignee_id = one;
       l.assignee_name = a ? a.decided_by_name : one ? (userNames.get(one) ?? null) : null;
       l.who = l.assignee_name ? "" : r ? String(r.result?.approver_label ?? "Approval") : "Approval";
-      l.detail = a ? (a.decision === "approved" ? "Approved" : "Declined") : "";
+      const from = l.assignee_name || String(r?.result?.approver_label ?? "");
+      l.detail = a ? (a.decision === "approved" ? "Approved" : "Declined") : r?.state === "active" ? `Waiting for approval${from ? ` from ${from}` : ""}` : "";
       l.note = a?.note ?? "";
       l.done_by = a?.decided_by_name ?? "";
       if (a?.decided_at) l.done = day(a.decided_at);
@@ -282,12 +289,25 @@ export async function getStepsView(user: { id: number; role: Role }, ticketNumbe
       const known = until && (r || ("field" in s.until && Boolean((request.form_answers ?? {})[s.until.field])));
       l.due_at = known ? new Date(until).toISOString() : null;
       l.due = known ? day(until, r ? ((r.result?.day_zone as string | undefined) ?? "UTC") : (business?.timezone ?? "UTC")) : "";
+      if (r?.state === "active" && l.due) l.detail = `Waiting until ${l.due}`;
       l.can_skip = worksRequest && live && (!r || r.state === "active");
     } else if (s.kind === "notify") {
       l.who = "Message";
       l.can_skip = worksRequest && live && !r;
     } else l.who = "Finish";
     steps.push(l);
+  }
+
+  // What a step to come waits for: the one before it, or every step of a group before it.
+  let before = "";
+  for (const s of def.steps) {
+    const own = steps.filter((x) => x.key === s.key || x.group === s.key);
+    for (const x of own) if (x.state === "pending" && before) x.detail = before;
+    const left = own.filter((x) => x.state !== "done" && x.state !== "skipped");
+    if (!left.length) continue;
+    if (s.kind === "wait" && left[0].due) before = `Waits until ${left[0].due}`;
+    else if (left.length > 2) before = `Waits for ${left.length} steps of "${left[0].group_title}"`;
+    else before = `Waits for ${s.kind === "approval" ? "the approval " : ""}${left.map((x) => `"${x.title}"`).join(" and ")}`;
   }
 
   const finished = new Set(steps.filter((s) => s.state === "done" || s.state === "skipped").map((s) => s.key));
