@@ -18,13 +18,17 @@ as=(); [ "$(id -u)" = 0 ] && as=(setpriv --reuid postgres --regid postgres --ini
 
 dir="$(mktemp -d /tmp/compass-clock.XXXXXX)"
 chmod 755 "$dir"
-stop() { "${as[@]}" env -u LD_PRELOAD "$bin/pg_ctl" -D "$dir/pg/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$dir"; }
+azurite=""
+stop() { [ -z "$azurite" ] || kill "$azurite" 2>/dev/null || true; "${as[@]}" env -u LD_PRELOAD "$bin/pg_ctl" -D "$dir/pg/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$dir"; }
 trap stop EXIT
 cc -shared -fPIC -O2 -o "$dir/clock.so" "$(dirname "$0")/clock.c" -ldl
 mkdir "$dir/pg"
 # With a password: tests of sign-in to the database need one to get wrong.
 echo compass > "$dir/pg/password"
 [ "$(id -u)" = 0 ] && chown -R postgres "$dir/pg"
+
+# The blob file store's tests need Azurite (see e2e.yml). Fetched while the date is right: on another, npm's certificate has expired.
+[ "${CI:-}" = true ] && npm install --silent --no-save --no-audit --no-fund --prefix "$dir/azurite" azurite@3.37.0
 
 export CLOCK_MOVE="$(( $(date -u -d "$when UTC" +%s) - $(date +%s) ))" LD_PRELOAD="$dir/clock.so"
 "${as[@]}" "$bin/initdb" -D "$dir/pg/data" -U compass --auth=scram-sha-256 --pwfile="$dir/pg/password" -E UTF8 --locale=C.UTF-8 >/dev/null
@@ -38,10 +42,11 @@ here="$(node -p "new Date().toISOString().slice(0, 16).replace('T', ' ')")"
 echo "The clock says $here here and $there in the database."
 [ "${here:0:10}" = "${when:0:10}" ] && [ "${there:0:10}" = "${when:0:10}" ] || { echo "The clock did not move to $when."; exit 1; }
 
-# The blob file store's tests need Azurite (see e2e.yml), on the same clock: requests are signed with the time.
+# On the same clock as the tests: requests are signed with the time.
 if [ "${CI:-}" = true ]; then
-  npx --yes azurite@3.37.0 azurite-blob --silent --skipApiVersionCheck --loose --location "$dir/azurite" --blobHost 127.0.0.1 --blobPort 10000 &
-  for i in $(seq 1 90); do (echo > /dev/tcp/127.0.0.1/10000) 2>/dev/null && break; sleep 1; done
+  "$dir/azurite/node_modules/.bin/azurite-blob" --silent --disableTelemetry --skipApiVersionCheck --loose --location "$dir/azurite/data" --blobHost 127.0.0.1 --blobPort 10000 &
+  azurite=$!
+  for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/10000) 2>/dev/null && break; [ "$i" = 60 ] && { echo "Azurite did not start."; exit 1; }; sleep 1; done
 fi
 
 node test/support/run.mjs "$@"
