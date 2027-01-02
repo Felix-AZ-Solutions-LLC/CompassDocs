@@ -33,7 +33,7 @@ install() {
   cat > "$dir/docker-compose.override.yml" <<EOF
 services:
   db:
-    ports: ["127.0.0.1:$((port + 2000)):5432"]
+    ports: ["127.0.0.1:$((port + 2100)):5432"]
     mem_limit: 1g
   app:
     ${image:+image: $image}
@@ -69,4 +69,4 @@ errors() {
   [ -z "$found" ] || { echo "$found" | head -40; fail "The server logged errors."; }
 }
 
-database() { echo "postgresql://compass:$(grep '^POSTGRES_PASSWORD=' "$1/.env" | cut -d= -f2)@127.0.0.1:$(($2 + 2000))/compassdocs"; }
+database() { echo "postgresql://compass:$(grep '^POSTGRES_PASSWORD=' "$1/.env" | cut -d= -f2)@127.0.0.1:$(($2 + 2100))/compassdocs"; }
