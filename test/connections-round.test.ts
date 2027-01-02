@@ -142,6 +142,8 @@ test("an answer in Slack's own marks: bold, headings and links", async () => {
   const { formatSlack } = await import("../src/lib/chat-ask");
   const text = formatSlack({ answer: "## Feeding **fish**\nGive **two** pinches.", sources: [{ id: 7, title: "Tank <A> | B" }], people: [], mode: "ai" } as never, "https://docs.example.test");
   assert.equal(text, "*Feeding fish*\nGive *two* pinches.\n\n*Sources*\n<https://docs.example.test/doc/7|[Doc 1] Tank A  B>");
+  const bare = formatSlack({ answer: `# \nThe next line is no heading.\n#${" \t".repeat(50_000)}\nEnd.`, sources: [], people: [], mode: "ai" } as never, "https://docs.example.test");
+  assert.ok(bare.includes("\nThe next line is no heading."), "a mark with no words after it takes nothing from the next line");
 });
 
 test("the Google directory: a wrong file is refused in words; connected, synced, disconnected with everybody kept, connected again", async () => {

@@ -171,7 +171,7 @@ export function formatSlack(a: AiAnswer, base: string): string {
   // Slack mrkdwn: *bold*, <url|text>. Convert the answer's markdown citations
   // [Doc N] as-is (they're plain text) and append linked sources.
   let text = a.answer
-    .replace(/^#{1,6}\s+(.*)$/gm, (_, heading: string) => `*${heading.replace(/\*/g, "").trim()}*`) // mrkdwn has no headings: a bold line
+    .replace(/^#{1,6}[ \t]+(\S.*)$/gm, (_, heading: string) => `*${heading.replace(/\*/g, "").trim()}*`) // mrkdwn has no headings: a bold line
     .replace(/\*\*([^*]+)\*\*/g, "*$1*") // markdown bold → mrkdwn bold
     .slice(0, 2900);
   if (a.sources.length > 0) {
