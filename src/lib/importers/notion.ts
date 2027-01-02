@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import type { ParsedExport, ParsedPage, ParsedAsset } from "./types";
 import { isZipDebris } from "../zip-limits";
+import { webPage } from "./confluence";
 import { decodeName, localRefs } from "./types";
 
 // Notion "Export as Markdown & CSV" adapter.
@@ -10,6 +11,10 @@ import { decodeName, localRefs } from "./types";
 // files and any images/attachments. Markdown links to those assets are
 // URL-encoded relative paths. Database exports add `.csv` files (skipped) plus
 // a folder of row pages (imported as normal pages).
+//
+// Any other folder of Markdown comes this way too, and the web pages in it are
+// pages like the rest (1.44.6). In Notion's own export an .html file is one
+// somebody attached to a page, so there it stays a file.
 
 const NOTION_ID = /\s*[0-9a-f]{32}$/i; // trailing space + 32 hex, before extension
 const HEX_IN_PATH = / [0-9a-f]{32}(?=[/.]|$)/gi;
@@ -31,9 +36,10 @@ function cleanTitle(nameNoExt: string): string {
 export async function parseNotion(zip: JSZip): Promise<ParsedExport> {
   const warnings: string[] = [];
   const all = Object.values(zip.files).filter((f) => !f.dir && !isZipDebris(f.name));
-  const mdFiles = all
+  const fromNotion = all.some((f) => /\s[0-9a-f]{32}\.md$/i.test(f.name));
+  const pageFiles = all
     .map((f) => f.name)
-    .filter((n) => n.toLowerCase().endsWith(".md"))
+    .filter((n) => (fromNotion ? /\.md$/i : /\.(?:md|html?)$/i).test(n))
     .sort();
   const zipPaths = new Set(all.map((f) => f.name));
 
@@ -46,24 +52,26 @@ export async function parseNotion(zip: JSZip): Promise<ParsedExport> {
   }
 
   const pages: ParsedPage[] = [];
-  for (const path of mdFiles) {
+  for (const path of pageFiles) {
     let raw: string;
+    let named = "";
     try {
       raw = await zip.file(path)!.async("string");
+      if (/\.html?$/i.test(path)) ({ title: named, markdown: raw } = await webPage(raw));
     } catch {
       warnings.push(`${path}: this file is damaged and was not brought in.`);
       continue;
     }
-    const nameNoExt = baseName(path).replace(/\.md$/i, "");
+    const nameNoExt = baseName(path).replace(/\.(?:md|html?)$/i, "");
 
     // Parent: a child page `Dir <id>/Child <id2>.md` sits under `Dir <id>.md`.
     const dir = dirName(path);
     const parentMd = dir ? `${dir}.md` : "";
     const parentKey = parentMd && zipPaths.has(parentMd) ? parentMd : null;
 
-    // Title from the first H1 (Notion's own title), else the cleaned filename.
+    // Title from the first H1 (Notion's own title), else a web page's <title>, else the cleaned filename.
     let markdown = raw.replace(/^﻿/, "");
-    let title = cleanTitle(nameNoExt);
+    let title = named || cleanTitle(nameNoExt);
     const h1 = markdown.match(/^\s*#\s+(.+?)\s*$/m);
     if (h1 && markdown.slice(0, (h1.index ?? 0)).trim() === "") {
       title = h1[1].trim();
@@ -84,9 +92,9 @@ export async function parseNotion(zip: JSZip): Promise<ParsedExport> {
 
   // Suggested space name: the common top-level folder, cleaned of Notion ids.
   let suggested = "Imported from Notion";
-  const top = mdFiles[0]?.split("/")[0];
-  if (top && mdFiles.every((p) => p.startsWith(top + "/"))) {
-    const c = cleanTitle(top.replace(/\.md$/i, ""));
+  const top = pageFiles[0]?.split("/")[0];
+  if (top && pageFiles.every((p) => p.startsWith(top + "/"))) {
+    const c = cleanTitle(top.replace(/\.(?:md|html?)$/i, ""));
     if (c) suggested = c;
   }
 

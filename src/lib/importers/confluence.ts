@@ -59,6 +59,14 @@ function textOf(node: any): string {
   return s.trim();
 }
 
+/** A web page as Markdown: its #main-content (Confluence), else its whole body. `title` is its <title>, "" without one. */
+export async function webPage(html: string): Promise<{ tree: any; title: string; markdown: string }> {
+  const tree = parseDoc(html);
+  const titleEl = firstTag(tree, "title");
+  const body = findById(tree, "main-content") ?? (firstTag(tree, "body") ?? tree).children;
+  return { tree, title: titleEl ? textOf(titleEl) : "", markdown: String(await htmlToMd.process(toHtml(body as any))) };
+}
+
 /** Walk the nested <ul>/<li> tree in index.html into href → parentHref links. */
 function parseTree(ul: any, parentHref: string | null, out: Map<string, string | null>) {
   if (!ul || !ul.children) return;
@@ -112,14 +120,11 @@ export async function parseConfluence(zip: JSZip): Promise<ParsedExport> {
 
   for (const path of pageFiles) {
     try {
-      const html = await zip.file(path)!.async("string");
-      const tree = parseDoc(html);
+      const { tree, title: t, markdown: md } = await webPage(await zip.file(path)!.async("string"));
 
       // Title: <title> is "Space Name : Page Title"; fall back to the H1.
       let title = "";
-      const titleEl = firstTag(tree, "title");
-      if (titleEl) {
-        const t = textOf(titleEl);
+      if (t) {
         const parts = t.split(" : ");
         if (parts.length > 1) {
           spaceName = parts[0].trim() || spaceName;
@@ -132,15 +137,6 @@ export async function parseConfluence(zip: JSZip): Promise<ParsedExport> {
         const h1 = firstTag(tree, "h1");
         title = h1 ? textOf(h1) : baseName(path).replace(/\.html?$/i, "");
       }
-
-      // Body: #main-content, else the wiki-content div, else <body>.
-      let bodyChildren = findById(tree, "main-content");
-      if (!bodyChildren) {
-        const body = firstTag(tree, "body");
-        bodyChildren = body ? body.children : tree.children;
-      }
-      const innerHtml = toHtml(bodyChildren as any);
-      const md = String(await htmlToMd.process(innerHtml));
 
       // Assets: local refs (attachments/…, images/…) that exist in the zip.
       const assets: ParsedAsset[] = [];

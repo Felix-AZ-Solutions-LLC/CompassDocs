@@ -26,7 +26,7 @@ export function localRefs(markdown: string): { ref: string; target: string }[] {
   const seen = new Set<string>();
   const re = /!?\[[^\]]*\]\((<[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/g;
   for (const [, ref] of markdown.matchAll(re)) {
-    const target = ref.replace(/^<|>$/g, "");
+    const target = ref.replace(/^<|>$/g, "").replace(/\\([!-/:-@[-`{-~])/g, "$1"); // "\(1\)", as the converter writes it
     if (seen.has(ref) || /^[a-z]+:\/\//i.test(target) || target.startsWith("#") || target.startsWith("mailto:")) continue;
     seen.add(ref);
     out.push({ ref, target });
