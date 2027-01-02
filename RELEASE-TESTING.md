@@ -2,7 +2,7 @@
 
 What has to pass before a release goes out. RELEASING.md says how to release; this says when it is ready.
 
-79 lines: 50 run every time, 25 in the release check, 3 partly or by hand, 1 not yet. Change a line's state in the same PR that builds its test.
+79 lines: 51 run every time, 25 in the release check, 2 partly or by hand, 1 not yet. Change a line's state in the same PR that builds its test.
 
 The last column is read by the release check (`test/release/answer.mjs`), so it starts with one of these: **Every time** (the tests of every change), **Release check:** or **After publishing:** and the name of the job in `release-check.yml`, **Partly** or **Not yet**. The release check passes or fails the first three, and names the rest as not checked.
 
@@ -33,7 +33,7 @@ The release is complete and is one thing.
 | 1.2 | Style guide, type check, dependency audit, secret and code scans pass | Every time |
 | 1.3 | The licence check still uses the real CompassDocs key | Every time |
 | 1.4 | Everything going into the release is combined with the newest main before it is tested | Every time. If main moved on meanwhile, the release check runs every test again on the two combined |
-| 1.5 | Every new page, setting and database table is named in this list's tests | Partly. A new table fails until it is in the sample company or named with a reason; pages and settings not yet |
+| 1.5 | Every new page, setting and database table is named in this list's tests | Every time. A new table fails until it is in the sample company or named with a reason, a new page until the access grid says who may open it, a new setting until a test names it (41 older settings are listed in `test/settings-named.test.ts` as not named yet) |
 
 ### 2. Fresh install
 
