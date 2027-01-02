@@ -131,7 +131,7 @@ test("nothing of the sidebar is behind the Save bar, on a wide screen or a phone
     await page.locator(".tiptap").first().waitFor({ state: "visible", timeout: 15000 });
     const handle = page.getByRole("button", { name: /^(Open|Close) the side panel$/ });
     for (let i = 0; i < 2; i++) {
-      await expect.poll(() => inFront(handle), { message: await handle.getAttribute("aria-label") }).toBe(true);
+      await expect.poll(() => inFront(handle), { message: (await handle.getAttribute("aria-label")) ?? "the handle" }).toBe(true);
       await handle.click();
     }
 
