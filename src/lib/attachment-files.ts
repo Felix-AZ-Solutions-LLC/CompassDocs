@@ -25,6 +25,7 @@ import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { canEditSpace, canPublishDirectly, scopeAllows, spaceScopeFor, userHolds } from "./access";
 import { isPdf } from "./attached-pdf";
+import { readFormCapped } from "./body-reader";
 import { getAttachment, getDocument, pool } from "./db";
 import { getAppSettings } from "./settings-store";
 import { openUndo, sealUndo } from "./undo-token";
@@ -56,17 +57,16 @@ export interface IncomingFile {
 /** The file of an upload request, held to the workspace's limits: the same for a new attachment and for a replacement. */
 export async function readIncomingFile(req: Request): Promise<IncomingFile> {
   const { max_attachment_mb, max_video_mb } = await getAppSettings();
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
-    throw new FileChangeRefused("Expected a file upload.");
-  }
+  // What kind of file it is shows only once it is read, so reading stops at the larger of the two limits.
+  const mostMb = Math.max(max_video_mb, max_attachment_mb);
+  const form = await readFormCapped(req, mostMb * 1024 * 1024);
+  if (form === "too-large") throw new FileChangeRefused(`File exceeds the ${mostMb} MB limit.`, 413);
+  if (!form) throw new FileChangeRefused("Expected a file upload.");
   const file = form.get("file");
   if (!(file instanceof File) || file.size === 0) throw new FileChangeRefused("No file provided.");
   // Videos get their own (larger) cap — screen recordings dwarf documents.
   const isVideo = (file.type || "").startsWith("video/");
-  const capMb = isVideo ? Math.max(max_video_mb, max_attachment_mb) : max_attachment_mb;
+  const capMb = isVideo ? mostMb : max_attachment_mb;
   if (file.size > capMb * 1024 * 1024) throw new FileChangeRefused(`File exceeds the ${capMb} MB ${isVideo ? "video " : ""}limit.`, 413);
   const ext = safeExt(file.name);
   return {

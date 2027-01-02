@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiGuard } from "@/lib/api-auth";
+import { readFormCapped } from "@/lib/body-reader";
 import { audit, actorFrom, ipFrom } from "@/lib/audit";
 import { previewExport, migrate, type ImportSource } from "@/lib/importers";
 import type { SessionUser } from "@/lib/types";
@@ -7,6 +8,7 @@ import type { SessionUser } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 const MAX_BYTES = 200 * 1024 * 1024; // 200 MB — vendor exports carry attachments.
+const TOO_LARGE = "File is too large (max 200 MB).";
 const SOURCES = new Set(["notion", "confluence"]);
 
 // Migrate a Confluence (HTML) or Notion (Markdown & CSV) export into a space.
@@ -16,19 +18,16 @@ export async function POST(req: Request) {
   if (gate instanceof NextResponse) return gate;
   const user = gate as SessionUser;
 
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
-    return NextResponse.json({ error: "Expected a file upload." }, { status: 400 });
-  }
+  const form = await readFormCapped(req, MAX_BYTES);
+  if (form === "too-large") return NextResponse.json({ error: TOO_LARGE }, { status: 413 });
+  if (!form) return NextResponse.json({ error: "Expected a file upload." }, { status: 400 });
 
   const file = form.get("file");
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "No file provided." }, { status: 400 });
   }
   if (file.size > MAX_BYTES) {
-    return NextResponse.json({ error: "File is too large (max 200 MB)." }, { status: 413 });
+    return NextResponse.json({ error: TOO_LARGE }, { status: 413 });
   }
 
   const mode = String(form.get("mode") || "preview");
