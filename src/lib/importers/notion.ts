@@ -1,5 +1,7 @@
 import JSZip from "jszip";
 import type { ParsedExport, ParsedPage, ParsedAsset } from "./types";
+import { isZipDebris } from "../zip-limits";
+import { decodeName, localRefs } from "./types";
 
 // Notion "Export as Markdown & CSV" adapter.
 //
@@ -23,12 +25,12 @@ function dirName(p: string): string {
 
 /** Strip Notion's hex id from a single path segment's title. */
 function cleanTitle(nameNoExt: string): string {
-  return decodeURIComponent(nameNoExt).replace(NOTION_ID, "").trim();
+  return decodeName(nameNoExt).replace(NOTION_ID, "").trim();
 }
 
 export async function parseNotion(zip: JSZip): Promise<ParsedExport> {
   const warnings: string[] = [];
-  const all = Object.values(zip.files).filter((f) => !f.dir);
+  const all = Object.values(zip.files).filter((f) => !f.dir && !isZipDebris(f.name));
   const mdFiles = all
     .map((f) => f.name)
     .filter((n) => n.toLowerCase().endsWith(".md"))
@@ -45,7 +47,13 @@ export async function parseNotion(zip: JSZip): Promise<ParsedExport> {
 
   const pages: ParsedPage[] = [];
   for (const path of mdFiles) {
-    const raw = await zip.file(path)!.async("string");
+    let raw: string;
+    try {
+      raw = await zip.file(path)!.async("string");
+    } catch {
+      warnings.push(`${path}: this file is damaged and was not brought in.`);
+      continue;
+    }
     const nameNoExt = baseName(path).replace(/\.md$/i, "");
 
     // Parent: a child page `Dir <id>/Child <id2>.md` sits under `Dir <id>.md`.
@@ -66,17 +74,9 @@ export async function parseNotion(zip: JSZip): Promise<ParsedExport> {
 
     // Collect referenced assets that resolve to files inside the zip.
     const assets: ParsedAsset[] = [];
-    const seen = new Set<string>();
-    const refRe = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
-    let m: RegExpExecArray | null;
-    while ((m = refRe.exec(markdown))) {
-      const ref = m[1];
-      if (/^[a-z]+:\/\//i.test(ref) || ref.startsWith("#") || ref.startsWith("mailto:")) continue;
-      const resolved = resolveRelative(dir, ref);
-      if (resolved && zipPaths.has(resolved) && !seen.has(ref)) {
-        seen.add(ref);
-        assets.push({ ref, zipPath: resolved, filename: decodeURIComponent(baseName(resolved)) });
-      }
+    for (const { ref, target } of localRefs(markdown)) {
+      const resolved = resolveRelative(dir, target);
+      if (resolved && zipPaths.has(resolved)) assets.push({ ref, zipPath: resolved, filename: decodeName(baseName(resolved)) });
     }
 
     pages.push({ key: path, parentKey, title, markdown: markdown.trim() + "\n", assets });
@@ -95,7 +95,7 @@ export async function parseNotion(zip: JSZip): Promise<ParsedExport> {
 
 /** Resolve a URL-encoded relative ref against a zip directory. */
 function resolveRelative(dir: string, ref: string): string | null {
-  let p = decodeURIComponent(ref.split("#")[0].split("?")[0]);
+  const p = decodeName(ref.split("#")[0].split("?")[0]);
   if (!p) return null;
   const parts = (dir ? dir.split("/") : []).concat(p.split("/"));
   const out: string[] = [];

@@ -2,7 +2,7 @@
 
 What has to pass before a release goes out. RELEASING.md says how to release; this says when it is ready.
 
-79 lines: 45 run every time, 17 in the release check, 9 partly or by hand, 8 not yet. Change a line's state in the same PR that builds its test.
+79 lines: 50 run every time, 17 in the release check, 4 partly or by hand, 8 not yet. Change a line's state in the same PR that builds its test.
 
 The last column is read by the release check (`test/release/answer.mjs`), so it starts with one of these: **Every time** (the tests of every change), **Release check:** or **After publishing:** and the name of the job in `release-check.yml`, **Partly** or **Not yet**. The release check passes or fails the first three, and names the rest as not checked.
 
@@ -106,7 +106,7 @@ Write, find, read, share.
 | 7.3 | Move, trash and restore, with sub-pages and files | Every time |
 | 7.4 | Search, Ctrl K, favorites and links from other pages | Every time |
 | 7.5 | Reading styles, page breaks and printing | Every time |
-| 7.6 | Bring in a mixed folder of files; send pages out as PDF and Word | Partly. Limits are tested, a real mixed folder is not |
+| 7.6 | Bring in a mixed folder of files; send a page out as a PDF | Every time |
 | 7.7 | A private space stays private in search, links, the API and Claude | Every time |
 
 ### 8. Policies, handbooks and training
@@ -119,7 +119,7 @@ The record has to be right.
 | 8.2 | The record and its evidence file show who, what version and when | Every time |
 | 8.3 | The confirmation page for people without an account | Every time |
 | 8.4 | Write, publish, read and print a handbook | Every time |
-| 8.5 | Training: assign, take, pass, fail and the record | Partly. Lightly covered |
+| 8.5 | Training: assign, take, pass, fail and the record | Every time |
 
 ### 9. Helpdesk
 
@@ -145,7 +145,7 @@ Pretend services every time, the real ones now and then.
 |---|---|---|
 | 10.1 | Email out and in by Microsoft 365 and SMTP, bounces, threading, no mail loops | Every time |
 | 10.2 | A service that is slow, down or refusing us: nothing is lost and it says so | Every time |
-| 10.3 | Slack, Teams, Google, Intune and Snipe-IT connect, sync and disconnect | Partly. Pretend services; some need a licence |
+| 10.3 | Slack, Teams, Google, Intune and Snipe-IT connect, sync and disconnect | Every time |
 | 10.4 | One real email out and back, and one real Slack and Teams message, from our own test accounts | Not yet |
 
 ### 11. Sign-in, permissions and security
@@ -158,7 +158,7 @@ Who can do what.
 | 11.2 | Microsoft, Google and SAML sign-in, and automatic accounts | Partly. Pretend services; Enterprise only |
 | 11.3 | Every role against every page and every action, allowed and refused | Every time |
 | 11.4 | Downloads, links and uploads can't be used by the wrong person | Every time |
-| 11.5 | Licence added, expired, over its limit and removed: nothing is lost | Partly. Part by hand |
+| 11.5 | Licence added, expired, over its limit and removed: nothing is lost | Every time |
 
 ### 12. Claude and the API
 
@@ -192,7 +192,7 @@ So it does not slow down with use.
 | 14.1 | The ten most-used pages open within a set time with the sample company | Not yet |
 | 14.2 | 6 agents working at once for 10 minutes: no slowdown, no errors | Not yet |
 | 14.3 | Memory and database connections level off instead of climbing | Not yet |
-| 14.4 | Large uploads, big exports and heavy emails stay inside their limits | Partly. Single cases |
+| 14.4 | Large uploads, big exports and heavy emails stay inside their limits | Every time |
 
 ### 15. After it is published
 

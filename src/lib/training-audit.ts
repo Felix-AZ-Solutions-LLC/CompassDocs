@@ -45,8 +45,8 @@ export interface TrainingMatrix {
  */
 export async function buildTrainingMatrix(): Promise<TrainingMatrix> {
   const [decks, rows] = await Promise.all([listTrainingDecks(), trainingOrgRows()]);
-  const deckIndex = new Map<string, number>();
-  decks.forEach((d, i) => deckIndex.set(d.title, i));
+  // By id: two spaces can each have a deck with the same title.
+  const deckIndex = new Map(decks.map((d, i) => [d.id, i]));
 
   const byUser = new Map<number, { name: string; username: string; cells: MatrixCell[] }>();
   const now = Date.now();
@@ -56,7 +56,7 @@ export async function buildTrainingMatrix(): Promise<TrainingMatrix> {
       u = { name: r.name, username: r.username, cells: decks.map(() => null) };
       byUser.set(r.user_id, u);
     }
-    const di = deckIndex.get(r.deck);
+    const di = deckIndex.get(r.deck_id);
     if (di === undefined) continue;
     u.cells[di] = r.completed_at
       ? r.source === "waived"

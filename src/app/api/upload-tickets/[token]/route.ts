@@ -3,7 +3,9 @@ import { getUploadTicket, ticketState, validateImage, storeImage, imageAltText }
 import { claimRequest, completeRequest, releaseRequest, type FileRequest } from "@/lib/file-requests";
 import { FileRefused, notePlacedMarkdown, targetOfRequest, type Placer } from "@/lib/file-intake";
 import { fileFromForm, receiveFile, requesterOf } from "@/lib/file-receive";
+import { readFormCapped } from "@/lib/body-reader";
 import { getDocument, getUserById } from "@/lib/db";
+import { getAppSettings } from "@/lib/settings-store";
 import { canEditSpace, scopeAllows, spaceScopeFor, userHolds } from "@/lib/access";
 import { placeImage, type PlacedImage } from "@/lib/image-place";
 import { mailOrigin } from "@/lib/workspace-origin";
@@ -61,12 +63,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     return NextResponse.json({ error: LINK_MESSAGE.revoked }, { status: 410 });
   }
 
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
-    return NextResponse.json({ error: "Expected a file upload." }, { status: 400 });
-  }
+  const { max_attachment_mb } = await getAppSettings();
+  const form = await readFormCapped(req, max_attachment_mb * 1024 * 1024);
+  if (form === "too-large") return NextResponse.json({ error: `That file is over the ${max_attachment_mb} MB limit for files here.` }, { status: 413 });
+  if (!form) return NextResponse.json({ error: "Expected a file upload." }, { status: 400 });
   const file = form.get("file");
   if (!(file instanceof File) || file.size === 0) {
     return NextResponse.json({ error: "No file was attached." }, { status: 400 });

@@ -2,6 +2,33 @@
   "schema": 1,
   "releases": [
     {
+      "version": "1.44.3",
+      "date": "2027-01-02",
+      "title": "Safer uploads and imports",
+      "items": [
+        {
+          "for": "everyone",
+          "title": "Headings in Slack answers",
+          "text": "When you ask CompassDocs a question in Slack, a heading in the answer is now a bold line."
+        },
+        {
+          "for": "admins",
+          "title": "Imports that finish",
+          "text": "One odd name or damaged file no longer stops an import. Files left out are named, links between pages work, and two pages with the same title stay two pages."
+        },
+        {
+          "for": "admins",
+          "title": "Courses with the same title",
+          "text": "The training matrix and its files now keep two courses with the same title apart. Before, a finished course could show as not assigned."
+        },
+        {
+          "for": "admins",
+          "title": "Very large uploads",
+          "text": "A file over the size limit is now refused before the server has read all of it, so it can't use up the server's memory."
+        }
+      ]
+    },
+    {
       "version": "1.44.2",
       "date": "2027-01-02",
       "title": "Checked the way you install it",

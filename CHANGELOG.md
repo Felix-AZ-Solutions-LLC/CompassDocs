@@ -4,6 +4,30 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.44.3] - 2027-01-02
+
+Found while testing training, imports, licences, connections and large files from start to finish.
+
+### Security
+- **An upload that is too big is refused as soon as it passes the limit.** An upload that didn't state its
+  size was read into memory whole before its size was checked, so a few very large ones could slow or
+  stop a server. One of the addresses that take files needs no sign-in, only an upload link.
+
+### Fixed
+- **Importing a folder or an export.** One odd file name or one damaged page no longer stops the whole
+  import, and every file left out is named. Links between pages lead to the pages, pictures with spaces
+  or brackets in their names come along, a Mac's hidden files are ignored, and two pages with the same
+  title in one space stay two pages.
+- **The training matrix keeps two courses with the same title apart**, and so do its CSV, its snapshots and
+  the audit package. A course someone had finished could show as not assigned.
+- A desk import whose CSV can't be read says why and on which line.
+- Ask in Slack shows a heading in an answer as a bold line, not with a stray star.
+
+### Releases
+- Tested every time from now on: a training from assigned to the auditor's file, a licence from added to
+  removed and back, a mixed folder brought in, each connection from connected to disconnected, and the
+  memory that large files and exports take.
+
 ## [1.44.2] - 2027-01-02
 
 Every release is now installed, updated and restored the way you would do it, before you can get it.

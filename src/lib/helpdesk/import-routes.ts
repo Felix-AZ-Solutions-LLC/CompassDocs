@@ -5,6 +5,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { hdCapGate } from "./roles";
 import { getImportJob, ImportError } from "./import";
+import { CsvError } from "./import-csv";
 import type { SessionUser } from "../types";
 
 /** Desk capability settings.manage (same-origin, signed in, licensed). */
@@ -18,9 +19,10 @@ export async function loadJob(rawId: string): Promise<NonNullable<Awaited<Return
   return job;
 }
 
-/** An ImportError's own sentence and status; anything else is logged and a 500. */
+/** An ImportError's own sentence and status, and a CSV that can't be read with its reason and line; anything else is logged and a 500. */
 export function importErrorResponse(e: unknown): NextResponse {
   if (e instanceof ImportError) return NextResponse.json({ error: e.message }, { status: e.status });
+  if (e instanceof CsvError) return NextResponse.json({ error: `Line ${e.line}: ${e.message}` }, { status: 400 });
   console.error("[helpdesk import]", e);
   return NextResponse.json({ error: "The import couldn't do that. Try again." }, { status: 500 });
 }

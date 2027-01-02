@@ -7,6 +7,7 @@ import "server-only";
 // the target again; place the file; record the result for file_status. A
 // refused file gives the claim back.
 
+import { readFormCapped } from "./body-reader";
 import { getUserById } from "./db";
 import { FileRefused, limitFor, placeFile, targetOfRequest, type FileSource, type Placed, type Placer } from "./file-intake";
 import { claimRequest, completeRequest, releaseRequest, requestState, type FileRequest } from "./file-requests";
@@ -50,17 +51,13 @@ export async function requesterOf(r: FileRequest): Promise<Placer> {
   return u;
 }
 
-/** One file from a multipart form; the content length is checked before the body is read. */
+/** One file from a multipart form; read no further than the most the target takes. */
 export function fileFromForm(req: Request) {
   return async (max: number): Promise<{ buf: Buffer; filename: string }> => {
     const { cleanName, tooLarge } = await import("./file-intake");
-    if (Number(req.headers.get("content-length") || 0) > max + 64 * 1024) throw tooLarge(max);
-    let form: FormData;
-    try {
-      form = await req.formData();
-    } catch {
-      throw new FileRefused("Expected a file upload.");
-    }
+    const form = await readFormCapped(req, max);
+    if (form === "too-large") throw tooLarge(max);
+    if (!form) throw new FileRefused("Expected a file upload.");
     const file = form.get("file");
     if (!(file instanceof File) || file.size === 0) throw new FileRefused("No file was attached.");
     if (file.size > max) throw tooLarge(max);

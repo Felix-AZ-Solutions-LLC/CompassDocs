@@ -1,5 +1,5 @@
 import type JSZip from "jszip";
-import { MIGRATION_ZIP_LIMITS, loadZipCapped } from "../zip-limits";
+import { MIGRATION_ZIP_LIMITS, isZipDebris, leftOutLine, loadZipCapped } from "../zip-limits";
 import {
   createSpace,
   createDocument,
@@ -68,7 +68,19 @@ export async function parseExport(buffer: Buffer, override?: ImportSource): Prom
         "downloaded from Notion (Markdown & CSV) or Confluence (Export space → HTML)."
     );
   }
-  return source === "notion" ? parseNotion(zip) : parseConfluence(zip);
+  const parsed = await (source === "notion" ? parseNotion(zip) : parseConfluence(zip));
+  const left = leftOutLine(leftOut(zip, parsed));
+  return left ? { ...parsed, warnings: [...parsed.warnings, left] } : parsed;
+}
+
+/** The files no page came from and no page uses, which nobody has been told about yet. */
+function leftOut(zip: JSZip, parsed: ParsedExport): string[] {
+  const used = new Set(parsed.pages.flatMap((p) => [p.key, ...p.assets.map((a) => a.zipPath)]));
+  // What an export brings for itself: Confluence's contents page and its looks; Notion's databases have a note of their own.
+  const own = parsed.source === "confluence" ? /^(index\.html?$|styles\/|images\/)/i : /\.csv$/i;
+  return Object.values(zip.files)
+    .filter((f) => !f.dir && !used.has(f.name) && !isZipDebris(f.name) && !own.test(f.name) && !parsed.warnings.some((w) => w.startsWith(`${f.name}:`)))
+    .map((f) => f.name);
 }
 
 /** A space slug derived from the name that isn't already taken. */
@@ -147,6 +159,7 @@ export async function migrate(
   let attachmentsCreated = 0;
   let skipped = 0;
 
+  const landed: { page: ParsedPage; id: number; title: string }[] = [];
   for (const page of inCreationOrder(parsed.pages)) {
     try {
       const doc = await createDocument({
@@ -160,40 +173,55 @@ export async function migrate(
         author: importer.name,
       });
       keyToDocId.set(page.key, doc.id);
+      landed.push({ page, id: doc.id, title: doc.title });
       pagesCreated++;
+    } catch (e: any) {
+      skipped++;
+      warnings.push(`${page.title}: ${e?.message || "could not import"}`);
+    }
+  }
 
-      // Upload assets and rewrite their references into attachment URLs.
+  // Every page is there now, so a link to one that came later in the export finds it.
+  for (const { page, id, title } of landed) {
+    try {
       let content = page.markdown;
-      let changed = false;
+      // Links to other pages become links to them; files are uploaded and their references follow.
       for (const asset of page.assets) {
+        const linked = keyToDocId.get(asset.zipPath);
+        if (linked) {
+          content = rewriteRef(content, asset.ref, `/doc/${linked}`);
+          continue;
+        }
         const zf = zip.file(asset.zipPath);
         if (!zf) continue;
-        const buf = Buffer.from(await zf.async("uint8array"));
-        const stored = await saveUpload(buf, safeExt(asset.filename));
-        const att = await createAttachment({
-          document_id: doc.id,
-          filename: asset.filename.slice(0, 255) || "file",
-          stored_name: stored,
-          mime_type: mimeFor(asset.filename),
-          size: buf.length,
-          created_by: importer.id,
-        });
-        content = rewriteRef(content, asset.ref, `/api/attachments/${att.id}`);
-        attachmentsCreated++;
-        changed = true;
+        try {
+          const buf = Buffer.from(await zf.async("uint8array"));
+          const stored = await saveUpload(buf, safeExt(asset.filename));
+          const att = await createAttachment({
+            document_id: id,
+            filename: asset.filename.slice(0, 255) || "file",
+            stored_name: stored,
+            mime_type: mimeFor(asset.filename),
+            size: buf.length,
+            created_by: importer.id,
+          });
+          content = rewriteRef(content, asset.ref, `/api/attachments/${att.id}`);
+          attachmentsCreated++;
+        } catch {
+          // One damaged picture is no reason to lose the page's other ones.
+          warnings.push(`${asset.zipPath}: this file could not be read. The page "${title}" is there without it.`);
+        }
       }
 
       // Re-parent under the imported ancestor (setParent enforces the depth cap).
-      let parentSet = false;
       if (page.parentKey && keyToDocId.has(page.parentKey)) {
-        const warn = await setParent(doc.id, keyToDocId.get(page.parentKey)!);
+        const warn = await setParent(id, keyToDocId.get(page.parentKey)!);
         if (warn) warnings.push(`${page.title}: ${warn}`);
-        else parentSet = true;
       }
 
-      if (changed) {
-        await updateDocument(doc.id, {
-          title: doc.title,
+      if (content !== page.markdown) {
+        await updateDocument(id, {
+          title,
           type: "knowledge",
           status,
           content,
@@ -205,9 +233,7 @@ export async function migrate(
           ackActor: importer,
         });
       }
-      void parentSet;
     } catch (e: any) {
-      skipped++;
       warnings.push(`${page.title}: ${e?.message || "could not import"}`);
     }
   }
