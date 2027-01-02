@@ -80,6 +80,10 @@ test("a page that asks for a permission says which one is missing, and never jus
   }
   assert.deepEqual(silent, []);
   assert.ok(named.has("/no-access?needs=analytics.read"), [...named].join(" "));
+  // The settings' own layout stops somebody with no settings at all before the page is asked: it names the page's too.
+  const users = await requestAs(w, "viewer", "GET", "/admin/users");
+  users.headers.set("x-compass-path", "/admin/users");
+  assert.equal((await tryPage(users, load("src/app/(app)/admin/layout.tsx"), { params: {}, layout: true })).answer, "to /no-access?needs=user.read");
 
   const { permission } = await import("../src/lib/permissions");
   const say = async (needs?: string) =>

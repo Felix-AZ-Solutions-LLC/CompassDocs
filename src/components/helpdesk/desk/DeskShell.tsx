@@ -38,6 +38,7 @@ import type { WaitingFile } from "@/lib/file-requests-shared";
 import { TeamStatusProvider } from "./team-status/data";
 // Desk background artwork (1.19.4 C5, ./appearance): the root that paints it, and "My desk background".
 import type { HdDeskLook } from "@/lib/helpdesk/appearance-shared";
+import { useThemePref, type Pref } from "@/components/ThemeToggle";
 import { DeskLookRoot } from "./appearance/DeskLook";
 import { DeskBackgroundMenuItem, MyDeskBackgroundPanel } from "./appearance/MyDeskBackground";
 // Claude in the desk (1.20.0): the top bar's button, Ctrl/⌘+J and the docked panel.
@@ -156,7 +157,8 @@ export function DeskShell({
   startWorkflows,
   children,
 }: {
-  user: { id: number; name: string };
+  /** `theme`: the account's own, which wins over what this browser has stored (1.44.6, as on every other page). */
+  user: { id: number; name: string; theme?: Pref };
   caps: DeskCaps;
   unread: number;
   availability: HdAvailability;
@@ -192,6 +194,7 @@ export function DeskShell({
   children: ReactNode;
 }) {
   const pathname = usePathname() || "/desk";
+  useThemePref(user.theme);
   // 1.20.18: the reply pop-out gets the desk's providers (who you are, your role, dialogs) and nothing else:
   // no top bar, no rail, no counts or status polling. The layout's gates (sign-in, licence, Duo) ran as for any desk page.
   const bare = isReplyPopoutPath(pathname);

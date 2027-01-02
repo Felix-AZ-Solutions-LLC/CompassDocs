@@ -19,7 +19,7 @@
         {
           "for": "agents",
           "title": "Lighter tickets, clearer steps",
-          "text": "A ticket asks the server for about half as much as it opens. A workflow step that waits says for what, and its due day stays when its ticket is on hold."
+          "text": "A ticket opens with fewer requests to the server: about 40% fewer from a link, 20% from the list. A workflow step that waits says for what, and its due day stays when its ticket is on hold."
         },
         {
           "for": "agents",

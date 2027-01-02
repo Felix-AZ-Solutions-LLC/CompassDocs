@@ -1,5 +1,6 @@
 import { ShieldAlert } from "lucide-react";
-import { noAccess, requireUser, reachableSettingsSections } from "@/lib/auth";
+import { currentPagePath, noAccess, requireUser, reachableSettingsSections } from "@/lib/auth";
+import { settingsSection } from "@/lib/settings-sections";
 import { SettingsNav } from "@/components/SettingsNav";
 import { SettingsJumpHighlight } from "@/components/SettingsJumpHighlight";
 import { PageContainer } from "@/components/PageWidth";
@@ -26,7 +27,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // to show, and which entries the rail may link to.
   const user = await requireUser();
   const reachable = await reachableSettingsSections(user);
-  if (reachable.length === 0) noAccess();
+  // Said here with the page's own permission: this is where somebody with no settings at all is stopped.
+  if (reachable.length === 0) noAccess(settingsSection((await currentPagePath()).split("?")[0])?.permission);
   // 1.29.14: the rail's search finds the desk's settings too.
   const desk = await deskViewerFor(user, reachable);
   // 1.20.5: the server's emergency switch is holding the Duo rules off. Say so

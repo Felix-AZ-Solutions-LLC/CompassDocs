@@ -19,16 +19,18 @@ The faults that were left.
 - **A change that was sent back can be picked up again.** The document says who sent it back and why, with a button
   that opens your own text.
 - **A page that isn't for you says so**, and names the permission it needs. It used to drop you on the dashboard.
-- **A ticket opens with about half the requests to the server.** It no longer asks for pages and menus nobody has
-  opened.
+- **A ticket opens with fewer requests to the server:** 62 in place of 101 from a link, 25 in place of 31 from the list.
+  It no longer asks for pages and menus nobody has opened.
 - A workflow step that waits says for what: an approval, a day, the requester or the step before it.
 - An approval in the desk shows the files of its request.
 - Web pages (.html) in a folder of Markdown come in as pages.
 
 ### Fixed
+- **Checkboxes in the editor sit on their line.** They hung about 8 pixels below it.
 - **A list with bullets and checkboxes mixed** keeps its shape in the editor. It got an empty checkbox in front.
 - **A workflow step's own due day stays** while its ticket waits or is on hold. It used to move.
 - The portal's logo and the Help Center's picture show in their settings cards while the portal is off.
+- The desk follows the theme you chose on another device. It kept the old one until you opened a page outside the desk.
 - Training without a license shows the same notice as every other licensed section.
 
 ## [1.44.5] - 2027-01-02

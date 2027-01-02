@@ -1659,8 +1659,11 @@ th[style*="right"] .md-sort {
   gap: 0.5rem;
   align-items: flex-start;
 }
+/* The box sits in the middle of its first line, whatever the text's size. */
 .tiptap li[data-checked] > label {
-  margin-top: 0.3rem;
+  display: flex;
+  align-items: center;
+  height: 1lh;
   flex-shrink: 0;
 }
 .tiptap li[data-checked] > div {
@@ -1685,6 +1688,9 @@ th[style*="right"] .md-sort {
 .tiptap ol > li[data-checked] > :is(label, div) {
   display: inline-block;
   vertical-align: top;
+}
+.tiptap ol > li[data-checked] > label {
+  display: inline-flex;
 }
 .tiptap ol > li[data-checked] > div {
   width: calc(100% - 1.75rem);

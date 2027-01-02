@@ -82,7 +82,7 @@ async function openDesk(path: string, page: React.ReactNode) {
   const shell = h(
     DeskShell,
     {
-      user: { id: 1, name: "Sam" },
+      user: { id: 1, name: "Sam", theme: "light" },
       caps: { agent: true, admin: false, reports: true, workflows: true, settingsHref: "/desk/settings" },
       unread: 0,
       availability: "available",
@@ -129,6 +129,13 @@ describe("an open ticket", () => {
 });
 
 // Which files an approver gets, and that they open: test/asking-for-help.test.ts.
+test("the desk opens in the account's theme, whatever this browser had before", async () => {
+  localStorage.setItem("compass-theme", "dark");
+  document.documentElement.setAttribute("data-theme", "dark");
+  await openDesk("/desk/news", null);
+  assert.deepEqual([document.documentElement.getAttribute("data-theme"), localStorage.getItem("compass-theme")], ["light", "light"]);
+});
+
 test("an approval lists the request's files, each a link that opens it", async () => {
   await openDesk("/desk/approvals", React.createElement(DeskApprovals));
   const files = [...document.querySelectorAll('[data-testid="approval-files"]')];
