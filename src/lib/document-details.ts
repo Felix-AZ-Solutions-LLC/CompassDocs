@@ -106,4 +106,27 @@ export function readFacts(
   return { changes };
 }
 
+/**
+ * What a save that goes to review asked for and doesn't get, in words: a
+ * change request carries the text, title, summary, tags, type and space only.
+ * The editor sends these fields with every save, so only one that differs
+ * from what is stored counts. Into another space the category and the parent
+ * page stay behind by themselves, so their being empty is no news.
+ */
+export function notCarried(
+  body: any,
+  existing: Times & { category_id?: number | null; parent_id?: number | null; cover?: boolean },
+  { moving = false, nested = true }: { moving?: boolean; nested?: boolean } = {}
+): string[] {
+  const differs = (key: "category_id" | "parent_id") =>
+    (body?.[key] === null ? !moving : Number.isInteger(body?.[key])) && body[key] !== (existing[key] ?? null);
+  const cleared = (key: "publish_at" | "archive_at") => (body?.[key] === null || body?.[key] === "") && existing[key] != null;
+  return [
+    differs("category_id") ? "the category" : "",
+    nested && differs("parent_id") ? "the parent page" : "",
+    typeof body?.cover === "boolean" && body.cover !== (existing.cover === true) ? "the cover" : "",
+    cleared("publish_at") || cleared("archive_at") ? "the schedule" : "",
+  ].filter(Boolean);
+}
+
 export { setPolicyFacts };

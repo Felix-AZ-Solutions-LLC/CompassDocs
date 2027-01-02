@@ -116,11 +116,23 @@ export async function addRelation(
   return (res.rowCount ?? 0) > 0;
 }
 
-/** Remove a link by id, but only if it touches the given doc (route guard). */
-export async function removeRelation(relationId: number, docId: number): Promise<boolean> {
-  const res = await pool().query(
-    "DELETE FROM doc_relations WHERE id = $1 AND (doc_id = $2 OR target_id = $2)",
+/** A link as the audit log names it, seen from one of its two documents. */
+export interface LinkRecord {
+  kind: RelationKind;
+  /** The other document. */
+  target_id: number;
+  target: string;
+  /** "in" when the other document is the one the link starts at. */
+  direction: "out" | "in";
+}
+
+/** Remove a link by id, but only if it touches the given doc (route guard). Answers what the link was; null when there is none. */
+export async function removeRelation(relationId: number, docId: number): Promise<LinkRecord | null> {
+  const [was] = await q<LinkRecord>(
+    `WITH gone AS (DELETE FROM doc_relations WHERE id = $1 AND (doc_id = $2 OR target_id = $2) RETURNING doc_id, target_id, kind)
+     SELECT g.kind, d.id AS target_id, d.title AS target, CASE WHEN g.doc_id = $2 THEN 'out' ELSE 'in' END AS direction
+     FROM gone g JOIN documents d ON d.id = CASE WHEN g.doc_id = $2 THEN g.target_id ELSE g.doc_id END`,
     [relationId, docId]
   );
-  return (res.rowCount ?? 0) > 0;
+  return was ?? null;
 }

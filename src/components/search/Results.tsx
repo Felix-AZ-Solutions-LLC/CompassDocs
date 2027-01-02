@@ -19,7 +19,7 @@ import { timeAgo } from "@/lib/ui";
 import type { FileHit } from "@/lib/db";
 import type { SearchHit } from "@/lib/types";
 
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 /** "3 matching documents and 1 file" */
 export function countLine(hits: number, files: number): string {
   if (!files) return count(hits, "matching document");

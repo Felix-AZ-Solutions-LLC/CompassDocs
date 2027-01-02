@@ -3366,6 +3366,8 @@ it is typed in; the AI answers when somebody asks.
   row's heading, then “vacation” also means “time off” when only another word
   matched, the snippet, where it is, and the type at the right. A file is a
   `Paperclip` row with two links: the file, and "in" its document.
+  The line over it counts what was found, not what is listed; with more,
+  "Showing 31 of 72" and Show more under it, as in a space's own search.
 - **Nothing found is a next step**: Search without filters, Create this
   document (the name filled in), Report it as missing (to the reviewers) and
   Send a request, each only for who may.

@@ -188,6 +188,12 @@ describe("finding things", () => {
     assert.deepEqual(await names(`${STAMP} newname`), [`${STAMP} newname.docx`]);
     assert.ok(!(await names("oldname")).length);
     assert.deepEqual(await names("newname type:policy"), [], "the filters are the document's");
+    // How many there are in all, past the six listed (the search page's count), and all of them when more is asked for.
+    for (let i = 0; i < 7; i++) await fixtureQuery("INSERT INTO attachments (document_id, filename, stored_name) VALUES ($1, $2, $3)", [doc.open, `${STAMP} newname ${i}.docx`, `${STAMP}-n${i}`]);
+    const first = await find("viewer", `${STAMP} newname`, "&files=1&total=1");
+    assert.deepEqual([first.files.length, first.files_total], [6, 8]);
+    assert.equal("found" in first.files[0], false);
+    assert.equal((await find("viewer", `${STAMP} newname`, "&files=1&total=1&limit=75")).files.length, 8);
     for (const odd of ["%", "_", "\\", "'", "%%%", "\u0000x"]) await find("viewer", odd, "&files=1");
   });
 
