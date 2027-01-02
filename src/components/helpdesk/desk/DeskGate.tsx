@@ -63,7 +63,12 @@ export function DeskPageForbidden({ what }: { what: string }) {
       <PageContainer>
         <EmptyState
           icon={<ShieldOff />}
-          title={`${what} is for helpdesk managers`}
+          title={
+            // The page's only heading: there is no title above it.
+            <span role="heading" aria-level={1}>
+              {what} is for helpdesk managers
+            </span>
+          }
           body="Ask a helpdesk manager or an administrator if you need to change how the helpdesk works."
           action={{ href: "/desk", label: "Back to tickets" }}
         />
