@@ -6,7 +6,7 @@ import { ProfilePage } from "@/components/directory/ProfilePage";
 import { DocCard } from "@/components/DocCard";
 import { EmptyState } from "@/components/form";
 import { PageContainer } from "@/components/PageWidth";
-import { requireUser } from "@/lib/auth";
+import { getCurrentUser, requireUser } from "@/lib/auth";
 import { documentsBy, profileFor } from "@/lib/directory-profile";
 import { cachedPerson } from "@/lib/page-data";
 
@@ -14,7 +14,9 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const id = Number((await params).id);
-  const person = Number.isInteger(id) ? await cachedPerson(id).catch(() => undefined) : undefined;
+  // The plain page name for a visitor who is not signed in.
+  const signedIn = await getCurrentUser().catch(() => null);
+  const person = signedIn && Number.isInteger(id) ? await cachedPerson(id).catch(() => undefined) : undefined;
   // The tab doesn't name someone who is hidden (1.29.12): the page answers as if they weren't there.
   return { title: person && !person.hidden ? person.name || "Person" : "Person" };
 }

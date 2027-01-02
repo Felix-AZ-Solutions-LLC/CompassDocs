@@ -9,7 +9,8 @@ import { formatDateTime, settingsForUser } from "@/lib/format";
 import { ackPageContext } from "../data";
 
 import type { Metadata } from "next";
-import { cachedDocument } from "@/lib/page-data";
+import { getCurrentUser } from "@/lib/auth";
+import { documentTabTitle } from "@/lib/page-data";
 export const dynamic = "force-dynamic";
 
 // The History tab (C1, 1.10.0): the decision ledger. Every time the text of
@@ -20,9 +21,10 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const doc = await cachedDocument(Number(id)).catch(() => undefined);
+  // The plain page name unless the reader may open the document, as on the document itself.
+  const title = await documentTabTitle(Number(id), await getCurrentUser().catch(() => null));
   return {
-    title: doc?.title ? `Read confirmation history · ${doc.title}` : "Read confirmation history",
+    title: title ? `Read confirmation history · ${title}` : "Read confirmation history",
   };
 }
 

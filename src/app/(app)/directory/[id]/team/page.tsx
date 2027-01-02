@@ -7,7 +7,7 @@ import { notFound } from "next/navigation";
 import { Network, Users } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { SettingsLink } from "@/components/SettingsLink";
-import { requireUser } from "@/lib/auth";
+import { getCurrentUser, requireUser } from "@/lib/auth";
 import { getPersonById, listFields, listPeople } from "@/lib/directory";
 import { buildOrgChart, chainAbove, managerField, teamBelow } from "@/lib/directory-org";
 import { PageContainer } from "@/components/PageWidth";
@@ -22,7 +22,9 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const id = Number((await params).id);
-  const person = Number.isInteger(id) ? await cachedPerson(id).catch(() => undefined) : undefined;
+  // The plain page name for a visitor who is not signed in.
+  const signedIn = await getCurrentUser().catch(() => null);
+  const person = signedIn && Number.isInteger(id) ? await cachedPerson(id).catch(() => undefined) : undefined;
   return { title: person?.name && !person.hidden ? `Team · ${person.name}` : "Team" };
 }
 

@@ -12,7 +12,8 @@ import { documentWordCount } from "@/lib/read-evidence";
 import { ackPageContext, cachedAckRows } from "./data";
 
 import type { Metadata } from "next";
-import { cachedDocument } from "@/lib/page-data";
+import { getCurrentUser } from "@/lib/auth";
+import { documentTabTitle } from "@/lib/page-data";
 export const dynamic = "force-dynamic";
 
 // The Record tab of the Read confirmation pages: the roster (C4, 1.12.0:
@@ -32,8 +33,9 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const doc = await cachedDocument(Number(id)).catch(() => undefined);
-  return { title: doc?.title ? `Read confirmation · ${doc.title}` : "Read confirmation" };
+  // The plain page name unless the reader may open the document, as on the document itself.
+  const title = await documentTabTitle(Number(id), await getCurrentUser().catch(() => null));
+  return { title: title ? `Read confirmation · ${title}` : "Read confirmation" };
 }
 
 const INFERRED_NOTE =
