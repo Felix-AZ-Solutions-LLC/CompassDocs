@@ -89,24 +89,22 @@ jobs:
             echo "::error::Couldn't point the compose app service at the local image; the image line in deploy/docker-compose.tls.yml changed shape."
             exit 1
           fi
+          # Some of GitHub's machines have a program of their own on 127.0.0.2:443
+          # (actions/runner-images#15496), and then nobody else can have 443 on
+          # every address. Here 127.0.0.1 is enough.
+          sed -i -E 's/"(80:80|443:443)"/"127.0.0.1:\1"/' /tmp/stack/docker-compose.yml
+          if [ "$(grep -cE '"127\.0\.0\.1:(80:80|443:443)"' /tmp/stack/docker-compose.yml)" != 2 ]; then
+            echo "::error::Couldn't put ports 80 and 443 on 127.0.0.1; the port lines in deploy/docker-compose.tls.yml changed shape."
+            exit 1
+          fi
           echo "POSTGRES_PASSWORD=smoketest123" > /tmp/stack/.env
           # 1.20.27: a fresh install is claimed only with the setup token; preset it for the smoke.
           echo "COMPASSDOCS_SETUP_TOKEN=smoke-setup-token" >> /tmp/stack/.env
           # 1.20.29: an address that must keep working after the domain is applied.
           echo "COMPASSDOCS_FALLBACK_HOSTS=fallback.compassdocs.test" >> /tmp/stack/.env
 
-      # GitHub's machine once had something on 443 itself, for a moment, and the
-      # log didn't say what: wait for both ports, and name whoever has them.
       - name: Start the stack
-        run: |
-          taken() { sudo ss -Htlnp '( sport = :80 or sport = :443 )'; }
-          for i in $(seq 1 30); do
-            HELD="$(taken)"
-            [ -z "$HELD" ] && break
-            echo "Waiting for ports 80 and 443, held by:"; echo "$HELD"
-            sleep 2
-          done
-          docker compose up -d || { echo "::error::The stack did not start. On ports 80 and 443 now:"; taken; exit 1; }
+        run: docker compose up -d || { echo "::error::The stack did not start. On ports 80 and 443:"; sudo ss -Htlnp '( sport = :80 or sport = :443 )'; exit 1; }
 
       - name: App reachable over plain HTTP through Caddy (bootstrap state)
         run: |
