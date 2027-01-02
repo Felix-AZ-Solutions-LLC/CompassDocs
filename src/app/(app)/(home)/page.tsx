@@ -474,7 +474,7 @@ function AttentionRow({
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium text-amber-900 dark:text-amber-200">{label}</span>
         {detail && (
-          <span className="mt-0.5 block truncate text-xs text-amber-700/80 dark:text-amber-300/70">
+          <span className="mt-0.5 block truncate text-xs text-amber-700 dark:text-amber-300/80">
             {detail}
           </span>
         )}

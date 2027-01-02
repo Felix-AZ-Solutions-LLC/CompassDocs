@@ -19,7 +19,7 @@ export function PaletteTrigger() {
     >
       <Search className="h-4.5 w-4.5 shrink-0" aria-hidden />
       <span className="hidden flex-1 truncate text-left md:block">Search</span>
-      <span className="hidden lg:block">
+      <span className="hidden lg:block" aria-hidden>
         <Kbd keys={["Mod", "K"]} />
       </span>
     </button>

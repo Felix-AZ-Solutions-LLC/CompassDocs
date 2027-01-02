@@ -114,8 +114,8 @@ export function ContactHoverCard({
       onMouseLeave={hide}
       onFocus={inLink ? undefined : show}
       onBlur={inLink ? undefined : hide}
-      aria-haspopup="dialog"
-      aria-expanded={open}
+      // Inside a link there is nothing to press: the link is the control.
+      {...(inLink ? {} : { role: "button", "aria-haspopup": "dialog" as const, "aria-expanded": open })}
       className={`min-w-0 truncate rounded-sm underline decoration-slate-300 decoration-dotted underline-offset-2 ${className}`}
     >
       {children}

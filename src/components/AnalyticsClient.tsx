@@ -674,7 +674,7 @@ export function AnalyticsClient({ canWrite }: { /** This person writes documents
                         onClick={() => setDrill(t.id)}
                         className="flex w-full items-center gap-2.5 py-2 text-left hover:bg-slate-50/60"
                       >
-                        <span className="w-5 text-center text-xs font-bold text-slate-300">{i + 1}</span>
+                        <span className="w-5 text-center text-xs font-bold text-slate-500">{i + 1}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium text-slate-700">{t.title}</span>
                           <span className="block text-xs text-slate-500">

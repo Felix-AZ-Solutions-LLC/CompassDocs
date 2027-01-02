@@ -370,7 +370,11 @@ body {
  * invisible to colour-deficient readers; the underline is the cue (WCAG
  * 1.4.1). Nav-style links (table cells, "View all") keep their own styling. */
 .link {
-  @apply text-compass-600 underline decoration-compass-300 underline-offset-2 hover:decoration-current;
+  @apply text-compass-ink underline decoration-compass-300 underline-offset-2 hover:decoration-current;
+}
+/* On the accent's own tint the same ink is a hair under 4.5:1. */
+[class*="bg-compass-50"] .link {
+  @apply text-compass-ink-strong;
 }
 
 /* Native form controls follow the workspace accent. The --compass-* vars

@@ -1,6 +1,6 @@
 {
   "name": "compassdocs",
-  "version": "1.44.3",
+  "version": "1.44.4",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -81,6 +81,7 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/jsdom": "^30.0.0",

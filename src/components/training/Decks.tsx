@@ -157,7 +157,7 @@ export function TrainingDecks() {
                     <span className="shrink-0 text-xs text-slate-500 max-sm:pl-7 sm:w-28 sm:text-right">
                       {done}/{d.assigned} done
                     </span>
-                    <span className={`shrink-0 text-right text-xs font-medium max-sm:ml-auto sm:w-20 ${d.overdue ? "text-red-600" : "text-slate-300"}`}>
+                    <span className={`shrink-0 text-right text-xs font-medium max-sm:ml-auto sm:w-20 ${d.overdue ? "text-red-600" : "text-slate-500"}`}>
                       {d.overdue ? `${d.overdue} overdue` : "—"}
                     </span>
                   </button>

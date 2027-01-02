@@ -4,6 +4,28 @@ All notable changes to CompassDocs are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.44.4] - 2027-01-02
+
+Found by opening every page as six kinds of people, in every size, in light and in dark.
+
+### Fixed
+- **An agent who edits a macro can choose their teams.** "Who can use it" and "Move to team" were empty for
+  agents, because the list came from an address only managers may read.
+- A deleted ticket opened by an agent no longer has an empty recycle bin beside it.
+- The page that says something is for helpdesk managers has a heading.
+
+### Easier to read
+- Links in a sentence stand out on dark pages, and the palest grey words (line numbers in version history,
+  dashes in tables, the audit log, Training and Analytics) are dark enough to read.
+- Screen readers name the editor's text, a callout's kind, Write and Proofread, and the people in the ticket
+  list the way they look.
+
+### Releases
+- Before each release, every page is now opened as an administrator, a manager, an agent, a viewer, a
+  customer and someone signed out; laid out at three sizes, light and dark; and pictured beside the last
+  release. The ten most used pages are tried in Safari's engine and in Firefox, with the keyboard alone, with
+  an accessibility check and against the clock, and six agents work at once for ten minutes.
+
 ## [1.44.3] - 2027-01-02
 
 Found while testing training, imports, licences, connections and large files from start to finish.

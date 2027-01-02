@@ -15,7 +15,8 @@ import { BinnedTicketPane } from "./BinnedTicketPane";
 import { useAppSettings } from "@/components/SettingsProvider";
 import { ticketRef } from "@/lib/helpdesk/ticket-ref";
 
-export function RecycleBinSplit({ number }: { number: number }) {
+/** `list`: they may open the bin itself. Otherwise only the ticket, which is theirs, is here. */
+export function RecycleBinSplit({ number, list }: { number: number; list: boolean }) {
   const { timezone } = useAppSettings();
   const [rows, setRows] = useState<HdBinRow[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -29,14 +30,15 @@ export function RecycleBinSplit({ number }: { number: number }) {
       .catch(() => setRows([]));
   }, []);
   useEffect(() => {
+    if (!list) return;
     load();
     window.addEventListener(BIN_CHANGED, load);
     return () => window.removeEventListener(BIN_CHANGED, load);
-  }, [load]);
+  }, [list, load]);
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <section aria-labelledby="bin-list-title" className="hidden min-h-0 w-[23rem] shrink-0 flex-col border-r border-slate-200 bg-surface lg:flex">
+      <section aria-labelledby="bin-list-title" hidden={!list} className="hidden min-h-0 w-[23rem] shrink-0 flex-col border-r border-slate-200 bg-surface lg:flex">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-200 px-3">
           <h2 id="bin-list-title" className="flex items-baseline gap-2 text-base font-semibold text-slate-900">
             <Link href="/desk/recycle-bin" className="hover:underline">
@@ -72,7 +74,7 @@ export function RecycleBinSplit({ number }: { number: number }) {
           })}
         </ul>
       </section>
-      <BinnedTicketPane number={number} back={{ href: "/desk/recycle-bin", label: "Recycle bin" }} />
+      <BinnedTicketPane number={number} back={list ? { href: "/desk/recycle-bin", label: "Recycle bin" } : { href: "/desk", label: "Tickets" }} />
     </div>
   );
 }

@@ -2437,7 +2437,8 @@ one person's, a pin is the page's; don't mix them.
   notice): `text-red-600` lifts to red-400 in dark mode automatically;
   amber and emerald use `ink-warn` / `ink-ok` (700 light, 300 dark). A
   destructive control's hover is `hover-danger`, never a bare
-  `hover:bg-red-50`. A link inside a sentence is `link` (underlined); nav
+  `hover:bg-red-50`. A link inside a sentence is `link` (underlined, in the
+  accent ink, so it reads in dark mode too); nav
   links and table-cell links keep their own styling.
 
 ### Dark styles
@@ -4882,7 +4883,10 @@ printed page names who produced it and from which build.
   ("3 pending reviews"); a collapsed rail folds it into the link's
   `aria-label`. Unread items say "Unread:" for readers, not just bold.
 
-- Interactive icon-only elements: `aria-label` always.
+- Interactive icon-only elements: `aria-label` always. On a button that also
+  shows a word, the label has that word in it ("Proofread: check grammar…"),
+  so saying what you see presses it; initials and shortcut keys beside it are
+  `aria-hidden`.
 - Keyboard: anything hoverable must be reachable and reveal its tooltip on
   `focus-visible` (the `data-tt` CSS handles this). A `data-tt` on a
   non-interactive element (a chip, an exact-time span) gets `tabIndex={0}`,
@@ -4891,7 +4895,10 @@ printed page names who produced it and from which build.
   bubble is clipped (§Tooltips), so an explanation there is a footnote
   under the table instead.
 - Secondary text must clear WCAG AA on the canvas tint — that's why our
-  `--slate-500` is darker than stock Tailwind; don't "fix" it back.
+  `--slate-500` is darker than stock Tailwind; don't "fix" it back. No words
+  in `text-slate-400` or `text-slate-300`, a dash in a table included.
+- The release check holds the ten most used pages to axe (serious and
+  critical) and to the keyboard: `test/release/ten.mjs --keyboard`.
 
 ## Helpdesk: Get help
 

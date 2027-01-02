@@ -560,6 +560,7 @@ export function RichTextEditor({
     content: value,
     editorProps: {
       attributes: {
+        "aria-label": "Text",
         // Reuse the app's document styling so editing looks like the rendered doc.
         class: `doc-prose focus:outline-hidden ${sheet ? "min-h-[22rem]" : "min-h-[26.25rem] px-5 py-4"}`,
       },

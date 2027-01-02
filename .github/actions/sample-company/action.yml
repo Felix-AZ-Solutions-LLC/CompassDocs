@@ -1,0 +1,28 @@
+name: The sample company, running
+description: A licensed build from this run with the sample company in it, at http://127.0.0.1:4400 (BASE), and a browser to look at it.
+inputs:
+  browser: { description: "chromium, webkit or firefox", default: chromium }
+  now: { description: "The company's --now; the real time when empty", default: "" }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+    - run: npm ci
+      shell: bash
+    - run: npx playwright install --with-deps ${{ inputs.browser }}
+      shell: bash
+    - uses: actions/download-artifact@v8
+      with:
+        name: licensed-build
+        path: ${{ runner.temp }}/build
+    - shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/this" && tar -xzf "$RUNNER_TEMP/build/build.tgz" -C "$RUNNER_TEMP/this"
+        docker run -d --name database -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16
+        for _ in $(seq 1 60); do docker exec database psql -qU postgres -h 127.0.0.1 -c 'select 1' > /dev/null 2>&1 && break; sleep 1; done
+        test/release/company.sh start "$RUNNER_TEMP/this/.next/standalone" 4400 "${{ inputs.now }}"
+        echo "BASE=http://127.0.0.1:4400" >> "$GITHUB_ENV"
+        echo "DATABASE=postgresql://postgres:postgres@127.0.0.1:5432/company_4400" >> "$GITHUB_ENV"

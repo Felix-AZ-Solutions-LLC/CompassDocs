@@ -33,7 +33,7 @@ import {
   type HdStatus,
 } from "@/lib/helpdesk/types";
 import { getJson, listOf, sendJson } from "../api";
-import { useTeams } from "../admin-data";
+import { useDeskCounts } from "../counts";
 import { MACRO_PLACEHOLDERS } from "../ticket/MacroPicker";
 import {
   ALL_DEPTS,
@@ -60,7 +60,8 @@ export function MacrosSettings() {
   const [editing, setEditing] = useState<MacroRow | "new" | null>(null);
   /** 1.29.14 Duplicate: what the new macro starts from. Nothing is saved until it is. */
   const [copying, setCopying] = useState<MacroRow | null>(null);
-  const { teams } = useTeams();
+  // The teams whose tickets they see, as the ticket's own Team field offers them: the admin list is for managers only.
+  const teams = useDeskCounts().counts?.teams ?? [];
   const depts = useDeskDepartmentChoices("macros");
   const [deptFilter, setDeptFilter] = useDeskDepartmentFilter(depts);
   const shown = rows ? byDeskDepartment(rows, deptFilter) : null;
@@ -122,7 +123,7 @@ export function MacrosSettings() {
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
                     {m.title}
-                    <Chip tone="neutral" size="sm">{m.team_id ? m.team_name || teams?.find((t) => t.id === m.team_id)?.name || "One team" : m.owner_id ? "Only me" : "Everyone"}</Chip>
+                    <Chip tone="neutral" size="sm">{m.team_id ? m.team_name || teams.find((t) => t.team_id === m.team_id)?.name || "One team" : m.owner_id ? "Only me" : "Everyone"}</Chip>
                     {!m.owner_id && <DeskDepartmentChip id={m.desk_department_id} choices={depts} />}
                     {actionSummary(m.actions) && <Chip tone="info" size="sm">{actionSummary(m.actions)}</Chip>}
                   </p>
@@ -151,7 +152,7 @@ export function MacrosSettings() {
       <MacroDialog
         macro={copying ? "new" : editing}
         from={copying}
-        teams={(teams ?? []).map((t) => ({ id: t.id, name: t.name }))}
+        teams={teams.map((t) => ({ id: t.team_id, name: t.name }))}
         placeholders={placeholders}
         depts={depts}
         onClose={() => {
@@ -188,7 +189,7 @@ function actionSummary(a: HdMacroActions | undefined): string {
 function MacroDialog({
   macro,
   from,
-  teams,
+  teams: theirs,
   placeholders,
   depts,
   onClose,
@@ -205,6 +206,9 @@ function MacroDialog({
 }) {
   const titleId = useId();
   const existing = macro && macro !== "new" ? macro : null;
+  // A team somebody else chose, which isn't one of theirs, stays chosen.
+  const chosen = [existing?.team_id, existing?.actions?.team_id].filter((id): id is number => !!id && !theirs.some((t) => t.id === id));
+  const teams = [...theirs, ...[...new Set(chosen)].map((id) => ({ id, name: (id === existing?.team_id && existing.team_name) || "Another team" }))];
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [team, setTeam] = useState("");

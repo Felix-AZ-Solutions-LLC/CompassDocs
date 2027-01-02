@@ -1668,7 +1668,7 @@ export function DocEditor({
             disabled={!!assisting}
             aria-haspopup="menu"
             aria-expanded={assistMenu}
-            data-tt="Draft, rewrite, or summarize with AI" aria-label="Draft, rewrite, or summarize with AI"
+            data-tt="Draft, rewrite, or summarize with AI" aria-label="Write: draft, rewrite, or summarize with AI"
             className="flex items-center gap-1 rounded-md px-2.5 py-1 text-sm font-medium text-compass-700 hover:bg-compass-50 disabled:opacity-50"
           >
             {assisting ? (
@@ -1737,7 +1737,7 @@ export function DocEditor({
           disabled={proofing || !content.trim()}
           aria-disabled={aiPaused || undefined}
           aria-describedby={aiPaused ? "proofread-paused" : undefined}
-          data-tt={aiPaused ? `AI is paused until ${aiPlan?.pausedUntil}` : "Check grammar, spelling, and clarity with AI"} aria-label="Check grammar, spelling, and clarity with AI"
+          data-tt={aiPaused ? `AI is paused until ${aiPlan?.pausedUntil}` : "Check grammar, spelling, and clarity with AI"} aria-label="Proofread: check grammar, spelling, and clarity with AI"
           className="mr-1 flex items-center gap-1 rounded-md px-2.5 py-1 text-sm font-medium text-compass-700 hover:bg-compass-50 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
         >
           {proofing ? (

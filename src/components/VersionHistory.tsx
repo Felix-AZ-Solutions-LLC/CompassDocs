@@ -133,7 +133,7 @@ const CELL: Record<string, string> = {
 
 function LineNo({ n }: { n?: number }) {
   return (
-    <td className="w-10 select-none border-r border-slate-100 px-1 py-0 text-right align-top text-2xs leading-5 text-slate-300">
+    <td className="w-10 select-none border-r border-slate-100 px-1 py-0 text-right align-top text-2xs leading-5 text-slate-500">
       {n ?? ""}
     </td>
   );
@@ -587,7 +587,7 @@ export function VersionHistory({
                         <LineNo n={r.leftNo} />
                         <LineNo n={r.rightNo} />
                         <td className="whitespace-pre-wrap wrap-break-word px-2 py-0 leading-5 text-slate-700">
-                          <span className="mr-1 select-none text-slate-300">
+                          <span className="mr-1 select-none text-slate-500">
                             {r.type === "del" ? "−" : r.type === "add" ? "+" : " "}
                           </span>
                           <Segments segs={r.segments} text={r.text} />
