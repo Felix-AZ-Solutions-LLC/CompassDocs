@@ -13,9 +13,10 @@
 // treated as 'space' everywhere, so unpublishing the last handbook (or
 // removing the document from it) can never make a policy undiscoverable.
 //
-// This is findability, not access. A reader who can open the space can still
+// For people who sign in this is findability, not access. A reader who can open the space can still
 // open the document by its link; nothing here is a permission check, and
-// nothing here may be used as one. The filter is one SQL fragment, applied in
+// nothing here may be used as one, except publicDocumentSql: what a visitor
+// without an account doesn't come across, they can't open either. The filter is one SQL fragment, applied in
 // a clearly marked block at every listing that needs it.
 //
 // No imports from lib/db or lib/access at module level: db.ts imports the
@@ -42,8 +43,15 @@ const asFindScope = (s: "all" | number[]): FindScope => s as FindScope;
 /** Nothing is hidden: staff-only surfaces (review queue, exports, the admin console). */
 export const FIND_EVERYTHING: FindScope = asFindScope("all");
 
-/** Everything effectively handbook-only is hidden: an anonymous reader (the public site). */
+/** Everything effectively handbook-only is hidden: an ordinary reader nobody can name (a question asked from chat). */
 export const FIND_ANONYMOUS: FindScope = asFindScope([]);
+
+/**
+ * A visitor of the public site, who has no account: nothing but what
+ * publicDocumentSql allows. Handed to a listing like any find scope, and told
+ * apart from the one above by being this very array.
+ */
+export const FIND_PUBLIC_SITE: FindScope = asFindScope([]);
 
 /**
  * The viewer's find scope: the spaces they may author in (editableScopeFor),
@@ -92,6 +100,20 @@ export function hiddenByHandbookSql(alias: string, listedParam: string): string 
 }
 
 /**
+ * THE RULE for the public site: true for a document row (`alias`) a visitor
+ * without an account may read. Published, in a public space, not retired, and
+ * not a policy people read only in its handbook. Its pages, lists, search,
+ * links, files and view counts all ask this, so here it does decide access.
+ * The site's own switch is asked apart (lib/public-site), and a share link is
+ * a door of its own (lib/shares).
+ */
+export function publicDocumentSql(alias: string): string {
+  return `(${alias}.deleted_at IS NULL AND ${alias}.branch_of IS NULL AND ${alias}.status = 'published' AND ${alias}.ack_retired_at IS NULL
+    AND EXISTS (SELECT 1 FROM spaces pubs WHERE pubs.id = ${alias}.space_id AND pubs.visibility = 'public')
+    AND NOT ${effectiveHandbookOnlySql(alias)})`;
+}
+
+/**
  * The listing clause: "" when nothing is hidden (no find scope given, or a
  * viewer who authors everywhere), else " AND NOT (…)" with the viewer's
  * spaces pushed onto `params`. Append it to a WHERE that already filters
@@ -99,6 +121,7 @@ export function hiddenByHandbookSql(alias: string, listedParam: string): string 
  */
 export function handbookFilterSql(alias: string, find: FindScope | undefined, params: unknown[]): string {
   if (find === undefined || find === "all") return "";
+  if (find === FIND_PUBLIC_SITE) return ` AND ${publicDocumentSql(alias)}`;
   params.push([...find]);
   return ` AND NOT ${hiddenByHandbookSql(alias, `$${params.length}`)}`;
 }

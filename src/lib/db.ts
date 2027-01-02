@@ -80,7 +80,7 @@ import { databaseAuth, entraClientConfig } from "./db-auth";
 import { asScope, draftCondSql, draftFilterSql, seesDrafts } from "./space-scope";
 import type { DraftScope, SpaceScope } from "./space-scope";
 // Handbooks 1.18.0 (H6): the listing filter for handbook-only documents.
-import { FIND_ANONYMOUS, handbookFilterSql } from "./handbook-visibility";
+import { FIND_PUBLIC_SITE, handbookFilterSql } from "./handbook-visibility";
 import type { FindScope } from "./handbook-visibility";
 // Handbooks 1.18.0 (H1): the same no-orphans predicate for the handbook queries.
 import { effectiveHandbookOnlySql } from "./handbook-visibility";
@@ -7769,15 +7769,15 @@ export async function publicSpaceScope(): Promise<SpaceScope> {
 /**
  * Public spaces with their *published* doc counts, for the public landing
  * (and the admin's preview of it). Counted as the anonymous reader sees
- * them: handbook-only documents are not on the public site (H6), so they
- * are not counted either.
+ * them (publicDocumentSql): a retired or handbook-only document is not on the
+ * public site, so it is not counted either.
  */
 export async function listPublicSpaces(): Promise<(Space & { doc_count: number })[]> {
   const params: unknown[] = [];
-  const hidden = handbookFilterSql("d", FIND_ANONYMOUS, params); // Handbooks 1.18.0 (H6)
+  const shown = handbookFilterSql("d", FIND_PUBLIC_SITE, params);
   return q(
     `SELECT s.*, (SELECT COUNT(*)::int FROM documents d
-       WHERE d.space_id = s.id AND d.deleted_at IS NULL AND d.status = 'published'${hidden}) AS doc_count
+       WHERE d.space_id = s.id${shown}) AS doc_count
      FROM spaces s WHERE s.visibility = 'public' ORDER BY s.name`,
     params
   );
