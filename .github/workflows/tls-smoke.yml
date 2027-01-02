@@ -95,8 +95,18 @@ jobs:
           # 1.20.29: an address that must keep working after the domain is applied.
           echo "COMPASSDOCS_FALLBACK_HOSTS=fallback.compassdocs.test" >> /tmp/stack/.env
 
+      # GitHub's machine once had something on 443 itself, for a moment, and the
+      # log didn't say what: wait for both ports, and name whoever has them.
       - name: Start the stack
-        run: docker compose up -d
+        run: |
+          taken() { sudo ss -Htlnp '( sport = :80 or sport = :443 )'; }
+          for i in $(seq 1 30); do
+            HELD="$(taken)"
+            [ -z "$HELD" ] && break
+            echo "Waiting for ports 80 and 443, held by:"; echo "$HELD"
+            sleep 2
+          done
+          docker compose up -d || { echo "::error::The stack did not start. On ports 80 and 443 now:"; taken; exit 1; }
 
       - name: App reachable over plain HTTP through Caddy (bootstrap state)
         run: |

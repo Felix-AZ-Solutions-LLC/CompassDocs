@@ -410,6 +410,28 @@ describe("/readyz", () => {
     }
   });
 
+  test("migrations still running: 503 and a warning in the log, not an error", async () => {
+    const { GET } = await import("../src/app/readyz/route");
+    const g = globalThis as { __compassInitDone?: boolean; __compassInit?: Promise<void> };
+    const saved = { done: g.__compassInitDone, init: g.__compassInit, warn: console.warn, error: console.error };
+    const said: string[] = [];
+    g.__compassInitDone = undefined;
+    g.__compassInit = new Promise(() => {});
+    console.warn = (...a: unknown[]) => void said.push(`warn ${a.join(" ")}`);
+    console.error = (...a: unknown[]) => void said.push(`error ${a.join(" ")}`);
+    try {
+      const res = await GET();
+      assert.equal(res.status, 503);
+      assert.equal((await res.json()).reason, "migrations in progress");
+    } finally {
+      Object.assign(console, { warn: saved.warn, error: saved.error });
+      g.__compassInitDone = saved.done;
+      g.__compassInit = saved.init;
+    }
+    assert.equal(said.length, 1);
+    assert.match(said[0], /^warn .*readyz\.not_migrated/);
+  });
+
   test("/healthz never touches the database", async () => {
     const { GET } = await import("../src/app/healthz/route");
     const res = await GET();

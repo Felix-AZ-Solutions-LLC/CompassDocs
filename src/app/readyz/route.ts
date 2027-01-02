@@ -85,7 +85,8 @@ export async function GET() {
       at.stage === "database" ? "database unreachable" : error === "timeout" ? "migrations in progress" : "migrations could not run";
     if (lastFailure !== `${reason}|${error}`) {
       lastFailure = `${reason}|${error}`;
-      logEvent("error", at.stage === "migrations" ? "readyz.not_migrated" : "readyz.db_unreachable", { reason, error });
+      // Migrations still running after an update are not a fault, only something to wait for.
+      logEvent(reason === "migrations in progress" ? "warn" : "error", at.stage === "migrations" ? "readyz.not_migrated" : "readyz.db_unreachable", { reason, error });
     }
     return NextResponse.json({ status: "unavailable", reason }, { status: 503, headers: { "Cache-Control": "no-store" } });
   } finally {

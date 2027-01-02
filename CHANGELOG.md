@@ -28,6 +28,7 @@ Small things found along the way, all put right at once.
 - Without the license, a training or read confirmation page says so instead of "not found".
 - A file missing from the server's storage, and a backup that is no longer there, each say so.
 - An approval email writes a form's dates the way your workspace does.
+- An update that takes a while to start no longer leaves an error in Diagnostics for being asked too early.
 - "Started this month" in the directory leaves out a day still to come, and a start late last month.
 - A list opened from a search or a filter in the desk no longer says it came from Reports.
 - The single sign-on page no longer speaks of old versions, and permissions write AI, API and SSO in capitals.
