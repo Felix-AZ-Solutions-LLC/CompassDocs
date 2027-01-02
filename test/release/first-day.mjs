@@ -33,8 +33,10 @@ try {
     must(big.status === 507 && /disk for files is full/.test(big.body.error), "A file bigger than what is left is refused, and says why", big);
     const again = await attach(me, doc, "small-2.txt", 1024);
     must(again.status === 200, "The room it had begun to use is free again", again);
-    const saved = await me.call("PATCH", `/api/documents/${doc}`, { title: `${TITLE} (again)` });
+    const saved = await me.call("PUT", `/api/documents/${doc}`, { title: TITLE, content: "Say your name first, then ask how you can help. Then listen." });
     must(saved.status === 200, "The document can still be changed", saved);
+    const now = await me.call("GET", `/api/documents/${doc}`);
+    must(JSON.stringify(now.body).includes("Then listen."), "And the change is there", now);
     must((await fetch(`${base}/readyz`)).status === 200, "The server still says it is ready");
   } else {
     const page = await context.newPage();
